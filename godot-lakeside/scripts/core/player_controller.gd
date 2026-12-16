@@ -345,38 +345,9 @@ func _disable_shadows_recursive(node: Node) -> void:
 func _build_held_tools() -> void:
 	_tool_pivot = Node3D.new()
 	_tool_pivot.name = "HeldToolRig"
-	_tool_pivot.position = Vector3(0.30, -0.25, -0.44)
+	_tool_pivot.position = Vector3(0.34, -0.34, -0.46)
 	_tool_pivot.visible = false
 	camera.add_child(_tool_pivot)
-
-	# Cozy stylized cute right hand & knit sweater sleeve gripping the handle at origin (0, 0, 0)
-	var sleeve_mat := StandardMaterial3D.new()
-	sleeve_mat.albedo_color = Color(0.30, 0.42, 0.36) # Warm forest-sage knit sweater
-	sleeve_mat.roughness = 0.92
-	var cuff_mat := StandardMaterial3D.new()
-	cuff_mat.albedo_color = Color(0.88, 0.82, 0.72) # Soft cream ribbed cuff
-	cuff_mat.roughness = 0.90
-	var skin_mat := StandardMaterial3D.new()
-	skin_mat.albedo_color = Color(0.95, 0.78, 0.66) # Soft warm peach skin
-	skin_mat.roughness = 0.72
-
-	var hand_root := Node3D.new()
-	hand_root.name = "CuteHandRig"
-	# Forearm sweater leading back-right-down off screen
-	hand_root.add_child(_make_tool_cap(0.052, 0.34, sleeve_mat, Vector3(0.085, -0.14, 0.22), Vector3(1.12, -0.32, 0.14)))
-	# Soft cream knit cuff ring at the wrist
-	hand_root.add_child(_make_tool_cap(0.048, 0.12, cuff_mat, Vector3(0.036, -0.052, 0.088), Vector3(1.12, -0.32, 0.14)))
-	# Rounded palm nestled on the right/back side of the handle
-	hand_root.add_child(_make_tool_sphere(0.046, Vector3(1.0, 0.92, 1.08), skin_mat, Vector3(0.024, -0.008, 0.014)))
-	# 4 cute chubby fingers curled snugly around the front/left of the tool handle!
-	for f_idx in range(4):
-		var fy := 0.028 - float(f_idx) * 0.020
-		var fx := -0.008 + float(f_idx) * 0.002
-		var fz := -0.024 + float(f_idx) * 0.003
-		hand_root.add_child(_make_tool_cap(0.0125, 0.062, skin_mat, Vector3(fx, fy, fz), Vector3(0.0, 0.12, PI * 0.5 + 0.08)))
-	# Cute thumb wrapping across the upper-left side of the grip
-	hand_root.add_child(_make_tool_cap(0.014, 0.060, skin_mat, Vector3(-0.014, 0.038, 0.006), Vector3(0.55, 0.35, 1.15)))
-	_tool_pivot.add_child(hand_root)
 
 	var wood_mat := StandardMaterial3D.new()
 	wood_mat.albedo_color = Color(0.54, 0.34, 0.19)
@@ -496,22 +467,22 @@ func _update_held_tool_anim(dt: float) -> void:
 		_tool_equip_t = maxf(0.0, _tool_equip_t - dt * 4.6)
 	_tool_sway = _tool_sway.lerp(Vector2.ZERO, minf(1.0, dt * 10.0))
 
-	# Snappy CS/Minecraft diagonal chop arc
+	# Clean Minecraft-style low-held tool swing: handle stays anchored at bottom-right, only tool swings!
 	var swing_arc := sin(_tool_swing_t * PI)
 	var chop_snap := pow(swing_arc, 0.72)
-	var bob_x := cos(_bob_phase * 0.5) * 0.018 * _bob_amount
-	var bob_y := sin(_bob_phase) * 0.016 * _bob_amount
-	var equip_drop := _tool_equip_t * _tool_equip_t * 0.22
+	var bob_x := cos(_bob_phase * 0.5) * 0.015 * _bob_amount
+	var bob_y := sin(_bob_phase) * 0.013 * _bob_amount
+	var equip_drop := _tool_equip_t * _tool_equip_t * 0.24
 
 	_tool_pivot.position = Vector3(
-		0.30 + bob_x + _tool_sway.x - chop_snap * 0.11,
-		-0.25 + bob_y + _tool_sway.y - equip_drop + chop_snap * 0.05,
-		-0.44 - chop_snap * 0.16
+		0.34 + bob_x + _tool_sway.x - chop_snap * 0.09,
+		-0.34 + bob_y + _tool_sway.y - equip_drop - chop_snap * 0.02,
+		-0.46 - chop_snap * 0.11
 	)
 	_tool_pivot.rotation = Vector3(
-		-chop_snap * 1.08 - _tool_equip_t * 0.58 + _tool_sway.y * 1.4,
-		chop_snap * 0.34 + _tool_sway.x * 1.6,
-		chop_snap * 0.28
+		-chop_snap * 0.88 - _tool_equip_t * 0.52 + _tool_sway.y * 1.2,
+		chop_snap * 0.28 + _tool_sway.x * 1.4,
+		chop_snap * 0.22
 	)
 
 
