@@ -1213,35 +1213,47 @@ func _get_or_build_cosmo_tree_variants(biome_id: String, trunk_mat: Material, pa
 			]
 
 	var out: Array[ArrayMesh] = []
+	var gen_script_path := "res://addons/cosmo_tree_gen/core/cosmo_tree_gen.gd"
+	if not ResourceLoader.exists(gen_script_path):
+		return out
+	var gen_script: Script = load(gen_script_path) as Script
+	if gen_script == null:
+		return out
+
 	for spec: Dictionary in preset_specs:
 		var p_path: String = str(spec["path"])
 		if not ResourceLoader.exists(p_path):
 			continue
-		var preset_res := load(p_path)
-		if not (preset_res is CosmoTreePreset):
+		var preset_res: Resource = load(p_path) as Resource
+		if preset_res == null:
 			continue
-		var gen := CosmoTreeGen.new()
-		gen.auto_generate = false
-		gen.combine_trunk_and_foliage = true
-		gen.generate_lod = false
-		gen.collision_type = CosmoTreeGen.CollisionType.NONE
-		gen.foliage_collision_type = CosmoTreeGen.FoliageCollisionType.NONE
-		gen.apply_preset(preset_res as CosmoTreePreset)
-		gen.noise_seed = int(spec["seed"])
-		gen.trunk_material = trunk_mat
+		var gen: Node3D = gen_script.new() as Node3D
+		if gen == null:
+			continue
+		gen.set("auto_generate", false)
+		gen.set("combine_trunk_and_foliage", true)
+		gen.set("generate_lod", false)
+		gen.set("collision_type", 0)
+		gen.set("foliage_collision_type", 0)
+		gen.call("apply_preset", preset_res)
+		gen.set("noise_seed", int(spec["seed"]))
+		gen.set("trunk_material", trunk_mat)
 
-		if gen.foliage_material is ShaderMaterial:
-			var fmat := (gen.foliage_material as ShaderMaterial).duplicate() as ShaderMaterial
+		var existing_fmat: Variant = gen.get("foliage_material")
+		if existing_fmat is ShaderMaterial:
+			var fmat := (existing_fmat as ShaderMaterial).duplicate() as ShaderMaterial
 			fmat.set_shader_parameter("albedo", spec["tint"] as Color)
 			fmat.set_shader_parameter("backlight", spec["backlight"] as Color)
 			fmat.set_shader_parameter("wind_strength", 0.08)
 			fmat.set_shader_parameter("wind_speed", 1.15)
-			gen.foliage_material = fmat
+			gen.set("foliage_material", fmat)
 
-		gen.generate()
-		var built := gen.get_meshes(0)
-		if not built.is_empty() and built[0].mesh is ArrayMesh:
-			out.append(built[0].mesh as ArrayMesh)
+		gen.call("generate")
+		var built: Array = gen.call("get_meshes", 0)
+		if not built.is_empty():
+			var first_mi: Variant = built[0]
+			if first_mi is MeshInstance3D and (first_mi as MeshInstance3D).mesh is ArrayMesh:
+				out.append((first_mi as MeshInstance3D).mesh as ArrayMesh)
 		gen.free()
 
 	_cosmo_tree_cache[biome_id] = out

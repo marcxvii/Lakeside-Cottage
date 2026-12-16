@@ -2,6 +2,7 @@ class_name ProceduralTextures
 extends RefCounted
 
 static var _cache: Dictionary = {}
+static var _util_cache: Dictionary = {}
 
 const PBR_PATHS: Dictionary = {
 	"wood_planks": "res://assets/textures/wood_planks/albedo.jpg",
@@ -153,8 +154,8 @@ static func make_material(
 
 static func create_soft_circle_texture(size: int = 32) -> ImageTexture:
 	var key := "_soft_circle_%d" % size
-	if _cache.has(key):
-		return _cache[key] as ImageTexture
+	if _util_cache.has(key):
+		return _util_cache[key] as ImageTexture
 	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
 	var half := size * 0.5
 	for y in range(size):
@@ -165,15 +166,15 @@ static func create_soft_circle_texture(size: int = 32) -> ImageTexture:
 			var a := clampf(1.0 - smoothstep(0.1, 1.0, d), 0.0, 1.0)
 			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a * a))
 	var tex := ImageTexture.create_from_image(img)
-	_cache[key] = tex
+	_util_cache[key] = tex
 	return tex
 
 
 ## Organic billowing smoke wisp texture with multi-octave noise & soft radial edge falloff
 static func create_smoke_wisp_texture(size: int = 128) -> ImageTexture:
 	var key := "_smoke_wisp_%d" % size
-	if _cache.has(key):
-		return _cache[key] as ImageTexture
+	if _util_cache.has(key):
+		return _util_cache[key] as ImageTexture
 	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
 	var n1 := FastNoiseLite.new()
 	n1.seed = 4073
@@ -203,15 +204,15 @@ static func create_smoke_wisp_texture(size: int = 128) -> ImageTexture:
 			img.set_pixel(x, y, Color(shade, shade, shade * 1.01, alpha))
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
-	_cache[key] = tex
+	_util_cache[key] = tex
 	return tex
 
 
 ## Procedural high-detail feathered pine bough alpha-cutout texture (central twig + radiating needles)
 static func create_pine_bough_texture(size: int = 256) -> ImageTexture:
 	var key := "_pine_bough_%d" % size
-	if _cache.has(key):
-		return _cache[key] as ImageTexture
+	if _util_cache.has(key):
+		return _util_cache[key] as ImageTexture
 	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.0, 0.0, 0.0, 0.0))
 
@@ -291,15 +292,15 @@ static func create_pine_bough_texture(size: int = 256) -> ImageTexture:
 
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
-	_cache[key] = tex
+	_util_cache[key] = tex
 	return tex
 
 
 ## Procedural realistic wild meadow grass tuft alpha-cutout texture (curved tapered blades)
 static func create_grass_blade_texture(size: int = 256) -> ImageTexture:
 	var key := "_grass_blades_%d" % size
-	if _cache.has(key):
-		return _cache[key] as ImageTexture
+	if _util_cache.has(key):
+		return _util_cache[key] as ImageTexture
 	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.0, 0.0, 0.0, 0.0))
 
@@ -344,7 +345,7 @@ static func create_grass_blade_texture(size: int = 256) -> ImageTexture:
 
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
-	_cache[key] = tex
+	_util_cache[key] = tex
 	return tex
 
 
