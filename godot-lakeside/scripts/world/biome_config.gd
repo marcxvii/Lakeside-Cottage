@@ -10,7 +10,7 @@ const WEATHER_LABELS: Dictionary = {
 	"mist": "暖雾",
 }
 
-const BIOME_ORDER: Array[String] = ["lakeside", "snowy_mountain", "autumn_valley"]
+const BIOME_ORDER: Array[String] = ["lakeside", "snowy_mountain", "autumn_valley", "coastal_lighthouse"]
 
 static var _biomes_cache: Dictionary = {}
 
@@ -37,9 +37,9 @@ static func get_biomes() -> Dictionary:
 				"night_sky_horizon": Color.hex(0x263f63ff),
 				"ground_primary": Color.hex(0x6f9659ff),
 				"ground_secondary": Color.hex(0x5c824aff),
-				"shore_color": Color.hex(0xc2b395ff),
-				"water_deep": Color.hex(0x226282ff),
-				"water_shallow": Color.hex(0x62aac4ff),
+				"shore_color": Color.hex(0xb8a482ff),
+				"water_deep": Color.hex(0x0c4466ff),
+				"water_shallow": Color.hex(0x1f8fa8ff),
 				"foliage_colors": [
 					Color.hex(0x3c6e47ff),
 					Color.hex(0x4b7e50ff),
@@ -74,9 +74,9 @@ static func get_biomes() -> Dictionary:
 				"night_sky_horizon": Color.hex(0x355078ff),
 				"ground_primary": Color.hex(0xeef3f7ff),
 				"ground_secondary": Color.hex(0xdce6f0ff),
-				"shore_color": Color.hex(0x9aa4adff),
-				"water_deep": Color.hex(0x2c789cff),
-				"water_shallow": Color.hex(0x86cde3ff),
+				"shore_color": Color.hex(0x76828eff),
+				"water_deep": Color.hex(0x0d4f78ff),
+				"water_shallow": Color.hex(0x2899baff),
 				"foliage_colors": [
 					Color.hex(0x325e49ff),
 					Color.hex(0x3d6e57ff),
@@ -111,9 +111,9 @@ static func get_biomes() -> Dictionary:
 				"night_sky_horizon": Color.hex(0x384a6bff),
 				"ground_primary": Color.hex(0xb68d4cff),
 				"ground_secondary": Color.hex(0x9d7a42ff),
-				"shore_color": Color.hex(0xb8a384ff),
-				"water_deep": Color.hex(0x2b6e84ff),
-				"water_shallow": Color.hex(0x76b8c4ff),
+				"shore_color": Color.hex(0x9c8668ff),
+				"water_deep": Color.hex(0x0f4d61ff),
+				"water_shallow": Color.hex(0x289199ff),
 				"foliage_colors": [
 					Color.hex(0xd96b38ff),
 					Color.hex(0xe8a43aff),
@@ -130,6 +130,44 @@ static func get_biomes() -> Dictionary:
 				"boathouse": Vector2(13.5, -9.2),
 				"old_tent": Vector2(-12.5, -9.5),
 				"generator_shed": Vector2(14.5, 10.5),
+			},
+		},
+		"coastal_lighthouse": {
+			"id": "coastal_lighthouse",
+			"name": "海崖灯塔",
+			"subtitle": "蔚蓝海湾 · 旋转灯塔",
+			"description": "面朝深蓝海湾与远岸红白灯塔的海滨木屋，看海浪拍岸、白沫轻涌，夜幕下灯塔光束缓缓掠过海面。",
+			"badge": "全新海滨",
+			"default_weather": "clear",
+			"default_time_of_day": 0.67,
+			"water_mode": "lake",
+			"has_roof_snow": false,
+			"has_lighthouse": true,
+			"palette": {
+				"day_sky_top": Color.hex(0x4b94deff),
+				"day_sky_horizon": Color.hex(0xf2d9c2ff),
+				"night_sky_top": Color.hex(0x0c1b36ff),
+				"night_sky_horizon": Color.hex(0x213b5eff),
+				"ground_primary": Color.hex(0x6c8f58ff),
+				"ground_secondary": Color.hex(0x577848ff),
+				"shore_color": Color.hex(0xcab690ff),
+				"water_deep": Color.hex(0x08345cff),
+				"water_shallow": Color.hex(0x1b8ca6ff),
+				"foliage_colors": [
+					Color.hex(0x3a6e4aff),
+					Color.hex(0x4a7f56ff),
+					Color.hex(0x2d5c3fff),
+				],
+				"trunk_color": Color.hex(0x70533aff),
+				"rock_color": Color.hex(0x7c8287ff),
+				"fog_day": Color.hex(0xdce8f0ff),
+				"fog_night": Color.hex(0x182b47ff),
+			},
+			"scavenge_coords": {
+				"pine_logs": Vector2(-13.0, 9.0),
+				"boathouse": Vector2(14.5, -4.2),
+				"old_tent": Vector2(-12.5, -3.5),
+				"generator_shed": Vector2(15.0, 11.2),
 			},
 		},
 	}

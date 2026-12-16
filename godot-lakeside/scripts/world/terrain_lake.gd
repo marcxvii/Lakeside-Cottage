@@ -9,6 +9,9 @@ var _biome: Dictionary = {}
 var _root: Node3D
 var _water_mat: ShaderMaterial
 var _bridge_center_z: float = -6.0
+var _lighthouse_beam_pivot: Node3D
+var _lighthouse_beam_mat: StandardMaterial3D
+var _lighthouse_beacon: OmniLight3D
 
 
 func _ready() -> void:
@@ -30,6 +33,8 @@ func set_biome(biome: Dictionary) -> void:
 	if _biome.get("water_mode", "lake") == "stream":
 		_build_stream_bridge()
 		_build_mountain_ring()
+	if bool(_biome.get("has_lighthouse", false)):
+		_build_coastal_lighthouse()
 	_build_vegetation()
 	_build_ground_flora()
 	_build_shore_rocks()
@@ -40,6 +45,9 @@ func _clear_root() -> void:
 		for child in _root.get_children():
 			child.queue_free()
 	_water_mat = null
+	_lighthouse_beam_pivot = null
+	_lighthouse_beam_mat = null
+	_lighthouse_beacon = null
 
 
 func get_stream_center_z(x: float) -> float:
@@ -125,7 +133,7 @@ func _build_terrain() -> void:
 	var primary: Color = pal["ground_primary"]
 	var secondary: Color = pal["ground_secondary"]
 	var shore: Color = pal["shore_color"]
-	var bed := Color.hex(0x526268ff)
+	var bed := Color.hex(0x2b3e48ff)
 	var snow_peak := Color.hex(0xf4f8fcff)
 	var is_snow: bool = _biome["id"] == "snowy_mountain"
 
@@ -1004,16 +1012,166 @@ func _build_shore_rocks() -> void:
 
 
 func update_water(elapsed: float, sun_dir: Vector3, sky_color: Color, night_factor: float) -> void:
-	if _water_mat == null:
-		return
-	_water_mat.set_shader_parameter("u_time", elapsed)
-	_water_mat.set_shader_parameter("u_sun_dir", sun_dir)
-	_water_mat.set_shader_parameter("u_sky_color", sky_color)
-	_water_mat.set_shader_parameter("u_night_factor", night_factor)
-	_water_mat.set_shader_parameter(
-		"u_spec_color",
-		Color.hex(0xdbeeffff) if night_factor > 0.5 else Color.hex(0xfff5dcff)
+	if _water_mat != null:
+		_water_mat.set_shader_parameter("u_time", elapsed)
+		_water_mat.set_shader_parameter("u_sun_dir", sun_dir)
+		_water_mat.set_shader_parameter("u_sky_color", sky_color)
+		_water_mat.set_shader_parameter("u_night_factor", night_factor)
+		_water_mat.set_shader_parameter(
+			"u_spec_color",
+			Color.hex(0xdbeeffff) if night_factor > 0.5 else Color.hex(0xfff5dcff)
+		)
+
+	if _lighthouse_beam_pivot != null:
+		_lighthouse_beam_pivot.rotation.y = elapsed * 0.48
+		var beam_alpha := lerpf(0.08, 0.26, night_factor)
+		if _lighthouse_beam_mat != null:
+			_lighthouse_beam_mat.albedo_color = Color(1.0, 0.90, 0.62, beam_alpha)
+		if _lighthouse_beacon != null:
+			_lighthouse_beacon.light_energy = lerpf(2.2, 6.5, night_factor)
+
+
+func _build_coastal_lighthouse() -> void:
+	var root := Node3D.new()
+	root.name = "CoastalLighthouse"
+	root.position = Vector3(19.0, WATER_LEVEL, -40.0)
+
+	var cliff_mat := ProceduralTextures.make_material(
+		"stone_wall", Color.hex(0x6e747aff), 0.94, 0.0, Vector3(2.2, 2.2, 2.2), "stone_wall_normal", 0.85, true
 	)
+	var white_mat := StandardMaterial3D.new()
+	white_mat.albedo_color = Color.hex(0xf2efe8ff)
+	white_mat.roughness = 0.82
+	var red_mat := StandardMaterial3D.new()
+	red_mat.albedo_color = Color.hex(0xc44536ff)
+	red_mat.roughness = 0.78
+	var iron_mat := StandardMaterial3D.new()
+	iron_mat.albedo_color = Color.hex(0x282d33ff)
+	iron_mat.roughness = 0.48
+	iron_mat.metallic = 0.75
+
+	# Rocky coastal headland islet
+	var cliff_parts: Array[Vector4] = [
+		Vector4(0.0, 1.4, 0.0, 5.2),
+		Vector4(-4.2, 0.6, 1.8, 3.6),
+		Vector4(4.5, 0.8, -1.2, 3.9),
+		Vector4(1.2, 0.5, 4.0, 3.2),
+		Vector4(-2.4, 0.4, -3.8, 3.4),
+	]
+	for cp: Vector4 in cliff_parts:
+		var sm := SphereMesh.new()
+		sm.radius = cp.w
+		sm.height = cp.w * 1.15
+		sm.radial_segments = 10
+		sm.rings = 6
+		var mi := MeshInstance3D.new()
+		mi.mesh = sm
+		mi.material_override = cliff_mat
+		mi.position = Vector3(cp.x, cp.y, cp.z)
+		root.add_child(mi)
+
+	# Red & white striped lighthouse tower (5 tapered bands)
+	var base_y := 3.6
+	var bands: Array[Array] = [
+		[1.95, 2.25, 2.6, white_mat],
+		[1.70, 1.95, 2.6, red_mat],
+		[1.46, 1.70, 2.6, white_mat],
+		[1.24, 1.46, 2.6, red_mat],
+		[1.06, 1.24, 2.4, white_mat],
+	]
+	var cur_y := base_y
+	for b: Array in bands:
+		var cm := CylinderMesh.new()
+		cm.top_radius = float(b[0])
+		cm.bottom_radius = float(b[1])
+		cm.height = float(b[2])
+		cm.radial_segments = 16
+		var mi := MeshInstance3D.new()
+		mi.mesh = cm
+		mi.material_override = b[3]
+		mi.position = Vector3(0.0, cur_y + cm.height * 0.5, 0.0)
+		root.add_child(mi)
+		cur_y += cm.height
+
+	# Gallery deck & railing
+	var deck := CylinderMesh.new()
+	deck.top_radius = 1.48
+	deck.bottom_radius = 1.32
+	deck.height = 0.35
+	var deck_mi := MeshInstance3D.new()
+	deck_mi.mesh = deck
+	deck_mi.material_override = iron_mat
+	deck_mi.position = Vector3(0.0, cur_y + 0.17, 0.0)
+	root.add_child(deck_mi)
+	cur_y += 0.35
+
+	# Glowing glass lantern room
+	var lantern_mat := StandardMaterial3D.new()
+	lantern_mat.albedo_color = Color.hex(0xfff4ccff)
+	lantern_mat.emission_enabled = true
+	lantern_mat.emission = Color.hex(0xffcc66ff)
+	lantern_mat.emission_energy_multiplier = 3.2
+	lantern_mat.roughness = 0.15
+
+	var lantern := CylinderMesh.new()
+	lantern.top_radius = 0.96
+	lantern.bottom_radius = 0.96
+	lantern.height = 1.85
+	var lantern_mi := MeshInstance3D.new()
+	lantern_mi.mesh = lantern
+	lantern_mi.material_override = lantern_mat
+	lantern_mi.position = Vector3(0.0, cur_y + 0.92, 0.0)
+	root.add_child(lantern_mi)
+
+	# Conical red roof dome
+	var cap := CylinderMesh.new()
+	cap.top_radius = 0.0
+	cap.bottom_radius = 1.28
+	cap.height = 1.45
+	var cap_mi := MeshInstance3D.new()
+	cap_mi.mesh = cap
+	cap_mi.material_override = red_mat
+	cap_mi.position = Vector3(0.0, cur_y + 1.85 + 0.72, 0.0)
+	root.add_child(cap_mi)
+
+	# Rotating twin volumetric-style light beams + OmniLight beacon
+	_lighthouse_beam_pivot = Node3D.new()
+	_lighthouse_beam_pivot.name = "LighthouseBeamPivot"
+	_lighthouse_beam_pivot.position = Vector3(0.0, cur_y + 0.95, 0.0)
+	root.add_child(_lighthouse_beam_pivot)
+
+	_lighthouse_beam_mat = StandardMaterial3D.new()
+	_lighthouse_beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_lighthouse_beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_lighthouse_beam_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_lighthouse_beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_lighthouse_beam_mat.albedo_color = Color(1.0, 0.90, 0.62, 0.16)
+	_lighthouse_beam_mat.disable_fog = true
+
+	var beam_cone := CylinderMesh.new()
+	beam_cone.top_radius = 0.25
+	beam_cone.bottom_radius = 4.2
+	beam_cone.height = 38.0
+	beam_cone.radial_segments = 14
+
+	for dir_sign: float in [-1.0, 1.0]:
+		var b_mi := MeshInstance3D.new()
+		b_mi.mesh = beam_cone
+		b_mi.material_override = _lighthouse_beam_mat
+		b_mi.position = Vector3(0.0, -1.2, dir_sign * 19.5)
+		b_mi.rotation.x = dir_sign * (PI * 0.5 - 0.07)
+		b_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_lighthouse_beam_pivot.add_child(b_mi)
+
+	_lighthouse_beacon = OmniLight3D.new()
+	_lighthouse_beacon.light_color = Color.hex(0xffcc70ff)
+	_lighthouse_beacon.light_energy = 3.5
+	_lighthouse_beacon.omni_range = 36.0
+	_lighthouse_beacon.omni_attenuation = 1.2
+	_lighthouse_beacon.position = Vector3(0.0, cur_y + 0.95, 0.0)
+	root.add_child(_lighthouse_beacon)
+
+	_root.add_child(root)
 
 
 func _make_box(size: Vector3, mat: Material, pos: Vector3) -> MeshInstance3D:

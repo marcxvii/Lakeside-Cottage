@@ -228,6 +228,38 @@ static func get_all_items() -> Array[Dictionary]:
 				{"shape": "sphere", "args": [0.055], "position": [0.0, 0.14, -0.38], "color": "#fff2cc", "roughness": 0.2, "emissive": "#ffb854"},
 			],
 		},
+		{
+			"id": "cat_bottle_lamp",
+			"name": "玻璃漂流瓶暖光灯",
+			"catalogCategory": "lighting",
+			"tags": ["暖光开关", "海滨软装"],
+			"category": "lighting",
+			"placement": "surface",
+			"boundingSize": [0.22, 0.36, 0.22],
+			"quest": {
+				"title": "星瓶微光",
+				"flavorText": "把海边拾来的透明玻璃瓶装入暖色铜丝星灯，夜晚在窗台或书桌上闪烁温柔微光。",
+				"requirements": [
+					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边废弃船屋"},
+					{"materialId": "copper_wire", "count": 1, "locationHint": "树林废弃发电机棚"},
+				],
+			},
+			"lightSource": {
+				"enabled": true,
+				"color": "#ffd182",
+				"intensity": 1.35,
+				"distance": 4.8,
+				"position": [0.0, 0.16, 0.0],
+			},
+			"parts": [
+				{"shape": "cylinder", "args": [0.085, 0.09, 0.22, 14], "position": [0.0, 0.11, 0.0], "color": "#bfe6f2", "roughness": 0.12, "opacity": 0.44},
+				{"shape": "cylinder", "args": [0.036, 0.055, 0.09, 12], "position": [0.0, 0.26, 0.0], "color": "#bfe6f2", "roughness": 0.12, "opacity": 0.46},
+				{"shape": "cylinder", "args": [0.032, 0.028, 0.05, 10], "position": [0.0, 0.32, 0.0], "color": "#9e774c", "roughness": 0.88},
+				{"shape": "sphere", "args": [0.024], "position": [0.0, 0.12, 0.0], "color": "#fff2c2", "roughness": 0.2, "emissive": "#ffbc52"},
+				{"shape": "sphere", "args": [0.018], "position": [0.035, 0.17, 0.02], "color": "#fff2c2", "roughness": 0.2, "emissive": "#ffbc52"},
+				{"shape": "sphere", "args": [0.018], "position": [-0.03, 0.08, -0.02], "color": "#fff2c2", "roughness": 0.2, "emissive": "#ffbc52"},
+			],
+		},
 
 		# ===================== 2. 休憩坐卧 (seating) =====================
 		{
@@ -373,6 +405,33 @@ static func get_all_items() -> Array[Dictionary]:
 				{"shape": "box", "args": [0.08, 0.40, 0.42], "position": [-0.66, 0.20, 0.0], "color": "#745032", "roughness": 0.86, "tex": "wood_planks"},
 				{"shape": "box", "args": [0.08, 0.40, 0.42], "position": [0.66, 0.20, 0.0], "color": "#745032", "roughness": 0.86, "tex": "wood_planks"},
 				{"shape": "box", "args": [1.28, 0.05, 0.34], "position": [0.0, 0.14, 0.0], "color": "#7d5838", "roughness": 0.86, "tex": "wood_planks"},
+			],
+		},
+		{
+			"id": "cat_hanging_chair",
+			"name": "户外藤编吊篮椅",
+			"catalogCategory": "seating",
+			"tags": ["可坐下摇曳", "露台/阳光房"],
+			"category": "furniture",
+			"placement": "floor",
+			"boundingSize": [1.05, 1.88, 1.05],
+			"quest": {
+				"title": "云端轻晃",
+				"flavorText": "厚实暖垫与手工编织吊篮，窝在里面微微晃动着看灯塔日落或听雨声，彻底放空思绪。",
+				"requirements": [
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
+					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
+				],
+			},
+			"parts": [
+				{"shape": "torus", "args": [0.46, 0.035, 16], "position": [0.0, 0.04, 0.0], "color": "#3d3b38", "roughness": 0.55, "metalness": 0.65},
+				{"shape": "cylinder", "args": [0.035, 0.04, 1.72, 10], "position": [0.0, 0.90, -0.44], "color": "#3d3b38", "roughness": 0.55, "metalness": 0.65},
+				{"shape": "box", "args": [0.07, 0.07, 0.56], "position": [0.0, 1.76, -0.18], "color": "#3d3b38", "roughness": 0.55, "metalness": 0.65},
+				{"shape": "cylinder", "args": [0.015, 0.015, 0.36, 8], "position": [0.0, 1.56, 0.06], "color": "#8a785c", "roughness": 0.6, "metalness": 0.5},
+				{"shape": "sphere", "args": [0.48], "position": [0.0, 0.94, 0.06], "color": "#a88358", "roughness": 0.88, "tex": "wood_planks"},
+				{"shape": "sphere", "args": [0.40], "position": [0.0, 0.90, 0.14], "color": "#dfd4c2", "roughness": 0.96},
+				{"shape": "box", "args": [0.34, 0.28, 0.12], "position": [0.0, 0.98, -0.02], "color": "#b86b4c", "roughness": 0.95},
 			],
 		},
 
@@ -744,6 +803,31 @@ static func get_all_items() -> Array[Dictionary]:
 				{"shape": "box", "args": [0.05, 1.25, 0.05], "position": [0.24, 0.60, -0.26], "rotation": [0.28, 0.0, 0.0], "color": "#5c3f26", "roughness": 0.86},
 			],
 		},
+		{
+			"id": "cat_ship_wheel",
+			"name": "复古木质船舵墙饰",
+			"catalogCategory": "decor",
+			"tags": ["墙面挂件", "航海海滨"],
+			"category": "decor",
+			"placement": "wall",
+			"boundingSize": [0.68, 0.68, 0.10],
+			"quest": {
+				"title": "远航旧梦",
+				"flavorText": "从海边旧船屋淘来的实木船舵，擦上蜂蜡挂在墙上，满屋都是自由的海风气息。",
+				"requirements": [
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
+				],
+			},
+			"parts": [
+				{"shape": "torus", "args": [0.24, 0.032, 18], "position": [0.0, 0.34, 0.03], "rotation": [PI * 0.5, 0.0, 0.0], "color": "#825a38", "roughness": 0.80, "tex": "wood_planks"},
+				{"shape": "cylinder", "args": [0.075, 0.075, 0.06, 12], "position": [0.0, 0.34, 0.03], "rotation": [PI * 0.5, 0.0, 0.0], "color": "#c9a058", "roughness": 0.35, "metalness": 0.82},
+				{"shape": "cylinder", "args": [0.018, 0.018, 0.66, 8], "position": [0.0, 0.34, 0.03], "color": "#6e4b2e", "roughness": 0.82},
+				{"shape": "cylinder", "args": [0.018, 0.018, 0.66, 8], "position": [0.0, 0.34, 0.03], "rotation": [0.0, 0.0, PI * 0.5], "color": "#6e4b2e", "roughness": 0.82},
+				{"shape": "cylinder", "args": [0.018, 0.018, 0.66, 8], "position": [0.0, 0.34, 0.03], "rotation": [0.0, 0.0, PI * 0.25], "color": "#6e4b2e", "roughness": 0.82},
+				{"shape": "cylinder", "args": [0.018, 0.018, 0.66, 8], "position": [0.0, 0.34, 0.03], "rotation": [0.0, 0.0, -PI * 0.25], "color": "#6e4b2e", "roughness": 0.82},
+			],
+		},
 
 		# ===================== 5. 雅趣院落 (yard) =====================
 		{
@@ -922,6 +1006,32 @@ static func get_all_items() -> Array[Dictionary]:
 				{"shape": "cylinder", "args": [0.14, 0.14, 0.015, 12], "position": [-0.16, 0.18, 0.14], "color": "#447a46", "roughness": 0.78},
 				{"shape": "cylinder", "args": [0.11, 0.11, 0.015, 12], "position": [0.20, 0.18, -0.10], "color": "#3c7040", "roughness": 0.78},
 				{"shape": "sphere", "args": [0.052], "position": [-0.14, 0.21, 0.14], "color": "#f5c4cc", "roughness": 0.65},
+			],
+		},
+		{
+			"id": "cat_brass_telescope",
+			"name": "航海黄铜单筒望远镜",
+			"catalogCategory": "yard",
+			"tags": ["观星望海", "露台/窗前"],
+			"category": "decor",
+			"placement": "floor",
+			"boundingSize": [0.68, 1.48, 0.78],
+			"quest": {
+				"title": "远眺星海",
+				"flavorText": "架在落地窗前或临水露台上的复古黄铜望远镜，白天眺望远岸灯塔，夜晚仰望漫天繁星。",
+				"requirements": [
+					{"materialId": "scrap_metal", "count": 2, "locationHint": "湖边废弃船屋 / 发电机棚"},
+					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边废弃船屋"},
+					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
+				],
+			},
+			"parts": [
+				{"shape": "cylinder", "args": [0.022, 0.025, 1.25, 8], "position": [0.0, 0.58, -0.24], "rotation": [0.24, 0.0, 0.0], "color": "#6e4b2e", "roughness": 0.82},
+				{"shape": "cylinder", "args": [0.022, 0.025, 1.25, 8], "position": [-0.21, 0.58, 0.14], "rotation": [-0.14, 0.0, -0.20], "color": "#6e4b2e", "roughness": 0.82},
+				{"shape": "cylinder", "args": [0.022, 0.025, 1.25, 8], "position": [0.21, 0.58, 0.14], "rotation": [-0.14, 0.0, 0.20], "color": "#6e4b2e", "roughness": 0.82},
+				{"shape": "cylinder", "args": [0.055, 0.06, 0.10, 12], "position": [0.0, 1.20, 0.0], "color": "#b88d48", "roughness": 0.34, "metalness": 0.84},
+				{"shape": "cylinder", "args": [0.052, 0.036, 0.72, 14], "position": [0.0, 1.32, 0.0], "rotation": [PI * 0.5 - 0.18, 0.0, 0.0], "color": "#cfa45a", "roughness": 0.28, "metalness": 0.88},
+				{"shape": "cylinder", "args": [0.026, 0.026, 0.18, 12], "position": [0.0, 1.25, 0.40], "rotation": [PI * 0.5 - 0.18, 0.0, 0.0], "color": "#2c2a28", "roughness": 0.45, "metalness": 0.6},
 			],
 		},
 	]

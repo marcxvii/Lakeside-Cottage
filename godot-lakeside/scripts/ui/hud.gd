@@ -353,15 +353,17 @@ func _build_start_overlay() -> void:
 	biome_lbl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
 	vbox.add_child(biome_lbl)
 
-	var biome_row := HBoxContainer.new()
-	biome_row.add_theme_constant_override("separation", 10)
+	var biome_row := GridContainer.new()
+	biome_row.columns = 2
+	biome_row.add_theme_constant_override("h_separation", 10)
+	biome_row.add_theme_constant_override("v_separation", 10)
 	vbox.add_child(biome_row)
 
 	for b in BiomeConfig.get_biome_list():
 		var bid: String = b["id"]
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 96)
+		btn.custom_minimum_size = Vector2(0, 82)
 		btn.text = "%s [%s]\n%s\n%s" % [b["name"], b["badge"], b["subtitle"], b["description"]]
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT

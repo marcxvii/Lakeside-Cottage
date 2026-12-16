@@ -727,7 +727,7 @@ func _get_furniture_action_kind(f_item: Dictionary) -> String:
 
 func _get_furniture_rest_pose(item_name: String) -> String:
 	var n := item_name.to_lower()
-	if n.contains("摇椅") or n.contains("rocking"):
+	if n.contains("摇椅") or n.contains("吊篮") or n.contains("rocking") or n.contains("hanging"):
 		return "rock"
 	if n.contains("躺椅") or n.contains("lounger") or n.contains("床") or n.contains("bed") or n.contains("地毯") or n.contains("rug"):
 		return "lie"
