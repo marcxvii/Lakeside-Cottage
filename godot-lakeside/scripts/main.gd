@@ -15,6 +15,7 @@ var time_weather: TimeWeather
 var terrain: TerrainLake
 var cabin: Cabin
 var scavenge: ScavengePoints
+var footprints: SnowFootprints
 var player: PlayerController
 var placement: PlacementSystem
 var audio: AmbientAudio
@@ -25,10 +26,12 @@ var current_biome_id: String = "snowy_mountain"
 var current_biome: Dictionary = {}
 var inventory: Dictionary = {}
 var active_wish: Dictionary = {}
+var active_expansion_id: String = ""
 var placed_items: Array = []
 
 var _elapsed: float = 0.0
 var _save_timer: float = 0.0
+var _chime_timer: float = 11.0
 var _pending_placement_bp: Dictionary = {}
 var _relocating_item: Dictionary = {}
 
@@ -60,9 +63,13 @@ func _ready() -> void:
 	add_child(scavenge)
 	scavenge.rebuild(terrain, current_biome)
 
+	footprints = SnowFootprints.new()
+	add_child(footprints)
+
 	player = PlayerController.new()
 	add_child(player)
-	player.water_blocker_callable = Callable(terrain, "is_water_blocked")
+	player.water_blocker_callable = Callable(self, "_is_water_blocked_for_player")
+	player.rest_state_changed.connect(_on_rest_state_changed)
 	player.reset_pose(Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35), 0.0, -0.05)
 
 	placement = PlacementSystem.new()
@@ -89,6 +96,7 @@ func _ready() -> void:
 	hud.weather_selected.connect(_on_select_weather)
 	hud.wish_submitted.connect(_on_wish_submitted)
 	hud.wish_closed.connect(_on_wish_closed)
+	hud.expansion_wished.connect(_on_expansion_wished)
 
 	player.pointer_lock_changed.connect(func(locked: bool) -> void:
 		if not hud.is_wish_open:
@@ -108,6 +116,13 @@ func _ready() -> void:
 		var saved_wish: Variant = saved.get("activeWish", null)
 		if saved_wish is Dictionary:
 			active_wish = saved_wish
+		var saved_exps: Variant = saved.get("expansions", {})
+		if saved_exps is Dictionary:
+			for exp_id: String in Cabin.EXPANSION_ORDER:
+				cabin.set_expansion_built(exp_id, bool(saved_exps.get(exp_id, false)))
+		var saved_exp_id := str(saved.get("activeExpansionId", ""))
+		if Cabin.EXPANSION_DEFS.has(saved_exp_id) and not cabin.is_expansion_built(saved_exp_id):
+			active_expansion_id = saved_exp_id
 		var saved_placed: Variant = saved.get("placedItems", [])
 		if saved_placed is Array:
 			placed_items = saved_placed
@@ -137,9 +152,23 @@ func _process(delta: float) -> void:
 	var is_partially_sheltered := inside and cabin.stage >= 1 and not is_sheltered
 
 	var night_factor := time_weather.get_night_factor()
-	cabin.update_cabin(dt, _elapsed, night_factor, is_sheltered)
+	cabin.update_cabin(dt, _elapsed, night_factor, is_sheltered, time_weather.weather)
 	scavenge.update_points(dt, _elapsed)
 	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor)
+
+	# Snow footprints in snowy biome or snowfall
+	var is_snowy := current_biome_id == "snowy_mountain" or time_weather.weather == "snow"
+	var on_wood_area := inside or cabin.is_on_deck(player.global_position)
+	footprints.update_footprints(dt, player.global_position, player.rotation.y, player.is_on_floor() and not player.is_resting, on_wood_area, is_snowy, terrain)
+
+	# Ambient porch wind chime triggered softly by breeze
+	_chime_timer -= dt * (1.45 if time_weather.weather == "rain" or time_weather.weather == "snow" else 1.0)
+	if _chime_timer <= 0.0:
+		_chime_timer = randf_range(14.0, 25.0)
+		var chime_dist := player.global_position.distance_to(Cabin.WIND_CHIME_POS)
+		if chime_dist < 18.0:
+			cabin.ring_wind_chime(0.55)
+			audio.play_wind_chime(is_sheltered or chime_dist > 8.5)
 
 	audio.update_acoustics(
 		dt,
@@ -149,7 +178,9 @@ func _process(delta: float) -> void:
 		current_biome.get("water_mode", "lake") == "stream"
 	)
 
-	if placement.is_active:
+	if player.is_resting:
+		hud.set_prompt("")
+	elif placement.is_active:
 		placement.update_preview()
 		hud.set_prompt("")
 	elif player.is_pointer_locked and not hud.is_wish_open:
@@ -186,11 +217,14 @@ func _input(event: InputEvent) -> void:
 		# Tab: toggle AI Wish modal
 		if key.keycode == KEY_TAB:
 			get_viewport().set_input_as_handled()
+			if player.is_resting:
+				player.exit_rest(true)
 			if placement.is_active:
 				placement.cancel(true)
 			if hud.is_wish_open:
 				hud.close_wish()
 			else:
+				hud.update_expansions_ui(cabin.expansions, cabin.stage)
 				player.movement_enabled = false
 				player.set_pointer_locked(false)
 				hud.set_start_overlay_visible(false)
@@ -212,6 +246,15 @@ func _input(event: InputEvent) -> void:
 
 		if hud.is_wish_open or not player.is_pointer_locked:
 			return
+
+		# Resting mode: Space or E stands up gracefully
+		if player.is_resting:
+			if key.keycode == KEY_E or key.keycode == KEY_SPACE:
+				player.exit_rest(true)
+				return
+			# Allow T/R while resting to enjoy changing time & weather from your chair!
+			if key.keycode != KEY_T and key.keycode != KEY_R:
+				return
 
 		# Placement mode keys
 		if placement.is_active:
@@ -282,8 +325,16 @@ func _get_current_interact_target() -> Dictionary:
 	if bench_dist < 2.35:
 		return {"kind": "workbench"}
 
+	var chime_dist := Vector2(p.x - Cabin.WIND_CHIME_POS.x, p.z - Cabin.WIND_CHIME_POS.z).length()
+	if chime_dist < 1.85 and not cabin.is_inside(p):
+		return {"kind": "wind_chime"}
+
+	var seat_dist := Vector2(p.x - Cabin.CAMPFIRE_SEAT_POS.x, p.z - Cabin.CAMPFIRE_SEAT_POS.z).length()
+	if seat_dist < 1.55:
+		return {"kind": "campfire_seat"}
+
 	var fire_dist := Vector2(p.x - Cabin.CAMPFIRE_POS.x, p.z - Cabin.CAMPFIRE_POS.z).length()
-	if fire_dist < 2.45:
+	if fire_dist < 2.25:
 		return {"kind": "campfire"}
 
 	var node := scavenge.get_nearest_interactable(p)
@@ -313,18 +364,32 @@ func _update_interaction_prompt() -> void:
 				hud.set_prompt("E", "建造外墙与斜坡屋顶" if _has_requirements(MAIN_QUEST_1_REQS) else "工作台（需 4 浮木建造外墙）")
 			elif cabin.stage == 1:
 				hud.set_prompt("E", "安装巨幅落地窗" if _has_requirements(MAIN_QUEST_2_REQS) else "工作台（需 2 旧玻璃 + 2 浮木）")
+			elif not active_expansion_id.is_empty() and Cabin.EXPANSION_DEFS.has(active_expansion_id):
+				var exp_def: Dictionary = Cabin.EXPANSION_DEFS[active_expansion_id]
+				var exp_reqs: Array = exp_def.get("requirements", [])
+				var exp_name := str(exp_def.get("name", "扩建"))
+				hud.set_prompt("E", "一键扩建「%s」" % exp_name if _has_requirements(exp_reqs) else "工作台（「%s」材料未齐）" % exp_name)
 			elif not active_wish.is_empty():
 				var reqs: Array = active_wish.get("quest", {}).get("requirements", [])
 				var bp_name := str(active_wish.get("name", "家具"))
 				hud.set_prompt("E", "合成并摆放「%s」" % bp_name if _has_requirements(reqs) else "工作台（「%s」材料未齐）" % bp_name)
 			else:
-				hud.set_prompt("Tab", "工作台已就绪 · 按 Tab 许愿新家具")
+				hud.set_prompt("Tab", "工作台已就绪 · 按 Tab 许愿家具或扩建")
+		"wind_chime":
+			hud.set_prompt("E", "轻拨门廊黄铜风铃")
+		"campfire_seat":
+			hud.set_prompt("E", "坐在篝火旁木桩烤火观景")
 		"campfire":
 			hud.set_prompt("E", "熄灭院前篝火" if cabin.campfire_lit else "点燃院前篝火")
 		"furniture":
 			var f_item: Dictionary = target["item"]
 			var f_name := str(f_item.get("blueprint", {}).get("name", "家具"))
-			hud.set_prompt("F / X", "重摆「%s」 · [X] 拆解退料" % f_name)
+			var pose := _get_furniture_rest_pose(f_name)
+			if not pose.is_empty():
+				var act := "躺下休息" if pose == "lie" else "坐下观景"
+				hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [act, f_name])
+			else:
+				hud.set_prompt("F / X", "重摆「%s」 · [X] 拆解退料" % f_name)
 		"scavenge":
 			var node: Dictionary = target["node"]
 			var drop_names: PackedStringArray = []
@@ -347,11 +412,28 @@ func _handle_interact() -> void:
 				hud.show_toast("木门合上，屋内暖灯轻摇，屋外风声瞬间温柔下来")
 		"workbench":
 			_handle_workbench_interact()
+		"wind_chime":
+			cabin.ring_wind_chime(1.25)
+			audio.play_wind_chime(false)
+			hud.show_toast("清脆的风铃声在门廊下轻轻回荡")
+		"campfire_seat":
+			var fire_dir := Cabin.CAMPFIRE_POS - Cabin.CAMPFIRE_SEAT_POS
+			var look_yaw := atan2(-fire_dir.x, -fire_dir.z)
+			player.enter_rest(Cabin.CAMPFIRE_SEAT_POS + Vector3(0.0, 0.15, 0.0), look_yaw, "sit", "篝火木桩")
 		"campfire":
 			var lit := cabin.toggle_campfire()
 			audio.play_pickup()
 			_persist_state()
 			hud.show_toast("院前篝火已点燃，火星在微风中轻轻跃动" if lit else "院前篝火已熄灭")
+		"furniture":
+			var f_item: Dictionary = target["item"]
+			var f_name := str(f_item.get("blueprint", {}).get("name", "家具"))
+			var pose := _get_furniture_rest_pose(f_name)
+			if not pose.is_empty():
+				var pos_arr: Array = f_item.get("position", [0.0, Cabin.FLOOR_Y, 0.0])
+				var seat_pos := Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
+				var yaw := float(f_item.get("rotationY", 0.0))
+				player.enter_rest(seat_pos, yaw, pose, f_name)
 		"scavenge":
 			var drop := scavenge.scavenge(target["node"])
 			if not drop.is_empty():
@@ -388,8 +470,24 @@ func _handle_workbench_interact() -> void:
 		hud.show_toast("巨幅落地窗完工！关上木门听雨看雪，或按 [Tab] 许愿造物")
 		return
 
+	if not active_expansion_id.is_empty() and Cabin.EXPANSION_DEFS.has(active_expansion_id):
+		var exp_def: Dictionary = Cabin.EXPANSION_DEFS[active_expansion_id]
+		var exp_reqs: Array = exp_def.get("requirements", [])
+		if not _has_requirements(exp_reqs):
+			hud.show_toast("当前扩建材料尚未集齐，请查看右上角清单")
+			return
+		_consume_requirements(exp_reqs)
+		cabin.set_expansion_built(active_expansion_id, true)
+		var exp_name := str(exp_def.get("name", "扩建"))
+		active_expansion_id = ""
+		audio.play_build()
+		_persist_state()
+		_refresh_quest_and_inventory()
+		hud.show_toast("「%s」扩建完工！出门去看看崭新的空间吧" % exp_name)
+		return
+
 	if active_wish.is_empty():
-		hud.show_toast("按 [Tab] 输入想造的家具，生成蓝图后再来工作台合成")
+		hud.show_toast("按 [Tab] 输入想造的家具或选择木屋扩建，生成蓝图后再来工作台合成")
 		return
 
 	var reqs: Array = active_wish.get("quest", {}).get("requirements", [])
@@ -514,16 +612,67 @@ func _on_select_weather(weather: String) -> void:
 
 
 func _on_wish_submitted(wish_text: String) -> void:
+	# Support natural-language expansion wishes directly from the wish input!
+	if cabin.stage >= 2:
+		var lower := wish_text.to_lower()
+		var matched_exp := ""
+		if lower.contains("露台") or lower.contains("甲板") or lower.contains("deck"):
+			matched_exp = "lakeside_deck"
+		elif lower.contains("阳光房") or lower.contains("花房") or lower.contains("玻璃房") or lower.contains("sunroom"):
+			matched_exp = "sunroom"
+		elif lower.contains("栅栏") or lower.contains("围栏") or lower.contains("拱门") or lower.contains("fence"):
+			matched_exp = "yard_fence"
+		if not matched_exp.is_empty() and not cabin.is_expansion_built(matched_exp):
+			_on_expansion_wished(matched_exp)
+			return
 	craft_api.request_blueprint(wish_text)
 
 
+func _on_expansion_wished(exp_id: String) -> void:
+	if cabin.stage < 2:
+		hud.show_toast("请先完成主线任务，装好落地窗后再进行外部扩建")
+		return
+	if cabin.is_expansion_built(exp_id) or not Cabin.EXPANSION_DEFS.has(exp_id):
+		return
+	active_expansion_id = exp_id
+	active_wish = {}
+	_persist_state()
+	_refresh_quest_and_inventory()
+	hud.finish_wish_submission()
+	var exp_name := str(Cabin.EXPANSION_DEFS[exp_id]["name"])
+	hud.show_toast("已接取扩建任务：「%s」，收集材料后回工作台一键建成" % exp_name)
+
+
 func _on_blueprint_generated(blueprint: Dictionary, source: String) -> void:
+	active_expansion_id = ""
 	active_wish = blueprint
 	_persist_state()
 	_refresh_quest_and_inventory()
 	hud.finish_wish_submission()
 	var mode_tag := "AI 蓝图" if source == "llm" else "离线精选蓝图"
 	hud.show_toast("已生成%s：「%s」，快去收集材料吧" % [mode_tag, blueprint.get("name", "家具")])
+
+
+func _on_rest_state_changed(resting: bool, label: String) -> void:
+	hud.set_rest_mode(resting, label)
+	audio.play_sit_down(resting)
+
+
+func _is_water_blocked_for_player(x: float, z: float) -> bool:
+	if cabin.is_on_deck(Vector3(x, Cabin.FLOOR_Y, z)):
+		return false
+	return terrain.is_water_blocked(x, z)
+
+
+func _get_furniture_rest_pose(item_name: String) -> String:
+	var n := item_name.to_lower()
+	if n.contains("摇椅") or n.contains("rocking"):
+		return "rock"
+	if n.contains("床") or n.contains("bed") or n.contains("地毯") or n.contains("rug"):
+		return "lie"
+	if n.contains("椅") or n.contains("凳") or n.contains("沙发") or n.contains("蒲团") or n.contains("chair") or n.contains("sofa") or n.contains("stool"):
+		return "sit"
+	return ""
 
 
 func _on_wish_closed() -> void:
@@ -538,6 +687,8 @@ func _apply_biome(biome_id: String, reset_weather_to_default: bool = true) -> vo
 	terrain.set_biome(current_biome)
 	cabin.set_roof_snow(bool(current_biome.get("has_roof_snow", false)))
 	scavenge.rebuild(terrain, current_biome)
+	if footprints:
+		footprints.clear_all()
 	time_weather.set_biome(current_biome, reset_weather_to_default)
 	hud.highlight_biome(biome_id)
 	hud.highlight_weather(time_weather.weather)
@@ -603,6 +754,25 @@ func _refresh_quest_and_inventory() -> void:
 			"requirements": req_list,
 			"footerNote": "材料已齐备！回到工作台按 [E] 安装落地窗" if ready else "",
 		}
+	elif not active_expansion_id.is_empty() and Cabin.EXPANSION_DEFS.has(active_expansion_id):
+		var exp_def: Dictionary = Cabin.EXPANSION_DEFS[active_expansion_id]
+		var exp_reqs: Array = exp_def.get("requirements", [])
+		var ready := _has_requirements(exp_reqs)
+		var req_list: Array = []
+		for r in exp_reqs:
+			req_list.append({
+				"materialId": r["materialId"],
+				"required": int(r["count"]),
+				"current": int(inventory.get(r["materialId"], 0)),
+				"hint": str(r.get("locationHint", "")),
+			})
+		view = {
+			"label": "木屋扩建任务",
+			"title": "扩建 · %s" % str(exp_def.get("name", "")),
+			"flavor": str(exp_def.get("description", "")),
+			"requirements": req_list,
+			"footerNote": "材料已齐备！回工作台按 [E] 一键扩建完工" if ready else "也可随时按 [Tab] 切换其他扩建或家具许愿",
+		}
 	elif not active_wish.is_empty():
 		var quest: Dictionary = active_wish.get("quest", {})
 		var reqs: Array = quest.get("requirements", [])
@@ -632,6 +802,7 @@ func _refresh_quest_and_inventory() -> void:
 		}
 
 	hud.update_quest(view)
+	hud.update_expansions_ui(cabin.expansions, cabin.stage)
 
 
 func _persist_state() -> void:
@@ -642,6 +813,8 @@ func _persist_state() -> void:
 		"cabinStage": cabin.stage,
 		"doorOpen": cabin.door_open,
 		"campfireLit": cabin.campfire_lit,
+		"expansions": cabin.expansions,
+		"activeExpansionId": active_expansion_id,
 		"inventory": inventory,
 		"activeWish": active_wish if not active_wish.is_empty() else null,
 		"placedItems": placed_items,
@@ -674,10 +847,15 @@ func _reset_save() -> void:
 	cabin.set_stage(0)
 	cabin.set_door_open(false)
 	cabin.set_campfire_lit(true)
+	for exp_id: String in Cabin.EXPANSION_ORDER:
+		cabin.set_expansion_built(exp_id, false)
 	inventory = CraftApi.create_empty_inventory()
 	active_wish = {}
+	active_expansion_id = ""
 	placed_items = []
 	_relocating_item = {}
+	if footprints:
+		footprints.clear_all()
 	placement.cancel(false)
 	placement.clear_all_placed()
 	_apply_biome(current_biome_id, true)

@@ -7,6 +7,7 @@ signal biome_selected(biome_id: String)
 signal weather_selected(weather: String)
 signal wish_submitted(wish_text: String)
 signal wish_closed()
+signal expansion_wished(exp_id: String)
 
 var is_wish_open: bool = false
 
@@ -19,14 +20,18 @@ var _status_dot: ColorRect
 var _status_label: Label
 var _inventory_box: HFlowContainer
 
+var _quest_panel: PanelContainer
 var _quest_label: Label
 var _quest_title: Label
 var _quest_flavor: Label
 var _quest_reqs_box: VBoxContainer
 var _quest_footer: Label
 
+var _controls_panel: PanelContainer
 var _placement_banner: PanelContainer
 var _placement_label: Label
+var _rest_banner: PanelContainer
+var _rest_label: Label
 
 var _toast_panel: PanelContainer
 var _toast_label: Label
@@ -40,6 +45,7 @@ var _wish_overlay: ColorRect
 var _wish_input: LineEdit
 var _wish_submit_btn: Button
 var _wish_status_label: Label
+var _expansion_buttons: Dictionary = {}
 
 
 func _ready() -> void:
@@ -51,6 +57,7 @@ func _ready() -> void:
 	_build_quest_card()
 	_build_controls_hint()
 	_build_placement_banner()
+	_build_rest_banner()
 	_build_toast()
 	_build_start_overlay()
 	_build_wish_modal()
@@ -167,22 +174,22 @@ func _build_status_and_inventory() -> void:
 
 
 func _build_quest_card() -> void:
-	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	panel.offset_left = -336
-	panel.offset_right = -20
-	panel.offset_top = 18
-	panel.offset_bottom = 260
-	panel.add_theme_stylebox_override(
+	_quest_panel = PanelContainer.new()
+	_quest_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_quest_panel.offset_left = -336
+	_quest_panel.offset_right = -20
+	_quest_panel.offset_top = 18
+	_quest_panel.offset_bottom = 260
+	_quest_panel.add_theme_stylebox_override(
 		"panel",
 		_make_glass_style(Color(0.08, 0.11, 0.16, 0.72), Color(1.0, 0.86, 0.62, 0.24), 14, 16, 14)
 	)
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(panel)
+	_quest_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_quest_panel)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 6)
-	panel.add_child(vbox)
+	_quest_panel.add_child(vbox)
 
 	_quest_label = Label.new()
 	_quest_label.add_theme_font_size_override("font_size", 11)
@@ -213,24 +220,24 @@ func _build_quest_card() -> void:
 
 
 func _build_controls_hint() -> void:
-	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	panel.offset_left = 20
-	panel.offset_right = 470
-	panel.offset_top = -96
-	panel.offset_bottom = -18
-	panel.add_theme_stylebox_override(
+	_controls_panel = PanelContainer.new()
+	_controls_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_controls_panel.offset_left = 20
+	_controls_panel.offset_right = 490
+	_controls_panel.offset_top = -96
+	_controls_panel.offset_bottom = -18
+	_controls_panel.add_theme_stylebox_override(
 		"panel",
 		_make_glass_style(Color(0.07, 0.10, 0.14, 0.62), Color(1.0, 1.0, 1.0, 0.12), 12, 14, 10)
 	)
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(panel)
+	_controls_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_controls_panel)
 
 	var lbl := Label.new()
-	lbl.text = "[WASD] 移动 · [Shift] 疾走 · [E] 交互/拾荒/建造/篝火\n[T] 晴昼/星夜 · [R] 天气(晴/雨/雪/雾) · [B] 地形包 · [F2] 窗口置顶\n[Tab] AI 许愿 · [F] 重摆家具 · [X] 拆解退料 · [Shift+Backspace] 重置"
+	lbl.text = "[WASD] 移动 · [Shift] 疾走 · [E] 交互/坐下观景/风铃/篝火\n[T] 晴昼/星夜 · [R] 天气(晴/雨/雪/雾) · [B] 地形包 · [F2] 窗口置顶\n[Tab] AI 许愿与木屋扩建 · [F] 重摆家具 · [X] 拆解退料 · [Shift+Backspace] 重置"
 	lbl.add_theme_font_size_override("font_size", 12)
 	lbl.add_theme_color_override("font_color", Color(0.86, 0.90, 0.94))
-	panel.add_child(lbl)
+	_controls_panel.add_child(lbl)
 
 
 func _build_placement_banner() -> void:
@@ -252,6 +259,28 @@ func _build_placement_banner() -> void:
 	_placement_label.add_theme_font_size_override("font_size", 14)
 	_placement_label.add_theme_color_override("font_color", Color(0.92, 1.0, 0.94))
 	_placement_banner.add_child(_placement_label)
+
+
+func _build_rest_banner() -> void:
+	_rest_banner = PanelContainer.new()
+	_rest_banner.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_rest_banner.offset_left = -290
+	_rest_banner.offset_right = 290
+	_rest_banner.offset_top = -70
+	_rest_banner.offset_bottom = -28
+	_rest_banner.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.09, 0.12, 0.16, 0.72), Color(0.96, 0.80, 0.50, 0.42), 18, 16, 8)
+	)
+	_rest_banner.visible = false
+	_rest_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_rest_banner)
+
+	_rest_label = Label.new()
+	_rest_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rest_label.add_theme_font_size_override("font_size", 13)
+	_rest_label.add_theme_color_override("font_color", Color(0.98, 0.94, 0.86))
+	_rest_banner.add_child(_rest_label)
 
 
 func _build_toast() -> void:
@@ -468,6 +497,29 @@ func _build_wish_modal() -> void:
 		)
 		presets_row.add_child(pbtn)
 
+	var exp_title := Label.new()
+	exp_title.text = "木屋外部扩建（完工落地窗后解锁 · 一键生成扩建任务）"
+	exp_title.add_theme_font_size_override("font_size", 13)
+	exp_title.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
+	vbox.add_child(exp_title)
+
+	var exp_row := HBoxContainer.new()
+	exp_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(exp_row)
+
+	for exp_id: String in Cabin.EXPANSION_ORDER:
+		var def: Dictionary = Cabin.EXPANSION_DEFS[exp_id]
+		var ebtn := Button.new()
+		ebtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ebtn.custom_minimum_size = Vector2(0, 42)
+		ebtn.text = str(def["name"])
+		ebtn.add_theme_font_size_override("font_size", 13)
+		ebtn.pressed.connect(func() -> void:
+			expansion_wished.emit(exp_id)
+		)
+		exp_row.add_child(ebtn)
+		_expansion_buttons[exp_id] = ebtn
+
 	_wish_status_label = Label.new()
 	_wish_status_label.add_theme_font_size_override("font_size", 13)
 	_wish_status_label.add_theme_color_override("font_color", Color(0.96, 0.80, 0.48))
@@ -554,6 +606,34 @@ func set_placement_mode(active: bool, item_name: String = "") -> void:
 	_placement_banner.visible = active
 	if active:
 		_placement_label.text = "正在摆放「%s」：Q / E 旋转 45° · 左键 确认 · 右键 取消" % item_name
+
+
+func set_rest_mode(resting: bool, label: String = "") -> void:
+	_rest_banner.visible = resting
+	_crosshair.visible = not resting
+	if resting:
+		_rest_label.text = "正在「%s」观景听风 · 移动鼠标环顾 · [E] / [Space] / [WASD] 起身" % label
+		_quest_panel.modulate.a = 0.16
+		_controls_panel.modulate.a = 0.14
+	else:
+		_quest_panel.modulate.a = 1.0
+		_controls_panel.modulate.a = 1.0
+
+
+func update_expansions_ui(expansions: Dictionary, cabin_stage: int) -> void:
+	for exp_id: String in _expansion_buttons:
+		var btn: Button = _expansion_buttons[exp_id]
+		var def: Dictionary = Cabin.EXPANSION_DEFS[exp_id]
+		var built := bool(expansions.get(exp_id, false))
+		if built:
+			btn.text = "✓ %s（已建成）" % str(def["name"])
+			btn.disabled = true
+		elif cabin_stage < 2:
+			btn.text = "%s（需先装落地窗）" % str(def["name"])
+			btn.disabled = true
+		else:
+			btn.text = "+ 扩建：%s" % str(def["name"])
+			btn.disabled = false
 
 
 func update_status(time_weather_label: String, sheltered: bool) -> void:

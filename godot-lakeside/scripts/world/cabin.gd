@@ -1,6 +1,8 @@
 class_name Cabin
 extends Node3D
 
+const WINDOW_RAIN_SHADER := preload("res://shaders/window_rain.gdshader")
+
 const FLOOR_Y := 0.35
 const HALF_W := 3.2
 const HALF_D := 2.6
@@ -9,6 +11,40 @@ const WALL_H := 2.9
 const DOOR_HITBOX_POS := Vector3(0.0, FLOOR_Y + 1.15, HALF_D)
 const WORKBENCH_POS := Vector3(2.25, FLOOR_Y + 0.45, 1.55)
 const CAMPFIRE_POS := Vector3(-4.2, 0.0, 2.8)
+const CAMPFIRE_SEAT_POS := Vector3(-5.35, 0.36, 3.35)
+const WIND_CHIME_POS := Vector3(-1.18, FLOOR_Y + 2.28, HALF_D + 0.36)
+
+const EXPANSION_ORDER: Array[String] = ["lakeside_deck", "sunroom", "yard_fence"]
+
+const EXPANSION_DEFS: Dictionary = {
+	"lakeside_deck": {
+		"id": "lakeside_deck",
+		"name": "临水木露台",
+		"description": "在木屋朝水一侧延伸出宽敞观景木露台与护栏，可摆摇椅听风看水。",
+		"requirements": [
+			{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
+			{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷"},
+		],
+	},
+	"sunroom": {
+		"id": "sunroom",
+		"name": "东侧玻璃阳光房",
+		"description": "在木屋东侧搭建通透玻璃花房与暖灯，雨雪天也能在玻璃顶下喝茶养绿植。",
+		"requirements": [
+			{"materialId": "salvaged_glass", "count": 3, "locationHint": "湖边船屋 / 溪畔木棚"},
+			{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
+		],
+	},
+	"yard_fence": {
+		"id": "yard_fence",
+		"name": "院落木栅栏与暖灯拱门",
+		"description": "围绕前院与篝火区立起原木围栏、入口木拱门与两盏夜色暖灯柱。",
+		"requirements": [
+			{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
+			{"materialId": "scrap_metal", "count": 2, "locationHint": "湖边船屋 / 发电机棚"},
+		],
+	},
+}
 
 # Collision layers for PlacementSystem raycasting
 const LAYER_WORLD := 1
@@ -20,10 +56,16 @@ const LAYER_CEILING := 16
 var stage: int = 0
 var door_open: bool = false
 var campfire_lit: bool = true
+var expansions: Dictionary = {
+	"lakeside_deck": false,
+	"sunroom": false,
+	"yard_fence": false,
+}
 
 var _stage1_group: Node3D
 var _stage2_group: Node3D
 var _roof_snow_group: Node3D
+var _expansion_groups: Dictionary = {}
 var _door_pivot: Node3D
 var _door_collider: CollisionShape3D
 
@@ -34,6 +76,11 @@ var _chimney_smoke: GPUParticles3D
 var _campfire_light: OmniLight3D
 var _campfire_flame: MeshInstance3D
 var _campfire_sparks: GPUParticles3D
+var _window_rain_mat: ShaderMaterial
+var _rain_glass_amount: float = 0.0
+var _wind_chime_pivot: Node3D
+var _wind_chime_impulse: float = 0.0
+var _expansion_lights: Array[OmniLight3D] = []
 var _current_door_angle: float = 0.0
 
 
@@ -46,14 +93,22 @@ func _ready() -> void:
 	_roof_snow_group = Node3D.new()
 	_roof_snow_group.name = "RoofSnow"
 
+	_window_rain_mat = ShaderMaterial.new()
+	_window_rain_mat.shader = WINDOW_RAIN_SHADER
+	_window_rain_mat.set_shader_parameter("glass_tint", Color(0.84, 0.93, 0.99, 0.22))
+	_window_rain_mat.set_shader_parameter("rain_intensity", 0.0)
+	_window_rain_mat.set_shader_parameter("streak_scale", 7.5)
+
 	_build_stage0_skeleton()
 	_build_door()
 	_build_workbench()
 	_build_porch_lantern()
+	_build_wind_chime()
 	_build_interior_pendant()
 	_build_yard_campfire()
 	_build_stage1_walls_and_roof()
 	_build_stage2_lakeside_window()
+	_build_expansions()
 
 	_stage1_group.add_child(_roof_snow_group)
 	add_child(_stage1_group)
@@ -63,6 +118,8 @@ func _ready() -> void:
 	set_roof_snow(false)
 	set_door_open(false)
 	set_campfire_lit(true)
+	for exp_id: String in EXPANSION_ORDER:
+		set_expansion_built(exp_id, false)
 
 
 func set_stage(new_stage: int) -> void:
@@ -103,16 +160,44 @@ func toggle_door() -> bool:
 	return door_open
 
 
+func set_expansion_built(exp_id: String, built: bool) -> void:
+	if not expansions.has(exp_id):
+		return
+	expansions[exp_id] = built
+	if _expansion_groups.has(exp_id):
+		var grp: Node3D = _expansion_groups[exp_id]
+		_set_group_active(grp, built)
+
+
+func is_expansion_built(exp_id: String) -> bool:
+	return bool(expansions.get(exp_id, false))
+
+
+func ring_wind_chime(strength: float = 1.0) -> void:
+	_wind_chime_impulse = minf(1.6, _wind_chime_impulse + strength)
+
+
 func is_inside(pos: Vector3) -> bool:
-	return (
+	var in_main := (
 		pos.x > -HALF_W + 0.15
 		and pos.x < HALF_W - 0.15
 		and pos.z > -HALF_D + 0.15
 		and pos.z < HALF_D - 0.15
 	)
+	if in_main:
+		return true
+	if bool(expansions.get("sunroom", false)):
+		return pos.x >= HALF_W - 0.1 and pos.x <= HALF_W + 2.55 and pos.z >= -1.95 and pos.z <= 1.95
+	return false
 
 
-func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: bool) -> void:
+func is_on_deck(pos: Vector3) -> bool:
+	if not bool(expansions.get("lakeside_deck", false)):
+		return false
+	return pos.x >= -HALF_W - 0.2 and pos.x <= HALF_W + 0.2 and pos.z >= -5.25 and pos.z <= -HALF_D + 0.1
+
+
+func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: bool, weather: String = "clear") -> void:
 	var target_angle := -PI * 0.56 if door_open else 0.0
 	_current_door_angle = lerpf(_current_door_angle, target_angle, minf(1.0, dt * 7.5))
 	_door_pivot.rotation.y = _current_door_angle
@@ -128,6 +213,25 @@ func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: 
 	)
 	_warm_light.light_energy = lerpf(_warm_light.light_energy, target_energy, minf(1.0, dt * 4.5))
 	_lamp_bulb_mat.emission_energy_multiplier = 2.2 * flicker if should_glow else 0.3
+
+	# Smoothly blend raindrops on panoramic & sunroom glass
+	if _window_rain_mat:
+		var target_rain := 1.0 if weather == "rain" else (0.22 if weather == "mist" else 0.0)
+		_rain_glass_amount = lerpf(_rain_glass_amount, target_rain, minf(1.0, dt * 1.8))
+		_window_rain_mat.set_shader_parameter("rain_intensity", _rain_glass_amount)
+
+	# Gentle wind chime sway (stronger in rain/snow or when rung by player)
+	if _wind_chime_pivot:
+		_wind_chime_impulse = maxf(0.0, _wind_chime_impulse - dt * 0.65)
+		var breeze := 1.45 if weather == "rain" else (1.15 if weather == "snow" else 0.72)
+		var sway_amp := 0.065 * breeze + _wind_chime_impulse * 0.16
+		_wind_chime_pivot.rotation.z = sin(elapsed * 2.4) * sway_amp + sin(elapsed * 5.3) * sway_amp * 0.35
+		_wind_chime_pivot.rotation.x = cos(elapsed * 1.9 + 0.8) * sway_amp * 0.65
+
+	# Expansion warm accent lights
+	var exp_energy := lerpf(0.6, 2.5, night_factor) * flicker
+	for el: OmniLight3D in _expansion_lights:
+		el.light_energy = exp_energy
 
 	# Cozy yard campfire flicker
 	if _campfire_light and campfire_lit:
@@ -503,20 +607,12 @@ func _build_stage2_lakeside_window() -> void:
 	frame_mat.albedo_color = Color.hex(0x6b4a2eff)
 	frame_mat.roughness = 0.76
 
-	var glass_mat := StandardMaterial3D.new()
-	glass_mat.albedo_color = Color(0.84, 0.93, 0.99, 0.22)
-	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass_mat.roughness = 0.06
-	glass_mat.metallic = 0.08
-	glass_mat.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
-	glass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-
 	var win_w := 4.92
 	var win_h := 2.16
 	var win_y := FLOOR_Y + 1.55
 	var win_z := -HALF_D
 
-	var glass := _make_box(Vector3(win_w, win_h, 0.03), glass_mat, Vector3(0.0, win_y, win_z))
+	var glass := _make_box(Vector3(win_w, win_h, 0.03), _window_rain_mat, Vector3(0.0, win_y, win_z))
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_stage2_group.add_child(glass)
 
@@ -524,6 +620,274 @@ func _build_stage2_lakeside_window() -> void:
 		_stage2_group.add_child(_make_box(Vector3(0.08, win_h, 0.14), frame_mat, Vector3(mx, win_y, win_z)))
 
 	_stage2_group.add_child(_make_box(Vector3(win_w, 0.07, 0.14), frame_mat, Vector3(0.0, win_y + 0.45, win_z)))
+
+
+func _build_wind_chime() -> void:
+	var anchor := Node3D.new()
+	anchor.name = "PorchWindChime"
+	anchor.position = WIND_CHIME_POS
+
+	var wood_mat := StandardMaterial3D.new()
+	wood_mat.albedo_color = Color.hex(0x825b38ff)
+	wood_mat.roughness = 0.82
+
+	var brass_mat := StandardMaterial3D.new()
+	brass_mat.albedo_color = Color.hex(0xe2be74ff)
+	brass_mat.roughness = 0.28
+	brass_mat.metallic = 0.88
+
+	# Bracket bar under porch eaves
+	anchor.add_child(_make_box(Vector3(0.05, 0.05, 0.42), wood_mat, Vector3(0.0, 0.12, -0.18)))
+
+	_wind_chime_pivot = Node3D.new()
+	_wind_chime_pivot.name = "WindChimePivot"
+	anchor.add_child(_wind_chime_pivot)
+
+	# Top wooden disc
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.11
+	disc.bottom_radius = 0.11
+	disc.height = 0.025
+	var crown := MeshInstance3D.new()
+	crown.mesh = disc
+	crown.material_override = wood_mat
+	crown.position = Vector3(0.0, -0.05, 0.0)
+	_wind_chime_pivot.add_child(crown)
+
+	# 5 staggered brass tubes
+	var lengths: Array[float] = [0.24, 0.29, 0.34, 0.31, 0.26]
+	for i in range(lengths.size()):
+		var a := float(i) / float(lengths.size()) * TAU
+		var tube_h: float = lengths[i]
+		var tm := CylinderMesh.new()
+		tm.top_radius = 0.011
+		tm.bottom_radius = 0.011
+		tm.height = tube_h
+		var tube := MeshInstance3D.new()
+		tube.mesh = tm
+		tube.material_override = brass_mat
+		tube.position = Vector3(cos(a) * 0.075, -0.10 - tube_h * 0.5, sin(a) * 0.075)
+		_wind_chime_pivot.add_child(tube)
+
+	# Center wooden wind-catcher sail
+	var sail := _make_box(Vector3(0.08, 0.13, 0.012), wood_mat, Vector3(0.0, -0.52, 0.0))
+	_wind_chime_pivot.add_child(sail)
+
+	add_child(anchor)
+
+
+func _build_expansions() -> void:
+	_build_expansion_lakeside_deck()
+	_build_expansion_sunroom()
+	_build_expansion_yard_fence()
+
+
+func _build_expansion_lakeside_deck() -> void:
+	var grp := Node3D.new()
+	grp.name = "ExpansionLakesideDeck"
+
+	var plank_mat := ProceduralTextures.make_material(
+		"wood_floor", Color.hex(0xdcb892ff), 0.82, 0.0, Vector3(2.8, 1.8, 2.8), "wood_floor_normal", 0.55
+	)
+	var post_mat := ProceduralTextures.make_material(
+		"bark", Color.hex(0x7d5837ff), 0.86, 0.0, Vector3(1.0, 2.0, 1.0), "bark_normal", 0.55
+	)
+	var lantern_mat := StandardMaterial3D.new()
+	lantern_mat.albedo_color = Color.hex(0xfff1c9ff)
+	lantern_mat.emission_enabled = true
+	lantern_mat.emission = Color.hex(0xffb85cff)
+	lantern_mat.emission_energy_multiplier = 2.0
+
+	# Deck floor extending toward lake/stream (-Z)
+	var deck_size := Vector3(HALF_W * 2.0, 0.14, 2.45)
+	var deck_pos := Vector3(0.0, FLOOR_Y - 0.07, -HALF_D - 1.25)
+	grp.add_child(_make_box(deck_size, plank_mat, deck_pos))
+	grp.add_child(_make_collider(deck_size, deck_pos, LAYER_WORLD | LAYER_FLOOR))
+
+	# Support pilings into shoreline
+	for px: float in [-3.0, -1.0, 1.0, 3.0]:
+		grp.add_child(_make_box(Vector3(0.18, 1.45, 0.18), post_mat, Vector3(px, FLOOR_Y - 0.78, -HALF_D - 2.32)))
+
+	# North & east railings (west side has open steps to yard)
+	for rx: float in [-3.1, -1.55, 0.0, 1.55, 3.1]:
+		grp.add_child(_make_box(Vector3(0.11, 0.92, 0.11), post_mat, Vector3(rx, FLOOR_Y + 0.46, -HALF_D - 2.42)))
+	grp.add_child(_make_box(Vector3(6.36, 0.08, 0.12), plank_mat, Vector3(0.0, FLOOR_Y + 0.90, -HALF_D - 2.42)))
+	grp.add_child(_make_box(Vector3(6.36, 0.06, 0.08), post_mat, Vector3(0.0, FLOOR_Y + 0.48, -HALF_D - 2.42)))
+	grp.add_child(_make_collider(Vector3(6.36, 0.95, 0.16), Vector3(0.0, FLOOR_Y + 0.48, -HALF_D - 2.42), LAYER_WORLD))
+
+	# East side railing
+	grp.add_child(_make_box(Vector3(0.12, 0.08, 2.45), plank_mat, Vector3(3.12, FLOOR_Y + 0.90, -HALF_D - 1.22)))
+	grp.add_child(_make_box(Vector3(0.08, 0.06, 2.45), post_mat, Vector3(3.12, FLOOR_Y + 0.48, -HALF_D - 1.22)))
+
+	# West side access steps down to ground
+	var step1 := Vector3(0.62, 0.18, 1.65)
+	var step1_pos := Vector3(-HALF_W - 0.30, 0.09, -HALF_D - 1.15)
+	grp.add_child(_make_box(step1, plank_mat, step1_pos))
+	grp.add_child(_make_collider(step1, step1_pos, LAYER_WORLD))
+
+	# Cozy deck corner lantern
+	grp.add_child(_make_box(Vector3(0.14, 0.20, 0.14), lantern_mat, Vector3(3.10, FLOOR_Y + 1.04, -HALF_D - 2.42)))
+	var d_light := OmniLight3D.new()
+	d_light.light_color = Color.hex(0xffbf70ff)
+	d_light.light_energy = 1.6
+	d_light.omni_range = 9.0
+	d_light.omni_attenuation = 1.45
+	d_light.position = Vector3(3.05, FLOOR_Y + 1.18, -HALF_D - 2.32)
+	grp.add_child(d_light)
+	_expansion_lights.append(d_light)
+
+	add_child(grp)
+	_expansion_groups["lakeside_deck"] = grp
+
+
+func _build_expansion_sunroom() -> void:
+	var grp := Node3D.new()
+	grp.name = "ExpansionSunroom"
+
+	var floor_mat := ProceduralTextures.make_material(
+		"wood_floor", Color.hex(0xe4cfb6ff), 0.80, 0.0, Vector3(1.8, 2.0, 1.8), "wood_floor_normal", 0.55
+	)
+	var frame_mat := StandardMaterial3D.new()
+	frame_mat.albedo_color = Color.hex(0x6e4e33ff)
+	frame_mat.roughness = 0.78
+
+	var sr_x := HALF_W + 1.32
+	var sr_w := 2.60
+	var sr_d := 4.00
+	var sr_h := 2.55
+
+	# Floor platform & walkable/placement collider
+	var fl_size := Vector3(sr_w, 0.14, sr_d)
+	var fl_pos := Vector3(sr_x, FLOOR_Y - 0.07, 0.0)
+	grp.add_child(_make_box(fl_size, floor_mat, fl_pos))
+	grp.add_child(_make_collider(fl_size, fl_pos, LAYER_WORLD | LAYER_FLOOR))
+
+	# Stone base beneath sunroom
+	var stone_mat := ProceduralTextures.make_material(
+		"stone_wall", Color.hex(0xd6d2caff), 0.92, 0.0, Vector3(1.5, 1.0, 2.0)
+	)
+	grp.add_child(_make_box(Vector3(sr_w + 0.16, FLOOR_Y, sr_d + 0.16), stone_mat, Vector3(sr_x, FLOOR_Y * 0.5 - 0.06, 0.0)))
+
+	# South entry step so player can walk in from front yard
+	var step_size := Vector3(1.5, 0.18, 0.55)
+	var step_pos := Vector3(sr_x, 0.09, sr_d * 0.5 + 0.28)
+	grp.add_child(_make_box(step_size, floor_mat, step_pos))
+	grp.add_child(_make_collider(step_size, step_pos, LAYER_WORLD))
+
+	# Outer corner timber posts
+	for pz: float in [-2.0, 0.0, 2.0]:
+		grp.add_child(_make_box(Vector3(0.14, sr_h, 0.14), frame_mat, Vector3(HALF_W + sr_w, FLOOR_Y + sr_h * 0.5, pz)))
+	grp.add_child(_make_box(Vector3(0.14, 0.14, sr_d + 0.16), frame_mat, Vector3(HALF_W + sr_w, FLOOR_Y + sr_h, 0.0)))
+	grp.add_child(_make_box(Vector3(sr_w, 0.12, 0.12), frame_mat, Vector3(sr_x, FLOOR_Y + sr_h + 0.22, -2.0)))
+	grp.add_child(_make_box(Vector3(sr_w, 0.12, 0.12), frame_mat, Vector3(sr_x, FLOOR_Y + sr_h + 0.22, 2.0)))
+
+	# Rain-reactive glass walls (East & North) + sloped skylight roof
+	var east_glass := _make_box(Vector3(0.04, sr_h - 0.12, sr_d - 0.16), _window_rain_mat, Vector3(HALF_W + sr_w, FLOOR_Y + sr_h * 0.5, 0.0))
+	east_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	grp.add_child(east_glass)
+	grp.add_child(_make_collider(Vector3(0.14, sr_h, sr_d), Vector3(HALF_W + sr_w, FLOOR_Y + sr_h * 0.5, 0.0), LAYER_WORLD | LAYER_WALL))
+
+	var north_glass := _make_box(Vector3(sr_w - 0.16, sr_h - 0.12, 0.04), _window_rain_mat, Vector3(sr_x, FLOOR_Y + sr_h * 0.5, -2.0))
+	north_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	grp.add_child(north_glass)
+	grp.add_child(_make_collider(Vector3(sr_w, sr_h, 0.14), Vector3(sr_x, FLOOR_Y + sr_h * 0.5, -2.0), LAYER_WORLD))
+
+	var roof_glass := _make_box(Vector3(sr_w + 0.26, 0.05, sr_d + 0.2), _window_rain_mat, Vector3(sr_x, FLOOR_Y + sr_h + 0.22, 0.0))
+	roof_glass.rotation.z = -0.18
+	roof_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	grp.add_child(roof_glass)
+
+	# Warm sunroom pendant light
+	var bulb_mat := StandardMaterial3D.new()
+	bulb_mat.albedo_color = Color.hex(0xfff0c8ff)
+	bulb_mat.emission_enabled = true
+	bulb_mat.emission = Color.hex(0xffb858ff)
+	bulb_mat.emission_energy_multiplier = 2.0
+	var bulb_mesh := SphereMesh.new()
+	bulb_mesh.radius = 0.075
+	bulb_mesh.height = 0.15
+	var bulb := MeshInstance3D.new()
+	bulb.mesh = bulb_mesh
+	bulb.material_override = bulb_mat
+	bulb.position = Vector3(sr_x, FLOOR_Y + sr_h - 0.18, 0.0)
+	grp.add_child(bulb)
+
+	var sr_light := OmniLight3D.new()
+	sr_light.light_color = Color.hex(0xffc070ff)
+	sr_light.light_energy = 1.8
+	sr_light.omni_range = 9.5
+	sr_light.omni_attenuation = 1.4
+	sr_light.position = Vector3(sr_x, FLOOR_Y + sr_h - 0.28, 0.0)
+	grp.add_child(sr_light)
+	_expansion_lights.append(sr_light)
+
+	add_child(grp)
+	_expansion_groups["sunroom"] = grp
+
+
+func _build_expansion_yard_fence() -> void:
+	var grp := Node3D.new()
+	grp.name = "ExpansionYardFence"
+
+	var post_mat := ProceduralTextures.make_material(
+		"bark", Color.hex(0x7c5838ff), 0.88, 0.0, Vector3(1.0, 1.5, 1.0), "bark_normal", 0.55
+	)
+	var rail_mat := ProceduralTextures.make_material(
+		"wood_planks", Color.hex(0xb88f64ff), 0.84, 0.0, Vector3(2.0, 1.0, 1.0)
+	)
+	var lamp_mat := StandardMaterial3D.new()
+	lamp_mat.albedo_color = Color.hex(0xfff2ccff)
+	lamp_mat.emission_enabled = true
+	lamp_mat.emission = Color.hex(0xffb95cff)
+	lamp_mat.emission_energy_multiplier = 2.2
+
+	# South fence (left and right of 2.4m entrance arch at x = 0, z = 5.4)
+	var south_z := 5.4
+	for px: float in [-6.4, -4.6, -2.8, -1.25, 1.25, 2.8, 4.6, 6.2]:
+		var h := 2.35 if absf(px) < 1.3 else 1.05
+		grp.add_child(_make_box(Vector3(0.14, h, 0.14), post_mat, Vector3(px, h * 0.5, south_z)))
+
+	# Entrance timber arch beam + two warm gate lanterns
+	grp.add_child(_make_box(Vector3(2.9, 0.14, 0.18), post_mat, Vector3(0.0, 2.38, south_z)))
+	for lx: float in [-1.25, 1.25]:
+		grp.add_child(_make_box(Vector3(0.16, 0.22, 0.16), lamp_mat, Vector3(lx, 2.52, south_z)))
+		var g_light := OmniLight3D.new()
+		g_light.light_color = Color.hex(0xffbc68ff)
+		g_light.light_energy = 1.6
+		g_light.omni_range = 8.5
+		g_light.omni_attenuation = 1.5
+		g_light.position = Vector3(lx, 2.58, south_z + 0.1)
+		grp.add_child(g_light)
+		_expansion_lights.append(g_light)
+
+	# South fence horizontal rails + colliders
+	grp.add_child(_make_box(Vector3(5.15, 0.09, 0.07), rail_mat, Vector3(-3.82, 0.82, south_z)))
+	grp.add_child(_make_box(Vector3(5.15, 0.09, 0.07), rail_mat, Vector3(-3.82, 0.42, south_z)))
+	grp.add_child(_make_collider(Vector3(5.15, 1.0, 0.18), Vector3(-3.82, 0.5, south_z), LAYER_WORLD))
+
+	grp.add_child(_make_box(Vector3(4.95, 0.09, 0.07), rail_mat, Vector3(3.72, 0.82, south_z)))
+	grp.add_child(_make_box(Vector3(4.95, 0.09, 0.07), rail_mat, Vector3(3.72, 0.42, south_z)))
+	grp.add_child(_make_collider(Vector3(4.95, 1.0, 0.18), Vector3(3.72, 0.5, south_z), LAYER_WORLD))
+
+	# West yard fence enclosing campfire area
+	var west_x := -6.4
+	for pz: float in [-1.2, 0.4, 2.0, 3.7]:
+		grp.add_child(_make_box(Vector3(0.14, 1.05, 0.14), post_mat, Vector3(west_x, 0.525, pz)))
+	grp.add_child(_make_box(Vector3(0.07, 0.09, 6.6), rail_mat, Vector3(west_x, 0.82, 2.1)))
+	grp.add_child(_make_box(Vector3(0.07, 0.09, 6.6), rail_mat, Vector3(west_x, 0.42, 2.1)))
+	grp.add_child(_make_collider(Vector3(0.18, 1.0, 6.6), Vector3(west_x, 0.5, 2.1), LAYER_WORLD))
+
+	add_child(grp)
+	_expansion_groups["yard_fence"] = grp
+
+
+func _set_group_active(node: Node, active: bool) -> void:
+	if node is Node3D:
+		(node as Node3D).visible = active
+	if node is CollisionShape3D:
+		(node as CollisionShape3D).disabled = not active
+	for child in node.get_children():
+		_set_group_active(child, active)
 
 
 func _build_yard_campfire() -> void:

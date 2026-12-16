@@ -74,6 +74,15 @@ func _build_environment() -> void:
 	env.glow_hdr_threshold = 1.05
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 
+	# Godot 4.8 Forward+ subtle SSAO & SSIL for grounded cozy lighting
+	env.ssao_enabled = true
+	env.ssao_radius = 0.85
+	env.ssao_intensity = 1.15
+	env.ssao_power = 1.4
+	env.ssil_enabled = true
+	env.ssil_radius = 3.5
+	env.ssil_intensity = 0.45
+
 	# Distance exponential fog + Godot 4 Volumetric Fog
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL

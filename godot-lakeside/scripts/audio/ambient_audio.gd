@@ -231,6 +231,56 @@ func play_build() -> void:
 	_play_pcm_wav(data)
 
 
+func play_wind_chime(soft: bool = false) -> void:
+	var duration := 1.65
+	var samples := int(MIX_RATE * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+
+	var scale_notes: Array[float] = [587.33, 659.25, 739.99, 880.0, 1174.66, 1318.51]
+	var chosen: Array[float] = []
+	var offsets: Array[float] = []
+	var note_count := 3 if soft else 4
+	for k in range(note_count):
+		chosen.append(scale_notes[_rng.randi_range(0, scale_notes.size() - 1)])
+		offsets.append(float(k) * _rng.randf_range(0.09, 0.16))
+
+	var gain := 0.045 if soft else 0.095
+	for i in range(samples):
+		var t := float(i) / MIX_RATE
+		var val := 0.0
+		for idx in range(chosen.size()):
+			var nt: float = t - offsets[idx]
+			if nt >= 0.0:
+				var f: float = chosen[idx]
+				var env := minf(1.0, nt / 0.008) * exp(-nt * 2.8)
+				var overtone := sin(nt * TAU * f * 2.756) * 0.22 * exp(-nt * 6.0)
+				val += (sin(nt * TAU * f) + overtone) * env * gain
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	_play_pcm_wav(data)
+
+
+func play_sit_down(sitting: bool) -> void:
+	var duration := 0.22
+	var samples := int(MIX_RATE * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+
+	for i in range(samples):
+		var t := float(i) / MIX_RATE
+		var freq := lerpf(160.0, 95.0, t / duration) if sitting else lerpf(110.0, 185.0, t / duration)
+		var env := sin(clampf(t / duration, 0.0, 1.0) * PI) * exp(-t * 8.0)
+		var val := sin(t * TAU * freq) * env * 0.12
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	_play_pcm_wav(data)
+
+
 func _play_pcm_wav(pcm_data: PackedByteArray) -> void:
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
