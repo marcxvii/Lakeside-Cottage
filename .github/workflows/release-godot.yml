@@ -150,8 +150,10 @@ jobs:
 
       - name: Install Pillow and create-dmg
         run: |
-          python3 -m pip install --quiet pillow
-          brew install create-dmg
+          set -e
+          python3 -m venv /tmp/dmg-venv
+          /tmp/dmg-venv/bin/pip install --quiet pillow
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install create-dmg
 
       - name: Ad-hoc sign macOS app bundle (fixes Apple Silicon 'damaged' error)
         run: |
@@ -177,7 +179,7 @@ jobs:
 
       - name: Generate Retina visual DMG background
         run: |
-          python3 .github/scripts/make_dmg_bg.py dmg-bg.png
+          /tmp/dmg-venv/bin/python .github/scripts/make_dmg_bg.py dmg-bg.png
           ls -lh dmg-bg.png
 
       - name: Create visual drag-to-Applications DMG
