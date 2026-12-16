@@ -45,9 +45,15 @@
   - **严格规范**：法线贴图**必须下载 OpenGL 格式 `nor_gl`**，严禁下载 DirectX 格式 `nor_dx`；模型返回 `gltf` + `include` 时，使用内置脚本 `tools/fetch_assets.py`（`pack_gltf_to_glb`）自动将 `.bin` 与贴图内嵌打包成单文件 `.glb` 存入 `godot-lakeside/assets/models/nature/`。
   - 当前已拉取清单记录在 `godot-lakeside/assets/polyhaven_manifest.json`（含 `wood_planks` / `roof` / `ground_grass` / `rock` / `bark` 5 组 PBR、`day.hdr` / `night.hdr`、以及 `boulder_rock_1/2.glb`、`bush_shrub.glb`、`fallen_log.glb`）。
 - **ambientCG 公开 API（备选 CC0 PBR 贴图库）**：
-  - `GET https://ambientcg.com/api/v2/full_json?type=Material&q=<keyword>&limit=10`（同样选择 `NormalGL` + `Color` + `Roughness` 1K/2K 贴图，适合补充雪地、砂石、砖墙、织物、城市沥青等材质）。
-- **Kenney / Quaternius / Poly Pizza（免费 CC0 `.glb` 家具与城市道具库）**：
-  - 适合后续扩展大城市生活场景与室内高精细家具（直接放入 `godot-lakeside/assets/models/` 并挂到 `CraftBlueprint.modelPath`）。
+  - `GET https://ambientcg.com/api/v2/full_json?type=Material&q=<keyword>&limit=10`（同样选择 `NormalGL` + `Color` + `Roughness` 1K/2K 贴图，适合补充雪地、砂石、砖墙、织物、瓷砖、城市雨夜沥青等材质）。
+- **3DTextures.me / ShareTextures（CC0 无缝 PBR 贴图补充库）**：适合墙纸、木瓦、布艺地毯、石砖等室内外细节贴图。
+- **Quaternius / Kenney / Poly Pizza（免费 CC0 `.glb` 家具、自然与城市道具库）**：
+  - **Quaternius**（`quaternius.com`，100% CC0）：成套 `.glb` 家具、露营装备、农作物、自然植被与建筑模块，极适合直接扩充图鉴家具。
+  - **Kenney Assets**（`kenney.nl/assets`，100% CC0）：超轻量低面数 `Furniture Kit` / `City Kit` / `Nature Kit`，Mac 与集显零压力。
+  - **Poly Pizza**（`poly.pizza`，筛选 CC0）：海量生活小物件 `.glb`（黑胶机、台灯、咖啡具、盆栽、书架、乐器、宠物等），放入 `godot-lakeside/assets/models/` 并挂到 `CraftBlueprint.modelPath` 即可无缝接入。
+- **免费 CC0 音效与着色器库**：
+  - **Freesound.org（筛选 CC0）** / **Kenney Audio**：壁炉柴火、雨打窗玻璃、林间鸟鸣、风铃、木门开关、踩雪、黑胶底噪、城市雨夜车流等真实环境拟音。
+  - **Godot Shaders（`godotshaders.com`，MIT/CC0）**：现成 Godot 4 空间着色器参考（雨滴玻璃、真实火焰、水面焦散、雪面积雪混合、城市建筑伪室内 Parallax Interior Mapping 等）。
 
 ### 2. 已集成与推荐的 Godot 4.6+ / 4.8 开源插件
 - **`Cosmo Tree Gen`（已集成在 `godot-lakeside/addons/cosmo_tree_gen/`，MIT 开源，仓库 `FrogCosmonaut/cosmo_tree_gen`）**：
@@ -56,10 +62,15 @@
   - **双模式用法**：
     1. **代码运行时合批（当前默认）**：`terrain_lake.gd` 直接调用 `CosmoTreeGen.new()` + `apply_preset()` + 替换 Poly Haven 树皮 PBR 生成 `ArrayMesh`，再用 `MultiMeshInstance3D` 合批渲染整片森林（每树种仅 2 Draw Calls，保留 `use_colors = false` 以保留顶点 `COLOR.r` 内部 AO）。
     2. **编辑器微调导出**：已在 `project.godot` 启用插件，可在 Godot 编辑器内调参并导出带 3 档 LOD + 自动碰撞的 `.glb`。
-- **后续拓展备选开源插件（按需引入）**：
-  - `TokisanGames/Terrain3D`（超大型多生态无缝地形时考虑）
-  - `HungryProton/scatter`（复杂自然群落编辑器级散布）
-  - `godot-jolt`（Godot 4.8 已原生内置 Jolt 物理引擎，无需额外装插件）
+- **内容制作阶段按需引入的精选开源插件（均为 MIT / Godot 4 原生）**：
+  - **植被交互**：`IcterusGames/SimpleGrassTextured`（支持玩家踩踏压弯草丛、手刷野花与麦田，轻量高效）。
+  - **超大无缝地形**：`TokisanGames/Terrain3D`（C++ GDExtension，支持 32 层 PBR 材质笔刷混合、高清高度图与超远视距，适合未来做超大型多生态无缝地图）。
+  - **生态/街区批量散布**：`HungryProton/scatter`（按曲线、坡度、排除区自动铺设森林、碎石、花丛、路灯与城市杂物）。
+  - **建筑/室内快速搭建**：`blackears/cyclopsLevelBuilder`（编辑器内直接推拉搭建新房型、阁楼、老城街区并贴 PBR 材质）。
+  - **电影级运镜**：`ramokz/phantom-camera`（平滑相机切换与景深运镜，适合拍照模式、坐下观景特写、航拍选址与节日过场）。
+  - **剧情与访客对话**：`nathanhoad/godot_dialogue_manager`（Godot 4 社区首选轻量化分支对话插件，适合未来拓展旅人手记剧情、邻居/访客互动）。
+  - **动态体积云（仅精致档可选）**：`Sunshine Clouds 2` / `Sky3D`（高配档动态 3D 云层，均衡/流畅档保持轻量 HDRI）。
+  - **物理引擎**：Godot 4.8 已原生内置 Jolt 物理引擎，无需额外装插件。
 
 ### 3. Mac（M 系列）与 Windows 集显画质/性能红线
 - **渲染管线**：使用 **ACES Filmic** + **SSAO** + 克制 **Glow（阈值 `≥1.2`）**，**默认关闭 SDFGI 与 SSIL**。
