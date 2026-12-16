@@ -20,6 +20,7 @@ var player: PlayerController
 var placement: PlacementSystem
 var audio: AmbientAudio
 var craft_api: CraftApi
+var updater: AutoUpdater
 var hud: Hud
 
 var current_biome_id: String = "snowy_mountain"
@@ -120,6 +121,13 @@ func _ready() -> void:
 	add_child(craft_api)
 	craft_api.blueprint_generated.connect(_on_blueprint_generated)
 
+	updater = AutoUpdater.new()
+	add_child(updater)
+	updater.update_check_finished.connect(_on_update_check_finished)
+	updater.download_progress.connect(_on_update_download_progress)
+	updater.update_ready.connect(_on_update_ready)
+	updater.update_failed.connect(_on_update_failed)
+
 	hud = Hud.new()
 	add_child(hud)
 	hud.start_clicked.connect(_on_start_clicked)
@@ -140,6 +148,14 @@ func _ready() -> void:
 	hud.site_anchor_selected.connect(_on_site_anchor_selected)
 	hud.site_confirm_aerial_clicked.connect(_on_site_confirm_aerial)
 	hud.site_switch_walk_clicked.connect(_enter_site_walking)
+	hud.update_action_clicked.connect(_on_update_action_clicked)
+	hud.open_website_clicked.connect(func() -> void: updater.open_download_website())
+
+	hud.set_update_ui("当前版本 %s · 正在自动检查更新..." % updater.get_version_label(), "检查中...", true, false)
+	get_tree().create_timer(2.2).timeout.connect(func() -> void:
+		if updater:
+			updater.check_for_updates()
+	)
 
 	player.pointer_lock_changed.connect(func(locked: bool) -> void:
 		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open:
@@ -1398,3 +1414,49 @@ func _advance_story_if_matching(completed_kind: String, target_id: String = "") 
 			active_expansion_id = str(next_ch.get("expansionId", ""))
 	_sync_hud_journey_mode()
 	return true
+
+
+func _on_update_action_clicked() -> void:
+	if updater.update_downloaded:
+		_persist_state()
+		updater.apply_and_restart()
+	elif not updater.remote_info.is_empty() and updater._is_remote_newer(updater.remote_info):
+		hud.set_update_ui("正在连接高速节点下载热更新包...", "下载中...", true, true)
+		updater.start_download_update()
+	else:
+		hud.set_update_ui("当前版本 %s · 正在检查更新..." % updater.get_version_label(), "检查中...", true, false)
+		updater.check_for_updates()
+
+
+func _on_update_check_finished(has_update: bool, r_info: Dictionary, err_msg: String) -> void:
+	if not err_msg.is_empty():
+		hud.set_update_ui("当前版本 %s · 暂未连上更新源（可稍后重试）" % updater.get_version_label(), "重新检查", false, false)
+		return
+	if has_update:
+		var new_ver := str(r_info.get("version", "新版本"))
+		hud.set_update_ui("发现新版本 v%s！支持游戏内一键热更新（约数 MB）" % new_ver, "一键热更新", false, true)
+		hud.show_toast("发现新版本 v%s！按 [ESC] 在菜单点击「一键热更新」即可自动升级" % new_ver)
+	else:
+		hud.set_update_ui("当前版本 %s · 已是最新版本" % updater.get_version_label(), "检查更新", false, false)
+
+
+func _on_update_download_progress(received_bytes: int, total_bytes: int) -> void:
+	if total_bytes > 0:
+		var pct := int(roundf(float(received_bytes) / float(total_bytes) * 100.0))
+		var mb_rec := float(received_bytes) / 1048576.0
+		var mb_tot := float(total_bytes) / 1048576.0
+		hud.set_update_ui("正在下载热更新包：%.1f / %.1f MB (%d%%)" % [mb_rec, mb_tot, clampi(pct, 0, 100)], "下载中...", true, true)
+	else:
+		var mb_rec := float(received_bytes) / 1048576.0
+		hud.set_update_ui("正在下载热更新包：%.1f MB..." % mb_rec, "下载中...", true, true)
+
+
+func _on_update_ready(r_info: Dictionary) -> void:
+	var new_ver := str(r_info.get("version", "新版本"))
+	hud.set_update_ui("v%s 热更新包已就绪！点击右侧立即重启生效" % new_ver, "立即重启生效", false, true)
+	hud.show_toast("v%s 更新下载完成！点击「立即重启生效」即可体验新版" % new_ver)
+
+
+func _on_update_failed(reason: String) -> void:
+	hud.set_update_ui("更新失败：%s" % reason, "重试更新", false, false)
+	hud.show_toast("更新失败：%s" % reason)

@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lakeside Cottage · 湖畔木屋 — 3D 隐居建造与生活模拟</title>
+  <meta name="description" content="白昼出门拾荒筑梦，夜晚关门听雨观星。零门槛第一人称 3D 隐居建造游戏，支持 Windows 与 macOS 免费测试下载及游戏内一键热更新。" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <canvas id="snowCanvas" aria-hidden="true"></canvas>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span class="brand-name">Lakeside Cottage</span>
+        <span class="brand-cn">湖畔木屋</span>
+      </div>
+      <nav class="nav-links">
+        <a href="#download">下载测试</a>
+        <a href="#features">玩法亮点</a>
+        <a href="#guide">安装与热更新</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero container" id="download">
+      <div class="hero-badge" id="versionBadge">
+        <span class="pulse-dot"></span>
+        <span id="versionText">正在获取最新测试版本...</span>
+      </div>
+
+      <h1 class="hero-title">
+        白昼拾荒筑梦，<br />夜晚<span class="accent">闭门听雨</span>。
+      </h1>
+
+      <p class="hero-subtitle">
+        一款融合「末世余生 / 主动隐居」氛围与「零门槛全能造物」的第一人称 3D 小屋建造游戏。
+        无需背诵繁琐配方——选址扎营、挑选房型、收集材料、一键打造，在暖灯与低通雨声中拥有一处只属于你的避风港。
+      </p>
+
+      <!-- Route switcher for China network optimization -->
+      <div class="route-bar" role="group" aria-label="下载线路选择">
+        <span class="route-label">下载线路：</span>
+        <button class="route-btn active" data-route="ghproxy" type="button">⚡ 国内高速节点 1（推荐）</button>
+        <button class="route-btn" data-route="ghfast" type="button">⚡ 国内备用节点 2</button>
+        <button class="route-btn" data-route="github" type="button">🌐 GitHub 官方直连</button>
+      </div>
+
+      <!-- Platform download cards -->
+      <div class="download-grid">
+        <article class="dl-card" id="cardWin">
+          <div class="dl-card-head">
+            <div class="os-badge">Windows 10 / 11 (64-bit)</div>
+            <span class="detected-pill" id="pillWin" hidden>已识别为你的系统</span>
+          </div>
+          <h2>Windows 测试版</h2>
+          <p class="dl-meta" id="metaWin">绿色免安装压缩包（.zip） · 解压双击即可游玩</p>
+          <a class="dl-btn primary" id="btnWin" href="#" target="_blank" rel="noopener">
+            <span>下载 Windows 版</span>
+            <span class="dl-arrow">↓</span>
+          </a>
+        </article>
+
+        <article class="dl-card" id="cardMac">
+          <div class="dl-card-head">
+            <div class="os-badge">macOS 12+ (Apple Silicon &amp; Intel)</div>
+            <span class="detected-pill" id="pillMac" hidden>已识别为你的系统</span>
+          </div>
+          <h2>macOS 通用版</h2>
+          <p class="dl-meta" id="metaMac">通用架构应用包（.zip） · 支持 M 系列与 Intel Mac</p>
+          <a class="dl-btn" id="btnMac" href="#" target="_blank" rel="noopener">
+            <span>下载 macOS 版</span>
+            <span class="dl-arrow">↓</span>
+          </a>
+        </article>
+      </div>
+
+      <div class="hot-update-note">
+        <strong>✨ 只需下载一次：</strong>后续版本迭代无需再次来官网下整包！打开已安装的游戏，按 <kbd>ESC</kbd> 点击菜单底部的 <strong>「一键热更新」</strong> 即可在数秒内自动下载补丁并重启生效。
+      </div>
+
+      <div class="changelog-card" id="changelogCard">
+        <div class="changelog-head">
+          <span class="changelog-tag">最新构建说明</span>
+          <span class="changelog-date" id="releaseDate">—</span>
+        </div>
+        <pre class="changelog-body" id="releaseNotes">正在同步最新构建日志...</pre>
+      </div>
+    </section>
+
+    <section class="features container" id="features">
+      <div class="section-head">
+        <span class="section-kicker">核心体验</span>
+        <h2>从第一个 30 秒就沉浸其中的隐居世界</h2>
+      </div>
+
+      <div class="feature-grid">
+        <article class="feature-card">
+          <div class="feature-num">01</div>
+          <h3>开场 4 问定调 · 双模式分支</h3>
+          <p>进入游戏前通过 4 个氛围问题实时预览 3D 世界，自由选择「主线探索模式（5 章个性化任务）」或「自由建造模式（荒野选址扎营）」。</p>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-num">02</div>
+          <h3>自由选址 × 3 款房屋与全能图鉴</h3>
+          <p>自由模式下可高空俯瞰或亲自漫步挑选建房宝地，打开专属图鉴挑选经典原木屋、北欧全景玻璃屋或山居侘寂茶寮，外加 20+ 精选家具与外观套件。</p>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-num">03</div>
+          <h3>四季生态 · 关门低通隔音</h3>
+          <p>内置雪山溪畔、晴雨湖畔、秋日枫谷、海崖灯塔四大地形与晴/雨/雪/雾实时切换。夜晚合上木门，窗外风声瞬间转为温柔低频。</p>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-num">04</div>
+          <h3>桌面陪伴 × 零门槛造物</h3>
+          <p>支持窗口自由缩放与 <kbd>F2</kbd> 一键置顶挂在屏幕角落听雨看雪；选中蓝图即生成清晰材料目标，零公式记忆门槛。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="guide container" id="guide">
+      <div class="section-head">
+        <span class="section-kicker">测试指引</span>
+        <h2>首次运行说明 &amp; 快捷键速查</h2>
+      </div>
+
+      <div class="guide-grid">
+        <details class="guide-card" open>
+          <summary>🍎 macOS 首次打开提示「已损坏」或「无法验证开发者」？</summary>
+          <div class="guide-content">
+            <p>因独立测试版暂未购买苹果年费开发者签名，macOS 首次拦截属于正常现象。解压并将 <code>LakesideCottage.app</code> 拖入「应用程序」后，任选以下一种方式即可：</p>
+            <ol>
+              <li><strong>方式一（推荐 · 终端一行解除隔离）</strong>：打开「终端」，粘贴下方命令回车：</li>
+            </ol>
+            <div class="code-copy-box">
+              <code id="macCmd">xattr -cr /Applications/LakesideCottage.app</code>
+              <button type="button" class="copy-btn" id="copyMacCmd">复制</button>
+            </div>
+            <p class="small-hint">方式二：尝试双击打开后，前往「系统设置 → 隐私与安全性」，在底部点击「仍要打开」。</p>
+          </div>
+        </details>
+
+        <details class="guide-card" open>
+          <summary>🪟 Windows 首次运行 &amp; 常用快捷键</summary>
+          <div class="guide-content">
+            <p>下载 <code>LakesideCottage-Windows.zip</code> 后<strong>请先完整解压到文件夹</strong>，再双击 <code>LakesideCottage.exe</code> 运行（如遇 Windows SmartScreen 蓝色提示，点「更多信息 → 仍要运行」）。</p>
+            <ul class="keys-list">
+              <li><kbd>W A S D</kbd> 移动 · <kbd>Shift</kbd> 疾走 · <kbd>Space</kbd> 跳跃</li>
+              <li><kbd>E</kbd> 拾荒 / 开关门 / 工作台打造 / 坐下观景 / 拨风铃</li>
+              <li><kbd>Tab</kbd> 打开自由建造图鉴 / 旅人手记</li>
+              <li><kbd>T</kbd> 切换晴昼星夜 · <kbd>R</kbd> 切换天气 · <kbd>B</kbd> 切换地形包</li>
+              <li><kbd>F2</kbd> 窗口置顶 · <kbd>ESC</kbd> 菜单 / 检查热更新 / 切换模式</li>
+            </ul>
+          </div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer container">
+    <p>Lakeside Cottage · Built with Godot 4.8 Forward+ · 自动构建与分发驱动</p>
+    <p class="footer-sub">
+      <a href="https://github.com/marcxvii/Lakeside-Cottage/releases/tag/latest" target="_blank" rel="noopener">GitHub Releases</a>
+      ·
+      <span id="buildSha">Commit: —</span>
+    </p>
+  </footer>
+
+  <script src="./app.js"></script>
+</body>
+</html>

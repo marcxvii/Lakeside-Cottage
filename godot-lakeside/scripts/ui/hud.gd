@@ -17,6 +17,8 @@ signal site_anchor_selected(index: int)
 signal site_confirm_aerial_clicked()
 signal site_switch_walk_clicked()
 signal site_switch_aerial_clicked()
+signal update_action_clicked()
+signal open_website_clicked()
 
 var is_wish_open: bool = false
 var is_onboarding_open: bool = false
@@ -59,6 +61,8 @@ var _chapter_timer: float = 0.0
 var _start_overlay: ColorRect
 var _start_title_lbl: Label
 var _start_desc_lbl: Label
+var _update_status_lbl: Label
+var _update_action_btn: Button
 var _biome_buttons: Dictionary = {}
 var _weather_buttons: Dictionary = {}
 
@@ -601,6 +605,39 @@ func _build_start_overlay() -> void:
 	quit_btn.add_theme_color_override("font_color", Color(0.98, 0.82, 0.82))
 	quit_btn.pressed.connect(func() -> void: quit_clicked.emit())
 	action_row.add_child(quit_btn)
+
+	# Compact In-Game Auto-Update bar
+	var upd_panel := PanelContainer.new()
+	upd_panel.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.06, 0.09, 0.14, 0.78), Color(1.0, 1.0, 1.0, 0.12), 10, 12, 8)
+	)
+	vbox.add_child(upd_panel)
+
+	var upd_row := HBoxContainer.new()
+	upd_row.add_theme_constant_override("separation", 10)
+	upd_panel.add_child(upd_row)
+
+	_update_status_lbl = Label.new()
+	_update_status_lbl.text = "当前版本 v0.3.0 · 点击右侧可检查游戏内热更新"
+	_update_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_update_status_lbl.add_theme_font_size_override("font_size", 12)
+	_update_status_lbl.add_theme_color_override("font_color", Color(0.82, 0.88, 0.94))
+	upd_row.add_child(_update_status_lbl)
+
+	_update_action_btn = Button.new()
+	_update_action_btn.text = "检查更新"
+	_update_action_btn.custom_minimum_size = Vector2(120, 30)
+	_update_action_btn.add_theme_font_size_override("font_size", 12)
+	_update_action_btn.pressed.connect(func() -> void: update_action_clicked.emit())
+	upd_row.add_child(_update_action_btn)
+
+	var web_btn := Button.new()
+	web_btn.text = "官网"
+	web_btn.custom_minimum_size = Vector2(58, 30)
+	web_btn.add_theme_font_size_override("font_size", 12)
+	web_btn.pressed.connect(func() -> void: open_website_clicked.emit())
+	upd_row.add_child(web_btn)
 
 
 func _build_wish_modal() -> void:
@@ -1199,6 +1236,18 @@ func show_chapter_banner(title_text: String, note_text: String) -> void:
 	_chapter_note_lbl.text = note_text
 	_chapter_banner.visible = true
 	_chapter_timer = 4.6
+
+
+func set_update_ui(status_text: String, btn_text: String, btn_disabled: bool = false, highlight: bool = false) -> void:
+	if _update_status_lbl:
+		_update_status_lbl.text = status_text
+		_update_status_lbl.add_theme_color_override(
+			"font_color",
+			Color(0.58, 0.96, 0.68) if highlight else Color(0.82, 0.88, 0.94)
+		)
+	if _update_action_btn:
+		_update_action_btn.text = btn_text
+		_update_action_btn.disabled = btn_disabled
 
 
 func close_wish() -> void:

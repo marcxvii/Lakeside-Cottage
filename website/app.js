@@ -1,0 +1,190 @@
+(() => {
+  const REPO = "marcxvii/Lakeside-Cottage";
+  const RELEASE_BASE = `https://github.com/${REPO}/releases/download/latest`;
+
+  const ROUTES = {
+    ghproxy: {
+      label: "国内高速节点 1",
+      wrap: (url) => `https://gh-proxy.com/${url}`,
+    },
+    ghfast: {
+      label: "国内备用节点 2",
+      wrap: (url) => `https://ghfast.top/${url}`,
+    },
+    github: {
+      label: "GitHub 官方直连",
+      wrap: (url) => url,
+    },
+  };
+
+  let activeRoute = "ghproxy";
+  let manifest = {
+    version: "0.3.0",
+    commit: "latest",
+    date: "自动同步中",
+    engine: "4.8",
+    notes: "• 开场 4 问沉浸式问卷与实时 3D 预览\n• 主线探索（5 章手记）与自由建造（选址扎营 + 全能图鉴）双分支\n• 3 款风格房屋设计、4 套外观套件与游戏内一键热更新",
+    winFile: "LakesideCottage-Windows.zip",
+    macFile: "LakesideCottage-macOS.zip",
+  };
+
+  const els = {
+    versionText: document.getElementById("versionText"),
+    releaseDate: document.getElementById("releaseDate"),
+    releaseNotes: document.getElementById("releaseNotes"),
+    buildSha: document.getElementById("buildSha"),
+    btnWin: document.getElementById("btnWin"),
+    btnMac: document.getElementById("btnMac"),
+    cardWin: document.getElementById("cardWin"),
+    cardMac: document.getElementById("cardMac"),
+    pillWin: document.getElementById("pillWin"),
+    pillMac: document.getElementById("pillMac"),
+    routeBtns: document.querySelectorAll(".route-btn"),
+    copyMacCmd: document.getElementById("copyMacCmd"),
+    macCmd: document.getElementById("macCmd"),
+  };
+
+  function detectOS() {
+    const ua = (navigator.userAgent || "").toLowerCase();
+    const plat = (navigator.platform || "").toLowerCase();
+    if (ua.includes("mac") || plat.includes("mac")) return "mac";
+    return "win";
+  }
+
+  function applyOSHighlight() {
+    const os = detectOS();
+    if (os === "mac") {
+      els.cardMac.classList.add("recommended");
+      els.cardWin.classList.remove("recommended");
+      els.pillMac.hidden = false;
+      els.pillWin.hidden = true;
+      els.btnMac.classList.add("primary");
+      els.btnWin.classList.remove("primary");
+    } else {
+      els.cardWin.classList.add("recommended");
+      els.cardMac.classList.remove("recommended");
+      els.pillWin.hidden = false;
+      els.pillMac.hidden = true;
+      els.btnWin.classList.add("primary");
+      els.btnMac.classList.remove("primary");
+    }
+  }
+
+  function updateDownloadLinks() {
+    const route = ROUTES[activeRoute] || ROUTES.ghproxy;
+    const winRaw = `${RELEASE_BASE}/${manifest.winFile || "LakesideCottage-Windows.zip"}`;
+    const macRaw = `${RELEASE_BASE}/${manifest.macFile || "LakesideCottage-macOS.zip"}`;
+    els.btnWin.href = route.wrap(winRaw);
+    els.btnMac.href = route.wrap(macRaw);
+  }
+
+  function renderManifest() {
+    const ver = manifest.version || "0.3.0";
+    const eng = manifest.engine || "4.8";
+    els.versionText.textContent = `最新测试版 v${ver} · Godot ${eng} · 支持游戏内热更新`;
+    els.releaseDate.textContent = manifest.date ? `构建日期：${manifest.date}` : "";
+    els.releaseNotes.textContent = manifest.notes || "最新构建已发布。";
+    els.buildSha.textContent = `Commit: ${manifest.commit || "latest"}`;
+    updateDownloadLinks();
+  }
+
+  async function fetchLatestManifest() {
+    const rawUrl = `${RELEASE_BASE}/version.json`;
+    const candidates = [
+      ROUTES.ghproxy.wrap(rawUrl),
+      ROUTES.ghfast.wrap(rawUrl),
+      rawUrl,
+    ];
+    for (const url of candidates) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
+        clearTimeout(timer);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.version) {
+            manifest = { ...manifest, ...data };
+            renderManifest();
+            return;
+          }
+        }
+      } catch (_err) {
+        // Silently try next mirror
+      }
+    }
+    // Fallback to default manifest display if first CI release is still building
+    renderManifest();
+  }
+
+  els.routeBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeRoute = btn.dataset.route || "ghproxy";
+      els.routeBtns.forEach((b) => b.classList.toggle("active", b === btn));
+      updateDownloadLinks();
+    });
+  });
+
+  if (els.copyMacCmd && els.macCmd) {
+    els.copyMacCmd.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(els.macCmd.textContent.trim());
+        els.copyMacCmd.textContent = "已复制 ✓";
+        setTimeout(() => {
+          els.copyMacCmd.textContent = "复制";
+        }, 2000);
+      } catch (_err) {
+        els.copyMacCmd.textContent = "请手动复制";
+      }
+    });
+  }
+
+  // Subtle ambient snowfall / starlight canvas
+  function initSnow() {
+    const canvas = document.getElementById("snowCanvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    let w = 0;
+    let h = 0;
+    const flakes = Array.from({ length: 65 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: 0.9 + Math.random() * 1.9,
+      vy: 0.00025 + Math.random() * 0.00055,
+      vx: (Math.random() - 0.5) * 0.00022,
+      a: 0.2 + Math.random() * 0.55,
+    }));
+
+    function resize() {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener("resize", resize);
+
+    function tick() {
+      ctx.clearRect(0, 0, w, h);
+      for (const f of flakes) {
+        f.y += f.vy;
+        f.x += f.vx;
+        if (f.y > 1.02) {
+          f.y = -0.02;
+          f.x = Math.random();
+        }
+        if (f.x < 0) f.x = 1;
+        if (f.x > 1) f.x = 0;
+        ctx.beginPath();
+        ctx.arc(f.x * w, f.y * h, f.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(235, 244, 255, ${f.a})`;
+        ctx.fill();
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  applyOSHighlight();
+  renderManifest();
+  fetchLatestManifest();
+  initSnow();
+})();

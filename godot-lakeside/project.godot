@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Lakeside Cottage"
 config/description="3D 湖畔木屋生存装修与 AI 许愿造物游戏（Godot 4 升级版）"
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/boot.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 
 [display]

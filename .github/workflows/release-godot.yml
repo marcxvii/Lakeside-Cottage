@@ -1,0 +1,121 @@
+name: Build & Publish Lakeside Cottage (Win / macOS / Hot-Update PCK)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "godot-lakeside/**"
+      - ".github/workflows/release-godot.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.8-stable"
+  GODOT_TEMPLATE_DIR: "4.8.stable"
+  ENGINE_MAJOR_MINOR: "4.8"
+
+jobs:
+  build-and-release:
+    name: Export Windows, macOS & PCK Patch
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+
+      - name: Cache Godot binary and export templates
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/godot-bin
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-linux-v1
+
+      - name: Download Godot ${{ env.GODOT_VERSION }} & Export Templates
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/godot-bin ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}
+          curl -fL "https://github.com/godotengine/godot/releases/download/${{ env.GODOT_VERSION }}/Godot_v${{ env.GODOT_VERSION }}_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot-bin
+          mv /tmp/godot-bin/Godot_v${{ env.GODOT_VERSION }}_linux.x86_64 /tmp/godot-bin/godot
+          chmod +x /tmp/godot-bin/godot
+          rm /tmp/godot.zip
+
+          curl -fL "https://github.com/godotengine/godot/releases/download/${{ env.GODOT_VERSION }}/Godot_v${{ env.GODOT_VERSION }}_export_templates.tpz" -o /tmp/templates.tpz
+          unzip -q /tmp/templates.tpz -d /tmp/templates-raw
+          mv /tmp/templates-raw/templates/* ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}/
+          rm -rf /tmp/templates.tpz /tmp/templates-raw
+
+      - name: Stamp version.json with build metadata & changelog
+        id: stamp
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          BUILD_NUM="${GITHUB_RUN_NUMBER}"
+          VERSION="0.3.${BUILD_NUM}"
+          BUILD_DATE=$(date -u +"%Y-%m-%d")
+          NOTES=$(git log -n 3 --pretty=format:"• %s" | python3 -c "import sys, json; print(json.dumps(sys.stdin.read()))")
+          cat > godot-lakeside/version.json <<EOF
+          {
+            "version": "${VERSION}",
+            "buildNumber": ${BUILD_NUM},
+            "commit": "${SHORT_SHA}",
+            "date": "${BUILD_DATE}",
+            "engine": "${ENGINE_MAJOR_MINOR}",
+            "notes": ${NOTES},
+            "pckFile": "LakesideCottage.pck",
+            "winFile": "LakesideCottage-Windows.zip",
+            "macFile": "LakesideCottage-macOS.zip"
+          }
+          EOF
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          cat godot-lakeside/version.json
+
+      - name: Export Windows, macOS & Hot-Update PCK
+        run: |
+          mkdir -p godot-lakeside/build/windows godot-lakeside/build/macos dist
+          cd godot-lakeside
+
+          # Warm up project resource import cache headlessly
+          /tmp/godot-bin/godot --headless --import --quit || true
+
+          # 1. Windows Desktop build
+          /tmp/godot-bin/godot --headless --export-release "Windows Desktop" build/windows/LakesideCottage.exe
+          (cd build/windows && zip -r ../../../dist/LakesideCottage-Windows.zip .)
+
+          # 2. macOS Universal build
+          /tmp/godot-bin/godot --headless --export-release "macOS" build/macos/LakesideCottage-macOS.zip
+          cp build/macos/LakesideCottage-macOS.zip ../dist/LakesideCottage-macOS.zip
+
+          # 3. Lightweight PCK patch for instant in-game hot-updates
+          /tmp/godot-bin/godot --headless --export-pack "Windows Desktop" ../dist/LakesideCottage.pck
+
+          cp version.json ../dist/version.json
+          ls -lh ../dist/
+
+      - name: Publish rolling 'latest' GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "Lakeside Cottage v${{ steps.stamp.outputs.version }} (${{ steps.stamp.outputs.short_sha }})"
+          body: |
+            ## Lakeside Cottage 最新测试版 `v${{ steps.stamp.outputs.version }}`
+
+            - **官网下载（含国内高速线路）**：https://lakeside-cottage-bk9.pages.dev
+            - **已安装玩家**：直接打开游戏，按 `ESC` 点击 **「一键热更新」** 即可在线升级，无需重新下载完整安装包！
+
+            ### 本次更新
+            $(git log -n 5 --pretty=format:"- %s (%h)")
+          make_latest: true
+          overwrite_files: true
+          files: |
+            dist/LakesideCottage-Windows.zip
+            dist/LakesideCottage-macOS.zip
+            dist/LakesideCottage.pck
+            dist/version.json

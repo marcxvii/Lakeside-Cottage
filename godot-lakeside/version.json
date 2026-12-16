@@ -1,0 +1,11 @@
+{
+  "version": "0.3.0",
+  "buildNumber": 1,
+  "commit": "local",
+  "date": "2026-12-16",
+  "engine": "4.8",
+  "notes": "开场 4 问沉浸式问卷 · 主线探索与自由建造双分支 · 自由选址扎营 · 3 款房屋设计与全能图鉴 · 游戏内一键热更新",
+  "pckFile": "LakesideCottage.pck",
+  "winFile": "LakesideCottage-Windows.zip",
+  "macFile": "LakesideCottage-macOS.zip"
+}
