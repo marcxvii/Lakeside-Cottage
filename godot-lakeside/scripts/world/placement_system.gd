@@ -143,37 +143,57 @@ func update_preview() -> void:
 
 	if not hit.is_empty():
 		var hit_pos: Vector3 = hit["position"]
-		var snapped_x := roundf(hit_pos.x / GRID_STEP) * GRID_STEP
-		var snapped_z := roundf(hit_pos.z / GRID_STEP) * GRID_STEP
-		var y := Cabin.FLOOR_Y if placement_type == "floor" else snappedf(hit_pos.y, 0.01)
+		var hit_normal: Vector3 = hit.get("normal", Vector3.UP)
 
-		_preview_pos = Vector3(snapped_x, y, snapped_z)
-		_preview_node.position = _preview_pos
-		_preview_node.rotation.y = _preview_rotation_y
-		_preview_node.visible = true
-		_has_valid_position = true
+		if placement_type == "wall" and absf(hit_normal.y) < 0.35:
+			var wall_step := 0.125
+			var wx := roundf(hit_pos.x / wall_step) * wall_step if absf(hit_normal.x) < 0.5 else hit_pos.x
+			var wz := roundf(hit_pos.z / wall_step) * wall_step if absf(hit_normal.z) < 0.5 else hit_pos.z
+			var wy := clampf(roundf(hit_pos.y / wall_step) * wall_step, Cabin.FLOOR_Y + 0.5, Cabin.FLOOR_Y + 2.35)
+			_preview_pos = Vector3(wx, wy, wz) + hit_normal * 0.035
+			_preview_rotation_y = atan2(hit_normal.x, hit_normal.z)
+			_preview_node.position = _preview_pos
+			_preview_node.rotation.y = _preview_rotation_y
+			_preview_node.visible = true
+			_has_valid_position = true
+		elif hit_normal.y > 0.65 or placement_type == "ceiling":
+			var step := 0.125 if placement_type == "surface" else GRID_STEP
+			var snapped_x := roundf(hit_pos.x / step) * step
+			var snapped_z := roundf(hit_pos.z / step) * step
+			var y := snappedf(hit_pos.y, 0.01)
+
+			_preview_pos = Vector3(snapped_x, y, snapped_z)
+			_preview_node.position = _preview_pos
+			_preview_node.rotation.y = _preview_rotation_y
+			_preview_node.visible = true
+			_has_valid_position = true
+		else:
+			_place_fallback(origin, forward)
 	else:
-		# Fallback: project onto cabin floor plane 2.3m ahead clamped inside cabin bounds
-		var approx := origin + forward * 2.3
-		var snapped_x := clampf(roundf(approx.x / GRID_STEP) * GRID_STEP, -2.75, 2.75)
-		var snapped_z := clampf(roundf(approx.z / GRID_STEP) * GRID_STEP, -2.25, 2.25)
-		_preview_pos = Vector3(snapped_x, Cabin.FLOOR_Y, snapped_z)
-		_preview_node.position = _preview_pos
-		_preview_node.rotation.y = _preview_rotation_y
-		_preview_node.visible = true
-		_has_valid_position = true
+		_place_fallback(origin, forward)
+
+
+func _place_fallback(origin: Vector3, forward: Vector3) -> void:
+	var approx := origin + forward * 2.3
+	var snapped_x := roundf(approx.x / GRID_STEP) * GRID_STEP
+	var snapped_z := roundf(approx.z / GRID_STEP) * GRID_STEP
+	_preview_pos = Vector3(snapped_x, Cabin.FLOOR_Y, snapped_z)
+	_preview_node.position = _preview_pos
+	_preview_node.rotation.y = _preview_rotation_y
+	_preview_node.visible = true
+	_has_valid_position = true
 
 
 func _get_mask_for_placement(placement_type: String) -> int:
 	match placement_type:
 		"wall":
-			return Cabin.LAYER_WALL | Cabin.LAYER_FLOOR
+			return Cabin.LAYER_WALL | Cabin.LAYER_WORLD
 		"surface":
-			return Cabin.LAYER_SURFACE | Cabin.LAYER_FLOOR
+			return Cabin.LAYER_SURFACE | Cabin.LAYER_FLOOR | Cabin.LAYER_WORLD
 		"ceiling":
 			return Cabin.LAYER_CEILING | Cabin.LAYER_FLOOR
 		_:
-			return Cabin.LAYER_FLOOR | Cabin.LAYER_SURFACE
+			return Cabin.LAYER_FLOOR | Cabin.LAYER_SURFACE | Cabin.LAYER_WORLD
 
 
 func _cleanup_preview() -> void:

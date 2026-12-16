@@ -8,6 +8,7 @@ signal weather_selected(weather: String)
 signal wish_submitted(wish_text: String)
 signal wish_closed()
 signal expansion_wished(exp_id: String)
+signal catalog_item_selected(item_id: String)
 
 var is_wish_open: bool = false
 
@@ -45,7 +46,11 @@ var _wish_overlay: ColorRect
 var _wish_input: LineEdit
 var _wish_submit_btn: Button
 var _wish_status_label: Label
-var _expansion_buttons: Dictionary = {}
+var _catalog_tab_buttons: Dictionary = {}
+var _catalog_grid: GridContainer
+var _active_catalog_tab: String = "all"
+var _cached_expansions: Dictionary = {}
+var _cached_cabin_stage: int = 0
 
 
 func _ready() -> void:
@@ -234,7 +239,7 @@ func _build_controls_hint() -> void:
 	add_child(_controls_panel)
 
 	var lbl := Label.new()
-	lbl.text = "[WASD] 移动 · [Shift] 疾走 · [E] 交互/坐下观景/风铃/篝火\n[T] 晴昼/星夜 · [R] 天气(晴/雨/雪/雾) · [B] 地形包 · [F2] 窗口置顶\n[Tab] AI 许愿与木屋扩建 · [F] 重摆家具 · [X] 拆解退料 · [Shift+Backspace] 重置"
+	lbl.text = "[WASD] 移动 · [Shift] 疾走 · [E] 交互/坐下观景/风铃/篝火\n[T] 晴昼/星夜 · [R] 天气(晴/雨/雪/雾) · [B] 地形包 · [F2] 窗口置顶\n[Tab] 手作造物图鉴 / AI许愿 · [F] 重摆家具 · [X] 拆解退料 · [Shift+Backspace] 重置"
 	lbl.add_theme_font_size_override("font_size", 12)
 	lbl.add_theme_color_override("font_color", Color(0.86, 0.90, 0.94))
 	_controls_panel.add_child(lbl)
@@ -424,7 +429,7 @@ func _build_start_overlay() -> void:
 func _build_wish_modal() -> void:
 	_wish_overlay = ColorRect.new()
 	_wish_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_wish_overlay.color = Color(0.04, 0.06, 0.10, 0.64)
+	_wish_overlay.color = Color(0.04, 0.06, 0.10, 0.68)
 	_wish_overlay.visible = false
 	add_child(_wish_overlay)
 
@@ -433,24 +438,24 @@ func _build_wish_modal() -> void:
 	_wish_overlay.add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(560, 0)
+	panel.custom_minimum_size = Vector2(780, 520)
 	panel.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.09, 0.12, 0.17, 0.92), Color(1.0, 0.84, 0.56, 0.36), 16, 24, 20)
+		_make_glass_style(Color(0.08, 0.11, 0.16, 0.94), Color(1.0, 0.84, 0.56, 0.36), 16, 22, 18)
 	)
 	center.add_child(panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 10)
 	panel.add_child(vbox)
 
 	var header := HBoxContainer.new()
 	vbox.add_child(header)
 
 	var title := Label.new()
-	title.text = "AI 许愿造物"
+	title.text = "手作造物图鉴 · 内置精选家具与木屋扩建"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_font_size_override("font_size", 21)
 	title.add_theme_color_override("font_color", Color(0.99, 0.94, 0.84))
 	header.add_child(title)
 
@@ -460,70 +465,227 @@ func _build_wish_modal() -> void:
 	header.add_child(close_btn)
 
 	var desc := Label.new()
-	desc.text = "写下任何想为湖畔木屋添置的家具或灯饰，系统会为你生成专属建造蓝图与拾荒清单。"
+	desc.text = "挑选心仪的内置家具、灯饰、墙挂、院落物件或木屋扩建方案，点击即可接取收集任务，回工作台一键打造摆放（支持室内、露台、阳光房与院落）。"
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_size_override("font_size", 13)
-	desc.add_theme_color_override("font_color", Color(0.84, 0.88, 0.92))
+	desc.add_theme_font_size_override("font_size", 12)
+	desc.add_theme_color_override("font_color", Color(0.82, 0.87, 0.91))
 	vbox.add_child(desc)
+
+	# Category filter tabs
+	var tab_row := HBoxContainer.new()
+	tab_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(tab_row)
+
+	var all_tabs: Array[String] = []
+	for cat_id: String in CraftCatalog.CATEGORY_ORDER:
+		all_tabs.append(cat_id)
+	all_tabs.append("expansions")
+
+	for tab_id: String in all_tabs:
+		var tbtn := Button.new()
+		tbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tbtn.custom_minimum_size = Vector2(0, 32)
+		tbtn.text = "木屋扩建" if tab_id == "expansions" else str(CraftCatalog.CATEGORY_LABELS.get(tab_id, tab_id))
+		tbtn.add_theme_font_size_override("font_size", 12)
+		tbtn.pressed.connect(func() -> void:
+			_select_catalog_tab(tab_id)
+		)
+		tab_row.add_child(tbtn)
+		_catalog_tab_buttons[tab_id] = tbtn
+
+	# Scrollable catalog grid
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 305)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(scroll)
+
+	_catalog_grid = GridContainer.new()
+	_catalog_grid.columns = 2
+	_catalog_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_catalog_grid.add_theme_constant_override("h_separation", 10)
+	_catalog_grid.add_theme_constant_override("v_separation", 10)
+	scroll.add_child(_catalog_grid)
+
+	# Secondary assistant bar: AI Freeform Wish
+	var ai_box := PanelContainer.new()
+	ai_box.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.06, 0.09, 0.13, 0.82), Color(1.0, 1.0, 1.0, 0.14), 10, 12, 8)
+	)
+	vbox.add_child(ai_box)
+
+	var ai_v := VBoxContainer.new()
+	ai_v.add_theme_constant_override("separation", 6)
+	ai_box.add_child(ai_v)
+
+	var ai_lbl := Label.new()
+	ai_lbl.text = "AI 灵感许愿（辅助功能 · 想造图鉴之外的任意自定义物件时使用）"
+	ai_lbl.add_theme_font_size_override("font_size", 12)
+	ai_lbl.add_theme_color_override("font_color", Color(0.80, 0.86, 0.92))
+	ai_v.add_child(ai_lbl)
 
 	var form := HBoxContainer.new()
 	form.add_theme_constant_override("separation", 8)
-	vbox.add_child(form)
+	ai_v.add_child(form)
 
 	_wish_input = LineEdit.new()
 	_wish_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_wish_input.max_length = 40
-	_wish_input.placeholder_text = "例如：暖光落地灯、靠窗木摇椅、复古小壁炉..."
+	_wish_input.placeholder_text = "输入自定义奇思妙想，如：复古望远镜、猫咪木窝、星空吊灯..."
 	_wish_input.text_submitted.connect(func(_t: String) -> void: _on_submit_wish())
 	form.add_child(_wish_input)
 
 	_wish_submit_btn = Button.new()
-	_wish_submit_btn.text = "生成蓝图"
-	_wish_submit_btn.custom_minimum_size = Vector2(108, 38)
+	_wish_submit_btn.text = "AI 生成蓝图"
+	_wish_submit_btn.custom_minimum_size = Vector2(110, 34)
 	_wish_submit_btn.pressed.connect(func() -> void: _on_submit_wish())
 	form.add_child(_wish_submit_btn)
 
-	var presets_row := HFlowContainer.new()
-	presets_row.add_theme_constant_override("h_separation", 8)
-	presets_row.add_theme_constant_override("v_separation", 8)
-	vbox.add_child(presets_row)
-
-	for preset in ["暖光落地灯", "靠窗木摇椅", "复古石砌小壁炉", "湖景木书桌", "松木暖被单人床", "复古黑胶唱片机", "手作原木书架", "室内陶盆绿植", "手工编织暖绒地毯"]:
-		var pbtn := Button.new()
-		pbtn.text = preset
-		pbtn.pressed.connect(func() -> void:
-			_wish_input.text = preset
-			_wish_input.grab_focus()
-		)
-		presets_row.add_child(pbtn)
-
-	var exp_title := Label.new()
-	exp_title.text = "木屋外部扩建（完工落地窗后解锁 · 一键生成扩建任务）"
-	exp_title.add_theme_font_size_override("font_size", 13)
-	exp_title.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
-	vbox.add_child(exp_title)
-
-	var exp_row := HBoxContainer.new()
-	exp_row.add_theme_constant_override("separation", 8)
-	vbox.add_child(exp_row)
-
-	for exp_id: String in Cabin.EXPANSION_ORDER:
-		var def: Dictionary = Cabin.EXPANSION_DEFS[exp_id]
-		var ebtn := Button.new()
-		ebtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ebtn.custom_minimum_size = Vector2(0, 42)
-		ebtn.text = str(def["name"])
-		ebtn.add_theme_font_size_override("font_size", 13)
-		ebtn.pressed.connect(func() -> void:
-			expansion_wished.emit(exp_id)
-		)
-		exp_row.add_child(ebtn)
-		_expansion_buttons[exp_id] = ebtn
-
 	_wish_status_label = Label.new()
-	_wish_status_label.add_theme_font_size_override("font_size", 13)
+	_wish_status_label.add_theme_font_size_override("font_size", 12)
 	_wish_status_label.add_theme_color_override("font_color", Color(0.96, 0.80, 0.48))
-	vbox.add_child(_wish_status_label)
+	ai_v.add_child(_wish_status_label)
+
+	_select_catalog_tab("all")
+
+
+func _select_catalog_tab(tab_id: String) -> void:
+	_active_catalog_tab = tab_id
+	for tid: String in _catalog_tab_buttons:
+		var btn: Button = _catalog_tab_buttons[tid]
+		var selected := tid == tab_id
+		btn.add_theme_stylebox_override(
+			"normal",
+			_make_glass_style(
+				Color(0.28, 0.38, 0.50, 0.94) if selected else Color(0.11, 0.15, 0.21, 0.78),
+				Color(0.96, 0.76, 0.42, 0.95) if selected else Color(1.0, 1.0, 1.0, 0.14),
+				8, 8, 4
+			)
+		)
+	_rebuild_catalog_grid()
+
+
+func _rebuild_catalog_grid() -> void:
+	if _catalog_grid == null:
+		return
+	for child in _catalog_grid.get_children():
+		child.queue_free()
+
+	if _active_catalog_tab == "expansions":
+		for exp_id: String in Cabin.EXPANSION_ORDER:
+			var def: Dictionary = Cabin.EXPANSION_DEFS[exp_id]
+			var built := bool(_cached_expansions.get(exp_id, false))
+			var locked := _cached_cabin_stage < 2
+			var reqs: Array = def.get("requirements", [])
+			var req_str := _format_reqs_short(reqs)
+			var btn_text := "✓ 已建成" if built else ("需先装落地窗" if locked else "接取扩建")
+			_add_catalog_card(
+				str(def["name"]),
+				["木屋外部扩建"],
+				str(def["description"]),
+				req_str,
+				btn_text,
+				built or locked,
+				func() -> void: expansion_wished.emit(exp_id)
+			)
+		return
+
+	var items := CraftCatalog.get_by_category(_active_catalog_tab)
+	for item: Dictionary in items:
+		var item_id := str(item.get("id", ""))
+		var item_name := str(item.get("name", "家具"))
+		var tags: Array = item.get("tags", [])
+		var flavor := str(item.get("quest", {}).get("flavorText", ""))
+		var reqs: Array = item.get("quest", {}).get("requirements", [])
+		_add_catalog_card(
+			item_name,
+			tags,
+			flavor,
+			_format_reqs_short(reqs),
+			"选定建造",
+			false,
+			func() -> void: catalog_item_selected.emit(item_id)
+		)
+
+
+func _format_reqs_short(reqs: Array) -> String:
+	var parts: PackedStringArray = []
+	for r in reqs:
+		if r is Dictionary:
+			var mat_name := CraftApi.get_material_name(str(r.get("materialId", "")))
+			var cnt := int(r.get("count", 1))
+			parts.append("%s×%d" % [mat_name, cnt])
+	return "材料：" + " · ".join(parts)
+
+
+func _add_catalog_card(
+	title_text: String,
+	tags: Array,
+	flavor_text: String,
+	reqs_text: String,
+	button_text: String,
+	disabled: bool,
+	on_click: Callable
+) -> void:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.11, 0.15, 0.21, 0.84), Color(1.0, 0.90, 0.72, 0.18), 10, 12, 10)
+	)
+	_catalog_grid.add_child(card)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 5)
+	card.add_child(v)
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 6)
+	v.add_child(top)
+
+	var name_lbl := Label.new()
+	name_lbl.text = title_text
+	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_lbl.add_theme_font_size_override("font_size", 14)
+	name_lbl.add_theme_color_override("font_color", Color(0.99, 0.95, 0.88))
+	top.add_child(name_lbl)
+
+	if not tags.is_empty():
+		var tag_parts: PackedStringArray = []
+		for t in tags:
+			tag_parts.append(str(t))
+		var tag_lbl := Label.new()
+		tag_lbl.text = " · ".join(tag_parts)
+		tag_lbl.add_theme_font_size_override("font_size", 11)
+		tag_lbl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
+		top.add_child(tag_lbl)
+
+	var desc_lbl := Label.new()
+	desc_lbl.text = flavor_text
+	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc_lbl.add_theme_font_size_override("font_size", 11)
+	desc_lbl.add_theme_color_override("font_color", Color(0.78, 0.84, 0.89))
+	v.add_child(desc_lbl)
+
+	var bottom := HBoxContainer.new()
+	bottom.add_theme_constant_override("separation", 8)
+	v.add_child(bottom)
+
+	var req_lbl := Label.new()
+	req_lbl.text = reqs_text
+	req_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	req_lbl.add_theme_font_size_override("font_size", 11)
+	req_lbl.add_theme_color_override("font_color", Color(0.68, 0.90, 0.74))
+	bottom.add_child(req_lbl)
+
+	var btn := Button.new()
+	btn.text = button_text
+	btn.disabled = disabled
+	btn.custom_minimum_size = Vector2(88, 28)
+	btn.add_theme_font_size_override("font_size", 12)
+	btn.pressed.connect(on_click)
+	bottom.add_child(btn)
 
 
 func _on_submit_wish() -> void:
@@ -548,7 +710,7 @@ func open_wish() -> void:
 	_wish_overlay.visible = true
 	_wish_status_label.text = ""
 	_wish_submit_btn.disabled = false
-	_wish_input.grab_focus()
+	_rebuild_catalog_grid()
 
 
 func close_wish() -> void:
@@ -621,19 +783,10 @@ func set_rest_mode(resting: bool, label: String = "") -> void:
 
 
 func update_expansions_ui(expansions: Dictionary, cabin_stage: int) -> void:
-	for exp_id: String in _expansion_buttons:
-		var btn: Button = _expansion_buttons[exp_id]
-		var def: Dictionary = Cabin.EXPANSION_DEFS[exp_id]
-		var built := bool(expansions.get(exp_id, false))
-		if built:
-			btn.text = "✓ %s（已建成）" % str(def["name"])
-			btn.disabled = true
-		elif cabin_stage < 2:
-			btn.text = "%s（需先装落地窗）" % str(def["name"])
-			btn.disabled = true
-		else:
-			btn.text = "+ 扩建：%s" % str(def["name"])
-			btn.disabled = false
+	_cached_expansions = expansions.duplicate()
+	_cached_cabin_stage = cabin_stage
+	if is_wish_open and _active_catalog_tab == "expansions":
+		_rebuild_catalog_grid()
 
 
 func update_status(time_weather_label: String, sheltered: bool) -> void:

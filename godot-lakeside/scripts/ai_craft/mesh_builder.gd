@@ -91,10 +91,12 @@ static func build_blueprint(blueprint: Dictionary, preview_mode: bool = false) -
 			col_size = Vector3(float(bs[0]), float(bs[1]), float(bs[2]))
 		var body := StaticBody3D.new()
 		body.name = "FurnitureCollider"
-		body.collision_layer = Cabin.LAYER_WORLD | Cabin.LAYER_SURFACE
+		var placement_type := str(blueprint.get("placement", "floor"))
+		var is_pass_through := col_size.y <= 0.12 or placement_type == "wall"
+		body.collision_layer = Cabin.LAYER_SURFACE if is_pass_through else (Cabin.LAYER_WORLD | Cabin.LAYER_SURFACE)
 		var cs := CollisionShape3D.new()
 		var box := BoxShape3D.new()
-		box.size = Vector3(maxf(0.15, col_size.x), maxf(0.15, col_size.y), maxf(0.15, col_size.z))
+		box.size = Vector3(maxf(0.15, col_size.x), maxf(0.08, col_size.y), maxf(0.15, col_size.z))
 		cs.shape = box
 		var center := combined_aabb.get_center() + Vector3(0.0, y_shift, 0.0)
 		cs.position = Vector3(center.x, maxf(box.size.y * 0.5, center.y), center.z)
@@ -162,13 +164,29 @@ static func _create_part_mesh(part: Dictionary) -> Mesh:
 
 
 static func _create_part_material(part: Dictionary) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
 	var col := Color.html(str(part.get("color", "#8c6d53")))
 	var opacity := clampf(float(part.get("opacity", 1.0)), 0.05, 1.0)
+	var roughness := clampf(float(part.get("roughness", 0.78)), 0.05, 1.0)
+	var metalness := clampf(float(part.get("metalness", 0.12)), 0.0, 1.0)
 	col.a = opacity
-	mat.albedo_color = col
-	mat.roughness = clampf(float(part.get("roughness", 0.78)), 0.05, 1.0)
-	mat.metallic = clampf(float(part.get("metalness", 0.12)), 0.0, 1.0)
+
+	var mat: StandardMaterial3D
+	var tex_name := str(part.get("tex", "")).strip_edges()
+	if not tex_name.is_empty():
+		var norm_name := "%s_normal" % tex_name
+		if tex_name == "wood_floor" or tex_name == "wood_planks" or tex_name == "stone_wall" or tex_name == "bark" or tex_name == "roof_shingles":
+			mat = ProceduralTextures.make_material(tex_name, col, roughness, metalness, Vector3(1.6, 1.6, 1.6), norm_name, 0.45)
+		else:
+			mat = StandardMaterial3D.new()
+			mat.albedo_color = col
+			mat.roughness = roughness
+			mat.metallic = metalness
+	else:
+		mat = StandardMaterial3D.new()
+		mat.albedo_color = col
+		mat.roughness = roughness
+		mat.metallic = metalness
+
 	if opacity < 0.99:
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	if part.has("emissive") and str(part["emissive"]).begins_with("#"):

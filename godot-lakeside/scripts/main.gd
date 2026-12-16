@@ -97,6 +97,7 @@ func _ready() -> void:
 	hud.wish_submitted.connect(_on_wish_submitted)
 	hud.wish_closed.connect(_on_wish_closed)
 	hud.expansion_wished.connect(_on_expansion_wished)
+	hud.catalog_item_selected.connect(_on_catalog_item_selected)
 
 	player.pointer_lock_changed.connect(func(locked: bool) -> void:
 		if not hud.is_wish_open:
@@ -374,7 +375,7 @@ func _update_interaction_prompt() -> void:
 				var bp_name := str(active_wish.get("name", "家具"))
 				hud.set_prompt("E", "合成并摆放「%s」" % bp_name if _has_requirements(reqs) else "工作台（「%s」材料未齐）" % bp_name)
 			else:
-				hud.set_prompt("Tab", "工作台已就绪 · 按 Tab 许愿家具或扩建")
+				hud.set_prompt("Tab", "工作台已就绪 · 按 Tab 打开手作造物图鉴")
 		"wind_chime":
 			hud.set_prompt("E", "轻拨门廊黄铜风铃")
 		"campfire_seat":
@@ -643,13 +644,25 @@ func _on_expansion_wished(exp_id: String) -> void:
 	hud.show_toast("已接取扩建任务：「%s」，收集材料后回工作台一键建成" % exp_name)
 
 
+func _on_catalog_item_selected(item_id: String) -> void:
+	var bp := CraftCatalog.get_by_id(item_id)
+	if bp.is_empty():
+		return
+	active_expansion_id = ""
+	active_wish = bp
+	_persist_state()
+	_refresh_quest_and_inventory()
+	hud.finish_wish_submission()
+	hud.show_toast("已选定图鉴蓝图：「%s」，收集材料后回工作台打造摆放" % str(bp.get("name", "家具")))
+
+
 func _on_blueprint_generated(blueprint: Dictionary, source: String) -> void:
 	active_expansion_id = ""
 	active_wish = blueprint
 	_persist_state()
 	_refresh_quest_and_inventory()
 	hud.finish_wish_submission()
-	var mode_tag := "AI 蓝图" if source == "llm" else "离线精选蓝图"
+	var mode_tag := "AI 灵感蓝图" if source == "llm" else "精选图鉴蓝图"
 	hud.show_toast("已生成%s：「%s」，快去收集材料吧" % [mode_tag, blueprint.get("name", "家具")])
 
 
@@ -668,7 +681,7 @@ func _get_furniture_rest_pose(item_name: String) -> String:
 	var n := item_name.to_lower()
 	if n.contains("摇椅") or n.contains("rocking"):
 		return "rock"
-	if n.contains("床") or n.contains("bed") or n.contains("地毯") or n.contains("rug"):
+	if n.contains("躺椅") or n.contains("lounger") or n.contains("床") or n.contains("bed") or n.contains("地毯") or n.contains("rug"):
 		return "lie"
 	if n.contains("椅") or n.contains("凳") or n.contains("沙发") or n.contains("蒲团") or n.contains("chair") or n.contains("sofa") or n.contains("stool"):
 		return "sit"
@@ -786,19 +799,19 @@ func _refresh_quest_and_inventory() -> void:
 				"hint": str(r.get("locationHint", "")),
 			})
 		view = {
-			"label": "AI 许愿造物",
-			"title": "%s · %s" % [quest.get("title", "许愿蓝图"), active_wish.get("name", "家具")],
+			"label": "手作造物任务",
+			"title": "%s · %s" % [quest.get("title", "手作蓝图"), active_wish.get("name", "家具")],
 			"flavor": str(quest.get("flavorText", "")),
 			"requirements": req_list,
-			"footerNote": "材料已齐备！回工作台按 [E] 合成并进入摆放模式" if ready else "也可随时按 [Tab] 更换新的许愿蓝图",
+			"footerNote": "材料已齐备！回工作台按 [E] 合成并进入摆放模式" if ready else "也可随时按 [Tab] 更换其他图鉴或 AI 许愿",
 		}
 	else:
 		view = {
 			"label": "自由装修模式",
 			"title": "打造你的%s小屋" % current_biome["name"],
-			"flavor": "落地窗已完工！关上木门感受屋内暖光与隔音包裹感，按 [Tab] 许愿家具，或按 [R]/[B] 自由搭配天气与地形。",
+			"flavor": "落地窗已完工！按 [Tab] 打开手作造物图鉴挑选家具与扩建（支持室内、露台、阳光房与院落自由摆放），或用 AI 自由许愿。",
 			"requirements": [],
-			"footerNote": "已摆放家具：%d 件 · 按 [Tab] 发起新许愿" % placed_items.size(),
+			"footerNote": "已摆放物件：%d 件 · 按 [Tab] 打开造物图鉴" % placed_items.size(),
 		}
 
 	hud.update_quest(view)
