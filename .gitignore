@@ -10,7 +10,7 @@ dist/
 # Godot 4 generated cache & local files
 .godot/
 **/.godot/
-export_presets.cfg
+godot-lakeside/build/
 *.tmp
 
 # IDE
