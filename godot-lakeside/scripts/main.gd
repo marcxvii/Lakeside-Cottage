@@ -435,9 +435,7 @@ func _handle_interact() -> void:
 			player.enter_rest(Cabin.CAMPFIRE_SEAT_POS + Vector3(0.0, 0.15, 0.0), look_yaw, "sit", "篝火木桩")
 		"campfire":
 			var lit := cabin.toggle_campfire()
-			if str(bp.get("id", "")).find("vinyl") != -1:
-		audio.set_vinyl_playing(false)
-	audio.play_pickup()
+			audio.play_pickup()
 			_persist_state()
 			hud.show_toast("院前篝火已点燃，火星在微风中轻轻跃动" if lit else "院前篝火已熄灭")
 		"furniture":
@@ -472,9 +470,7 @@ func _handle_interact() -> void:
 			if not drop.is_empty():
 				var mat_id: String = drop["materialId"]
 				inventory[mat_id] = int(inventory.get(mat_id, 0)) + 1
-				if str(bp.get("id", "")).find("vinyl") != -1:
-		audio.set_vinyl_playing(false)
-	audio.play_pickup()
+				audio.play_pickup()
 				_persist_state()
 				_refresh_quest_and_inventory()
 				hud.show_toast("获得 %s +1" % drop["label"])
@@ -531,8 +527,6 @@ func _handle_workbench_interact() -> void:
 		return
 
 	_pending_placement_bp = active_wish.duplicate(true)
-	if str(bp.get("id", "")).find("vinyl") != -1:
-		audio.set_vinyl_playing(false)
 	audio.play_pickup()
 	hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")))
 	placement.start_placement(_pending_placement_bp)
@@ -606,8 +600,6 @@ func _handle_relocate_furniture() -> void:
 	placement.remove_placed_item(aimed_id)
 	_relocating_item = removed
 	_pending_placement_bp = removed.get("blueprint", {}).duplicate(true)
-	if str(bp.get("id", "")).find("vinyl") != -1:
-		audio.set_vinyl_playing(false)
 	audio.play_pickup()
 	hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")))
 	placement.start_placement(_pending_placement_bp)
