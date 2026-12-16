@@ -22,35 +22,56 @@ export class TerrainLake {
     scene.add(this.group);
   }
 
+  /** Shoreline Z boundary as a function of X */
+  public getLakeEdgeZ(x: number): number {
+    const shorelineCurve = Math.sin(x * 0.09) * 1.1 + Math.cos(x * 0.045) * 0.7;
+    return -6.5 + shorelineCurve;
+  }
+
   /** Deterministic height function for lakeside terrain */
   public getHeightAt(x: number, z: number): number {
     // Keep cabin yard & door approach flat around y = 0
     const cabinDist = Math.hypot(x * 0.85, (z - 0.5) * 0.95);
     const cabinFlat = THREE.MathUtils.smoothstep(cabinDist, 4.8, 10.5);
 
-    // Gentle rolling hills away from the lake
-    const hill =
-      Math.sin(x * 0.085) * Math.cos(z * 0.08) * 1.15 +
-      Math.sin(x * 0.19 + 1.2) * Math.sin(z * 0.16) * 0.42;
+    // Gentle rolling hills (strictly non-negative on land so inland never dips below lake water)
+    const rawHill =
+      (Math.sin(x * 0.085) * Math.cos(z * 0.08) + 1) * 0.65 +
+      (Math.sin(x * 0.19 + 1.2) * Math.sin(z * 0.16) + 1) * 0.24;
 
     // Slope upward toward the back forest (+Z)
-    const backSlope = Math.max(0, (z - 8) * 0.085);
+    const backSlope = Math.max(0, (z - 8) * 0.08);
 
-    // Lake basin slopes smoothly down for z < -5.8
-    const shorelineCurve = Math.sin(x * 0.09) * 1.3 + Math.cos(x * 0.045) * 0.9;
-    const lakeEdgeZ = -6.2 + shorelineCurve;
+    // Flatten slightly around the 4 scavenge landmarks so glow rings sit cleanly on ground
+    const scavengeSpots: Array<[number, number]> = [
+      [-13, 9],
+      [14, -4.4],
+      [-12.5, -3.4],
+      [15, 11.5],
+    ];
+    let landmarkFlat = 1;
+    for (const [sx, sz] of scavengeSpots) {
+      const d = Math.hypot(x - sx, z - sz);
+      landmarkFlat = Math.min(landmarkFlat, THREE.MathUtils.smoothstep(d, 2.2, 5.2));
+    }
+
+    // Lake basin slopes smoothly down for z < lakeEdgeZ
+    const lakeEdgeZ = this.getLakeEdgeZ(x);
     let lakeDrop = 0;
     if (z < lakeEdgeZ) {
       const d = lakeEdgeZ - z;
-      lakeDrop = -Math.min(3.2, d * 0.28 + d * d * 0.012);
+      lakeDrop = -Math.min(3.2, d * 0.3 + d * d * 0.012);
     }
 
-    const baseHeight = (hill + backSlope) * cabinFlat + lakeDrop;
-    return baseHeight;
+    const landElevation = (rawHill + backSlope) * cabinFlat * landmarkFlat;
+    // Smoothly taper land elevation to 0 as it reaches the shoreline
+    const shoreFade = THREE.MathUtils.smoothstep(z, lakeEdgeZ - 1.0, lakeEdgeZ + 2.5);
+    return landElevation * shoreFade + lakeDrop;
   }
 
   public isWaterBlocked(x: number, z: number): boolean {
-    return this.getHeightAt(x, z) < this.waterLevel + 0.14;
+    // Only block walking into deep water beyond the shoreline
+    return z < this.getLakeEdgeZ(x) - 0.8 && this.getHeightAt(x, z) < this.waterLevel + 0.08;
   }
 
   private buildTerrain(): void {
@@ -228,8 +249,8 @@ export class TerrainLake {
       { x: 0, z: 0, r: 9.2 }, // Cabin & yard
       { x: 0, z: -6, r: 7.5 }, // Lake view corridor
       { x: -13, z: 9, r: 4.5 }, // Pine logs scavenge
-      { x: 14, z: -5.8, r: 5.0 }, // Boathouse scavenge
-      { x: -12.5, z: -4.5, r: 4.5 }, // Old tent scavenge
+      { x: 14, z: -4.4, r: 5.0 }, // Boathouse scavenge
+      { x: -12.5, z: -3.4, r: 4.5 }, // Old tent scavenge
       { x: 15, z: 11.5, r: 4.8 }, // Generator shed scavenge
     ];
 

@@ -35,7 +35,7 @@ export class ScavengePoints {
       depthWrite: false,
     });
     const ring = new THREE.Mesh(ringGeo, ringMat);
-    ring.position.set(x, y + 0.06, z);
+    ring.position.set(x, y + 0.08, z);
     this.group.add(ring);
     return ring;
   }
@@ -87,8 +87,8 @@ export class ScavengePoints {
 
   private createBoathouse(terrain: TerrainLake): void {
     const x = 14;
-    const z = -5.8;
-    const y = Math.max(terrain.waterLevel + 0.25, terrain.getHeightAt(x, z));
+    const z = -4.4;
+    const y = Math.max(terrain.waterLevel + 0.35, terrain.getHeightAt(x, z));
 
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x5d5349, roughness: 0.92 });
     const metalMat = new THREE.MeshStandardMaterial({
@@ -159,8 +159,8 @@ export class ScavengePoints {
 
   private createOldTent(terrain: TerrainLake): void {
     const x = -12.5;
-    const z = -4.5;
-    const y = Math.max(terrain.waterLevel + 0.3, terrain.getHeightAt(x, z));
+    const z = -3.4;
+    const y = Math.max(terrain.waterLevel + 0.35, terrain.getHeightAt(x, z));
 
     const canvasMat = new THREE.MeshStandardMaterial({
       color: 0x9b8d72,
