@@ -23,6 +23,10 @@ window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/cosmo_tree_gen/plugin.cfg")
+
 [gui]
 
 theme/custom_font="res://assets/fonts/NotoSansSC-UI.ttf"

@@ -17,3 +17,8 @@
   - 遍历数组或编写含 `null` 的三元表达式时，务必使用强类型数组（如 `Array[float]`、`Array[Vector4]`）或显式声明变量类型，避免 `:=` 触发 `Variant` 推断报错。
   - 创建空白图像请使用 `Image.create_empty()`，避免已废弃的 `Image.create()`。
   - 每次改动完成后核查所有 `res://` 路径确保有效。
+
+## 写实资产途径与已集成插件（可直接自主调用）
+- **Poly Haven CC0 免鉴权 API**：`https://api.polyhaven.com/assets?t=textures|hdris|models` 与 `/files/{id}`；使用仓库根目录 `tools/fetch_assets.py` 可自动拉取 1K/2K PBR（**仅限 OpenGL 法线 `nor_gl`，严禁 `nor_dx`**）、`.hdr` 天空球并把 glTF 打包成单文件 `.glb`。备选 CC0 材质库：`ambientCG` API（`NormalGL`）。
+- **已集成插件 `addons/cosmo_tree_gen`（MIT，`FrogCosmonaut/cosmo_tree_gen`）**：支持在编辑器或 GDScript 运行时调用 `CosmoTreeGen` + 11 套预设（`spruce` / `pine` / `ash` / `cherry` / `willow` / `winter_oak` / `laurel` / `bush` 等）生成多级真实分枝树木，配合 `MultiMeshInstance3D` 合批（每树种 2 Draw Calls，注意 `mm.use_colors = false` 以保留顶点内嵌 AO）。
+- **轻量写实与性能红线（Mac M 系列 & Windows 集显）**：启用 ACES Filmic + SSAO + 节制 Glow，默认关闭 SDFGI/SSIL；草海与叶片使用 Limited Mipmaps + 相机距离缩隐；保留 `精致 / 均衡(FSR 2.2 80%) / 流畅(FSR 1.0 67%)` 三档预设。

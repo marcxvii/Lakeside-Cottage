@@ -82,6 +82,13 @@
       "res": "1k",
       "path": "res://assets/models/nature/bush_shrub.glb",
       "size_kb": 1116
+    },
+    "fallen_log.glb": {
+      "id": "dead_tree_trunk",
+      "name": "Dead Tree Trunk",
+      "res": "1k",
+      "path": "res://assets/models/nature/fallen_log.glb",
+      "size_kb": 4674
     }
   }
 }

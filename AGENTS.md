@@ -35,6 +35,37 @@
   3. 保持 `scenes/main.tscn` 极简（`format=3`），所有 3D 几何体、材质、灯光、粒子与 UI 控件均在脚本 `_ready()` 中程序化构建。
   4. 扩展 `res://assets/models/` 外部 `.glb` 模型时，必须通过 `CraftBlueprint.modelPath` 无缝接入，且不得破坏基础几何体降级拼装能力。
 
+## 写实资产自动获取途径与开源插件库（所有 Agent 通用工具箱）
+> 凡涉及画质升级、新生态地形、自然植被、建筑材质或 3D 道具扩充，**无需用户提示，直接按以下免鉴权 CC0 途径与已集成插件自主拉取/生成高质量资源**，禁止再用低多边形圆锥树、光滑绿球或纯白圆球敷衍。
+
+### 1. 免鉴权 CC0 真实资产 API（优先 1K/2K，兼顾 Mac 与集显）
+- **Poly Haven 公开 API（首选，100% CC0，含 PBR 材质 / HDRI / 3D 模型）**：
+  - 检索目录：`GET https://api.polyhaven.com/assets?t=textures|hdris|models`（请求头需带自定义 `User-Agent`）
+  - 获取下载直链：`GET https://api.polyhaven.com/files/{asset_id}`
+  - **严格规范**：法线贴图**必须下载 OpenGL 格式 `nor_gl`**，严禁下载 DirectX 格式 `nor_dx`；模型返回 `gltf` + `include` 时，使用内置脚本 `tools/fetch_assets.py`（`pack_gltf_to_glb`）自动将 `.bin` 与贴图内嵌打包成单文件 `.glb` 存入 `godot-lakeside/assets/models/nature/`。
+  - 当前已拉取清单记录在 `godot-lakeside/assets/polyhaven_manifest.json`（含 `wood_planks` / `roof` / `ground_grass` / `rock` / `bark` 5 组 PBR、`day.hdr` / `night.hdr`、以及 `boulder_rock_1/2.glb`、`bush_shrub.glb`、`fallen_log.glb`）。
+- **ambientCG 公开 API（备选 CC0 PBR 贴图库）**：
+  - `GET https://ambientcg.com/api/v2/full_json?type=Material&q=<keyword>&limit=10`（同样选择 `NormalGL` + `Color` + `Roughness` 1K/2K 贴图，适合补充雪地、砂石、砖墙、织物、城市沥青等材质）。
+- **Kenney / Quaternius / Poly Pizza（免费 CC0 `.glb` 家具与城市道具库）**：
+  - 适合后续扩展大城市生活场景与室内高精细家具（直接放入 `godot-lakeside/assets/models/` 并挂到 `CraftBlueprint.modelPath`）。
+
+### 2. 已集成与推荐的 Godot 4.6+ / 4.8 开源插件
+- **`Cosmo Tree Gen`（已集成在 `godot-lakeside/addons/cosmo_tree_gen/`，MIT 开源，仓库 `FrogCosmonaut/cosmo_tree_gen`）**：
+  - 黄金角（137.5°）多级递归树干/枝条生成器 + 植物枝叶卡贴图（`branchlet_01~07.png`）+ 带 Canopy Normals / 内部 AO / Limited Mipmap 防远处消失的风吹着色器（`leaves.gdshader`）。
+  - **内置 11 套预设**：`presets/`（`ash`、`bush`、`low_poly_bush`、`low_poly_tree`）与 `extra_presets/`（`pine`、`spruce`、`cherry`、`laurel`、`willow`、`winter_oak`、`tree_fern`）。
+  - **双模式用法**：
+    1. **代码运行时合批（当前默认）**：`terrain_lake.gd` 直接调用 `CosmoTreeGen.new()` + `apply_preset()` + 替换 Poly Haven 树皮 PBR 生成 `ArrayMesh`，再用 `MultiMeshInstance3D` 合批渲染整片森林（每树种仅 2 Draw Calls，保留 `use_colors = false` 以保留顶点 `COLOR.r` 内部 AO）。
+    2. **编辑器微调导出**：已在 `project.godot` 启用插件，可在 Godot 编辑器内调参并导出带 3 档 LOD + 自动碰撞的 `.glb`。
+- **后续拓展备选开源插件（按需引入）**：
+  - `TokisanGames/Terrain3D`（超大型多生态无缝地形时考虑）
+  - `HungryProton/scatter`（复杂自然群落编辑器级散布）
+  - `godot-jolt`（Godot 4.8 已原生内置 Jolt 物理引擎，无需额外装插件）
+
+### 3. Mac（M 系列）与 Windows 集显画质/性能红线
+- **渲染管线**：使用 **ACES Filmic** + **SSAO** + 克制 **Glow（阈值 `≥1.2`）**，**默认关闭 SDFGI 与 SSIL**。
+- **植被与草海**：森林必须 `MultiMeshInstance3D` 合批；草地/树叶 Alpha Scissor 必须配合 **Limited Mipmaps（`textureLod` 限级）** 与**相机距离缩隐（Distance Shrink Fade）**防止远处稀疏或过绘。
+- **分辨率缩放**：ESC 菜单保留三档预设（`精致` 原生 + 体积雾 / `均衡` 默认 **FSR 2.2 80%** / `流畅` **FSR 1.0 67%**），自动持久化至 `user://save_data.json`。
+
 ---
 
 ## 旧版 Three.js 网页原型（`src/`）— 仅作历史参考

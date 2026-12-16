@@ -78,7 +78,12 @@ MODEL_SPECS = [
     ),
     (
         "bush_shrub.glb",
-        ["fern", "shrub", "bush", "dead_tree_trunk", "tree_stump", "fallen_log", "moss_log"],
+        ["fern", "shrub", "bush", "moss_log"],
+        ["pot", "vase", "indoor", "planter"],
+    ),
+    (
+        "fallen_log.glb",
+        ["dead_tree_trunk", "fallen_log", "tree_stump"],
         ["pot", "vase", "indoor", "planter"],
     ),
 ]

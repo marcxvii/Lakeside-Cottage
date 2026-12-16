@@ -1,10 +1,10 @@
 {
-  "version": "0.9.0",
-  "buildNumber": 7,
+  "version": "0.9.1",
+  "buildNumber": 8,
   "commit": "local",
   "date": "2026-12-16",
   "engine": "4.8",
-  "notes": "轻量级写实 PBR 画质大升级：1）接入 Poly Haven CC0 真实 1K PBR（木板/石板屋顶/林地苔藓/岩石/树皮 Albedo+OpenGL法线+粗糙度）与 Triplanar 映射；2）彻底淘汰圆锥松树、绿球灌木与白球烟雾，升级为分层 Alpha-Scissor 针叶松树、写实自然 .glb 岩块/蕨类灌木、高密度交叉草丛与噪点云絮炊烟；3）接入白天/星空 HDRI PanoramaSkyMaterial、压暗夜色环境光拉大暖灯与篝火冷暖对比，默认开启 ACES Filmic + SSAO + 节制 Glow（关闭 SDFGI/SSIL 保护 Mac 与集显帧率）；4）ESC 菜单新增「精致 / 均衡(FSR 2.2 80%) / 流畅(FSR 67%)」三档实时画质预设并自动保存",
+  "notes": "森林与草海终极写实升级：1）完整集成 MIT 开源插件 CosmoTreeGen（11 套真实多级分叉树种预设 + 植物枝叶贴图 + 内部 AO/防消失 Mipmap 风吹着色器），并按生态自动生成 MultiMesh 合批真树林（整片森林仅 6~8 Draw Calls）；2）草地升级为近景 3400 簇地形同色高密度草海，加入 Limited Mipmaps、根部 AO 与相机距离平滑缩隐；3）新增 Poly Haven 苔藓倒木 fallen_log.glb 丰富林地细节；4）将全套 CC0 资产 API 与插件库规范写入 AGENTS.md",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

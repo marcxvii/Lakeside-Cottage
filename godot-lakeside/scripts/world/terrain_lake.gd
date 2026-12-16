@@ -18,6 +18,7 @@ var _grass_multimesh: MultiMesh
 var _grass_max_instances: int = 0
 var _grass_density_scale: float = 0.58
 var _glb_cache: Dictionary = {}
+static var _cosmo_tree_cache: Dictionary = {}
 
 
 func _load_nature_glb(path: String) -> PackedScene:
@@ -935,7 +936,17 @@ func _build_vegetation() -> void:
 	bamboo_node_mat.roughness = 0.68
 
 	var is_web := OS.has_feature("web")
-	var tree_count := (20 if is_city else (52 if is_bamboo else 46)) if is_web else (36 if is_city else (128 if is_bamboo else 112))
+	var tree_count := (20 if is_city else (52 if is_bamboo else 46)) if is_web else (36 if is_city else (128 if is_bamboo else 118))
+
+	# Desktop Forward+: build real multi-branch CosmoTreeGen meshes (golden-angle branches + botanical branchlet cards + inner AO)
+	# and batch-render the entire forest in MultiMeshInstance3D (only ~2 draw calls per tree species!)
+	var cosmo_meshes: Array[ArrayMesh] = []
+	if not is_web:
+		cosmo_meshes = _get_or_build_cosmo_tree_variants(_biome["id"], trunk_mat, pal)
+	var cosmo_buckets: Array[Array] = []
+	for _v in range(cosmo_meshes.size()):
+		cosmo_buckets.append([])
+
 	for i in range(tree_count):
 		var x := (rng.randf() - 0.5) * 96.0
 		var z := (rng.randf() - 0.5) * 86.0 if is_stream else (-5.0 + rng.randf() * 54.0)
@@ -1021,7 +1032,27 @@ func _build_vegetation() -> void:
 			_root.add_child(grove)
 			continue
 
-		var s := 0.82 + rng.randf() * 0.78
+		var s := 0.85 + rng.randf() * 0.65
+
+		if not cosmo_meshes.is_empty():
+			var v_idx := i % cosmo_meshes.size()
+			var rot_b := Basis.from_euler(Vector3(rng.randf_range(-0.04, 0.04), rng.randf() * TAU, rng.randf_range(-0.04, 0.04)))
+			var tree_sc := Vector3(s * rng.randf_range(0.92, 1.12), s * rng.randf_range(0.90, 1.18), s * rng.randf_range(0.92, 1.12))
+			cosmo_buckets[v_idx].append(Transform3D(rot_b.scaled(tree_sc), Vector3(x, y - 0.14, z)))
+
+			var col_body := StaticBody3D.new()
+			col_body.collision_layer = 1
+			col_body.position = Vector3(x, y, z)
+			var col := CollisionShape3D.new()
+			var cyl_shape := CylinderShape3D.new()
+			cyl_shape.radius = 0.32 * s
+			cyl_shape.height = 2.8 * s
+			col.shape = cyl_shape
+			col.position.y = 1.4 * s
+			col_body.add_child(col)
+			_root.add_child(col_body)
+			continue
+
 		var tree := Node3D.new()
 		tree.position = Vector3(x, y - 0.08, z)
 		# Natural slight trunk lean
@@ -1124,6 +1155,98 @@ func _build_vegetation() -> void:
 
 		_root.add_child(tree)
 
+	# Commit batched MultiMeshInstance3D forest for all CosmoTreeGen species variants
+	for v_idx in range(cosmo_meshes.size()):
+		var xforms: Array = cosmo_buckets[v_idx]
+		if xforms.is_empty():
+			continue
+		var tmm := MultiMesh.new()
+		tmm.transform_format = MultiMesh.TRANSFORM_3D
+		tmm.use_colors = false # Preserve baked CosmoTreeGen inner-canopy AO in vertex COLOR.r!
+		tmm.mesh = cosmo_meshes[v_idx]
+		tmm.instance_count = xforms.size()
+		for j in range(xforms.size()):
+			tmm.set_instance_transform(j, xforms[j] as Transform3D)
+		var t_inst := MultiMeshInstance3D.new()
+		t_inst.name = "CosmoForestVariant_%d" % v_idx
+		t_inst.multimesh = tmm
+		_root.add_child(t_inst)
+
+
+## Generates and caches realistic multi-branch CosmoTreeGen ArrayMeshes per biome (2 surfaces: Poly Haven bark + botanical leaf cards)
+func _get_or_build_cosmo_tree_variants(biome_id: String, trunk_mat: Material, pal: Dictionary) -> Array[ArrayMesh]:
+	if _cosmo_tree_cache.has(biome_id):
+		return _cosmo_tree_cache[biome_id] as Array[ArrayMesh]
+
+	var preset_specs: Array[Dictionary] = []
+	match biome_id:
+		"snowy_mountain":
+			preset_specs = [
+				{"path": "res://addons/cosmo_tree_gen/extra_presets/spruce.tres", "seed": 1041, "tint": Color(0.76, 0.86, 0.84, 1.0), "backlight": Color(0.45, 0.56, 0.54)},
+				{"path": "res://addons/cosmo_tree_gen/extra_presets/pine.tres", "seed": 2087, "tint": Color(0.72, 0.82, 0.80, 1.0), "backlight": Color(0.42, 0.52, 0.50)},
+				{"path": "res://addons/cosmo_tree_gen/extra_presets/winter_oak.tres", "seed": 3119, "tint": Color(0.88, 0.92, 0.96, 1.0), "backlight": Color(0.50, 0.55, 0.62)},
+			]
+		"autumn_valley":
+			preset_specs = [
+				{"path": "res://addons/cosmo_tree_gen/presets/ash.tres", "seed": 4127, "tint": Color(0.95, 0.44, 0.22, 1.0), "backlight": Color(0.72, 0.36, 0.14)},
+				{"path": "res://addons/cosmo_tree_gen/extra_presets/cherry.tres", "seed": 5233, "tint": Color(0.96, 0.66, 0.22, 1.0), "backlight": Color(0.74, 0.52, 0.18)},
+				{"path": "res://addons/cosmo_tree_gen/extra_presets/winter_oak.tres", "seed": 6311, "tint": Color(0.82, 0.52, 0.26, 1.0), "backlight": Color(0.55, 0.35, 0.18)},
+				{"path": "res://addons/cosmo_tree_gen/extra_presets/pine.tres", "seed": 7451, "tint": Color(0.62, 0.72, 0.56, 1.0), "backlight": Color(0.35, 0.42, 0.26)},
+			]
+		"coastal_cliff":
+			preset_specs = [
+				{"path": "res://addons/cosmo_tree_gen/extra_presets/pine.tres", "seed": 8111, "tint": Color(0.74, 0.84, 0.72, 1.0), "backlight": Color(0.42, 0.52, 0.30)},
+				{"path": "res://addons/cosmo_tree_gen/extra_presets/laurel.tres", "seed": 8222, "tint": Color(0.78, 0.88, 0.72, 1.0), "backlight": Color(0.45, 0.56, 0.32)},
+			]
+		"old_city_rain":
+			preset_specs = [
+				{"path": "res://addons/cosmo_tree_gen/presets/ash.tres", "seed": 9101, "tint": Color(0.66, 0.78, 0.68, 1.0), "backlight": Color(0.32, 0.42, 0.32)},
+				{"path": "res://addons/cosmo_tree_gen/extra_presets/willow.tres", "seed": 9202, "tint": Color(0.68, 0.80, 0.68, 1.0), "backlight": Color(0.36, 0.48, 0.32)},
+			]
+		_:
+			# lakeside & bamboo accent trees
+			preset_specs = [
+				{"path": "res://addons/cosmo_tree_gen/extra_presets/spruce.tres", "seed": 1103, "tint": Color(0.78, 0.88, 0.74, 1.0), "backlight": Color(0.42, 0.54, 0.30)},
+				{"path": "res://addons/cosmo_tree_gen/extra_presets/pine.tres", "seed": 2207, "tint": Color(0.80, 0.90, 0.76, 1.0), "backlight": Color(0.44, 0.56, 0.32)},
+				{"path": "res://addons/cosmo_tree_gen/presets/ash.tres", "seed": 3309, "tint": Color(0.86, 0.94, 0.76, 1.0), "backlight": Color(0.50, 0.60, 0.30)},
+				{"path": "res://addons/cosmo_tree_gen/extra_presets/willow.tres", "seed": 4411, "tint": Color(0.84, 0.92, 0.74, 1.0), "backlight": Color(0.48, 0.58, 0.30)},
+			]
+
+	var out: Array[ArrayMesh] = []
+	for spec: Dictionary in preset_specs:
+		var p_path: String = str(spec["path"])
+		if not ResourceLoader.exists(p_path):
+			continue
+		var preset_res := load(p_path)
+		if not (preset_res is CosmoTreePreset):
+			continue
+		var gen := CosmoTreeGen.new()
+		gen.auto_generate = false
+		gen.combine_trunk_and_foliage = true
+		gen.generate_lod = false
+		gen.collision_type = CosmoTreeGen.CollisionType.NONE
+		gen.foliage_collision_type = CosmoTreeGen.FoliageCollisionType.NONE
+		gen.apply_preset(preset_res as CosmoTreePreset)
+		gen.noise_seed = int(spec["seed"])
+		gen.trunk_material = trunk_mat
+
+		if gen.foliage_material is ShaderMaterial:
+			var fmat := (gen.foliage_material as ShaderMaterial).duplicate() as ShaderMaterial
+			fmat.set_shader_parameter("albedo", spec["tint"] as Color)
+			fmat.set_shader_parameter("backlight", spec["backlight"] as Color)
+			fmat.set_shader_parameter("wind_strength", 0.08)
+			fmat.set_shader_parameter("wind_speed", 1.15)
+			gen.foliage_material = fmat
+
+		gen.generate()
+		var built := gen.get_meshes(0)
+		if not built.is_empty() and built[0].mesh is ArrayMesh:
+			out.append(built[0].mesh as ArrayMesh)
+		gen.free()
+
+	_cosmo_tree_cache[biome_id] = out
+	return out
+
 
 func _build_ground_flora() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -1133,20 +1256,35 @@ func _build_ground_flora() -> void:
 	var is_autumn: bool = _biome["id"] == "autumn_valley"
 	var is_stream: bool = _biome["water_mode"] == "stream"
 
-	# 1. Realistic Alpha-Scissored Crossed-Quad Grass Tufts (MultiMeshInstance3D)
+	# 1. Lush Dense Meadow Grass Sea (Alpha-Scissored Crossed-Quad MultiMesh + Distance Shrink Fade)
 	var grass_tex := ProceduralTextures.create_grass_blade_texture(256)
-	var grass_base := Color(0.56, 0.64, 0.68) if is_snow else (Color(0.54, 0.42, 0.22) if is_autumn else Color(0.24, 0.42, 0.20))
-	var grass_tip := Color(0.86, 0.91, 0.94) if is_snow else (Color(0.84, 0.66, 0.30) if is_autumn else Color(0.48, 0.66, 0.30))
-	var grass_mat := _make_foliage_material(grass_base, grass_tip, 0.11, 0.52, 0.36, grass_tex, 0.36, true)
+	var pal: Dictionary = _biome["palette"]
+	var ground_p: Color = pal["ground_primary"]
+	var grass_base := Color(0.56, 0.64, 0.68) if is_snow else (Color(0.54, 0.42, 0.22) if is_autumn else ground_p.darkened(0.06))
+	var grass_tip := Color(0.86, 0.91, 0.94) if is_snow else (Color(0.84, 0.66, 0.30) if is_autumn else ground_p.lightened(0.24))
+	var grass_mat := _make_foliage_material(grass_base, grass_tip, 0.12, 0.52, 0.42, grass_tex, 0.34, true)
+	grass_mat.set_shader_parameter("u_fade_start", 26.0)
+	grass_mat.set_shader_parameter("u_fade_end", 48.0)
+
+	var clump_noise := FastNoiseLite.new()
+	clump_noise.seed = 7717
+	clump_noise.frequency = 0.085
 
 	var grass_transforms: Array[Transform3D] = []
 	var grass_colors: Array[Color] = []
 	var is_web := OS.has_feature("web")
-	var grass_attempts := (140 if is_snow else 260) if is_web else (620 if is_snow else 1450)
+	var grass_attempts := (160 if is_snow else 320) if is_web else (1150 if is_snow else 3400)
 
-	for _i in range(grass_attempts):
-		var x := (rng.randf() - 0.5) * 72.0
-		var z := (rng.randf() - 0.5) * 68.0 if is_stream else (-6.5 + rng.randf() * 48.0)
+	for i in range(grass_attempts):
+		# Concentrate 65% of grass in the lush 28m foreground around cabin & shoreline, 35% across wider valley
+		var near_ring := (i % 3 != 0)
+		var spread := 34.0 if near_ring else 70.0
+		var x := (camp_center.x if near_ring else 0.0) + (rng.randf() - 0.5) * spread
+		var z := (
+			(camp_center.y if near_ring else 0.0) + (rng.randf() - 0.5) * spread
+			if is_stream
+			else (-6.5 + rng.randf() * (34.0 if near_ring else 52.0))
+		)
 		# Keep cabin interior & immediate doorway clear around camp_center
 		if absf(x - camp_center.x) < 4.3 and absf(z - camp_center.y) < 3.8:
 			continue
@@ -1155,14 +1293,15 @@ func _build_ground_flora() -> void:
 		if is_stream and absf(z - get_stream_center_z(x)) < 2.2:
 			continue
 		var y := _get_terrain_only_height(x, z)
-		if y < WATER_LEVEL + 0.30:
+		if y < WATER_LEVEL + 0.28:
 			continue
 
-		var sc := rng.randf_range(0.75, 1.48)
-		var b := Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3(sc, sc * rng.randf_range(0.82, 1.32), sc))
-		grass_transforms.append(Transform3D(b, Vector3(x, y - 0.04, z)))
-		var tint := rng.randf_range(0.82, 1.14)
-		grass_colors.append(Color(tint, tint, tint, 1.0))
+		var n_clump := clampf((clump_noise.get_noise_2d(x, z) + 1.0) * 0.5, 0.0, 1.0)
+		var sc := rng.randf_range(0.72, 1.42) * lerpf(0.78, 1.22, n_clump)
+		var b := Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3(sc, sc * rng.randf_range(0.75, 1.32), sc))
+		grass_transforms.append(Transform3D(b, Vector3(x, y - 0.05, z)))
+		var tint := rng.randf_range(0.84, 1.14)
+		grass_colors.append(Color(tint, tint * rng.randf_range(0.96, 1.04), tint * 0.96, 1.0))
 
 	if not grass_transforms.is_empty():
 		var mm := MultiMesh.new()
@@ -1287,6 +1426,32 @@ func _build_ground_flora() -> void:
 			b_inst.multimesh = bmm
 			b_inst.material_override = bush_mat
 			_root.add_child(b_inst)
+
+	# 3.5. Mossy Fallen Forest Logs (Poly Haven CC0 dead_tree_trunk .glb)
+	var log_scene := _load_nature_glb("res://assets/models/nature/fallen_log.glb")
+	if log_scene != null and not is_web:
+		var placed_logs := 0
+		for _i in range(28):
+			if placed_logs >= 9:
+				break
+			var x := (rng.randf() - 0.5) * 60.0
+			var z := (rng.randf() - 0.5) * 54.0 if is_stream else (-4.5 + rng.randf() * 42.0)
+			if Vector2(x - camp_center.x, z - camp_center.y).length() < 8.0:
+				continue
+			if is_stream and absf(z - get_stream_center_z(x)) < 3.6:
+				continue
+			var y := _get_terrain_only_height(x, z)
+			if y < WATER_LEVEL + 0.55:
+				continue
+			var l_inst := log_scene.instantiate()
+			if l_inst is Node3D:
+				var ln := l_inst as Node3D
+				var sc := rng.randf_range(0.65, 1.25)
+				ln.position = Vector3(x, y - 0.06, z)
+				ln.rotation = Vector3(rng.randf_range(-0.08, 0.08), rng.randf() * TAU, rng.randf_range(-0.08, 0.08))
+				ln.scale = Vector3(sc, sc, sc)
+				_root.add_child(ln)
+				placed_logs += 1
 
 	# 4. Biome Accent: Lakeside Wildflowers or Autumn Fallen Leaf Patches
 	if not is_snow:
