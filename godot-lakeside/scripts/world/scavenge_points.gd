@@ -192,20 +192,18 @@ func _create_old_tent(terrain: TerrainLake, coord: Vector2, biome_id: String = "
 func _create_generator_shed(terrain: TerrainLake, coord: Vector2, biome_id: String = "") -> void:
 	var y := terrain.get_height_at(coord.x, coord.y)
 
-	var rust_mat := StandardMaterial3D.new()
-	rust_mat.albedo_color = Color.hex(0x91664fff)
-	rust_mat.roughness = 0.78
-	rust_mat.metallic = 0.4
+	var rust_mat := ProceduralTextures.make_material(
+		"concrete", Color.hex(0x91664fff), 0.74, 0.42, Vector3(1.6, 1.6, 1.6), "concrete_normal", 0.72, true, "concrete_rough"
+	)
 
 	var copper_mat := StandardMaterial3D.new()
 	copper_mat.albedo_color = Color.hex(0xd4844eff)
-	copper_mat.roughness = 0.38
-	copper_mat.metallic = 0.78
+	copper_mat.roughness = 0.34
+	copper_mat.metallic = 0.82
 
-	var frame_mat := StandardMaterial3D.new()
-	frame_mat.albedo_color = Color.hex(0x576068ff)
-	frame_mat.roughness = 0.68
-	frame_mat.metallic = 0.55
+	var frame_mat := ProceduralTextures.make_material(
+		"concrete", Color.hex(0x576068ff), 0.64, 0.52, Vector3(1.8, 1.8, 1.8), "concrete_normal", 0.58, true, "concrete_rough"
+	)
 
 	var shed := Node3D.new()
 	shed.position = Vector3(coord.x, y, coord.y)

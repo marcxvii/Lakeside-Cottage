@@ -389,7 +389,7 @@ func _process(delta: float) -> void:
 	var night_factor := time_weather.get_night_factor()
 	cabin.update_cabin(dt, _elapsed, night_factor, is_sheltered, time_weather.weather)
 	scavenge.update_points(dt, _elapsed)
-	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor)
+	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor, time_weather.get_rain_intensity())
 	placement.update_placed_animations(dt, audio.is_vinyl_playing)
 	if festival:
 		festival.update_festival(dt, _elapsed, night_factor, cabin.global_position, cabin.visible, cabin.stage, terrain, placed_items, audio)

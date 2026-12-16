@@ -45,6 +45,42 @@
         "nor_gl": "res://assets/textures/bark/nor_gl.jpg",
         "rough": "res://assets/textures/bark/rough.jpg"
       }
+    },
+    "asphalt": {
+      "id": "asphalt_02",
+      "name": "Asphalt 02",
+      "files": {
+        "albedo": "res://assets/textures/asphalt/albedo.jpg",
+        "nor_gl": "res://assets/textures/asphalt/nor_gl.jpg",
+        "rough": "res://assets/textures/asphalt/rough.jpg"
+      }
+    },
+    "concrete": {
+      "id": "concrete_wall_008",
+      "name": "Concrete Wall 008",
+      "files": {
+        "albedo": "res://assets/textures/concrete/albedo.jpg",
+        "nor_gl": "res://assets/textures/concrete/nor_gl.jpg",
+        "rough": "res://assets/textures/concrete/rough.jpg"
+      }
+    },
+    "brick": {
+      "id": "red_brick_03",
+      "name": "Red Brick 03",
+      "files": {
+        "albedo": "res://assets/textures/brick/albedo.jpg",
+        "nor_gl": "res://assets/textures/brick/nor_gl.jpg",
+        "rough": "res://assets/textures/brick/rough.jpg"
+      }
+    },
+    "snow": {
+      "id": "snow_02",
+      "name": "Snow 02",
+      "files": {
+        "albedo": "res://assets/textures/snow/albedo.jpg",
+        "nor_gl": "res://assets/textures/snow/nor_gl.jpg",
+        "rough": "res://assets/textures/snow/rough.jpg"
+      }
     }
   },
   "hdri": {

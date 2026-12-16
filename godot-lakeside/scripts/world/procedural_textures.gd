@@ -20,6 +20,18 @@ const PBR_PATHS: Dictionary = {
 	"bark": "res://assets/textures/bark/albedo.jpg",
 	"bark_normal": "res://assets/textures/bark/nor_gl.jpg",
 	"bark_rough": "res://assets/textures/bark/rough.jpg",
+	"asphalt": "res://assets/textures/asphalt/albedo.jpg",
+	"asphalt_normal": "res://assets/textures/asphalt/nor_gl.jpg",
+	"asphalt_rough": "res://assets/textures/asphalt/rough.jpg",
+	"concrete": "res://assets/textures/concrete/albedo.jpg",
+	"concrete_normal": "res://assets/textures/concrete/nor_gl.jpg",
+	"concrete_rough": "res://assets/textures/concrete/rough.jpg",
+	"brick": "res://assets/textures/brick/albedo.jpg",
+	"brick_normal": "res://assets/textures/brick/nor_gl.jpg",
+	"brick_rough": "res://assets/textures/brick/rough.jpg",
+	"snow": "res://assets/textures/snow/albedo.jpg",
+	"snow_normal": "res://assets/textures/snow/nor_gl.jpg",
+	"snow_rough": "res://assets/textures/snow/rough.jpg",
 }
 
 
@@ -60,6 +72,22 @@ static func get_bundle() -> Dictionary:
 	var real_bark := _load_pbr_texture(PBR_PATHS["bark"])
 	var real_bark_nor := _load_pbr_texture(PBR_PATHS["bark_normal"])
 	var real_bark_rough := _load_pbr_texture(PBR_PATHS["bark_rough"])
+
+	var real_asphalt := _load_pbr_texture(PBR_PATHS["asphalt"])
+	var real_asphalt_nor := _load_pbr_texture(PBR_PATHS["asphalt_normal"])
+	var real_asphalt_rough := _load_pbr_texture(PBR_PATHS["asphalt_rough"])
+
+	var real_concrete := _load_pbr_texture(PBR_PATHS["concrete"])
+	var real_concrete_nor := _load_pbr_texture(PBR_PATHS["concrete_normal"])
+	var real_concrete_rough := _load_pbr_texture(PBR_PATHS["concrete_rough"])
+
+	var real_brick := _load_pbr_texture(PBR_PATHS["brick"])
+	var real_brick_nor := _load_pbr_texture(PBR_PATHS["brick_normal"])
+	var real_brick_rough := _load_pbr_texture(PBR_PATHS["brick_rough"])
+
+	var real_snow := _load_pbr_texture(PBR_PATHS["snow"])
+	var real_snow_nor := _load_pbr_texture(PBR_PATHS["snow_normal"])
+	var real_snow_rough := _load_pbr_texture(PBR_PATHS["snow_rough"])
 
 	var planks := {} if (real_wood != null and real_wood_nor != null) else _build_wood_planks(
 		Color.html("#a87c52"),
@@ -106,6 +134,26 @@ static func get_bundle() -> Dictionary:
 		_cache["bark_rough"] = real_bark_rough
 	if real_ground_rough != null:
 		_cache["ground_rough"] = real_ground_rough
+
+	_cache["asphalt"] = real_asphalt if real_asphalt != null else _cache["stone_wall"]
+	_cache["asphalt_normal"] = real_asphalt_nor if real_asphalt_nor != null else _cache["stone_wall_normal"]
+	if real_asphalt_rough != null:
+		_cache["asphalt_rough"] = real_asphalt_rough
+
+	_cache["concrete"] = real_concrete if real_concrete != null else _cache["stone_wall"]
+	_cache["concrete_normal"] = real_concrete_nor if real_concrete_nor != null else _cache["stone_wall_normal"]
+	if real_concrete_rough != null:
+		_cache["concrete_rough"] = real_concrete_rough
+
+	_cache["brick"] = real_brick if real_brick != null else _cache["stone_wall"]
+	_cache["brick_normal"] = real_brick_nor if real_brick_nor != null else _cache["stone_wall_normal"]
+	if real_brick_rough != null:
+		_cache["brick_rough"] = real_brick_rough
+
+	_cache["snow"] = real_snow if real_snow != null else _cache["ground_detail"]
+	_cache["snow_normal"] = real_snow_nor if real_snow_nor != null else _cache["ground_normal"]
+	if real_snow_rough != null:
+		_cache["snow_rough"] = real_snow_rough
 
 	return _cache
 
@@ -577,4 +625,77 @@ static func _build_ground_normal(seed_val: int) -> NoiseTexture2D:
 	tex.as_normal_map = true
 	tex.bump_strength = 4.2
 	tex.noise = noise
+	return tex
+
+
+## Seamless multi-octave normal map for realistic capillary water ripples
+static func create_water_normal_texture(seed_val: int = 3101, freq: float = 0.042, bump: float = 5.5) -> NoiseTexture2D:
+	var key := "_water_nor_%d_%.3f_%.1f" % [seed_val, freq, bump]
+	if _util_cache.has(key):
+		return _util_cache[key] as NoiseTexture2D
+	var noise := FastNoiseLite.new()
+	noise.seed = seed_val
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = freq
+	noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	noise.fractal_octaves = 4
+	noise.fractal_lacunarity = 2.15
+	noise.fractal_gain = 0.52
+
+	var res := _tex_res(256, 128)
+	var tex := NoiseTexture2D.new()
+	tex.width = res
+	tex.height = res
+	tex.seamless = true
+	tex.as_normal_map = true
+	tex.bump_strength = bump
+	tex.noise = noise
+	_util_cache[key] = tex
+	return tex
+
+
+## Tapered, feathered teardrop raindrop streak texture (brighter lower head, soft-fading tail)
+static func create_rain_streak_texture(width: int = 24, height: int = 96) -> ImageTexture:
+	var key := "_rain_streak_%dx%d" % [width, height]
+	if _util_cache.has(key):
+		return _util_cache[key] as ImageTexture
+	var img := Image.create_empty(width, height, false, Image.FORMAT_RGBA8)
+	for y in range(height):
+		var v := float(y) / float(height - 1) # 0 = top tail, 1 = bottom drop head
+		var taper := lerpf(0.18, 0.92, pow(v, 0.65))
+		var v_alpha := smoothstep(0.0, 0.35, v) * smoothstep(1.0, 0.84, v)
+		var head_boost := 1.0 + smoothstep(0.68, 0.90, v) * 0.45
+		for x in range(width):
+			var u := (float(x) + 0.5) / float(width) * 2.0 - 1.0
+			var h_alpha := clampf(1.0 - smoothstep(0.0, taper, absf(u)), 0.0, 1.0)
+			var a := clampf(h_alpha * h_alpha * v_alpha * head_boost, 0.0, 1.0)
+			var shade := lerpf(0.84, 1.0, h_alpha * 0.6 + v * 0.4)
+			img.set_pixel(x, y, Color(shade * 0.92, shade * 0.97, shade, a))
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_util_cache[key] = tex
+	return tex
+
+
+## Delicate 6-fold soft crystalline snowflake texture for immersive snowfall
+static func create_snowflake_texture(size: int = 48) -> ImageTexture:
+	var key := "_snowflake_%d" % size
+	if _util_cache.has(key):
+		return _util_cache[key] as ImageTexture
+	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	var half := float(size) * 0.5
+	for y in range(size):
+		for x in range(size):
+			var dx := (float(x) + 0.5 - half) / half
+			var dy := (float(y) + 0.5 - half) / half
+			var r := sqrt(dx * dx + dy * dy)
+			var ang := atan2(dy, dx)
+			var spoke := pow(absf(cos(ang * 3.0)), 6.0)
+			var soft_core := clampf(1.0 - smoothstep(0.08, 0.78, r), 0.0, 1.0)
+			var crystal := clampf(1.0 - smoothstep(0.15, 0.95, r), 0.0, 1.0) * spoke * 0.55
+			var a := clampf(soft_core * soft_core * 0.82 + crystal, 0.0, 1.0)
+			img.set_pixel(x, y, Color(0.97, 0.99, 1.0, a))
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_util_cache[key] = tex
 	return tex

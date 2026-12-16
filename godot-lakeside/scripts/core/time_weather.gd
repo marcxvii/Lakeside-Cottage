@@ -26,11 +26,20 @@ var _stars_mesh: MultiMeshInstance3D
 var _stars_mat: StandardMaterial3D
 
 var _rain_particles: GPUParticles3D
+var _rain_mat: StandardMaterial3D
+var _rain_veil_particles: GPUParticles3D
+var _rain_veil_mat: StandardMaterial3D
+var _rain_splash_particles: GPUParticles3D
+var _rain_splash_mat: StandardMaterial3D
+var _mist_particles: GPUParticles3D
+var _mist_mat: StandardMaterial3D
 var _snow_particles: GPUParticles3D
+var _snow_mat: StandardMaterial3D
 var _firefly_particles: GPUParticles3D
 var _roof_collider: GPUParticlesCollisionBox3D
 var _roof_base_pos: Vector3 = Vector3.ZERO
 var _roof_yaw: float = 0.0
+var _rain_intensity: float = 0.0
 
 var _current_sky_horizon: Color = Color.hex(0xd5ecfaff)
 var _current_fog_color: Color = Color.hex(0xc8e3f2ff)
@@ -310,71 +319,213 @@ func _build_weather_particles() -> void:
 	_roof_collider.cull_mask = 0xFFFFFFFF
 	add_child(_roof_collider)
 
-	# 1. Slanted Rain GPUParticles3D
+	# 1. Close Crisp Slanted Rain Streaks (Y-billboarded tapered teardrop quads)
+	var is_web := OS.has_feature("web")
+	var rain_tex := ProceduralTextures.create_rain_streak_texture(24, 96)
 	var rain_proc := ParticleProcessMaterial.new()
 	rain_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	rain_proc.emission_box_extents = Vector3(24.0, 1.5, 24.0)
-	rain_proc.direction = Vector3(0.18, -1.0, 0.12).normalized()
-	rain_proc.spread = 2.5
-	rain_proc.initial_velocity_min = 17.0
-	rain_proc.initial_velocity_max = 22.0
-	rain_proc.gravity = Vector3(1.8, -12.0, 1.2)
+	rain_proc.emission_box_extents = Vector3(22.0, 2.0, 22.0)
+	rain_proc.direction = Vector3(0.14, -1.0, 0.10).normalized()
+	rain_proc.spread = 3.0
+	rain_proc.initial_velocity_min = 19.0
+	rain_proc.initial_velocity_max = 26.0
+	rain_proc.gravity = Vector3(1.6, -10.0, 1.1)
+	rain_proc.scale_min = 0.72
+	rain_proc.scale_max = 1.28
 	rain_proc.collision_mode = ParticleProcessMaterial.COLLISION_HIDE_ON_CONTACT
 
-	var rain_mesh := BoxMesh.new()
-	rain_mesh.size = Vector3(0.018, 0.72, 0.018)
-	var rain_mat := StandardMaterial3D.new()
-	rain_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	rain_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	rain_mat.albedo_color = Color(0.83, 0.91, 0.98, 0.42)
-	rain_mesh.material = rain_mat
+	var rain_mesh := QuadMesh.new()
+	rain_mesh.size = Vector2(0.052, 1.05)
+	_rain_mat = StandardMaterial3D.new()
+	_rain_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_rain_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_rain_mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	_rain_mat.albedo_texture = rain_tex
+	_rain_mat.albedo_color = Color(0.84, 0.92, 1.0, 0.44)
+	_rain_mat.no_depth_test = false
+	rain_mesh.material = _rain_mat
 
-	var is_web := OS.has_feature("web")
 	_rain_particles = GPUParticles3D.new()
 	_rain_particles.name = "RainParticles"
-	_rain_particles.amount = 360 if is_web else 2200
-	_rain_particles.lifetime = 1.45
-	_rain_particles.preprocess = 1.2
-	_rain_particles.visibility_aabb = AABB(Vector3(-32, -26, -32), Vector3(64, 34, 64))
+	_rain_particles.amount = 380 if is_web else 2400
+	_rain_particles.lifetime = 1.25
+	_rain_particles.preprocess = 1.1
+	_rain_particles.visibility_aabb = AABB(Vector3(-34, -26, -34), Vector3(68, 34, 68))
 	_rain_particles.process_material = rain_proc
 	_rain_particles.draw_pass_1 = rain_mesh
 	_rain_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rain_particles.emitting = false
 	add_child(_rain_particles)
 
-	# 2. Gentle Snowfall GPUParticles3D
+	# 1b. Mid-distance Soft Rain Curtain / Atmospheric Veil for volumetric depth
+	var veil_proc := ParticleProcessMaterial.new()
+	veil_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	veil_proc.emission_box_extents = Vector3(34.0, 3.0, 34.0)
+	veil_proc.direction = Vector3(0.16, -1.0, 0.10).normalized()
+	veil_proc.spread = 4.5
+	veil_proc.initial_velocity_min = 13.5
+	veil_proc.initial_velocity_max = 18.0
+	veil_proc.gravity = Vector3(1.8, -6.0, 1.2)
+	veil_proc.scale_min = 0.85
+	veil_proc.scale_max = 1.45
+	veil_proc.collision_mode = ParticleProcessMaterial.COLLISION_HIDE_ON_CONTACT
+
+	var veil_mesh := QuadMesh.new()
+	veil_mesh.size = Vector2(0.18, 2.35)
+	_rain_veil_mat = StandardMaterial3D.new()
+	_rain_veil_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_rain_veil_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_rain_veil_mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	_rain_veil_mat.albedo_texture = rain_tex
+	_rain_veil_mat.albedo_color = Color(0.76, 0.86, 0.96, 0.14)
+	veil_mesh.material = _rain_veil_mat
+
+	_rain_veil_particles = GPUParticles3D.new()
+	_rain_veil_particles.name = "RainVeilParticles"
+	_rain_veil_particles.amount = 140 if is_web else 720
+	_rain_veil_particles.lifetime = 1.65
+	_rain_veil_particles.preprocess = 1.4
+	_rain_veil_particles.visibility_aabb = AABB(Vector3(-42, -28, -42), Vector3(84, 38, 84))
+	_rain_veil_particles.process_material = veil_proc
+	_rain_veil_particles.draw_pass_1 = veil_mesh
+	_rain_veil_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_rain_veil_particles.emitting = false
+	add_child(_rain_veil_particles)
+
+	# 1c. Ground/Water-level Rain Splash Spray Mist (hidden inside cabin roof collider)
+	var wisp_tex := ProceduralTextures.create_smoke_wisp_texture(128)
+	var splash_proc := ParticleProcessMaterial.new()
+	splash_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	splash_proc.emission_box_extents = Vector3(16.0, 0.18, 16.0)
+	splash_proc.direction = Vector3(0.0, 1.0, 0.0)
+	splash_proc.spread = 35.0
+	splash_proc.initial_velocity_min = 0.65
+	splash_proc.initial_velocity_max = 1.45
+	splash_proc.gravity = Vector3(0.2, -3.2, 0.15)
+	splash_proc.scale_min = 0.55
+	splash_proc.scale_max = 1.15
+	splash_proc.collision_mode = ParticleProcessMaterial.COLLISION_HIDE_ON_CONTACT
+
+	var splash_grad := Gradient.new()
+	splash_grad.colors = PackedColorArray([
+		Color(0.90, 0.95, 1.0, 0.0),
+		Color(0.86, 0.93, 1.0, 0.28),
+		Color(0.80, 0.88, 0.96, 0.0),
+	])
+	splash_grad.offsets = PackedFloat32Array([0.0, 0.25, 1.0])
+	var splash_ramp := GradientTexture1D.new()
+	splash_ramp.gradient = splash_grad
+	splash_proc.color_ramp = splash_ramp
+
+	var splash_mesh := QuadMesh.new()
+	splash_mesh.size = Vector2(0.36, 0.26)
+	_rain_splash_mat = StandardMaterial3D.new()
+	_rain_splash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_rain_splash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_rain_splash_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_rain_splash_mat.vertex_color_use_as_albedo = true
+	_rain_splash_mat.albedo_texture = wisp_tex
+	_rain_splash_mat.albedo_color = Color(0.85, 0.92, 0.98, 0.62)
+	splash_mesh.material = _rain_splash_mat
+
+	_rain_splash_particles = GPUParticles3D.new()
+	_rain_splash_particles.name = "RainSplashParticles"
+	_rain_splash_particles.amount = 90 if is_web else 420
+	_rain_splash_particles.lifetime = 0.48
+	_rain_splash_particles.preprocess = 0.4
+	_rain_splash_particles.visibility_aabb = AABB(Vector3(-22, -3, -22), Vector3(44, 8, 44))
+	_rain_splash_particles.process_material = splash_proc
+	_rain_splash_particles.draw_pass_1 = splash_mesh
+	_rain_splash_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_rain_splash_particles.emitting = false
+	add_child(_rain_splash_particles)
+
+	# 1d. Low-Lying Drifting Lake / Meadow Mist Wisps (active in Mist & gently in Rain)
+	var mist_proc := ParticleProcessMaterial.new()
+	mist_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	mist_proc.emission_box_extents = Vector3(30.0, 1.2, 30.0)
+	mist_proc.direction = Vector3(1.0, 0.05, 0.25).normalized()
+	mist_proc.spread = 28.0
+	mist_proc.initial_velocity_min = 0.35
+	mist_proc.initial_velocity_max = 0.85
+	mist_proc.gravity = Vector3.ZERO
+	mist_proc.turbulence_enabled = true
+	mist_proc.turbulence_noise_strength = 0.55
+	mist_proc.turbulence_noise_scale = 4.0
+	mist_proc.scale_min = 0.75
+	mist_proc.scale_max = 1.65
+	mist_proc.collision_mode = ParticleProcessMaterial.COLLISION_HIDE_ON_CONTACT
+
+	var mist_grad := Gradient.new()
+	mist_grad.colors = PackedColorArray([
+		Color(1.0, 1.0, 1.0, 0.0),
+		Color(1.0, 1.0, 1.0, 0.16),
+		Color(1.0, 1.0, 1.0, 0.14),
+		Color(1.0, 1.0, 1.0, 0.0),
+	])
+	mist_grad.offsets = PackedFloat32Array([0.0, 0.25, 0.72, 1.0])
+	var mist_ramp := GradientTexture1D.new()
+	mist_ramp.gradient = mist_grad
+	mist_proc.color_ramp = mist_ramp
+
+	var mist_mesh := QuadMesh.new()
+	mist_mesh.size = Vector2(8.5, 3.8)
+	_mist_mat = StandardMaterial3D.new()
+	_mist_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mist_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mist_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_mist_mat.vertex_color_use_as_albedo = true
+	_mist_mat.albedo_texture = wisp_tex
+	_mist_mat.albedo_color = Color(0.90, 0.94, 0.98, 0.65)
+	_mist_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mist_mesh.material = _mist_mat
+
+	_mist_particles = GPUParticles3D.new()
+	_mist_particles.name = "MistWispParticles"
+	_mist_particles.amount = 24 if is_web else 72
+	_mist_particles.lifetime = 11.0
+	_mist_particles.preprocess = 5.0
+	_mist_particles.visibility_aabb = AABB(Vector3(-40, -4, -40), Vector3(80, 14, 80))
+	_mist_particles.process_material = mist_proc
+	_mist_particles.draw_pass_1 = mist_mesh
+	_mist_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_mist_particles.emitting = false
+	add_child(_mist_particles)
+
+	# 2. Gentle Crystalline Snowfall GPUParticles3D
 	var soft_tex := ProceduralTextures.create_soft_circle_texture(32)
+	var flake_tex := ProceduralTextures.create_snowflake_texture(48)
 	var snow_proc := ParticleProcessMaterial.new()
 	snow_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	snow_proc.emission_box_extents = Vector3(24.0, 2.0, 24.0)
-	snow_proc.direction = Vector3(0.15, -1.0, 0.08).normalized()
-	snow_proc.spread = 18.0
-	snow_proc.initial_velocity_min = 1.4
-	snow_proc.initial_velocity_max = 2.6
-	snow_proc.gravity = Vector3(0.25, -0.45, 0.15)
+	snow_proc.emission_box_extents = Vector3(26.0, 2.2, 26.0)
+	snow_proc.direction = Vector3(0.16, -1.0, 0.09).normalized()
+	snow_proc.spread = 20.0
+	snow_proc.initial_velocity_min = 1.2
+	snow_proc.initial_velocity_max = 2.5
+	snow_proc.gravity = Vector3(0.28, -0.42, 0.16)
 	snow_proc.turbulence_enabled = true
-	snow_proc.turbulence_noise_strength = 1.4
-	snow_proc.turbulence_noise_scale = 3.5
-	snow_proc.scale_min = 0.65
-	snow_proc.scale_max = 1.35
+	snow_proc.turbulence_noise_strength = 1.65
+	snow_proc.turbulence_noise_scale = 3.2
+	snow_proc.scale_min = 0.52
+	snow_proc.scale_max = 1.42
 	snow_proc.collision_mode = ParticleProcessMaterial.COLLISION_HIDE_ON_CONTACT
 
 	var snow_mesh := QuadMesh.new()
-	snow_mesh.size = Vector2(0.16, 0.16)
-	var snow_mat := StandardMaterial3D.new()
-	snow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	snow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	snow_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	snow_mat.albedo_texture = soft_tex
-	snow_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.9)
-	snow_mesh.material = snow_mat
+	snow_mesh.size = Vector2(0.17, 0.17)
+	_snow_mat = StandardMaterial3D.new()
+	_snow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_snow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_snow_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_snow_mat.albedo_texture = flake_tex
+	_snow_mat.albedo_color = Color(0.98, 0.99, 1.0, 0.90)
+	snow_mesh.material = _snow_mat
 
 	_snow_particles = GPUParticles3D.new()
 	_snow_particles.name = "SnowParticles"
-	_snow_particles.amount = 280 if is_web else 1800
-	_snow_particles.lifetime = 8.5
-	_snow_particles.preprocess = 4.0
-	_snow_particles.visibility_aabb = AABB(Vector3(-32, -26, -32), Vector3(64, 34, 64))
+	_snow_particles.amount = 280 if is_web else 1900
+	_snow_particles.lifetime = 8.8
+	_snow_particles.preprocess = 4.2
+	_snow_particles.visibility_aabb = AABB(Vector3(-34, -26, -34), Vector3(68, 34, 68))
 	_snow_particles.process_material = snow_proc
 	_snow_particles.draw_pass_1 = snow_mesh
 	_snow_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -477,6 +628,10 @@ func get_sun_direction() -> Vector3:
 
 func get_sky_horizon_color() -> Color:
 	return _current_sky_horizon
+
+
+func get_rain_intensity() -> float:
+	return _rain_intensity
 
 
 func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
@@ -583,9 +738,33 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 		_stars_mesh.visible = star_alpha > 0.02
 		_celestial_disc.visible = true
 
+	# Smoothly blend rain wetness intensity so water ripples, wet asphalt & facades transition naturally
+	var target_rain := 1.0 if weather == "rain" else 0.0
+	_rain_intensity = lerpf(_rain_intensity, target_rain, minf(1.0, dt * (1.4 if target_rain > _rain_intensity else 0.45)))
+
+	# Adapt rain, splash, mist & snow tint to day/night so night rain looks moody instead of glowing white
+	if _rain_mat != null:
+		var r_col := Color(0.84, 0.92, 1.0, 0.44).lerp(Color(0.56, 0.68, 0.84, 0.34), night_factor)
+		_rain_mat.albedo_color = r_col
+	if _rain_veil_mat != null:
+		var v_col := Color(0.76, 0.86, 0.96, 0.15).lerp(Color(0.36, 0.46, 0.62, 0.11), night_factor)
+		_rain_veil_mat.albedo_color = v_col
+	if _rain_splash_mat != null:
+		var sp_col := Color(0.86, 0.93, 1.0, 0.62).lerp(Color(0.48, 0.60, 0.76, 0.42), night_factor)
+		_rain_splash_mat.albedo_color = sp_col
+	if _mist_mat != null:
+		var m_alpha := 0.75 if weather == "mist" else 0.42
+		var m_col := fog_col.lightened(0.14)
+		_mist_mat.albedo_color = Color(m_col.r, m_col.g, m_col.b, m_alpha * lerpf(1.0, 0.52, night_factor))
+	if _snow_mat != null:
+		_snow_mat.albedo_color = Color(0.98, 0.99, 1.0, 0.90).lerp(Color(0.68, 0.78, 0.92, 0.76), night_factor)
+
 	# Follow player with precipitation emitters
 	var emitter_pos := Vector3(player_pos.x, player_pos.y + 16.0, player_pos.z)
 	_rain_particles.position = emitter_pos
+	_rain_veil_particles.position = Vector3(player_pos.x, player_pos.y + 18.0, player_pos.z)
+	_rain_splash_particles.position = Vector3(player_pos.x, maxf(-0.22, player_pos.y - 1.35), player_pos.z)
+	_mist_particles.position = Vector3(player_pos.x, maxf(0.4, player_pos.y + 0.6), player_pos.z)
 	_snow_particles.position = emitter_pos
 
 	# Enable roof mask only when cabin has roof (stage >= 1), following cabin position & yaw
@@ -593,5 +772,9 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 	_roof_collider.position = (_roof_base_pos + Vector3(0.0, 3.6, 0.0)) if has_roof else Vector3(0.0, -80.0, 0.0)
 	_roof_collider.rotation.y = _roof_yaw
 
-	_rain_particles.emitting = weather == "rain"
+	var is_raining := weather == "rain"
+	_rain_particles.emitting = is_raining
+	_rain_veil_particles.emitting = is_raining
+	_rain_splash_particles.emitting = is_raining
+	_mist_particles.emitting = weather == "mist" or is_raining
 	_snow_particles.emitting = weather == "snow"

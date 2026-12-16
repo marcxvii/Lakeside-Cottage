@@ -774,10 +774,10 @@ func _build_stage1_walls_and_roof() -> void:
 	gable_back.position = Vector3(0.0, FLOOR_Y + WALL_H + 0.66, -HALF_D)
 	_stage1_group.add_child(gable_back)
 
-	# Roof snow blanket (visible in snowy_mountain biome)
-	var snow_mat := StandardMaterial3D.new()
-	snow_mat.albedo_color = Color.hex(0xf4f8fcff)
-	snow_mat.roughness = 0.84
+	# Roof snow blanket (visible in snowy_mountain biome — CC0 Snow PBR)
+	var snow_mat := ProceduralTextures.make_material(
+		"snow", Color.hex(0xf4f8fcff), 0.78, 0.02, Vector3(1.6, 1.6, 1.6), "snow_normal", 0.65, true, "snow_rough"
+	)
 
 	var snow_left := _make_box(Vector3(roof_slope_w + 0.08, 0.14, roof_len + 0.08), snow_mat, Vector3(-1.72, FLOOR_Y + WALL_H + 0.80, 0.0))
 	snow_left.rotation.z = 0.36

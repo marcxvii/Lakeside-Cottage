@@ -50,6 +50,26 @@ TEXTURE_SPECS = [
         ["bark_brown", "pine_bark", "tree_bark", "bark_willow", "bark"],
         ["wood_plank"],
     ),
+    (
+        "asphalt",
+        ["asphalt_02", "asphalt_04", "asphalt_pit", "wet_asphalt", "asphalt", "cobblestone_pavement"],
+        ["roof", "shingle", "sand"],
+    ),
+    (
+        "concrete",
+        ["concrete_wall_008", "concrete_wall_007", "weathered_concrete", "concrete_wall", "rough_plaster_brick", "concrete"],
+        ["floor_tiles", "parquet", "cobble"],
+    ),
+    (
+        "brick",
+        ["red_brick_03", "brick_wall_001", "old_brick", "red_brick", "brick_wall", "weathered_brick"],
+        ["plaster_brick", "floor", "cobble"],
+    ),
+    (
+        "snow",
+        ["snow_02", "snow_03", "snow_01", "snow_field", "snow"],
+        ["rock", "mud", "asphalt", "roof"],
+    ),
 ]
 
 HDRI_SPECS = [
@@ -174,14 +194,21 @@ def find_map_url(files_json: dict, map_candidates: list[str], res_order=("1k", "
     return None, None
 
 
-def fetch_textures(manifest: dict) -> None:
+def fetch_textures(manifest: dict, only_missing: bool = False) -> None:
     print("\n=== [1/3] Fetching Poly Haven CC0 PBR Textures (Diffuse + nor_gl + Rough) ===")
     catalog = http_get_json(f"{API_BASE}/assets?t=textures")
     used: set[str] = set()
-    manifest["textures"] = {}
+    existing_textures = manifest.get("textures", {}) if only_missing else {}
+    manifest["textures"] = dict(existing_textures)
+    for meta in existing_textures.values():
+        if isinstance(meta, dict) and meta.get("id"):
+            used.add(str(meta["id"]))
 
     for subdir, keywords, excludes in TEXTURE_SPECS:
         out_dir = ASSETS_DIR / "textures" / subdir
+        if only_missing and (out_dir / "albedo.jpg").exists() and (out_dir / "nor_gl.jpg").exists():
+            print(f"  -> {subdir}: already present, skipping")
+            continue
         out_dir.mkdir(parents=True, exist_ok=True)
         asset_id = pick_best_asset(catalog, keywords, excludes, used)
         if not asset_id:
@@ -390,21 +417,26 @@ def fetch_models(manifest: dict) -> None:
 
 
 def main() -> int:
-    manifest: dict = {"source": "Poly Haven (CC0)", "textures": {}, "hdri": {}, "models": {}}
+    only_missing = "--only-missing" in sys.argv
+    manifest_path = ASSETS_DIR / "polyhaven_manifest.json"
+    if only_missing and manifest_path.exists():
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    else:
+        manifest = {"source": "Poly Haven (CC0)", "textures": {}, "hdri": {}, "models": {}}
     try:
-        fetch_textures(manifest)
+        fetch_textures(manifest, only_missing=only_missing)
     except Exception as exc:
         print(f"[ERROR] Textures fetch failed: {exc}")
-    try:
-        fetch_hdris(manifest)
-    except Exception as exc:
-        print(f"[ERROR] HDRI fetch failed: {exc}")
-    try:
-        fetch_models(manifest)
-    except Exception as exc:
-        print(f"[ERROR] Models fetch failed: {exc}")
+    if not only_missing:
+        try:
+            fetch_hdris(manifest)
+        except Exception as exc:
+            print(f"[ERROR] HDRI fetch failed: {exc}")
+        try:
+            fetch_models(manifest)
+        except Exception as exc:
+            print(f"[ERROR] Models fetch failed: {exc}")
 
-    manifest_path = ASSETS_DIR / "polyhaven_manifest.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\nSaved manifest to {manifest_path}")
