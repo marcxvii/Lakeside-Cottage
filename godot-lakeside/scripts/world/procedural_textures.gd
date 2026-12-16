@@ -32,6 +32,21 @@ const PBR_PATHS: Dictionary = {
 	"snow": "res://assets/textures/snow/albedo.jpg",
 	"snow_normal": "res://assets/textures/snow/nor_gl.jpg",
 	"snow_rough": "res://assets/textures/snow/rough.jpg",
+	"marble": "res://assets/textures/marble/albedo.jpg",
+	"marble_normal": "res://assets/textures/marble/nor_gl.jpg",
+	"marble_rough": "res://assets/textures/marble/rough.jpg",
+	"parquet": "res://assets/textures/parquet/albedo.jpg",
+	"parquet_normal": "res://assets/textures/parquet/nor_gl.jpg",
+	"parquet_rough": "res://assets/textures/parquet/rough.jpg",
+	"plaster": "res://assets/textures/plaster/albedo.jpg",
+	"plaster_normal": "res://assets/textures/plaster/nor_gl.jpg",
+	"plaster_rough": "res://assets/textures/plaster/rough.jpg",
+	"tiles": "res://assets/textures/tiles/albedo.jpg",
+	"tiles_normal": "res://assets/textures/tiles/nor_gl.jpg",
+	"tiles_rough": "res://assets/textures/tiles/rough.jpg",
+	"fabric": "res://assets/textures/fabric/albedo.jpg",
+	"fabric_normal": "res://assets/textures/fabric/nor_gl.jpg",
+	"fabric_rough": "res://assets/textures/fabric/rough.jpg",
 }
 
 
@@ -154,6 +169,30 @@ static func get_bundle() -> Dictionary:
 	_cache["snow_normal"] = real_snow_nor if real_snow_nor != null else _cache["ground_normal"]
 	if real_snow_rough != null:
 		_cache["snow_rough"] = real_snow_rough
+
+	var luxury_sets: Array[Dictionary] = [
+		{"key": "marble", "fallback": "concrete"},
+		{"key": "parquet", "fallback": "wood_floor"},
+		{"key": "plaster", "fallback": "concrete"},
+		{"key": "tiles", "fallback": "concrete"},
+		{"key": "fabric", "fallback": ""},
+	]
+	for item: Dictionary in luxury_sets:
+		var k: String = str(item["key"])
+		var fb: String = str(item["fallback"])
+		var tex_a := _load_pbr_texture(PBR_PATHS[k])
+		var tex_n := _load_pbr_texture(PBR_PATHS[k + "_normal"])
+		var tex_r := _load_pbr_texture(PBR_PATHS[k + "_rough"])
+		if tex_a != null:
+			_cache[k] = tex_a
+		elif not fb.is_empty():
+			_cache[k] = _cache[fb]
+		if tex_n != null:
+			_cache[k + "_normal"] = tex_n
+		elif not fb.is_empty():
+			_cache[k + "_normal"] = _cache[fb + "_normal"]
+		if tex_r != null:
+			_cache[k + "_rough"] = tex_r
 
 	return _cache
 

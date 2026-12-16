@@ -172,10 +172,23 @@ static func _create_part_material(part: Dictionary) -> StandardMaterial3D:
 
 	var mat: StandardMaterial3D
 	var tex_name := str(part.get("tex", "")).strip_edges()
+	var uv_s := float(part.get("uvScale", 1.6))
 	if not tex_name.is_empty():
+		var bundle := ProceduralTextures.get_bundle()
 		var norm_name := "%s_normal" % tex_name
-		if tex_name == "wood_floor" or tex_name == "wood_planks" or tex_name == "stone_wall" or tex_name == "bark" or tex_name == "roof_shingles":
-			mat = ProceduralTextures.make_material(tex_name, col, roughness, metalness, Vector3(1.6, 1.6, 1.6), norm_name, 0.45)
+		var rough_name := "%s_rough" % tex_name
+		if bundle.has(tex_name) or bundle.has(norm_name):
+			mat = ProceduralTextures.make_material(
+				tex_name,
+				col,
+				roughness,
+				metalness,
+				Vector3(uv_s, uv_s, uv_s),
+				norm_name,
+				0.52,
+				true,
+				rough_name if bundle.has(rough_name) else ""
+			)
 		else:
 			mat = StandardMaterial3D.new()
 			mat.albedo_color = col

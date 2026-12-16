@@ -2,11 +2,21 @@ class_name Cabin
 extends Node3D
 
 const WINDOW_RAIN_SHADER := preload("res://shaders/window_rain.gdshader")
+const CITY_BUILDING_SHADER := preload("res://shaders/city_building.gdshader")
 
 const FLOOR_Y := 0.35
 const HALF_W := 3.2
 const HALF_D := 2.6
 const WALL_H := 2.9
+
+const PENTHOUSE_ALTITUDE := 42.0
+const PH_HALF_W := 5.5
+const PH_HALF_D := 4.5
+const PH_WALL_H := 3.8
+const PH_ELEVATOR_LOCAL_POS := Vector3(0.0, PENTHOUSE_ALTITUDE + 1.15, PH_HALF_D - 0.15)
+const PH_SPAWN_LOCAL_POS := Vector3(0.0, PENTHOUSE_ALTITUDE + 0.12, PH_HALF_D - 1.35)
+const PH_WORKBENCH_LOCAL_POS := Vector3(3.85, PENTHOUSE_ALTITUDE + 0.45, 2.85)
+const LOBBY_EXIT_LOCAL_POS := Vector3(0.0, 0.15, HALF_D + 1.85)
 
 const DOOR_HITBOX_POS := Vector3(0.0, FLOOR_Y + 1.15, HALF_D)
 const WORKBENCH_POS := Vector3(2.25, FLOOR_Y + 0.45, 1.55)
@@ -14,7 +24,15 @@ const CAMPFIRE_POS := Vector3(-4.2, 0.0, 2.8)
 const CAMPFIRE_SEAT_POS := Vector3(-5.35, 0.36, 3.35)
 const WIND_CHIME_POS := Vector3(-1.18, FLOOR_Y + 2.28, HALF_D + 0.36)
 
-const EXPANSION_ORDER: Array[String] = ["lakeside_deck", "sunroom", "yard_fence", "string_lights"]
+const EXPANSION_ORDER: Array[String] = [
+	"lakeside_deck",
+	"sunroom",
+	"yard_fence",
+	"string_lights",
+	"modern_garage",
+	"modern_garden",
+	"indoor_spa_pool",
+]
 
 const EXPANSION_DEFS: Dictionary = {
 	"lakeside_deck": {
@@ -53,6 +71,36 @@ const EXPANSION_DEFS: Dictionary = {
 			{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边船屋 / 溪畔木棚"},
 		],
 	},
+	"modern_garage": {
+		"id": "modern_garage",
+		"name": "现代玻璃车库与轿跑",
+		"description": "在建筑西侧扩建黑钢玻璃私家车库，内含混凝土车位、暖光条灯与一辆停放的现代双门轿跑。",
+		"requirements": [
+			{"materialId": "scrap_metal", "count": 4, "locationHint": "发电机棚 / 废弃船屋"},
+			{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋 / 江畔旧渡栈"},
+			{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+		],
+	},
+	"modern_garden": {
+		"id": "modern_garden",
+		"name": "现代景观花园与步道",
+		"description": "在前院东侧铺设青石汀步、修剪整齐的几何树篱、镜面水景池与夜色暖光草坪地灯。",
+		"requirements": [
+			{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+			{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧木箱堆"},
+			{"materialId": "copper_wire", "count": 1, "locationHint": "发电机棚"},
+		],
+	},
+	"indoor_spa_pool": {
+		"id": "indoor_spa_pool",
+		"name": "室内恒温泳池水疗房",
+		"description": "在临景东北侧扩建全景落地窗恒温水疗馆，含马赛克阶梯泳池、抬高按摩泡池与袅袅水汽。",
+		"requirements": [
+			{"materialId": "salvaged_glass", "count": 4, "locationHint": "湖边船屋 / 江畔旧渡栈"},
+			{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+			{"materialId": "copper_wire", "count": 2, "locationHint": "发电机棚"},
+		],
+	},
 }
 
 # Collision layers for PlacementSystem raycasting
@@ -71,6 +119,9 @@ var expansions: Dictionary = {
 	"sunroom": false,
 	"yard_fence": false,
 	"string_lights": false,
+	"modern_garage": false,
+	"modern_garden": false,
+	"indoor_spa_pool": false,
 }
 
 var _stage0_group: Node3D
@@ -94,6 +145,14 @@ var _west_wall_mesh: MeshInstance3D
 var _east_wall_mesh: MeshInstance3D
 var _nordic_glass_group: Node3D
 var _wabi_accent_group: Node3D
+var _modern_villa_group: Node3D
+var _european_manor_group: Node3D
+var _penthouse_lobby_group: Node3D
+var _penthouse_suite_group: Node3D
+var _penthouse_skyline_group: Node3D
+var _penthouse_workbench_node: Node3D
+var _penthouse_lights: Array[OmniLight3D] = []
+var _penthouse_skyline_mats: Array[ShaderMaterial] = []
 
 var _warm_light: OmniLight3D
 var _porch_light: OmniLight3D
@@ -173,11 +232,25 @@ func set_stage(new_stage: int) -> void:
 
 
 func set_house_style(style_id: String) -> void:
-	if style_id != "classic_log" and style_id != "nordic_glass" and style_id != "wabi_tea":
+	const VALID_STYLES: Array[String] = [
+		"classic_log",
+		"nordic_glass",
+		"wabi_tea",
+		"modern_villa",
+		"nyc_penthouse",
+		"european_manor",
+	]
+	if not VALID_STYLES.has(style_id):
 		style_id = "classic_log"
 	house_style = style_id
 
+	var bundle := ProceduralTextures.get_bundle()
 	if _wall_mat and _beam_mat and _roof_mat and _floor_mat:
+		# Reset base textures before applying style-specific luxury PBR maps
+		_wall_mat.albedo_texture = bundle.get("wood_planks", null)
+		_wall_mat.normal_texture = bundle.get("wood_planks_normal", null)
+		_floor_mat.albedo_texture = bundle.get("wood_floor", null)
+		_floor_mat.normal_texture = bundle.get("wood_floor_normal", null)
 		match house_style:
 			"nordic_glass":
 				_wall_mat.albedo_color = Color.hex(0xd3dae0ff)
@@ -185,10 +258,39 @@ func set_house_style(style_id: String) -> void:
 				_roof_mat.albedo_color = Color.hex(0x4b535cff)
 				_floor_mat.albedo_color = Color.hex(0xe8e2d8ff)
 			"wabi_tea":
+				_wall_mat.albedo_texture = bundle.get("plaster", _wall_mat.albedo_texture)
+				_wall_mat.normal_texture = bundle.get("plaster_normal", _wall_mat.normal_texture)
 				_wall_mat.albedo_color = Color.hex(0xe2dacaff)
 				_beam_mat.albedo_color = Color.hex(0x4a3628ff)
 				_roof_mat.albedo_color = Color.hex(0x3b4047ff)
 				_floor_mat.albedo_color = Color.hex(0xd8cb9cff)
+			"modern_villa":
+				_wall_mat.albedo_texture = bundle.get("plaster", _wall_mat.albedo_texture)
+				_wall_mat.normal_texture = bundle.get("plaster_normal", _wall_mat.normal_texture)
+				_floor_mat.albedo_texture = bundle.get("parquet", _floor_mat.albedo_texture)
+				_floor_mat.normal_texture = bundle.get("parquet_normal", _floor_mat.normal_texture)
+				_wall_mat.albedo_color = Color.hex(0xdad8d4ff)
+				_beam_mat.albedo_color = Color.hex(0x20242aff)
+				_roof_mat.albedo_color = Color.hex(0x262a30ff)
+				_floor_mat.albedo_color = Color.hex(0xd2c3b0ff)
+			"nyc_penthouse":
+				_wall_mat.albedo_texture = bundle.get("concrete", _wall_mat.albedo_texture)
+				_wall_mat.normal_texture = bundle.get("concrete_normal", _wall_mat.normal_texture)
+				_floor_mat.albedo_texture = bundle.get("marble", _floor_mat.albedo_texture)
+				_floor_mat.normal_texture = bundle.get("marble_normal", _floor_mat.normal_texture)
+				_wall_mat.albedo_color = Color.hex(0x363b44ff)
+				_beam_mat.albedo_color = Color.hex(0x1b1f26ff)
+				_roof_mat.albedo_color = Color.hex(0x1f242cff)
+				_floor_mat.albedo_color = Color.hex(0xe6e4e0ff)
+			"european_manor":
+				_wall_mat.albedo_texture = bundle.get("brick", _wall_mat.albedo_texture)
+				_wall_mat.normal_texture = bundle.get("brick_normal", _wall_mat.normal_texture)
+				_floor_mat.albedo_texture = bundle.get("parquet", _floor_mat.albedo_texture)
+				_floor_mat.normal_texture = bundle.get("parquet_normal", _floor_mat.normal_texture)
+				_wall_mat.albedo_color = Color.hex(0xe2cfc2ff)
+				_beam_mat.albedo_color = Color.hex(0xf0eae0ff)
+				_roof_mat.albedo_color = Color.hex(0x3a404aff)
+				_floor_mat.albedo_color = Color.hex(0xd6bfa2ff)
 			_:
 				_wall_mat.albedo_color = Color.hex(0xe8d5beff)
 				_beam_mat.albedo_color = Color.hex(0x8c6340ff)
@@ -201,14 +303,57 @@ func set_house_style(style_id: String) -> void:
 func _apply_style_visibility() -> void:
 	var is_nordic := house_style == "nordic_glass"
 	var is_wabi := house_style == "wabi_tea"
+	var is_villa := house_style == "modern_villa"
+	var is_manor := house_style == "european_manor"
+	var is_penthouse := house_style == "nyc_penthouse"
+	var use_panoramic_sides := is_nordic or is_villa
 	if _west_wall_mesh:
-		_west_wall_mesh.visible = stage >= 1 and not is_nordic
+		_west_wall_mesh.visible = stage >= 1 and not use_panoramic_sides
 	if _east_wall_mesh:
-		_east_wall_mesh.visible = stage >= 1 and not is_nordic
+		_east_wall_mesh.visible = stage >= 1 and not use_panoramic_sides
 	if _nordic_glass_group:
-		_set_group_active(_nordic_glass_group, stage >= 1 and is_nordic)
+		_set_group_active(_nordic_glass_group, stage >= 1 and use_panoramic_sides)
 	if _wabi_accent_group:
 		_set_group_active(_wabi_accent_group, stage >= 1 and is_wabi)
+	if _modern_villa_group:
+		_set_group_active(_modern_villa_group, stage >= 1 and is_villa)
+	if _european_manor_group:
+		_set_group_active(_european_manor_group, stage >= 1 and is_manor)
+	if _penthouse_lobby_group:
+		_set_group_active(_penthouse_lobby_group, stage >= 1 and is_penthouse)
+	if _penthouse_suite_group:
+		_set_group_active(_penthouse_suite_group, stage >= 2 and is_penthouse)
+	if _penthouse_skyline_group:
+		_set_group_active(_penthouse_skyline_group, stage >= 2 and is_penthouse)
+
+
+func is_penthouse_style() -> bool:
+	return house_style == "nyc_penthouse" and stage >= 2
+
+
+func is_in_penthouse(world_pos: Vector3) -> bool:
+	if not is_penthouse_style():
+		return false
+	var pos := to_local(world_pos)
+	return pos.y >= PENTHOUSE_ALTITUDE - 4.0
+
+
+func get_penthouse_spawn_world_pos() -> Vector3:
+	return to_global(PH_SPAWN_LOCAL_POS)
+
+
+func get_lobby_exit_world_pos() -> Vector3:
+	return to_global(LOBBY_EXIT_LOCAL_POS)
+
+
+func get_penthouse_elevator_world_pos() -> Vector3:
+	return to_global(PH_ELEVATOR_LOCAL_POS)
+
+
+func get_workbench_world_pos_for(player_pos: Vector3) -> Vector3:
+	if is_in_penthouse(player_pos) and _penthouse_workbench_node:
+		return _penthouse_workbench_node.global_position + Vector3(0.0, 0.45, 0.0)
+	return get_workbench_world_pos()
 
 
 func get_workbench_world_pos() -> Vector3:
@@ -284,6 +429,13 @@ func is_inside(world_pos: Vector3) -> bool:
 	if stage < 0:
 		return false
 	var pos := to_local(world_pos)
+	if is_penthouse_style() and pos.y >= PENTHOUSE_ALTITUDE - 4.0:
+		return (
+			pos.x >= -PH_HALF_W + 0.1
+			and pos.x <= PH_HALF_W - 0.1
+			and pos.z >= -PH_HALF_D + 0.1
+			and pos.z <= PH_HALF_D - 0.1
+		)
 	var in_main := (
 		pos.x > -HALF_W + 0.15
 		and pos.x < HALF_W - 0.15
@@ -293,7 +445,14 @@ func is_inside(world_pos: Vector3) -> bool:
 	if in_main:
 		return true
 	if bool(expansions.get("sunroom", false)):
-		return pos.x >= HALF_W - 0.1 and pos.x <= HALF_W + 2.55 and pos.z >= -1.95 and pos.z <= 1.95
+		if pos.x >= HALF_W - 0.1 and pos.x <= HALF_W + 2.55 and pos.z >= -1.95 and pos.z <= 1.95:
+			return true
+	if bool(expansions.get("indoor_spa_pool", false)):
+		if pos.x >= 3.55 and pos.x <= 8.45 and pos.z >= -6.55 and pos.z <= -2.15:
+			return true
+	if bool(expansions.get("modern_garage", false)):
+		if pos.x >= -8.35 and pos.x <= -3.65 and pos.z >= -2.95 and pos.z <= 1.55:
+			return true
 	return false
 
 
@@ -339,6 +498,17 @@ func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: 
 	var exp_energy := lerpf(0.6, 2.5, night_factor) * flicker
 	for el: OmniLight3D in _expansion_lights:
 		el.light_energy = exp_energy
+
+	# NYC Penthouse ambient cove lights & glowing Manhattan skyline shader sync
+	if is_penthouse_style():
+		var ph_energy := lerpf(1.4, 3.4, maxf(0.45, night_factor)) * flicker
+		for pl: OmniLight3D in _penthouse_lights:
+			pl.light_energy = ph_energy
+		var ph_sky_night := clampf(maxf(night_factor, 0.68), 0.0, 1.0)
+		var ph_rain := 1.0 if weather == "rain" else (0.28 if weather == "mist" else 0.0)
+		for sm: ShaderMaterial in _penthouse_skyline_mats:
+			sm.set_shader_parameter("u_night_factor", ph_sky_night)
+			sm.set_shader_parameter("u_rain_intensity", ph_rain)
 
 	# Camp workbench lantern glow in Free Build Camp-Only mode
 	if _camp_lantern_light and stage < 0:
@@ -918,12 +1088,363 @@ func _build_style_variants() -> void:
 
 	_stage1_group.add_child(_wabi_accent_group)
 
+	# 3. Modern Luxury Mountain/Lake Villa (black steel I-beams, warm oak ceiling soffit, cantilevered canopy)
+	_build_style_modern_villa()
+
+	# 4. European Modern Manor (French window mullions, stone pilasters, wrought-iron accents & coach lamps)
+	_build_style_european_manor()
+
+	# 5. NYC Skyscraper Penthouse (ground-floor Manhattan lobby + 42m sky suite + 270° Manhattan night skyline)
+	_build_style_nyc_penthouse()
+
+
+func _build_style_modern_villa() -> void:
+	_modern_villa_group = Node3D.new()
+	_modern_villa_group.name = "StyleModernVilla"
+
+	var black_steel := StandardMaterial3D.new()
+	black_steel.albedo_color = Color.hex(0x1d2127ff)
+	black_steel.roughness = 0.38
+	black_steel.metallic = 0.72
+
+	var warm_oak_ceil := ProceduralTextures.make_material(
+		"wood_planks", Color.hex(0xd6b082ff), 0.72, 0.0, Vector3(0.65, 0.65, 0.65), "wood_planks_normal", 0.55, true
+	)
+	var accent_stone := ProceduralTextures.make_material(
+		"stone_wall", Color.hex(0xcbbca6ff), 0.88, 0.0, Vector3(0.6, 0.6, 0.6), "stone_wall_normal", 0.85, true
+	)
+	var led_mat := StandardMaterial3D.new()
+	led_mat.albedo_color = Color.hex(0xfff4d8ff)
+	led_mat.emission_enabled = true
+	led_mat.emission = Color.hex(0xffcb82ff)
+	led_mat.emission_energy_multiplier = 2.4
+
+	# Sleek architectural flat roof fascia cantilevered overhang
+	_modern_villa_group.add_child(_make_box(Vector3(HALF_W * 2.0 + 1.4, 0.24, HALF_D * 2.0 + 1.5), black_steel, Vector3(0.0, FLOOR_Y + WALL_H + 0.14, 0.0)))
+	# Warm honey-oak ceiling soffit inside
+	_modern_villa_group.add_child(_make_box(Vector3(HALF_W * 2.0 - 0.12, 0.08, HALF_D * 2.0 - 0.12), warm_oak_ceil, Vector3(0.0, FLOOR_Y + WALL_H - 0.04, 0.0)))
+	# Exposed black steel interior ceiling I-beams (signature Image 1 chalet-modern look)
+	for bz: float in [-1.65, 0.0, 1.65]:
+		_modern_villa_group.add_child(_make_box(Vector3(HALF_W * 2.0 - 0.08, 0.16, 0.12), black_steel, Vector3(0.0, FLOOR_Y + WALL_H - 0.12, bz)))
+	# Architectural stone accent pillar at northwest interior corner
+	_modern_villa_group.add_child(_make_box(Vector3(0.55, WALL_H - 0.08, 0.55), accent_stone, Vector3(-HALF_W + 0.34, FLOOR_Y + (WALL_H - 0.08) * 0.5, -HALF_D + 0.34)))
+	# Modern cantilevered front entrance glass/steel canopy + warm LED strip
+	_modern_villa_group.add_child(_make_box(Vector3(2.8, 0.12, 1.35), black_steel, Vector3(0.0, FLOOR_Y + 2.52, HALF_D + 0.68)))
+	_modern_villa_group.add_child(_make_box(Vector3(2.5, 0.03, 0.06), led_mat, Vector3(0.0, FLOOR_Y + 2.45, HALF_D + 1.22)))
+	# Sleek recessed interior LED cove strips along north & south top beams
+	_modern_villa_group.add_child(_make_box(Vector3(5.4, 0.03, 0.05), led_mat, Vector3(0.0, FLOOR_Y + WALL_H - 0.18, -HALF_D + 0.16)))
+	_modern_villa_group.add_child(_make_box(Vector3(5.4, 0.03, 0.05), led_mat, Vector3(0.0, FLOOR_Y + WALL_H - 0.18, HALF_D - 0.16)))
+
+	_stage1_group.add_child(_modern_villa_group)
+
+
+func _build_style_european_manor() -> void:
+	_european_manor_group = Node3D.new()
+	_european_manor_group.name = "StyleEuropeanManor"
+
+	var cream_trim := ProceduralTextures.make_material(
+		"plaster", Color.hex(0xf4efe6ff), 0.72, 0.0, Vector3(0.8, 0.8, 0.8), "plaster_normal", 0.45, true
+	)
+	var iron_mat := StandardMaterial3D.new()
+	iron_mat.albedo_color = Color.hex(0x1f2226ff)
+	iron_mat.roughness = 0.42
+	iron_mat.metallic = 0.78
+
+	var lamp_glow := StandardMaterial3D.new()
+	lamp_glow.albedo_color = Color.hex(0xfff1ccff)
+	lamp_glow.emission_enabled = true
+	lamp_glow.emission = Color.hex(0xffbe66ff)
+	lamp_glow.emission_energy_multiplier = 2.2
+
+	# Classic cream stone cornice band & corner pilasters
+	_european_manor_group.add_child(_make_box(Vector3(HALF_W * 2.0 + 0.42, 0.22, HALF_D * 2.0 + 0.42), cream_trim, Vector3(0.0, FLOOR_Y + WALL_H + 0.04, 0.0)))
+	for cx: float in [-HALF_W - 0.05, HALF_W + 0.05]:
+		for cz: float in [-HALF_D - 0.05, HALF_D + 0.05]:
+			_european_manor_group.add_child(_make_box(Vector3(0.32, WALL_H + 0.1, 0.32), cream_trim, Vector3(cx, FLOOR_Y + WALL_H * 0.5, cz)))
+
+	# French-grid white mullions across north panoramic window
+	for lx: float in [-1.84, -0.61, 0.61, 1.84]:
+		_european_manor_group.add_child(_make_box(Vector3(0.055, 2.16, 0.12), cream_trim, Vector3(lx, FLOOR_Y + 1.55, -HALF_D)))
+	for ly: float in [FLOOR_Y + 1.05, FLOOR_Y + 1.65, FLOOR_Y + 2.22]:
+		_european_manor_group.add_child(_make_box(Vector3(4.92, 0.055, 0.12), cream_trim, Vector3(0.0, ly, -HALF_D)))
+
+	# Wrought-iron Juliet balcony rail outside the north window
+	_european_manor_group.add_child(_make_box(Vector3(5.0, 0.05, 0.05), iron_mat, Vector3(0.0, FLOOR_Y + 1.02, -HALF_D - 0.24)))
+	_european_manor_group.add_child(_make_box(Vector3(5.0, 0.05, 0.05), iron_mat, Vector3(0.0, FLOOR_Y + 0.42, -HALF_D - 0.24)))
+	for bx_i in range(-10, 11):
+		_european_manor_group.add_child(_make_box(Vector3(0.025, 0.60, 0.025), iron_mat, Vector3(float(bx_i) * 0.24, FLOOR_Y + 0.72, -HALF_D - 0.24)))
+
+	# Classical front door pediment & dual bronze coach lanterns
+	_european_manor_group.add_child(_make_box(Vector3(2.2, 0.18, 0.48), cream_trim, Vector3(0.0, FLOOR_Y + 2.48, HALF_D + 0.20)))
+	for lx_s: float in [-1.05, 1.05]:
+		_european_manor_group.add_child(_make_box(Vector3(0.16, 0.28, 0.16), iron_mat, Vector3(lx_s, FLOOR_Y + 1.92, HALF_D + 0.18)))
+		_european_manor_group.add_child(_make_box(Vector3(0.11, 0.18, 0.11), lamp_glow, Vector3(lx_s, FLOOR_Y + 1.92, HALF_D + 0.18)))
+
+	_stage1_group.add_child(_european_manor_group)
+
+
+func _build_style_nyc_penthouse() -> void:
+	# 1) Ground-floor Manhattan Skyscraper Lobby Entrance (at cabin ground footprint)
+	_penthouse_lobby_group = Node3D.new()
+	_penthouse_lobby_group.name = "StylePenthouseLobby"
+
+	var granite_mat := ProceduralTextures.make_material(
+		"concrete", Color.hex(0x282d36ff), 0.48, 0.12, Vector3(0.5, 0.5, 0.5), "concrete_normal", 0.55, true
+	)
+	var brass_mat := StandardMaterial3D.new()
+	brass_mat.albedo_color = Color.hex(0xd6ae62ff)
+	brass_mat.roughness = 0.26
+	brass_mat.metallic = 0.88
+
+	var black_steel := StandardMaterial3D.new()
+	black_steel.albedo_color = Color.hex(0x181c22ff)
+	black_steel.roughness = 0.34
+	black_steel.metallic = 0.76
+
+	var marquee_glow := StandardMaterial3D.new()
+	marquee_glow.albedo_color = Color.hex(0xfff4d6ff)
+	marquee_glow.emission_enabled = true
+	marquee_glow.emission = Color.hex(0xffca72ff)
+	marquee_glow.emission_energy_multiplier = 2.8
+
+	# Sleek skyscraper entrance surround & illuminated Art-Deco marquee canopy
+	_penthouse_lobby_group.add_child(_make_box(Vector3(HALF_W * 2.0 + 0.6, 0.42, HALF_D * 2.0 + 0.6), granite_mat, Vector3(0.0, FLOOR_Y + WALL_H + 0.20, 0.0)))
+	_penthouse_lobby_group.add_child(_make_box(Vector3(3.6, 0.26, 1.75), black_steel, Vector3(0.0, FLOOR_Y + 2.55, HALF_D + 0.85)))
+	_penthouse_lobby_group.add_child(_make_box(Vector3(3.68, 0.05, 1.82), brass_mat, Vector3(0.0, FLOOR_Y + 2.68, HALF_D + 0.85)))
+	_penthouse_lobby_group.add_child(_make_box(Vector3(3.1, 0.04, 0.08), marquee_glow, Vector3(0.0, FLOOR_Y + 2.42, HALF_D + 1.56)))
+
+	# Fluted brass entrance columns flanking the lobby door
+	for cx: float in [-1.15, 1.15]:
+		_penthouse_lobby_group.add_child(_make_box(Vector3(0.24, WALL_H, 0.28), granite_mat, Vector3(cx, FLOOR_Y + WALL_H * 0.5, HALF_D + 0.14)))
+		_penthouse_lobby_group.add_child(_make_box(Vector3(0.06, WALL_H - 0.2, 0.06), brass_mat, Vector3(cx, FLOOR_Y + WALL_H * 0.5, HALF_D + 0.29)))
+	# Glowing brass elevator call plaque beside front entrance
+	_penthouse_lobby_group.add_child(_make_box(Vector3(0.18, 0.34, 0.04), brass_mat, Vector3(0.92, FLOOR_Y + 1.32, HALF_D + 0.15)))
+	_penthouse_lobby_group.add_child(_make_box(Vector3(0.06, 0.06, 0.05), marquee_glow, Vector3(0.92, FLOOR_Y + 1.36, HALF_D + 0.16)))
+
+	# Skyscraper tower shaft rising upward above the lobby up to the 42m penthouse!
+	var shaft_mat := _create_penthouse_skyline_mat(Color.hex(0x3a4250ff), 0.14, 0.62, 101.0)
+	_penthouse_lobby_group.add_child(_make_box(Vector3(HALF_W * 2.0 + 0.1, PENTHOUSE_ALTITUDE - (FLOOR_Y + WALL_H + 0.4), HALF_D * 2.0 + 0.1), shaft_mat, Vector3(0.0, (PENTHOUSE_ALTITUDE + FLOOR_Y + WALL_H) * 0.5, 0.0)))
+
+	_stage1_group.add_child(_penthouse_lobby_group)
+
+	# 2) High-Altitude NYC Luxury Sky Penthouse Suite (at y = PENTHOUSE_ALTITUDE = 42m)
+	_penthouse_suite_group = Node3D.new()
+	_penthouse_suite_group.name = "NYCPenthouseSuite"
+	_penthouse_suite_group.position = Vector3(0.0, PENTHOUSE_ALTITUDE, 0.0)
+
+	var ph_floor_mat := ProceduralTextures.make_material(
+		"parquet", Color.hex(0xcab59bff), 0.52, 0.04, Vector3(0.45, 0.45, 0.45), "parquet_normal", 0.68, true, "parquet_rough"
+	)
+	var ph_marble_mat := ProceduralTextures.make_material(
+		"marble", Color.hex(0xf2f0ecff), 0.28, 0.06, Vector3(0.45, 0.45, 0.45), "marble_normal", 0.42, true, "marble_rough"
+	)
+	var ph_plaster_mat := ProceduralTextures.make_material(
+		"plaster", Color.hex(0x2c3038ff), 0.78, 0.05, Vector3(0.55, 0.55, 0.55), "plaster_normal", 0.55, true, "plaster_rough"
+	)
+	var ph_ceil_wood := ProceduralTextures.make_material(
+		"wood_planks", Color.hex(0x6b533dff), 0.72, 0.0, Vector3(0.55, 0.55, 0.55), "wood_planks_normal", 0.55, true
+	)
+
+	# Main spacious penthouse floor slab (11m x 9m) + floor/placement collider
+	var ph_floor_size := Vector3(PH_HALF_W * 2.0, 0.22, PH_HALF_D * 2.0)
+	_penthouse_suite_group.add_child(_make_box(ph_floor_size, ph_floor_mat, Vector3(0.0, -0.11, 0.0)))
+	_penthouse_suite_group.add_child(_make_collider(ph_floor_size, Vector3(0.0, -0.11, 0.0), LAYER_WORLD | LAYER_FLOOR))
+
+	# Marble foyer inlay near the private elevator
+	_penthouse_suite_group.add_child(_make_box(Vector3(3.4, 0.02, 2.2), ph_marble_mat, Vector3(0.0, 0.01, PH_HALF_D - 1.15)))
+
+	# Structural ceiling slab + warm wood ceiling inlay + dramatic black steel I-beams + ceiling collider
+	var ph_ceil_size := Vector3(PH_HALF_W * 2.0 + 0.6, 0.28, PH_HALF_D * 2.0 + 0.6)
+	_penthouse_suite_group.add_child(_make_box(ph_ceil_size, black_steel, Vector3(0.0, PH_WALL_H + 0.14, 0.0)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 - 0.4, 0.06, PH_HALF_D * 2.0 - 0.4), ph_ceil_wood, Vector3(0.0, PH_WALL_H - 0.03, 0.0)))
+	_penthouse_suite_group.add_child(_make_collider(ph_ceil_size, Vector3(0.0, PH_WALL_H + 0.14, 0.0), LAYER_WORLD | LAYER_CEILING))
+
+	for bz: float in [-2.6, 0.0, 2.6]:
+		_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 - 0.1, 0.20, 0.14), black_steel, Vector3(0.0, PH_WALL_H - 0.14, bz)))
+
+	# Recessed golden cove lighting strips along perimeter
+	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 - 0.8, 0.03, 0.06), marquee_glow, Vector3(0.0, PH_WALL_H - 0.22, -PH_HALF_D + 0.22)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 - 0.8, 0.03, 0.06), marquee_glow, Vector3(0.0, PH_WALL_H - 0.22, PH_HALF_D - 0.22)))
+
+	# South solid designer wall (charcoal plaster + marble elevator portal)
+	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0, PH_WALL_H, 0.24), ph_plaster_mat, Vector3(0.0, PH_WALL_H * 0.5, PH_HALF_D)))
+	_penthouse_suite_group.add_child(_make_collider(Vector3(PH_HALF_W * 2.0, PH_WALL_H, 0.28), Vector3(0.0, PH_WALL_H * 0.5, PH_HALF_D), LAYER_WORLD | LAYER_WALL))
+
+	# Private Brushed-Brass Elevator Doors on South Wall (interact to go back downstairs!)
+	_penthouse_suite_group.add_child(_make_box(Vector3(2.2, 2.65, 0.16), ph_marble_mat, Vector3(0.0, 1.325, PH_HALF_D - 0.14)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.76, 2.32, 0.08), brass_mat, Vector3(-0.40, 1.16, PH_HALF_D - 0.18)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.76, 2.32, 0.08), brass_mat, Vector3(0.40, 1.16, PH_HALF_D - 0.18)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.04, 2.34, 0.10), black_steel, Vector3(0.0, 1.17, PH_HALF_D - 0.19)))
+	# Glowing 68F floor indicator & call button
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.42, 0.12, 0.04), marquee_glow, Vector3(0.0, 2.48, PH_HALF_D - 0.22)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.14, 0.28, 0.04), brass_mat, Vector3(1.24, 1.25, PH_HALF_D - 0.16)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.05, 0.05, 0.05), marquee_glow, Vector3(1.24, 1.28, PH_HALF_D - 0.17)))
+
+	# 270° Floor-to-Ceiling Frameless Panoramic Glass Walls (North, West, East)
+	# North panoramic glass (-Z)
+	var ph_n_glass := _make_box(Vector3(PH_HALF_W * 2.0 - 0.2, PH_WALL_H - 0.18, 0.04), _window_rain_mat, Vector3(0.0, PH_WALL_H * 0.5, -PH_HALF_D))
+	ph_n_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_penthouse_suite_group.add_child(ph_n_glass)
+	_penthouse_suite_group.add_child(_make_collider(Vector3(PH_HALF_W * 2.0 + 0.2, PH_WALL_H, 0.22), Vector3(0.0, PH_WALL_H * 0.5, -PH_HALF_D), LAYER_WORLD))
+	for mx: float in [-PH_HALF_W, -2.75, 0.0, 2.75, PH_HALF_W]:
+		_penthouse_suite_group.add_child(_make_box(Vector3(0.11, PH_WALL_H, 0.14), black_steel, Vector3(mx, PH_WALL_H * 0.5, -PH_HALF_D)))
+
+	# West & East panoramic glass (-X / +X)
+	for sx: float in [-PH_HALF_W, PH_HALF_W]:
+		var ph_s_glass := _make_box(Vector3(0.04, PH_WALL_H - 0.18, PH_HALF_D * 2.0 - 0.2), _window_rain_mat, Vector3(sx, PH_WALL_H * 0.5, 0.0))
+		ph_s_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_penthouse_suite_group.add_child(ph_s_glass)
+		_penthouse_suite_group.add_child(_make_collider(Vector3(0.22, PH_WALL_H, PH_HALF_D * 2.0 + 0.2), Vector3(sx, PH_WALL_H * 0.5, 0.0), LAYER_WORLD | LAYER_WALL))
+		for mz: float in [-2.25, 0.0, 2.25]:
+			_penthouse_suite_group.add_child(_make_box(Vector3(0.14, PH_WALL_H, 0.11), black_steel, Vector3(sx, PH_WALL_H * 0.5, mz)))
+
+	# Decorative cantilevered glass-railing sky ledge outside the north window (extra architectural depth!)
+	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 + 0.4, 0.16, 1.45), granite_mat, Vector3(0.0, -0.10, -PH_HALF_D - 0.72)))
+	var rail_glass := _make_box(Vector3(PH_HALF_W * 2.0 + 0.2, 1.05, 0.04), _window_rain_mat, Vector3(0.0, 0.52, -PH_HALF_D - 1.40))
+	rail_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_penthouse_suite_group.add_child(rail_glass)
+	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 + 0.3, 0.05, 0.06), black_steel, Vector3(0.0, 1.06, -PH_HALF_D - 1.40)))
+
+	# Built-in Designer Workbench inside Penthouse (so player can craft & decorate right in the penthouse!)
+	_penthouse_workbench_node = Node3D.new()
+	_penthouse_workbench_node.name = "PenthouseWorkbench"
+	_penthouse_workbench_node.position = Vector3(PH_WORKBENCH_LOCAL_POS.x, 0.0, PH_WORKBENCH_LOCAL_POS.z)
+	_penthouse_workbench_node.add_child(_make_box(Vector3(1.35, 0.08, 0.72), ph_marble_mat, Vector3(0.0, 0.86, 0.0)))
+	_penthouse_workbench_node.add_child(_make_box(Vector3(1.24, 0.82, 0.62), black_steel, Vector3(0.0, 0.41, 0.0)))
+	_penthouse_workbench_node.add_child(_make_box(Vector3(0.32, 0.04, 0.22), brass_mat, Vector3(-0.25, 0.92, 0.0)))
+	_penthouse_workbench_node.add_child(_make_collider(Vector3(1.35, 0.90, 0.72), Vector3(0.0, 0.45, 0.0), LAYER_WORLD | LAYER_SURFACE))
+	_penthouse_suite_group.add_child(_penthouse_workbench_node)
+
+	# Rain/snow particle roof collider so weather never penetrates the penthouse ceiling!
+	var ph_rain_blocker := GPUParticlesCollisionBox3D.new()
+	ph_rain_blocker.name = "PenthouseWeatherBlocker"
+	ph_rain_blocker.size = Vector3(PH_HALF_W * 2.0 + 2.0, 1.4, PH_HALF_D * 2.0 + 2.0)
+	ph_rain_blocker.position = Vector3(0.0, PH_WALL_H + 0.6, 0.0)
+	_penthouse_suite_group.add_child(ph_rain_blocker)
+
+	# Warm architectural recessed lighting across the spacious penthouse
+	for lp: Vector3 in [
+		Vector3(-2.8, PH_WALL_H - 0.35, -1.6),
+		Vector3(2.8, PH_WALL_H - 0.35, -1.6),
+		Vector3(-2.6, PH_WALL_H - 0.35, 2.0),
+		Vector3(2.6, PH_WALL_H - 0.35, 2.0),
+	]:
+		var pl := OmniLight3D.new()
+		pl.light_color = Color.hex(0xffdca8ff)
+		pl.light_energy = 2.4
+		pl.omni_range = 11.5
+		pl.omni_attenuation = 1.45
+		pl.position = lp
+		_penthouse_suite_group.add_child(pl)
+		_penthouse_lights.append(pl)
+
+	add_child(_penthouse_suite_group)
+
+	# 3) Panoramic New York Manhattan Skyscraper Night Skyline Ring around the Penthouse!
+	_penthouse_skyline_group = Node3D.new()
+	_penthouse_skyline_group.name = "NYCPenthouseSkyline"
+	_penthouse_skyline_group.position = Vector3(0.0, 0.0, 0.0)
+
+	var spire_glow := StandardMaterial3D.new()
+	spire_glow.albedo_color = Color.hex(0xfff5dcff)
+	spire_glow.emission_enabled = true
+	spire_glow.emission = Color.hex(0xffe09eff)
+	spire_glow.emission_energy_multiplier = 3.2
+
+	var beacon_mat := StandardMaterial3D.new()
+	beacon_mat.albedo_color = Color.hex(0xff3b30ff)
+	beacon_mat.emission_enabled = true
+	beacon_mat.emission = Color.hex(0xff2a20ff)
+	beacon_mat.emission_energy_multiplier = 5.5
+
+	var neon_cyan := StandardMaterial3D.new()
+	neon_cyan.albedo_color = Color.hex(0x88e8ffff)
+	neon_cyan.emission_enabled = true
+	neon_cyan.emission = Color.hex(0x3ad4ffff)
+	neon_cyan.emission_energy_multiplier = 2.6
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 202604
+	var tower_tints: Array[Color] = [
+		Color.hex(0x3b4454ff),
+		Color.hex(0x2d3545ff),
+		Color.hex(0x474f5eff),
+		Color.hex(0x524c48ff),
+		Color.hex(0x283242ff),
+	]
+
+	# Place 26 high-rise skyscrapers in a dramatic 290-degree arc (North, West, East) at 24m-66m distance
+	for i in range(26):
+		var angle := lerpf(-PI * 0.88, PI * 0.88, float(i) / 25.0) + rng.randf_range(-0.04, 0.04)
+		var dist := rng.randf_range(24.0, 62.0)
+		var tx := sin(angle) * dist
+		var tz := -cos(angle) * dist
+		var tw := rng.randf_range(5.2, 11.5)
+		var td := rng.randf_range(5.2, 10.5)
+		# Heights tower right past and above the 42m penthouse window line for true NYC vertigo!
+		var th := rng.randf_range(44.0, 82.0)
+		var tint: Color = tower_tints[i % tower_tints.size()]
+		var tmat := _create_penthouse_skyline_mat(tint, 0.12, rng.randf_range(0.55, 0.82), float(i) * 19.3)
+
+		var base_box := _make_box(Vector3(tw, th, td), tmat, Vector3(tx, th * 0.5 - 6.0, tz))
+		base_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_penthouse_skyline_group.add_child(base_box)
+
+		# Art-Deco setback crown on every second tower (Empire State / Chrysler silhouette)
+		if i % 2 == 0:
+			var crown_h := rng.randf_range(7.0, 15.0)
+			var crown := _make_box(Vector3(tw * 0.64, crown_h, td * 0.64), tmat, Vector3(tx, th - 6.0 + crown_h * 0.5, tz))
+			crown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_penthouse_skyline_group.add_child(crown)
+			# Illuminated crown band
+			var band := _make_box(Vector3(tw * 0.66, 0.45, td * 0.66), spire_glow if i % 4 == 0 else neon_cyan, Vector3(tx, th - 6.0 + crown_h - 0.5, tz))
+			band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_penthouse_skyline_group.add_child(band)
+			# Tall needle spire + red aviation warning beacon
+			if i % 4 == 0:
+				var spire_h := rng.randf_range(8.0, 16.0)
+				var spire := _make_box(Vector3(0.45, spire_h, 0.45), spire_glow, Vector3(tx, th - 6.0 + crown_h + spire_h * 0.5, tz))
+				spire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				_penthouse_skyline_group.add_child(spire)
+				var beacon := _make_box(Vector3(0.55, 0.55, 0.55), beacon_mat, Vector3(tx, th - 6.0 + crown_h + spire_h + 0.3, tz))
+				beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				_penthouse_skyline_group.add_child(beacon)
+
+	add_child(_penthouse_skyline_group)
+
+
+func _create_penthouse_skyline_mat(tint: Color, uv_scale: float, lit_chance: float, seed_off: float) -> ShaderMaterial:
+	var bundle := ProceduralTextures.get_bundle()
+	var sm := ShaderMaterial.new()
+	sm.shader = CITY_BUILDING_SHADER
+	sm.set_shader_parameter("u_albedo_tex", bundle["concrete"])
+	sm.set_shader_parameter("u_normal_tex", bundle["concrete_normal"])
+	if bundle.has("concrete_rough"):
+		sm.set_shader_parameter("u_rough_tex", bundle["concrete_rough"])
+	else:
+		sm.set_shader_parameter("u_rough_tex", bundle["concrete"])
+	sm.set_shader_parameter("u_wall_tint", tint)
+	sm.set_shader_parameter("u_uv_scale", uv_scale)
+	sm.set_shader_parameter("u_floor_height", 3.1)
+	sm.set_shader_parameter("u_bay_width", 2.1)
+	sm.set_shader_parameter("u_win_width_ratio", 0.68)
+	sm.set_shader_parameter("u_win_height_ratio", 0.64)
+	sm.set_shader_parameter("u_lit_chance", lit_chance)
+	sm.set_shader_parameter("u_night_factor", 0.90)
+	sm.set_shader_parameter("u_rain_intensity", 0.25)
+	sm.set_shader_parameter("u_seed_offset", seed_off)
+	_penthouse_skyline_mats.append(sm)
+	return sm
+
 
 func _build_expansions() -> void:
 	_build_expansion_lakeside_deck()
 	_build_expansion_sunroom()
 	_build_expansion_yard_fence()
 	_build_expansion_string_lights()
+	_build_expansion_modern_garage()
+	_build_expansion_modern_garden()
+	_build_expansion_indoor_spa_pool()
 
 
 func _build_expansion_lakeside_deck() -> void:
@@ -1199,6 +1720,320 @@ func _build_expansion_string_lights() -> void:
 
 	add_child(grp)
 	_expansion_groups["string_lights"] = grp
+
+
+func _build_expansion_modern_garage() -> void:
+	var grp := Node3D.new()
+	grp.name = "ExpansionModernGarage"
+
+	var concrete_mat := ProceduralTextures.make_material(
+		"concrete", Color.hex(0xb8bec6ff), 0.78, 0.05, Vector3(0.55, 0.55, 0.55), "concrete_normal", 0.65, true, "concrete_rough"
+	)
+	var steel_mat := StandardMaterial3D.new()
+	steel_mat.albedo_color = Color.hex(0x1f242bff)
+	steel_mat.roughness = 0.36
+	steel_mat.metallic = 0.74
+
+	var plaster_mat := ProceduralTextures.make_material(
+		"plaster", Color.hex(0xe2e0dcff), 0.80, 0.0, Vector3(0.5, 0.5, 0.5), "plaster_normal", 0.45, true, "plaster_rough"
+	)
+	var led_mat := StandardMaterial3D.new()
+	led_mat.albedo_color = Color.hex(0xfff5dcff)
+	led_mat.emission_enabled = true
+	led_mat.emission = Color.hex(0xffe0a8ff)
+	led_mat.emission_energy_multiplier = 2.4
+
+	# Garage located on the West side (x in [-8.2, -3.8], z in [-2.8, 1.4])
+	var gx := -6.0
+	var gz := -0.7
+	var gw := 4.4
+	var gd := 4.2
+	var gh := 2.75
+
+	# Concrete slab floor + walkable/placement collider
+	var floor_pos := Vector3(gx, 0.08, gz)
+	grp.add_child(_make_box(Vector3(gw, 0.16, gd), concrete_mat, floor_pos))
+	grp.add_child(_make_collider(Vector3(gw, 0.16, gd), floor_pos, LAYER_WORLD | LAYER_FLOOR))
+	# Approach driveway apron in front (+Z)
+	grp.add_child(_make_box(Vector3(gw - 0.3, 0.08, 1.8), concrete_mat, Vector3(gx, 0.04, gz + gd * 0.5 + 0.9)))
+
+	# Flat modern roof + west/north plaster walls + steel columns
+	grp.add_child(_make_box(Vector3(gw + 0.4, 0.22, gd + 0.5), steel_mat, Vector3(gx, gh + 0.11, gz)))
+	grp.add_child(_make_box(Vector3(0.18, gh, gd), plaster_mat, Vector3(gx - gw * 0.5, gh * 0.5, gz)))
+	grp.add_child(_make_collider(Vector3(0.22, gh, gd), Vector3(gx - gw * 0.5, gh * 0.5, gz), LAYER_WORLD | LAYER_WALL))
+	grp.add_child(_make_box(Vector3(gw, gh, 0.18), plaster_mat, Vector3(gx, gh * 0.5, gz - gd * 0.5)))
+	grp.add_child(_make_collider(Vector3(gw, gh, 0.22), Vector3(gx, gh * 0.5, gz - gd * 0.5), LAYER_WORLD | LAYER_WALL))
+
+	# Front glass-paneled modern overhead door header & corner steel posts
+	grp.add_child(_make_box(Vector3(0.16, gh, 0.16), steel_mat, Vector3(gx + gw * 0.5, gh * 0.5, gz + gd * 0.5)))
+	grp.add_child(_make_box(Vector3(0.16, gh, 0.16), steel_mat, Vector3(gx + gw * 0.5, gh * 0.5, gz - gd * 0.5)))
+	grp.add_child(_make_box(Vector3(gw, 0.42, 0.16), steel_mat, Vector3(gx, gh - 0.21, gz + gd * 0.5)))
+
+	# Overhead warm LED ceiling strip + light
+	grp.add_child(_make_box(Vector3(2.8, 0.04, 0.12), led_mat, Vector3(gx, gh - 0.04, gz)))
+	var g_light := OmniLight3D.new()
+	g_light.light_color = Color.hex(0xffe6b8ff)
+	g_light.light_energy = 1.9
+	g_light.omni_range = 8.5
+	g_light.omni_attenuation = 1.5
+	g_light.position = Vector3(gx, gh - 0.25, gz)
+	grp.add_child(g_light)
+	_expansion_lights.append(g_light)
+
+	# Stylized modern luxury metallic coupe parked inside!
+	var car_root := Node3D.new()
+	car_root.position = Vector3(gx, 0.16, gz - 0.15)
+	var paint_mat := StandardMaterial3D.new()
+	paint_mat.albedo_color = Color.hex(0x283848ff)
+	paint_mat.roughness = 0.20
+	paint_mat.metallic = 0.82
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.albedo_color = Color(0.12, 0.18, 0.24, 0.82)
+	glass_mat.roughness = 0.08
+	glass_mat.metallic = 0.45
+	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var tire_mat := StandardMaterial3D.new()
+	tire_mat.albedo_color = Color.hex(0x181a1dff)
+	tire_mat.roughness = 0.85
+	var headlight_mat := StandardMaterial3D.new()
+	headlight_mat.albedo_color = Color.hex(0xfff6e0ff)
+	headlight_mat.emission_enabled = true
+	headlight_mat.emission = Color.hex(0xffeec4ff)
+	headlight_mat.emission_energy_multiplier = 2.6
+	var taillight_mat := StandardMaterial3D.new()
+	taillight_mat.albedo_color = Color.hex(0xff3838ff)
+	taillight_mat.emission_enabled = true
+	taillight_mat.emission = Color.hex(0xff2424ff)
+	taillight_mat.emission_energy_multiplier = 2.4
+
+	# Car lower body & sleek fastback cabin
+	car_root.add_child(_make_box(Vector3(1.86, 0.56, 3.35), paint_mat, Vector3(0.0, 0.48, 0.0)))
+	car_root.add_child(_make_box(Vector3(1.58, 0.46, 1.72), paint_mat, Vector3(0.0, 0.96, -0.18)))
+	car_root.add_child(_make_box(Vector3(1.52, 0.36, 1.56), glass_mat, Vector3(0.0, 0.95, -0.16)))
+	# Headlights (+Z front) & Taillight bar (-Z rear)
+	car_root.add_child(_make_box(Vector3(0.42, 0.11, 0.06), headlight_mat, Vector3(-0.62, 0.56, 1.67)))
+	car_root.add_child(_make_box(Vector3(0.42, 0.11, 0.06), headlight_mat, Vector3(0.62, 0.56, 1.67)))
+	car_root.add_child(_make_box(Vector3(1.64, 0.08, 0.05), taillight_mat, Vector3(0.0, 0.58, -1.67)))
+	# 4 Wheels
+	var wheel_mesh := CylinderMesh.new()
+	wheel_mesh.top_radius = 0.31
+	wheel_mesh.bottom_radius = 0.31
+	wheel_mesh.height = 0.22
+	wheel_mesh.radial_segments = 16
+	for wp: Vector3 in [
+		Vector3(-0.92, 0.31, 1.05),
+		Vector3(0.92, 0.31, 1.05),
+		Vector3(-0.92, 0.31, -1.05),
+		Vector3(0.92, 0.31, -1.05),
+	]:
+		var wm := MeshInstance3D.new()
+		wm.mesh = wheel_mesh
+		wm.material_override = tire_mat
+		wm.position = wp
+		wm.rotation.z = PI * 0.5
+		car_root.add_child(wm)
+	car_root.add_child(_make_collider(Vector3(1.9, 1.25, 3.4), Vector3(0.0, 0.65, 0.0), LAYER_WORLD))
+	grp.add_child(car_root)
+
+	add_child(grp)
+	_expansion_groups["modern_garage"] = grp
+
+
+func _build_expansion_modern_garden() -> void:
+	var grp := Node3D.new()
+	grp.name = "ExpansionModernGarden"
+
+	var stone_mat := ProceduralTextures.make_material(
+		"concrete", Color.hex(0xd0cec8ff), 0.76, 0.02, Vector3(0.6, 0.6, 0.6), "concrete_normal", 0.55, true
+	)
+	var dark_slate := ProceduralTextures.make_material(
+		"stone_wall", Color.hex(0x525860ff), 0.82, 0.04, Vector3(0.7, 0.7, 0.7), "stone_wall_normal", 0.65, true
+	)
+	var hedge_mat := StandardMaterial3D.new()
+	hedge_mat.albedo_color = Color.hex(0x3a643eff)
+	hedge_mat.roughness = 0.88
+
+	var water_mat := StandardMaterial3D.new()
+	water_mat.albedo_color = Color(0.14, 0.42, 0.54, 0.82)
+	water_mat.roughness = 0.06
+	water_mat.metallic = 0.25
+	water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+	var bollard_mat := StandardMaterial3D.new()
+	bollard_mat.albedo_color = Color.hex(0x23272eff)
+	bollard_mat.roughness = 0.42
+	bollard_mat.metallic = 0.7
+
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.albedo_color = Color.hex(0xfff2ccff)
+	glow_mat.emission_enabled = true
+	glow_mat.emission = Color.hex(0xffc066ff)
+	glow_mat.emission_energy_multiplier = 2.6
+
+	# South-East architectural garden courtyard (x in [2.2, 7.6], z in [3.2, 7.4])
+	# Stepping stone path from front steps into garden
+	for i in range(6):
+		var sx := 2.0 + float(i) * 0.92
+		var sz := 3.6 + sin(float(i) * 0.6) * 0.35
+		grp.add_child(_make_box(Vector3(0.72, 0.06, 0.52), stone_mat, Vector3(sx, 0.03, sz)))
+
+	# Reflective Zen/Modern Garden Water Basin
+	var basin_pos := Vector3(5.2, 0.18, 5.4)
+	grp.add_child(_make_box(Vector3(2.8, 0.36, 2.0), dark_slate, basin_pos))
+	grp.add_child(_make_box(Vector3(2.5, 0.06, 1.7), water_mat, Vector3(5.2, 0.34, 5.4)))
+	grp.add_child(_make_collider(Vector3(2.8, 0.36, 2.0), basin_pos, LAYER_WORLD))
+
+	# Architectural clipped hedge planters around garden perimeter
+	for hp: Vector4 in [
+		Vector4(3.2, 0.32, 6.9, 2.2),
+		Vector4(6.9, 0.32, 5.4, 2.6),
+		Vector4(5.4, 0.32, 3.0, 2.2),
+	]:
+		var is_ns := hp.x > 6.5
+		var box_sz := Vector3(0.62, 0.36, hp.w) if is_ns else Vector3(hp.w, 0.36, 0.62)
+		var hedge_sz := Vector3(0.52, 0.58, hp.w - 0.14) if is_ns else Vector3(hp.w - 0.14, 0.58, 0.52)
+		grp.add_child(_make_box(box_sz, stone_mat, Vector3(hp.x, 0.18, hp.z)))
+		grp.add_child(_make_box(hedge_sz, hedge_mat, Vector3(hp.x, 0.62, hp.z)))
+		grp.add_child(_make_collider(box_sz + Vector3(0.0, 0.55, 0.0), Vector3(hp.x, 0.45, hp.z), LAYER_WORLD))
+
+	# Modern wooden/stone garden bench facing the water basin
+	var wood_mat := ProceduralTextures.make_material("wood_planks", Color.hex(0xb88d62ff), 0.78, 0.0, Vector3(1.2, 1.2, 1.2))
+	grp.add_child(_make_box(Vector3(1.55, 0.10, 0.46), wood_mat, Vector3(3.1, 0.44, 5.4)))
+	grp.add_child(_make_box(Vector3(0.14, 0.42, 0.42), dark_slate, Vector3(2.52, 0.21, 5.4)))
+	grp.add_child(_make_box(Vector3(0.14, 0.42, 0.42), dark_slate, Vector3(3.68, 0.21, 5.4)))
+
+	# 3 Warm architectural bollard path lights
+	for bp: Vector3 in [Vector3(2.4, 0.0, 4.1), Vector3(4.8, 0.0, 4.1), Vector3(6.4, 0.0, 6.7)]:
+		grp.add_child(_make_box(Vector3(0.12, 0.62, 0.12), bollard_mat, bp + Vector3(0.0, 0.31, 0.0)))
+		grp.add_child(_make_box(Vector3(0.13, 0.14, 0.13), glow_mat, bp + Vector3(0.0, 0.56, 0.0)))
+
+	var garden_light := OmniLight3D.new()
+	garden_light.light_color = Color.hex(0xffc675ff)
+	garden_light.light_energy = 1.6
+	garden_light.omni_range = 10.0
+	garden_light.omni_attenuation = 1.5
+	garden_light.position = Vector3(4.8, 1.2, 5.2)
+	grp.add_child(garden_light)
+	_expansion_lights.append(garden_light)
+
+	add_child(grp)
+	_expansion_groups["modern_garden"] = grp
+
+
+func _build_expansion_indoor_spa_pool() -> void:
+	var grp := Node3D.new()
+	grp.name = "ExpansionIndoorSpaPool"
+
+	# Inspired directly by Image 2: indoor luxury heated spa pool + elevated hot tub + panoramic view window!
+	var tile_mat := ProceduralTextures.make_material(
+		"tiles", Color.hex(0xdce2e8ff), 0.42, 0.04, Vector3(0.85, 0.85, 0.85), "tiles_normal", 0.55, true, "tiles_rough"
+	)
+	var marble_mat := ProceduralTextures.make_material(
+		"marble", Color.hex(0xf0eeeaff), 0.26, 0.05, Vector3(0.55, 0.55, 0.55), "marble_normal", 0.42, true, "marble_rough"
+	)
+	var plaster_mat := ProceduralTextures.make_material(
+		"plaster", Color.hex(0xf2f0ecff), 0.78, 0.0, Vector3(0.6, 0.6, 0.6), "plaster_normal", 0.42, true
+	)
+	var ceil_slats := ProceduralTextures.make_material(
+		"wood_planks", Color.hex(0x9a9c9eff), 0.74, 0.0, Vector3(0.7, 0.7, 0.7), "wood_planks_normal", 0.5, true
+	)
+	var black_frame := StandardMaterial3D.new()
+	black_frame.albedo_color = Color.hex(0x20242aff)
+	black_frame.roughness = 0.36
+	black_frame.metallic = 0.7
+
+	var pool_water := StandardMaterial3D.new()
+	pool_water.albedo_color = Color(0.12, 0.52, 0.76, 0.82)
+	pool_water.roughness = 0.05
+	pool_water.metallic = 0.15
+	pool_water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pool_water.emission_enabled = true
+	pool_water.emission = Color.hex(0x186694ff)
+	pool_water.emission_energy_multiplier = 0.55
+
+	# Located at North-East wing: x in [3.6, 8.4], z in [-6.5, -2.2]
+	var sx := 6.0
+	var sz := -4.35
+	var sw := 4.8
+	var sd := 4.3
+	var sh := 2.85
+
+	# Tiled spa floor deck + collider
+	var floor_pos := Vector3(sx, FLOOR_Y - 0.07, sz)
+	grp.add_child(_make_box(Vector3(sw, 0.14, sd), tile_mat, floor_pos))
+	grp.add_child(_make_collider(Vector3(sw, 0.14, sd), floor_pos, LAYER_WORLD | LAYER_FLOOR))
+	# Stone foundation skirt down to ground
+	grp.add_child(_make_box(Vector3(sw + 0.16, FLOOR_Y, sd + 0.16), marble_mat, Vector3(sx, FLOOR_Y * 0.5 - 0.06, sz)))
+
+	# South entry steps from yard/sunroom side
+	grp.add_child(_make_box(Vector3(1.6, 0.18, 0.56), marble_mat, Vector3(sx - 1.1, 0.09, sz + sd * 0.5 + 0.28)))
+	grp.add_child(_make_ramp_collider(1.6, 1.2, -0.04, FLOOR_Y, Vector3(sx - 1.1, 0.0, sz + sd * 0.5 + 0.42), 0.0))
+
+	# Modern grey-slat ceiling + flat roof
+	grp.add_child(_make_box(Vector3(sw + 0.3, 0.18, sd + 0.3), ceil_slats, Vector3(sx, FLOOR_Y + sh + 0.09, sz)))
+	grp.add_child(_make_collider(Vector3(sw, 0.2, sd), Vector3(sx, FLOOR_Y + sh + 0.09, sz), LAYER_WORLD | LAYER_CEILING))
+
+	# Solid East & West white plaster walls (leaving South entrance open)
+	grp.add_child(_make_box(Vector3(0.16, sh, sd), plaster_mat, Vector3(sx + sw * 0.5, FLOOR_Y + sh * 0.5, sz)))
+	grp.add_child(_make_collider(Vector3(0.22, sh, sd), Vector3(sx + sw * 0.5, FLOOR_Y + sh * 0.5, sz), LAYER_WORLD | LAYER_WALL))
+	grp.add_child(_make_box(Vector3(0.16, sh, sd), plaster_mat, Vector3(sx - sw * 0.5, FLOOR_Y + sh * 0.5, sz)))
+	grp.add_child(_make_collider(Vector3(0.22, sh, sd), Vector3(sx - sw * 0.5, FLOOR_Y + sh * 0.5, sz), LAYER_WORLD | LAYER_WALL))
+
+	# Panoramic North Floor-to-Ceiling Window overlooking lake/snow/city!
+	var spa_win := _make_box(Vector3(sw - 0.24, sh - 0.22, 0.04), _window_rain_mat, Vector3(sx, FLOOR_Y + sh * 0.5, sz - sd * 0.5))
+	spa_win.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	grp.add_child(spa_win)
+	grp.add_child(_make_collider(Vector3(sw, sh, 0.18), Vector3(sx, FLOOR_Y + sh * 0.5, sz - sd * 0.5), LAYER_WORLD))
+	for mx: float in [-sw * 0.5 + 0.08, 0.0, sw * 0.5 - 0.08]:
+		grp.add_child(_make_box(Vector3(0.09, sh, 0.12), black_frame, Vector3(sx + mx, FLOOR_Y + sh * 0.5, sz - sd * 0.5)))
+
+	# Main heated lap pool basin with marble coping & shimmering blue water (Image 2 signature!)
+	grp.add_child(_make_box(Vector3(2.9, 0.26, 2.35), marble_mat, Vector3(sx + 0.45, FLOOR_Y + 0.13, sz - 0.35)))
+	grp.add_child(_make_box(Vector3(2.58, 0.08, 2.04), pool_water, Vector3(sx + 0.45, FLOOR_Y + 0.24, sz - 0.35)))
+	# Elevated corner Jacuzzi hot tub (Image 2 top-right raised spa block!)
+	grp.add_child(_make_box(Vector3(1.55, 0.72, 1.35), marble_mat, Vector3(sx + 1.45, FLOOR_Y + 0.36, sz - 1.25)))
+	grp.add_child(_make_box(Vector3(1.22, 0.08, 1.02), pool_water, Vector3(sx + 1.45, FLOOR_Y + 0.71, sz - 1.25)))
+	grp.add_child(_make_collider(Vector3(1.55, 0.72, 1.35), Vector3(sx + 1.45, FLOOR_Y + 0.36, sz - 1.25), LAYER_WORLD))
+
+	# Rising gentle warm spa steam over the hot tub
+	var steam_proc := ParticleProcessMaterial.new()
+	steam_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	steam_proc.emission_box_extents = Vector3(0.55, 0.04, 0.45)
+	steam_proc.direction = Vector3(0.0, 1.0, 0.0)
+	steam_proc.spread = 15.0
+	steam_proc.initial_velocity_min = 0.18
+	steam_proc.initial_velocity_max = 0.36
+	steam_proc.gravity = Vector3(0.02, 0.06, 0.01)
+	var steam_quad := QuadMesh.new()
+	steam_quad.size = Vector2(0.32, 0.32)
+	var steam_mat := StandardMaterial3D.new()
+	steam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	steam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	steam_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	steam_mat.albedo_texture = ProceduralTextures.create_soft_circle_texture(24)
+	steam_mat.albedo_color = Color(0.95, 0.98, 1.0, 0.26)
+	steam_quad.material = steam_mat
+	var spa_steam := GPUParticles3D.new()
+	spa_steam.position = Vector3(sx + 1.45, FLOOR_Y + 0.78, sz - 1.25)
+	spa_steam.amount = 20
+	spa_steam.lifetime = 3.2
+	spa_steam.process_material = steam_proc
+	spa_steam.draw_pass_1 = steam_quad
+	spa_steam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	grp.add_child(spa_steam)
+
+	# Warm underwater turquoise glow + soft spa ceiling light
+	var spa_light := OmniLight3D.new()
+	spa_light.light_color = Color.hex(0xb8e6ffff)
+	spa_light.light_energy = 1.8
+	spa_light.omni_range = 9.0
+	spa_light.omni_attenuation = 1.4
+	spa_light.position = Vector3(sx + 0.45, FLOOR_Y + 1.85, sz - 0.35)
+	grp.add_child(spa_light)
+	_expansion_lights.append(spa_light)
+
+	add_child(grp)
+	_expansion_groups["indoor_spa_pool"] = grp
 
 
 func _set_group_active(node: Node, active: bool) -> void:

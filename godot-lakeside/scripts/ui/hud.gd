@@ -1512,7 +1512,7 @@ func open_wish() -> void:
 	var fest_suffix := " · %s" % str(fest_def.get("name", "")) if has_festival else ""
 	if full_catalog:
 		_wish_title_lbl.text = "全能建造图鉴与隐居日志 · %s%s" % [cabin_title, fest_suffix]
-		_wish_desc_lbl.text = "内置手作家具、3 款房型、外观套件与隐居成就/渔获图鉴%s，随心打造理想避风港。" % ("（含 12 款圣诞限定造物）" if has_festival else "")
+		_wish_desc_lbl.text = "内置 6 款建筑房型（含现代别墅、纽约云端摩天公寓、复古小洋房）、车库/花园/恒温泳池套件与现代豪宅家具%s，随心装修理想豪宅。" % ("（含 12 款圣诞限定造物）" if has_festival else "")
 	else:
 		_wish_title_lbl.text = "旅人手记与隐居日志 · %s%s" % [cabin_title, fest_suffix]
 		_wish_desc_lbl.text = (

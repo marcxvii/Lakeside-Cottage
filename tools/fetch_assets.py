@@ -70,6 +70,31 @@ TEXTURE_SPECS = [
         ["snow_02", "snow_03", "snow_01", "snow_field", "snow"],
         ["rock", "mud", "asphalt", "roof"],
     ),
+    (
+        "marble",
+        ["marble_01", "white_marble", "marble_tiles", "marble", "travertine"],
+        ["broken", "moss", "dirty", "cobble"],
+    ),
+    (
+        "parquet",
+        ["herringbone_parquet", "wood_parquet", "laminate_floor", "parquet", "wood_floor"],
+        ["rough", "damaged", "rotten", "bark"],
+    ),
+    (
+        "plaster",
+        ["painted_plaster_wall", "plaster_grey", "beige_wall", "white_plaster", "plaster"],
+        ["damaged", "peeling", "brick", "broken", "dirty"],
+    ),
+    (
+        "tiles",
+        ["bathroom_tile", "ceramic_tile", "mosaic_tile", "floor_tiles_06", "subway_tile", "tiles"],
+        ["roof", "broken", "damaged", "moss", "cobble"],
+    ),
+    (
+        "fabric",
+        ["fabric_pattern", "grey_fabric", "linen_fabric", "denim_fabric", "wool", "fabric"],
+        ["leather", "carpet_dirty", "metal", "wood"],
+    ),
 ]
 
 HDRI_SPECS = [

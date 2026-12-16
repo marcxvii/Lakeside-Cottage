@@ -4,7 +4,14 @@ extends RefCounted
 ## 4-question atmospheric onboarding quiz that initializes the world, narrative tone,
 ## personalized Story Mode quest chain, and Game Mode branch (story vs free_build).
 
-const HOUSE_STYLE_ORDER: Array[String] = ["classic_log", "nordic_glass", "wabi_tea"]
+const HOUSE_STYLE_ORDER: Array[String] = [
+	"classic_log",
+	"nordic_glass",
+	"wabi_tea",
+	"modern_villa",
+	"nyc_penthouse",
+	"european_manor",
+]
 
 const HOUSE_STYLE_DEFS: Dictionary = {
 	"classic_log": {
@@ -37,6 +44,39 @@ const HOUSE_STYLE_DEFS: Dictionary = {
 			{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷"},
 			{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
 			{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷"},
+		],
+	},
+	"modern_villa": {
+		"id": "modern_villa",
+		"name": "现代轻奢山景别墅",
+		"tags": ["现代豪宅", "黑钢大落地窗"],
+		"description": "黑钢工字梁、暖木吊顶、高级微水泥灰墙与三面通顶黑框落地窗，可自由搭配车库、花园与室内恒温泳池。",
+		"requirements": [
+			{"materialId": "salvaged_glass", "count": 4, "locationHint": "湖边船屋 / 江畔旧渡栈"},
+			{"materialId": "scrap_metal", "count": 3, "locationHint": "发电机棚 / 废弃船屋"},
+			{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+		],
+	},
+	"nyc_penthouse": {
+		"id": "nyc_penthouse",
+		"name": "纽约云端摩天公寓",
+		"tags": ["直达顶层电梯", "纽约全景夜景"],
+		"description": "一楼为典雅都市大厦大堂，进门乘私人电梯直达高空全落地窗摩天大平层，俯瞰璀璨摩天楼夜景；出门即可继续收集材料。",
+		"requirements": [
+			{"materialId": "salvaged_glass", "count": 5, "locationHint": "江畔旧渡栈 / 湖边船屋"},
+			{"materialId": "scrap_metal", "count": 4, "locationHint": "发电机棚 / 废弃船屋"},
+			{"materialId": "copper_wire", "count": 3, "locationHint": "发电机棚"},
+		],
+	},
+	"european_manor": {
+		"id": "european_manor",
+		"name": "复古摩登小洋房",
+		"tags": ["法式砖石", "人字拼木地板"],
+		"description": "红砖石材立面配法式格栅落地窗、锻铁花艺护栏与复古壁灯，室内铺设温润人字拼木地板，典雅大气。",
+		"requirements": [
+			{"materialId": "weathered_stone", "count": 4, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+			{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆 / 旧木箱堆"},
+			{"materialId": "salvaged_glass", "count": 3, "locationHint": "湖边船屋 / 江畔旧渡栈"},
 		],
 	},
 }
@@ -194,9 +234,11 @@ static func generate_cabin_title(profile: Dictionary) -> String:
 
 
 static func get_recommended_house_style(profile: Dictionary) -> String:
+	if str(profile.get("biome", "")) == "rainy_rooftop":
+		return "nyc_penthouse"
 	match str(profile.get("vibe", "cozy_hearth")):
 		"stargazer":
-			return "nordic_glass"
+			return "modern_villa"
 		"botanical_zen":
 			return "wabi_tea"
 		_:

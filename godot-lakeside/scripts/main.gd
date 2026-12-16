@@ -383,7 +383,8 @@ func _process(delta: float) -> void:
 	time_weather.update_weather(dt, weather_focus_pos, has_roof)
 
 	var inside := cabin.visible and cabin.is_inside(player.global_position)
-	var is_sheltered := inside and cabin.stage == 2 and not cabin.door_open
+	var in_penthouse := cabin.visible and cabin.is_in_penthouse(player.global_position)
+	var is_sheltered := inside and cabin.stage == 2 and (not cabin.door_open or in_penthouse)
 	var is_partially_sheltered := inside and cabin.stage >= 1 and not is_sheltered
 
 	var night_factor := time_weather.get_night_factor()
@@ -664,19 +665,23 @@ func _get_current_interact_target() -> Dictionary:
 		return {"kind": "fishing_active"}
 
 	var p := player.global_position
-	if cabin.visible and cabin.stage >= 0:
+	var in_penthouse := cabin.visible and cabin.is_in_penthouse(p)
+	if in_penthouse:
+		var elev_pos := cabin.get_penthouse_elevator_world_pos()
+		if p.distance_to(elev_pos) < 2.65:
+			return {"kind": "penthouse_elevator"}
+
+	if cabin.visible and cabin.stage >= 0 and not in_penthouse:
 		var door_pos := cabin.get_door_world_pos()
-		var door_dist := Vector2(p.x - door_pos.x, p.z - door_pos.z).length()
-		if door_dist < 2.25:
+		if p.distance_to(door_pos) < 2.45:
 			return {"kind": "door"}
 
 	if cabin.visible:
-		var bench_pos := cabin.get_workbench_world_pos()
-		var bench_dist := Vector2(p.x - bench_pos.x, p.z - bench_pos.z).length()
-		if bench_dist < 2.35:
+		var bench_pos := cabin.get_workbench_world_pos_for(p)
+		if p.distance_to(bench_pos) < 2.55:
 			return {"kind": "workbench"}
 
-	if cabin.visible and cabin.stage >= 0:
+	if cabin.visible and cabin.stage >= 0 and not in_penthouse:
 		var chime_pos := cabin.get_wind_chime_world_pos()
 		var chime_dist := Vector2(p.x - chime_pos.x, p.z - chime_pos.z).length()
 		if chime_dist < 1.85 and not cabin.is_inside(p):
@@ -733,8 +738,13 @@ func _update_interaction_prompt() -> void:
 				hud.set_prompt("E", "静候鱼儿上钩中...（按 [E] 或 [ESC] 收竿）")
 		"fishing_spot":
 			hud.set_prompt("E", "临水抛竿垂钓（收获生态鱼获与漂流奇物）")
+		"penthouse_elevator":
+			hud.set_prompt("E", "乘私人电梯下楼（回到公寓大门外继续收集材料）")
 		"door":
-			hud.set_prompt("E", "关上木门" if cabin.door_open else "打开木门")
+			if cabin.is_penthouse_style():
+				hud.set_prompt("E", "乘私人电梯直达 68 层纽约云端摩天公寓（全景夜景）")
+			else:
+				hud.set_prompt("E", "关上木门" if cabin.door_open else "打开木门")
 		"workbench":
 			if not active_house_style_wish.is_empty() and JourneyProfile.HOUSE_STYLE_DEFS.has(active_house_style_wish):
 				var sdef: Dictionary = JourneyProfile.HOUSE_STYLE_DEFS[active_house_style_wish]
@@ -832,12 +842,23 @@ func _handle_interact() -> void:
 			fishing.start_cast(player.global_position, wp, current_biome_id, time_weather.get_night_factor() > 0.5)
 			audio.play_fishing_splash(false)
 			hud.show_toast("浮漂落入水面，静静等待水波晃动...")
+		"penthouse_elevator":
+			player.reset_pose(cabin.get_lobby_exit_world_pos(), cabin.rotation.y + PI, -0.04)
+			audio.play_switch_click(false)
+			audio.play_wind_chime(false)
+			hud.show_toast("叮——已回到摩天公寓大门外，可继续外出收集材料")
 		"door":
-			var opened := cabin.toggle_door()
-			audio.play_door_creak(opened)
-			_persist_state()
-			if not opened and cabin.stage == 2 and cabin.is_inside(player.global_position):
-				hud.show_toast("木门合上，屋内暖灯轻摇，屋外风声瞬间温柔下来")
+			if cabin.is_penthouse_style():
+				player.reset_pose(cabin.get_penthouse_spawn_world_pos(), cabin.rotation.y, -0.04)
+				audio.play_switch_click(true)
+				audio.play_wind_chime(true)
+				hud.show_toast("叮——私人电梯直达 68 层纽约云端摩天公寓，尽享全落地窗夜景！")
+			else:
+				var opened := cabin.toggle_door()
+				audio.play_door_creak(opened)
+				_persist_state()
+				if not opened and cabin.stage == 2 and cabin.is_inside(player.global_position):
+					hud.show_toast("木门合上，屋内暖灯轻摇，屋外风声瞬间温柔下来")
 		"workbench":
 			_handle_workbench_interact()
 		"wind_chime":
@@ -993,19 +1014,24 @@ func _handle_workbench_interact() -> void:
 			return
 		_consume_requirements(s_reqs)
 		var was_camp_only := cabin.stage < 0
-		cabin.set_house_style(active_house_style_wish)
+		var was_in_penthouse := cabin.is_in_penthouse(player.global_position)
+		var built_style := active_house_style_wish
+		cabin.set_house_style(built_style)
 		cabin.set_stage(2)
 		if festival:
 			festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage)
 		active_house_style_wish = ""
-		if was_camp_only:
-			# Lift player safely onto the newly built cabin floor so they never clip into the foundation
+		if was_camp_only or (was_in_penthouse and built_style != "nyc_penthouse"):
+			# Lift/return player safely onto the cabin floor so they never clip into the foundation
 			player.reset_pose(cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.08, 0.45), player.rotation.y, -0.05)
 		audio.play_build()
 		_sync_hud_journey_mode()
 		_persist_state()
 		_refresh_quest_and_inventory()
-		hud.show_chapter_banner("「%s」落成！" % s_name, "关上木门感受室内暖光与隔音，按 [Tab] 继续挑选外观套件与家具！")
+		if built_style == "nyc_penthouse":
+			hud.show_chapter_banner("「%s」落成！" % s_name, "在大厦正门按 [E] 乘私人电梯直达 68 层全落地窗摩天公寓，出门即可继续收集材料！")
+		else:
+			hud.show_chapter_banner("「%s」落成！" % s_name, "关上木门感受室内暖光与隔音，按 [Tab] 继续挑选外观套件与现代豪宅家具！")
 		return
 
 	# Allow crafting active festival decor anytime, even during Story Mode chapters!
@@ -1332,6 +1358,8 @@ func _on_rest_state_changed(resting: bool, label: String) -> void:
 
 
 func _is_water_blocked_for_player(x: float, z: float) -> bool:
+	if cabin.is_in_penthouse(player.global_position):
+		return false
 	if cabin.is_on_deck(Vector3(x, Cabin.FLOOR_Y, z)):
 		return false
 	return terrain.is_water_blocked(x, z)
@@ -1351,13 +1379,13 @@ func _get_furniture_action_kind(f_item: Dictionary) -> String:
 		return "xmas_feast"
 	if bool(bp.get("growable", false)) or lower.contains("planter") or lower.contains("herb_box") or lower.contains("种植"):
 		return "grow"
-	if lower.contains("泡澡") or lower.contains("bathtub"):
+	if lower.contains("泡澡") or lower.contains("浴缸") or lower.contains("bathtub"):
 		return "bathtub"
 	if lower.contains("吉他") or lower.contains("guitar"):
 		return "guitar"
 	if not _get_furniture_rest_pose(f_name).is_empty():
 		return "rest"
-	if lower.contains("唱片") or lower.contains("黑胶") or lower.contains("vinyl") or lower.contains("收音机") or lower.contains("radio"):
+	if lower.contains("唱片") or lower.contains("黑胶") or lower.contains("留声机") or lower.contains("gramophone") or lower.contains("vinyl") or lower.contains("收音机") or lower.contains("radio"):
 		return "vinyl"
 	if lower.contains("咖啡") or lower.contains("暖茶") or lower.contains("茶席") or lower.contains("厨台") or lower.contains("coffee") or lower.contains("tea") or lower.contains("kitchen"):
 		return "brew"

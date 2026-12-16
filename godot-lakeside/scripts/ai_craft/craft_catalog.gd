@@ -3,6 +3,7 @@ extends RefCounted
 
 const CATEGORY_ORDER: Array[String] = [
 	"all",
+	"modern_luxury",
 	"festival",
 	"lighting",
 	"seating",
@@ -14,6 +15,7 @@ const CATEGORY_ORDER: Array[String] = [
 
 const CATEGORY_LABELS: Dictionary = {
 	"all": "全部精选",
+	"modern_luxury": "现代豪宅",
 	"festival": "节日限定",
 	"lighting": "暖光灯饰",
 	"seating": "休憩坐卧",
@@ -1922,6 +1924,553 @@ static func get_all_items() -> Array[Dictionary]:
 				{"shape": "box", "args": [1.26, 0.44, 0.10], "position": [0.0, 0.68, -0.28], "rotation": [-0.14, 0.0, 0.0], "color": "#b82028", "roughness": 0.55},
 				{"shape": "box", "args": [0.10, 0.28, 0.66], "position": [-0.60, 0.58, 0.0], "color": "#c9242c", "roughness": 0.55},
 				{"shape": "box", "args": [0.10, 0.28, 0.66], "position": [0.60, 0.58, 0.0], "color": "#c9242c", "roughness": 0.55},
+			],
+		},
+
+		# ===================== 现代豪宅精选 (modern_luxury) =====================
+		{
+			"id": "cat_modern_l_sofa",
+			"name": "现代灰布L型转角大沙发",
+			"catalogCategory": "modern_luxury",
+			"tags": ["可坐下观景", "现代客厅"],
+			"category": "seating",
+			"placement": "floor",
+			"boundingSize": [2.8, 0.88, 2.2],
+			"quest": {
+				"title": "云端客厅主角",
+				"flavorText": "宽大柔软的深灰织物L型转角沙发，点缀米白与条纹抱枕，窝在这里看窗外雪景或城市霓虹最惬意。",
+				"requirements": [
+					{"materialId": "rough_fabric", "count": 4, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧木箱堆"},
+				],
+			},
+			"parts": [
+				# Main long sofa section (along X)
+				{"shape": "box", "args": [2.70, 0.28, 0.92], "position": [0.0, 0.18, -0.62], "color": "#5d626a", "roughness": 0.88, "tex": "fabric"},
+				{"shape": "box", "args": [2.52, 0.16, 0.82], "position": [0.0, 0.39, -0.58], "color": "#6d737c", "roughness": 0.86, "tex": "fabric"},
+				{"shape": "box", "args": [2.70, 0.56, 0.22], "position": [0.0, 0.58, -0.98], "color": "#585d65", "roughness": 0.88, "tex": "fabric"},
+				# Chaise / L-return wing (along +Z on left side)
+				{"shape": "box", "args": [0.94, 0.28, 1.32], "position": [-0.88, 0.18, 0.46], "color": "#5d626a", "roughness": 0.88, "tex": "fabric"},
+				{"shape": "box", "args": [0.84, 0.16, 1.24], "position": [-0.86, 0.39, 0.44], "color": "#6d737c", "roughness": 0.86, "tex": "fabric"},
+				{"shape": "box", "args": [0.22, 0.56, 1.32], "position": [-1.24, 0.58, 0.46], "color": "#585d65", "roughness": 0.88, "tex": "fabric"},
+				# Right armrest + brass stud trim
+				{"shape": "box", "args": [0.20, 0.42, 0.92], "position": [1.26, 0.44, -0.62], "color": "#555a62", "roughness": 0.88, "tex": "fabric"},
+				{"shape": "box", "args": [0.04, 0.34, 0.04], "position": [1.35, 0.44, -0.18], "color": "#c8b594", "roughness": 0.35, "metalness": 0.72},
+				# Accent throw pillows (cream & warm stripe)
+				{"shape": "box", "args": [0.42, 0.36, 0.16], "position": [-0.82, 0.62, -0.78], "rotation": [-0.18, 0.28, 0.05], "color": "#f1eee8", "roughness": 0.92, "tex": "fabric"},
+				{"shape": "box", "args": [0.42, 0.36, 0.16], "position": [0.88, 0.62, -0.78], "rotation": [-0.18, -0.25, -0.05], "color": "#f1eee8", "roughness": 0.92, "tex": "fabric"},
+				{"shape": "box", "args": [0.46, 0.32, 0.16], "position": [-0.96, 0.60, 0.42], "rotation": [0.05, 1.35, -0.16], "color": "#d8c6b0", "roughness": 0.90, "tex": "fabric"},
+				{"shape": "box", "args": [0.38, 0.34, 0.15], "position": [0.08, 0.62, -0.80], "rotation": [-0.16, 0.08, 0.0], "color": "#e5e2dc", "roughness": 0.92, "tex": "fabric"},
+			],
+		},
+		{
+			"id": "cat_modern_coffee_table",
+			"name": "黑胡桃木大茶几与茶盘组",
+			"catalogCategory": "modern_luxury",
+			"tags": ["现代客厅", "精致软装"],
+			"category": "living",
+			"placement": "floor",
+			"boundingSize": [1.55, 0.56, 0.92],
+			"quest": {
+				"title": "慢享茶几时光",
+				"flavorText": "厚实黑胡桃木宽板大茶几，桌上摆好白色瓷器托盘、精装画册、小台灯与常青蕨类盆栽。",
+				"requirements": [
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧木箱堆"},
+					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边船屋 / 江畔旧渡栈"},
+				],
+			},
+			"parts": [
+				# Dark walnut plank tabletop & sturdy trestle legs
+				{"shape": "box", "args": [1.52, 0.08, 0.88], "position": [0.0, 0.42, 0.0], "color": "#3d332c", "roughness": 0.68, "tex": "wood_planks"},
+				{"shape": "box", "args": [1.34, 0.05, 0.72], "position": [0.0, 0.14, 0.0], "color": "#352c26", "roughness": 0.74, "tex": "wood_planks"},
+				{"shape": "box", "args": [0.10, 0.40, 0.76], "position": [-0.62, 0.20, 0.0], "color": "#2f2722", "roughness": 0.75},
+				{"shape": "box", "args": [0.10, 0.40, 0.76], "position": [0.62, 0.20, 0.0], "color": "#2f2722", "roughness": 0.75},
+				# White ceramic serving tray + teapot & mugs
+				{"shape": "box", "args": [0.46, 0.03, 0.34], "position": [0.36, 0.475, 0.10], "color": "#f4f2ee", "roughness": 0.35},
+				{"shape": "cylinder", "args": [0.055, 0.07, 0.14, 12], "position": [0.32, 0.55, 0.06], "color": "#ece9e2", "roughness": 0.32},
+				{"shape": "cylinder", "args": [0.036, 0.036, 0.075, 10], "position": [0.46, 0.52, 0.14], "color": "#f6f4f0", "roughness": 0.32},
+				# Stacked art books
+				{"shape": "box", "args": [0.32, 0.045, 0.24], "position": [-0.42, 0.48, 0.12], "rotation": [0.0, 0.14, 0.0], "color": "#e8e3d8", "roughness": 0.82},
+				{"shape": "box", "args": [0.28, 0.04, 0.21], "position": [-0.41, 0.52, 0.11], "rotation": [0.0, -0.08, 0.0], "color": "#3c4654", "roughness": 0.78},
+				# Small accent fern pot
+				{"shape": "cylinder", "args": [0.07, 0.06, 0.10, 12], "position": [-0.28, 0.51, -0.22], "color": "#d8d3cb", "roughness": 0.65},
+				{"shape": "sphere", "args": [0.12], "position": [-0.28, 0.62, -0.22], "color": "#45743f", "roughness": 0.85},
+				# Mini tabletop lamp
+				{"shape": "cylinder", "args": [0.075, 0.085, 0.12, 12], "position": [0.02, 0.58, -0.18], "color": "#faf5e8", "roughness": 0.6, "emissive": "#ffcf85"},
+			],
+		},
+		{
+			"id": "cat_shaggy_rug",
+			"name": "奶油色长毛绒大地毯",
+			"catalogCategory": "modern_luxury",
+			"tags": ["可自由行走", "现代客厅"],
+			"category": "decor",
+			"placement": "floor",
+			"boundingSize": [2.8, 0.05, 2.1],
+			"quest": {
+				"title": "踩在云朵上",
+				"flavorText": "铺满客厅中央的蓬松奶油色长毛绒大地毯，赤脚踩上去温柔松软，瞬间提升豪宅高级感。",
+				"requirements": [
+					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+				],
+			},
+			"parts": [
+				{"shape": "box", "args": [2.80, 0.032, 2.10], "position": [0.0, 0.016, 0.0], "color": "#ece2d0", "roughness": 0.96, "tex": "fabric", "uvScale": 2.4},
+				{"shape": "box", "args": [2.62, 0.018, 1.92], "position": [0.0, 0.034, 0.0], "color": "#f4ecdc", "roughness": 0.98, "tex": "fabric", "uvScale": 3.0},
+			],
+		},
+		{
+			"id": "cat_modern_stone_fireplace",
+			"name": "现代挑高石砌壁炉与油画",
+			"catalogCategory": "modern_luxury",
+			"tags": ["暖光开关", "豪宅视觉核心"],
+			"category": "lighting",
+			"placement": "floor",
+			"boundingSize": [1.85, 2.65, 0.72],
+			"quest": {
+				"title": "轻奢壁炉墙",
+				"flavorText": "参考山景豪宅客厅的通顶文化石壁炉柱，嵌入式宽幅真火炉膛与上方金框艺术油画，气场十足。",
+				"requirements": [
+					{"materialId": "weathered_stone", "count": 4, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚 / 废弃船屋"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
+				],
+			},
+			"lightSource": {
+				"enabled": true,
+				"color": "#ff9642",
+				"intensity": 3.6,
+				"distance": 12.0,
+				"position": [0.0, 0.65, 0.25],
+			},
+			"parts": [
+				# Wide stone hearth base & lower surround
+				{"shape": "box", "args": [1.84, 0.16, 0.72], "position": [0.0, 0.08, 0.02], "color": "#8c765c", "roughness": 0.88, "tex": "stone_wall"},
+				{"shape": "box", "args": [1.68, 0.96, 0.56], "position": [0.0, 0.64, -0.04], "color": "#9e8567", "roughness": 0.90, "tex": "stone_wall"},
+				# Recessed black metal modern linear firebox + glowing orange embers
+				{"shape": "box", "args": [1.10, 0.46, 0.14], "position": [0.0, 0.56, 0.20], "color": "#1a1c20", "roughness": 0.45, "metalness": 0.7},
+				{"shape": "box", "args": [0.92, 0.16, 0.06], "position": [0.0, 0.48, 0.24], "color": "#ff8e2b", "roughness": 0.25, "emissive": "#ff6a14"},
+				{"shape": "cone", "args": [0.10, 0.24, 8], "position": [-0.24, 0.56, 0.24], "color": "#ffaa3c", "roughness": 0.2, "emissive": "#ff7a1c"},
+				{"shape": "cone", "args": [0.11, 0.28, 8], "position": [0.02, 0.58, 0.24], "color": "#ff962b", "roughness": 0.2, "emissive": "#ff6414"},
+				{"shape": "cone", "args": [0.09, 0.22, 8], "position": [0.26, 0.55, 0.24], "color": "#ffb248", "roughness": 0.2, "emissive": "#ff7e24"},
+				# Thick solid walnut mantel beam
+				{"shape": "box", "args": [1.78, 0.14, 0.64], "position": [0.0, 1.18, 0.0], "color": "#6b4c32", "roughness": 0.75, "tex": "wood_planks"},
+				# Tall upper stone chimney breast
+				{"shape": "box", "args": [1.46, 1.42, 0.48], "position": [0.0, 1.96, -0.06], "color": "#bda280", "roughness": 0.88, "tex": "stone_wall"},
+				# Framed classical oil painting mounted above mantel
+				{"shape": "box", "args": [0.96, 1.12, 0.06], "position": [0.0, 1.94, 0.19], "color": "#947442", "roughness": 0.42, "metalness": 0.55},
+				{"shape": "box", "args": [0.84, 1.00, 0.04], "position": [0.0, 1.94, 0.21], "color": "#4c3b2c", "roughness": 0.65},
+				{"shape": "sphere", "args": [0.22], "position": [0.02, 1.88, 0.22], "color": "#d6bf9e", "roughness": 0.72},
+			],
+		},
+		{
+			"id": "cat_iron_chandelier",
+			"name": "工业风黑铁几何吊灯",
+			"catalogCategory": "modern_luxury",
+			"tags": ["暖光开关", "天花板吊灯"],
+			"category": "lighting",
+			"placement": "ceiling",
+			"boundingSize": [0.76, 0.92, 0.76],
+			"quest": {
+				"title": "几何光影吊灯",
+				"flavorText": "现代豪宅挑高客厅标志性的黑色铁艺几何镂空灯笼吊灯，内置四支复古暖光蜡烛灯头。",
+				"requirements": [
+					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚 / 废弃船屋"},
+					{"materialId": "copper_wire", "count": 2, "locationHint": "发电机棚"},
+				],
+			},
+			"lightSource": {
+				"enabled": true,
+				"color": "#ffd08a",
+				"intensity": 3.4,
+				"distance": 12.5,
+				"position": [0.0, 0.30, 0.0],
+			},
+			"parts": [
+				# Ceiling canopy & suspension rod
+				{"shape": "cylinder", "args": [0.09, 0.09, 0.04, 14], "position": [0.0, 0.90, 0.0], "color": "#1a1d22", "roughness": 0.38, "metalness": 0.8},
+				{"shape": "cylinder", "args": [0.015, 0.015, 0.32, 8], "position": [0.0, 0.74, 0.0], "color": "#1a1d22", "roughness": 0.38, "metalness": 0.8},
+				# Black iron geometric cage frame (top square, bottom square, 4 corner struts)
+				{"shape": "box", "args": [0.58, 0.03, 0.03], "position": [0.0, 0.56, 0.29], "color": "#1b1e24", "roughness": 0.38, "metalness": 0.82},
+				{"shape": "box", "args": [0.58, 0.03, 0.03], "position": [0.0, 0.56, -0.29], "color": "#1b1e24", "roughness": 0.38, "metalness": 0.82},
+				{"shape": "box", "args": [0.03, 0.03, 0.58], "position": [0.29, 0.56, 0.0], "color": "#1b1e24", "roughness": 0.38, "metalness": 0.82},
+				{"shape": "box", "args": [0.03, 0.03, 0.58], "position": [-0.29, 0.56, 0.0], "color": "#1b1e24", "roughness": 0.38, "metalness": 0.82},
+				{"shape": "box", "args": [0.46, 0.03, 0.03], "position": [0.0, 0.08, 0.23], "color": "#1b1e24", "roughness": 0.38, "metalness": 0.82},
+				{"shape": "box", "args": [0.46, 0.03, 0.03], "position": [0.0, 0.08, -0.23], "color": "#1b1e24", "roughness": 0.38, "metalness": 0.82},
+				{"shape": "box", "args": [0.03, 0.03, 0.46], "position": [0.23, 0.08, 0.0], "color": "#1b1e24", "roughness": 0.38, "metalness": 0.82},
+				{"shape": "box", "args": [0.03, 0.03, 0.46], "position": [-0.23, 0.08, 0.0], "color": "#1b1e24", "roughness": 0.38, "metalness": 0.82},
+				{"shape": "box", "args": [0.028, 0.50, 0.028], "position": [0.26, 0.32, 0.26], "color": "#1b1e24", "roughness": 0.38, "metalness": 0.82},
+				{"shape": "box", "args": [0.028, 0.50, 0.028], "position": [-0.26, 0.32, 0.26], "color": "#1b1e24", "roughness": 0.38, "metalness": 0.82},
+				{"shape": "box", "args": [0.028, 0.50, 0.028], "position": [0.26, 0.32, -0.26], "color": "#1b1e24", "roughness": 0.38, "metalness": 0.82},
+				{"shape": "box", "args": [0.028, 0.50, 0.028], "position": [-0.26, 0.32, -0.26], "color": "#1b1e24", "roughness": 0.38, "metalness": 0.82},
+				# 4 central warm glowing candle bulbs
+				{"shape": "cylinder", "args": [0.018, 0.018, 0.16, 8], "position": [0.10, 0.24, 0.10], "color": "#fff5dc", "roughness": 0.25, "emissive": "#ffbe62"},
+				{"shape": "cylinder", "args": [0.018, 0.018, 0.16, 8], "position": [-0.10, 0.24, 0.10], "color": "#fff5dc", "roughness": 0.25, "emissive": "#ffbe62"},
+				{"shape": "cylinder", "args": [0.018, 0.018, 0.16, 8], "position": [0.10, 0.24, -0.10], "color": "#fff5dc", "roughness": 0.25, "emissive": "#ffbe62"},
+				{"shape": "cylinder", "args": [0.018, 0.018, 0.16, 8], "position": [-0.10, 0.24, -0.10], "color": "#fff5dc", "roughness": 0.25, "emissive": "#ffbe62"},
+			],
+		},
+		{
+			"id": "cat_vintage_gramophone",
+			"name": "复古银号角留声机",
+			"catalogCategory": "modern_luxury",
+			"tags": ["可播放音乐", "轻奢典藏"],
+			"category": "lifestyle",
+			"placement": "floor",
+			"boundingSize": [0.62, 1.18, 0.62],
+			"quest": {
+				"title": "流金岁月留声机",
+				"flavorText": "实木边桌与拉丝银色大号角留声机，按 [E] 即可播放醇厚温暖的黑胶旋律。",
+				"requirements": [
+					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚 / 废弃船屋"},
+					{"materialId": "copper_wire", "count": 1, "locationHint": "发电机棚"},
+					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
+				],
+			},
+			"parts": [
+				# Side stand table
+				{"shape": "box", "args": [0.54, 0.05, 0.54], "position": [0.0, 0.62, 0.0], "color": "#6f533c", "roughness": 0.72, "tex": "wood_planks"},
+				{"shape": "box", "args": [0.05, 0.60, 0.05], "position": [-0.22, 0.30, -0.22], "color": "#58402e", "roughness": 0.78},
+				{"shape": "box", "args": [0.05, 0.60, 0.05], "position": [0.22, 0.30, -0.22], "color": "#58402e", "roughness": 0.78},
+				{"shape": "box", "args": [0.05, 0.60, 0.05], "position": [-0.22, 0.30, 0.22], "color": "#58402e", "roughness": 0.78},
+				{"shape": "box", "args": [0.05, 0.60, 0.05], "position": [0.22, 0.30, 0.22], "color": "#58402e", "roughness": 0.78},
+				# Wooden gramophone plinth & black vinyl disc
+				{"shape": "box", "args": [0.36, 0.14, 0.36], "position": [0.0, 0.71, 0.0], "color": "#5a3c26", "roughness": 0.55, "tex": "wood_floor"},
+				{"shape": "cylinder", "args": [0.14, 0.14, 0.018, 18], "position": [0.0, 0.79, 0.0], "color": "#16181c", "roughness": 0.22, "metalness": 0.35},
+				# Brushed silver acoustic horn
+				{"shape": "cylinder", "args": [0.03, 0.035, 0.22, 12], "position": [0.0, 0.89, -0.10], "rotation": [0.32, 0.0, 0.0], "color": "#c8ccd0", "roughness": 0.24, "metalness": 0.88},
+				{"shape": "cone", "args": [0.22, 0.36, 18], "position": [0.0, 1.02, 0.04], "rotation": [-1.22, 0.0, 0.0], "color": "#d8dce0", "roughness": 0.20, "metalness": 0.90},
+			],
+		},
+		{
+			"id": "cat_living_plant_wall",
+			"name": "垂直生态绿植墙",
+			"catalogCategory": "modern_luxury",
+			"tags": ["墙面挂件", "现代自然感"],
+			"category": "decor",
+			"placement": "wall",
+			"boundingSize": [1.55, 1.95, 0.24],
+			"quest": {
+				"title": "把森林挂上墙",
+				"flavorText": "参考豪宅客厅与玄关的立体垂直生态绿植墙，层叠蕨类与常青叶搭配柔和洗墙光，生机勃勃。",
+				"requirements": [
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
+					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+				],
+			},
+			"parts": [
+				{"shape": "box", "args": [1.52, 1.90, 0.08], "position": [0.0, 0.95, 0.04], "color": "#263824", "roughness": 0.92},
+				{"shape": "sphere", "args": [0.26], "position": [-0.42, 1.52, 0.12], "color": "#3c7234", "roughness": 0.86},
+				{"shape": "sphere", "args": [0.28], "position": [0.10, 1.60, 0.13], "color": "#558c3c", "roughness": 0.86},
+				{"shape": "sphere", "args": [0.24], "position": [0.48, 1.46, 0.11], "color": "#34642c", "roughness": 0.88},
+				{"shape": "sphere", "args": [0.30], "position": [-0.36, 1.05, 0.14], "color": "#4f8638", "roughness": 0.85},
+				{"shape": "sphere", "args": [0.27], "position": [0.22, 1.02, 0.12], "color": "#2e5e2a", "roughness": 0.88},
+				{"shape": "sphere", "args": [0.25], "position": [0.50, 0.88, 0.12], "color": "#649c44", "roughness": 0.84},
+				{"shape": "sphere", "args": [0.28], "position": [-0.40, 0.52, 0.13], "color": "#36682e", "roughness": 0.88},
+				{"shape": "sphere", "args": [0.26], "position": [0.12, 0.48, 0.12], "color": "#4c8236", "roughness": 0.86},
+				{"shape": "sphere", "args": [0.24], "position": [0.46, 0.36, 0.11], "color": "#3d7232", "roughness": 0.88},
+			],
+		},
+		{
+			"id": "cat_freestanding_bathtub",
+			"name": "极简椭圆独立大浴缸",
+			"catalogCategory": "modern_luxury",
+			"tags": ["可坐下泡汤", "现代卫浴"],
+			"category": "lifestyle",
+			"placement": "floor",
+			"boundingSize": [1.72, 0.68, 0.86],
+			"quest": {
+				"title": "全景泡澡时光",
+				"flavorText": "纯白流线型陶瓷独立大浴缸，配哑光黑落地龙头，摆在落地窗前按 [E] 即可热气腾腾地泡澡看景。",
+				"requirements": [
+					{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "发电机棚 / 废弃船屋"},
+				],
+			},
+			"parts": [
+				# Sleek white sculpted ceramic tub shell
+				{"shape": "cylinder", "args": [0.44, 0.36, 0.58, 20], "position": [-0.40, 0.30, 0.0], "color": "#f6f5f2", "roughness": 0.18},
+				{"shape": "cylinder", "args": [0.44, 0.36, 0.58, 20], "position": [0.40, 0.30, 0.0], "color": "#f6f5f2", "roughness": 0.18},
+				{"shape": "box", "args": [0.82, 0.58, 0.82], "position": [0.0, 0.30, 0.0], "color": "#f6f5f2", "roughness": 0.18},
+				# Warm clear bath water surface inside
+				{"shape": "box", "args": [1.22, 0.05, 0.64], "position": [0.0, 0.54, 0.0], "color": "#7bc4db", "roughness": 0.08, "opacity": 0.78},
+				# Matte black freestanding floor filler faucet
+				{"shape": "cylinder", "args": [0.025, 0.032, 0.86, 12], "position": [0.0, 0.43, -0.48], "color": "#1a1d22", "roughness": 0.32, "metalness": 0.85},
+				{"shape": "box", "args": [0.04, 0.04, 0.24], "position": [0.0, 0.84, -0.38], "color": "#1a1d22", "roughness": 0.32, "metalness": 0.85},
+			],
+		},
+		{
+			"id": "cat_double_vanity",
+			"name": "大理石双盆洗漱台与灯镜",
+			"catalogCategory": "modern_luxury",
+			"tags": ["暖光开关", "现代卫浴"],
+			"category": "living",
+			"placement": "floor",
+			"boundingSize": [1.65, 2.05, 0.58],
+			"quest": {
+				"title": "轻奢双人卫浴台",
+				"flavorText": "天然白灰大理石台面搭配两只极简纯白台上盆、哑光黑龙头与宽幅柔和背光大浴镜。",
+				"requirements": [
+					{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+					{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋 / 江畔旧渡栈"},
+					{"materialId": "copper_wire", "count": 1, "locationHint": "发电机棚"},
+				],
+			},
+			"lightSource": {
+				"enabled": true,
+				"color": "#ffebd0",
+				"intensity": 1.6,
+				"distance": 6.0,
+				"position": [0.0, 1.55, 0.15],
+			},
+			"parts": [
+				# Vanity cabinet + marble countertop
+				{"shape": "box", "args": [1.60, 0.74, 0.54], "position": [0.0, 0.37, 0.0], "color": "#cbc8c2", "roughness": 0.72, "tex": "plaster"},
+				{"shape": "box", "args": [1.64, 0.07, 0.58], "position": [0.0, 0.78, 0.0], "color": "#f2f0ec", "roughness": 0.24, "tex": "marble"},
+				# Dual white oval vessel sinks
+				{"shape": "cylinder", "args": [0.22, 0.18, 0.14, 18], "position": [-0.42, 0.88, 0.04], "color": "#fafafa", "roughness": 0.16},
+				{"shape": "cylinder", "args": [0.22, 0.18, 0.14, 18], "position": [0.42, 0.88, 0.04], "color": "#fafafa", "roughness": 0.16},
+				# Matte black faucets
+				{"shape": "cylinder", "args": [0.018, 0.02, 0.22, 10], "position": [-0.42, 0.92, -0.18], "color": "#1a1d22", "roughness": 0.3, "metalness": 0.85},
+				{"shape": "cylinder", "args": [0.018, 0.02, 0.22, 10], "position": [0.42, 0.92, -0.18], "color": "#1a1d22", "roughness": 0.3, "metalness": 0.85},
+				# Large framed mirror + warm backlit glow strip
+				{"shape": "box", "args": [1.46, 0.92, 0.04], "position": [0.0, 1.54, -0.25], "color": "#b4b8be", "roughness": 0.35, "metalness": 0.6},
+				{"shape": "box", "args": [1.36, 0.82, 0.05], "position": [0.0, 1.54, -0.24], "color": "#d4e6f2", "roughness": 0.06, "metalness": 0.88},
+				{"shape": "box", "args": [1.48, 0.04, 0.04], "position": [0.0, 2.02, -0.24], "color": "#fff4dc", "roughness": 0.2, "emissive": "#ffd898"},
+			],
+		},
+		{
+			"id": "cat_washer_dryer_tower",
+			"name": "叠放式滚筒洗烘一体塔",
+			"catalogCategory": "modern_luxury",
+			"tags": ["现代家政间", "生活质感"],
+			"category": "living",
+			"placement": "floor",
+			"boundingSize": [1.32, 1.88, 0.68],
+			"quest": {
+				"title": "现代洗烘家政角",
+				"flavorText": "参考现代豪宅家政间的上下叠放双滚筒洗烘塔，带浅灰木纹包裹柜、脏衣篮与镀铬加热毛巾架。",
+				"requirements": [
+					{"materialId": "scrap_metal", "count": 3, "locationHint": "发电机棚 / 废弃船屋"},
+					{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋 / 江畔旧渡栈"},
+				],
+			},
+			"parts": [
+				# Stacked wood surround cabinet
+				{"shape": "box", "args": [0.74, 1.80, 0.66], "position": [0.26, 0.90, 0.0], "color": "#a8a29a", "roughness": 0.78, "tex": "wood_planks"},
+				# Lower & Upper white front-load machines
+				{"shape": "box", "args": [0.64, 0.82, 0.62], "position": [0.26, 0.44, 0.03], "color": "#f4f5f7", "roughness": 0.28, "metalness": 0.18},
+				{"shape": "box", "args": [0.64, 0.82, 0.62], "position": [0.26, 1.32, 0.03], "color": "#f4f5f7", "roughness": 0.28, "metalness": 0.18},
+				# Dark tinted circular porthole doors
+				{"shape": "cylinder", "args": [0.22, 0.22, 0.05, 18], "position": [0.26, 0.42, 0.34], "rotation": [PI * 0.5, 0.0, 0.0], "color": "#262b32", "roughness": 0.16, "metalness": 0.55},
+				{"shape": "cylinder", "args": [0.22, 0.22, 0.05, 18], "position": [0.26, 1.30, 0.34], "rotation": [PI * 0.5, 0.0, 0.0], "color": "#262b32", "roughness": 0.16, "metalness": 0.55},
+				# Side folding counter + laundry hamper + chrome heated towel rail
+				{"shape": "box", "args": [0.58, 0.08, 0.62], "position": [-0.38, 0.88, 0.0], "color": "#9a9690", "roughness": 0.65, "tex": "concrete"},
+				{"shape": "box", "args": [0.42, 0.58, 0.44], "position": [-0.38, 0.29, 0.02], "color": "#bfb5a6", "roughness": 0.88, "tex": "fabric"},
+				{"shape": "box", "args": [0.44, 0.03, 0.04], "position": [-0.38, 1.32, -0.26], "color": "#d4d8de", "roughness": 0.2, "metalness": 0.9},
+				{"shape": "box", "args": [0.44, 0.03, 0.04], "position": [-0.38, 1.50, -0.26], "color": "#d4d8de", "roughness": 0.2, "metalness": 0.9},
+				{"shape": "box", "args": [0.44, 0.03, 0.04], "position": [-0.38, 1.68, -0.26], "color": "#d4d8de", "roughness": 0.2, "metalness": 0.9},
+			],
+		},
+		{
+			"id": "cat_modern_sideboard",
+			"name": "法式玄关斗柜与全身镜组",
+			"catalogCategory": "modern_luxury",
+			"tags": ["玄关门厅", "法式轻奢"],
+			"category": "living",
+			"placement": "floor",
+			"boundingSize": [2.05, 2.02, 0.56],
+			"quest": {
+				"title": "优雅入户玄关",
+				"flavorText": "参考豪宅门厅的做旧法式九格实木斗柜、圆角黑框落地全身镜、换鞋凳与简约墙钟。",
+				"requirements": [
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧木箱堆"},
+					{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋 / 江畔旧渡栈"},
+				],
+			},
+			"parts": [
+				# French 9-drawer sideboard dresser
+				{"shape": "box", "args": [1.28, 0.84, 0.48], "position": [-0.34, 0.46, 0.0], "color": "#a89c8e", "roughness": 0.72, "tex": "wood_planks"},
+				{"shape": "box", "args": [1.34, 0.06, 0.52], "position": [-0.34, 0.90, 0.0], "color": "#968a7c", "roughness": 0.68, "tex": "wood_planks"},
+				# Drawer pulls (dark bronze)
+				{"shape": "box", "args": [0.16, 0.03, 0.04], "position": [-0.72, 0.70, 0.25], "color": "#282420", "roughness": 0.4, "metalness": 0.75},
+				{"shape": "box", "args": [0.16, 0.03, 0.04], "position": [-0.34, 0.70, 0.25], "color": "#282420", "roughness": 0.4, "metalness": 0.75},
+				{"shape": "box", "args": [0.16, 0.03, 0.04], "position": [0.04, 0.70, 0.25], "color": "#282420", "roughness": 0.4, "metalness": 0.75},
+				# Wall clock above dresser
+				{"shape": "cylinder", "args": [0.22, 0.22, 0.04, 20], "position": [-0.34, 1.56, -0.22], "rotation": [PI * 0.5, 0.0, 0.0], "color": "#22252a", "roughness": 0.4, "metalness": 0.7},
+				# Tall black-frame full-length mirror + grey upholstered entry bench
+				{"shape": "box", "args": [0.64, 1.48, 0.04], "position": [0.68, 1.24, -0.22], "color": "#1c1f24", "roughness": 0.35, "metalness": 0.78},
+				{"shape": "box", "args": [0.58, 1.42, 0.05], "position": [0.68, 1.24, -0.21], "color": "#d6e4f0", "roughness": 0.05, "metalness": 0.9},
+				{"shape": "box", "args": [0.66, 0.14, 0.42], "position": [0.68, 0.42, 0.06], "color": "#a2a6ae", "roughness": 0.86, "tex": "fabric"},
+				{"shape": "box", "args": [0.03, 0.36, 0.38], "position": [0.38, 0.18, 0.06], "color": "#1c1f24", "roughness": 0.38, "metalness": 0.8},
+				{"shape": "box", "args": [0.03, 0.36, 0.38], "position": [0.98, 0.18, 0.06], "color": "#1c1f24", "roughness": 0.38, "metalness": 0.8},
+			],
+		},
+		{
+			"id": "cat_olive_tree_pot",
+			"name": "现代陶盆橄榄树",
+			"catalogCategory": "modern_luxury",
+			"tags": ["豪宅绿植", "现代简约"],
+			"category": "decor",
+			"placement": "floor",
+			"boundingSize": [0.85, 2.05, 0.85],
+			"quest": {
+				"title": "窗畔橄榄绿意",
+				"flavorText": "极简浅灰水泥陶盆中亭亭玉立的室内橄榄树，银绿色细叶配落地窗光影，高级感十足。",
+				"requirements": [
+					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
+				],
+			},
+			"parts": [
+				{"shape": "cylinder", "args": [0.24, 0.18, 0.42, 16], "position": [0.0, 0.21, 0.0], "color": "#b4b8bc", "roughness": 0.78, "tex": "concrete"},
+				{"shape": "cylinder", "args": [0.04, 0.06, 1.05, 10], "position": [0.0, 0.90, 0.0], "rotation": [0.04, 0.0, -0.05], "color": "#7c6b5a", "roughness": 0.9, "tex": "bark"},
+				{"shape": "cylinder", "args": [0.025, 0.035, 0.48, 8], "position": [0.14, 1.38, 0.06], "rotation": [0.1, 0.0, -0.45], "color": "#7c6b5a", "roughness": 0.9, "tex": "bark"},
+				{"shape": "cylinder", "args": [0.025, 0.035, 0.46, 8], "position": [-0.14, 1.34, -0.05], "rotation": [-0.1, 0.0, 0.48], "color": "#7c6b5a", "roughness": 0.9, "tex": "bark"},
+				{"shape": "sphere", "args": [0.34], "position": [0.0, 1.66, 0.0], "color": "#6f8665", "roughness": 0.86},
+				{"shape": "sphere", "args": [0.26], "position": [0.26, 1.54, 0.10], "color": "#7d9472", "roughness": 0.86},
+				{"shape": "sphere", "args": [0.25], "position": [-0.24, 1.52, -0.08], "color": "#647a5b", "roughness": 0.86},
+				{"shape": "sphere", "args": [0.22], "position": [0.06, 1.86, -0.06], "color": "#849c79", "roughness": 0.86},
+			],
+		},
+		{
+			"id": "cat_sunken_lounge_nook",
+			"name": "窗边下沉式卡座沙发",
+			"catalogCategory": "modern_luxury",
+			"tags": ["可坐下观景", "飘窗书角"],
+			"category": "seating",
+			"placement": "floor",
+			"boundingSize": [2.45, 0.82, 1.05],
+			"quest": {
+				"title": "全景飘窗卡座",
+				"flavorText": "参考豪宅落地窗边的定制长条软包卡座，铺满褶皱软垫、抱枕与一排精装读物，坐下独享窗外四季。",
+				"requirements": [
+					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧木箱堆"},
+				],
+			},
+			"parts": [
+				# Dark wood base plinth
+				{"shape": "box", "args": [2.40, 0.24, 0.96], "position": [0.0, 0.12, 0.0], "color": "#2f2c2a", "roughness": 0.72, "tex": "wood_planks"},
+				# Plump tufted light-grey bench cushion
+				{"shape": "box", "args": [2.36, 0.20, 0.86], "position": [0.0, 0.34, 0.04], "color": "#b4b9c2", "roughness": 0.86, "tex": "fabric"},
+				# Backrest bolster + window-ledge book display
+				{"shape": "box", "args": [2.40, 0.36, 0.20], "position": [0.0, 0.56, -0.38], "color": "#26282c", "roughness": 0.65},
+				{"shape": "box", "args": [0.40, 0.34, 0.14], "position": [-0.88, 0.58, -0.22], "rotation": [-0.18, 0.24, 0.0], "color": "#f0ece4", "roughness": 0.9, "tex": "fabric"},
+				{"shape": "box", "args": [0.40, 0.34, 0.14], "position": [0.88, 0.58, -0.22], "rotation": [-0.18, -0.24, 0.0], "color": "#e2ddd4", "roughness": 0.9, "tex": "fabric"},
+				{"shape": "box", "args": [0.06, 0.24, 0.16], "position": [-0.18, 0.84, -0.38], "color": "#3c4a5c", "roughness": 0.78},
+				{"shape": "box", "args": [0.05, 0.22, 0.16], "position": [-0.11, 0.83, -0.38], "color": "#8c4a3c", "roughness": 0.78},
+				{"shape": "box", "args": [0.06, 0.25, 0.16], "position": [-0.04, 0.845, -0.38], "color": "#d8ccb8", "roughness": 0.78},
+			],
+		},
+		{
+			"id": "cat_modern_kitchen_island",
+			"name": "大理石中岛吧台与双开门冰箱",
+			"catalogCategory": "modern_luxury",
+			"tags": ["可煮茶烹饪", "现代厨房"],
+			"category": "living",
+			"placement": "floor",
+			"boundingSize": [2.35, 1.98, 0.92],
+			"quest": {
+				"title": "开放式轻奢厨房",
+				"flavorText": "白色纹理大理石中岛操作台配两张黑钢吧台凳，旁立拉丝不锈钢双开门大冰箱，按 [E] 制作热饮轻食。",
+				"requirements": [
+					{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+					{"materialId": "scrap_metal", "count": 3, "locationHint": "发电机棚 / 废弃船屋"},
+				],
+			},
+			"parts": [
+				# Marble island base & waterfall countertop
+				{"shape": "box", "args": [1.36, 0.86, 0.78], "position": [-0.46, 0.43, 0.0], "color": "#34383e", "roughness": 0.65, "tex": "plaster"},
+				{"shape": "box", "args": [1.44, 0.08, 0.86], "position": [-0.46, 0.90, 0.0], "color": "#f4f2ee", "roughness": 0.22, "tex": "marble"},
+				# Two minimalist bar stools
+				{"shape": "cylinder", "args": [0.16, 0.16, 0.06, 14], "position": [-0.78, 0.64, 0.46], "color": "#d4c8b8", "roughness": 0.8, "tex": "fabric"},
+				{"shape": "cylinder", "args": [0.025, 0.03, 0.62, 10], "position": [-0.78, 0.31, 0.46], "color": "#1c2026", "roughness": 0.35, "metalness": 0.82},
+				{"shape": "cylinder", "args": [0.16, 0.16, 0.06, 14], "position": [-0.14, 0.64, 0.46], "color": "#d4c8b8", "roughness": 0.8, "tex": "fabric"},
+				{"shape": "cylinder", "args": [0.025, 0.03, 0.62, 10], "position": [-0.14, 0.31, 0.46], "color": "#1c2026", "roughness": 0.35, "metalness": 0.82},
+				# Brushed stainless steel French-door refrigerator
+				{"shape": "box", "args": [0.84, 1.92, 0.72], "position": [0.74, 0.96, -0.06], "color": "#cfd4da", "roughness": 0.26, "metalness": 0.78},
+				{"shape": "box", "args": [0.02, 1.88, 0.03], "position": [0.74, 0.96, 0.31], "color": "#262a30", "roughness": 0.4},
+				{"shape": "box", "args": [0.03, 0.46, 0.04], "position": [0.64, 1.18, 0.33], "color": "#8c929c", "roughness": 0.22, "metalness": 0.9},
+				{"shape": "box", "args": [0.03, 0.46, 0.04], "position": [0.84, 1.18, 0.33], "color": "#8c929c", "roughness": 0.22, "metalness": 0.9},
+			],
+		},
+		{
+			"id": "cat_modern_staircase",
+			"name": "黑钢扶手悬浮楼梯装饰",
+			"catalogCategory": "modern_luxury",
+			"tags": ["复式空间感", "现代建筑"],
+			"category": "decor",
+			"placement": "floor",
+			"boundingSize": [1.25, 2.45, 2.85],
+			"quest": {
+				"title": "复式悬浮楼梯",
+				"flavorText": "参考现代豪宅门厅的白色悬浮踏步与极简黑色斜拉钢栏杆，赋予大平层或别墅极强的建筑层次感。",
+				"requirements": [
+					{"materialId": "scrap_metal", "count": 3, "locationHint": "发电机棚 / 废弃船屋"},
+					{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+				],
+			},
+			"parts": [
+				# 8 floating white marble treads rising along -Z
+				{"shape": "box", "args": [1.10, 0.08, 0.30], "position": [0.0, 0.24, 1.20], "color": "#f2f0ec", "roughness": 0.3, "tex": "marble"},
+				{"shape": "box", "args": [1.10, 0.08, 0.30], "position": [0.0, 0.52, 0.88], "color": "#f2f0ec", "roughness": 0.3, "tex": "marble"},
+				{"shape": "box", "args": [1.10, 0.08, 0.30], "position": [0.0, 0.80, 0.56], "color": "#f2f0ec", "roughness": 0.3, "tex": "marble"},
+				{"shape": "box", "args": [1.10, 0.08, 0.30], "position": [0.0, 1.08, 0.24], "color": "#f2f0ec", "roughness": 0.3, "tex": "marble"},
+				{"shape": "box", "args": [1.10, 0.08, 0.30], "position": [0.0, 1.36, -0.08], "color": "#f2f0ec", "roughness": 0.3, "tex": "marble"},
+				{"shape": "box", "args": [1.10, 0.08, 0.30], "position": [0.0, 1.64, -0.40], "color": "#f2f0ec", "roughness": 0.3, "tex": "marble"},
+				{"shape": "box", "args": [1.10, 0.08, 0.30], "position": [0.0, 1.92, -0.72], "color": "#f2f0ec", "roughness": 0.3, "tex": "marble"},
+				{"shape": "box", "args": [1.10, 0.08, 0.30], "position": [0.0, 2.20, -1.04], "color": "#f2f0ec", "roughness": 0.3, "tex": "marble"},
+				# Black steel diagonal stringer & sleek horizontal handrails
+				{"shape": "box", "args": [0.14, 0.18, 3.25], "position": [0.0, 1.12, 0.08], "rotation": [0.72, 0.0, 0.0], "color": "#1a1e24", "roughness": 0.38, "metalness": 0.82},
+				{"shape": "box", "args": [0.05, 0.05, 3.25], "position": [-0.54, 1.96, 0.08], "rotation": [0.72, 0.0, 0.0], "color": "#1a1e24", "roughness": 0.35, "metalness": 0.85},
+				{"shape": "box", "args": [0.03, 0.03, 3.25], "position": [-0.54, 1.72, 0.08], "rotation": [0.72, 0.0, 0.0], "color": "#1a1e24", "roughness": 0.35, "metalness": 0.85},
+				{"shape": "box", "args": [0.03, 0.03, 3.25], "position": [-0.54, 1.48, 0.08], "rotation": [0.72, 0.0, 0.0], "color": "#1a1e24", "roughness": 0.35, "metalness": 0.85},
+				{"shape": "box", "args": [0.06, 0.96, 0.06], "position": [-0.54, 0.62, 1.24], "color": "#1a1e24", "roughness": 0.35, "metalness": 0.85},
+			],
+		},
+		{
+			"id": "cat_city_skyline_bar",
+			"name": "云端大理石酒柜与吧台",
+			"catalogCategory": "modern_luxury",
+			"tags": ["暖光开关", "摩天公寓绝配"],
+			"category": "lighting",
+			"placement": "floor",
+			"boundingSize": [1.65, 2.05, 0.65],
+			"quest": {
+				"title": "曼哈顿夜色微醺",
+				"flavorText": "专为纽约云端摩天公寓与现代别墅打造的黑钢发光酒柜与大理石吧台，琥珀灯带映照璀璨夜色。",
+				"requirements": [
+					{"materialId": "salvaged_glass", "count": 2, "locationHint": "江畔旧渡栈 / 湖边船屋"},
+					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚 / 废弃船屋"},
+					{"materialId": "copper_wire", "count": 1, "locationHint": "发电机棚"},
+				],
+			},
+			"lightSource": {
+				"enabled": true,
+				"color": "#ffbe6b",
+				"intensity": 2.4,
+				"distance": 8.5,
+				"position": [0.0, 1.45, 0.25],
+			},
+			"parts": [
+				# Dark charcoal lower bar cabinet + marble counter
+				{"shape": "box", "args": [1.58, 0.88, 0.56], "position": [0.0, 0.44, 0.0], "color": "#20242b", "roughness": 0.52, "metalness": 0.35},
+				{"shape": "box", "args": [1.64, 0.07, 0.62], "position": [0.0, 0.92, 0.0], "color": "#eceae4", "roughness": 0.22, "tex": "marble"},
+				# Upper backlit brass/black-steel display shelving
+				{"shape": "box", "args": [1.52, 1.08, 0.06], "position": [0.0, 1.48, -0.24], "color": "#1a1d22", "roughness": 0.45},
+				{"shape": "box", "args": [1.46, 0.04, 0.26], "position": [0.0, 1.32, -0.12], "color": "#262a32", "roughness": 0.4, "metalness": 0.7},
+				{"shape": "box", "args": [1.46, 0.04, 0.26], "position": [0.0, 1.72, -0.12], "color": "#262a32", "roughness": 0.4, "metalness": 0.7},
+				# Warm LED shelf strip glow
+				{"shape": "box", "args": [1.42, 0.025, 0.04], "position": [0.0, 1.30, -0.20], "color": "#ffe2a4", "roughness": 0.2, "emissive": "#ffba5a"},
+				{"shape": "box", "args": [1.42, 0.025, 0.04], "position": [0.0, 1.70, -0.20], "color": "#ffe2a4", "roughness": 0.2, "emissive": "#ffba5a"},
+				# Amber & emerald crystal bottles + stemware
+				{"shape": "cylinder", "args": [0.032, 0.042, 0.24, 10], "position": [-0.46, 1.46, -0.10], "color": "#b85c24", "roughness": 0.14, "opacity": 0.85},
+				{"shape": "cylinder", "args": [0.032, 0.042, 0.26, 10], "position": [-0.26, 1.47, -0.10], "color": "#2b6e44", "roughness": 0.14, "opacity": 0.85},
+				{"shape": "cylinder", "args": [0.034, 0.044, 0.22, 10], "position": [0.18, 1.45, -0.10], "color": "#d68a2e", "roughness": 0.14, "opacity": 0.85},
+				{"shape": "cylinder", "args": [0.030, 0.038, 0.25, 10], "position": [0.42, 1.46, -0.10], "color": "#582436", "roughness": 0.14, "opacity": 0.85},
+				{"shape": "cylinder", "args": [0.04, 0.02, 0.14, 10], "position": [-0.15, 1.02, 0.08], "color": "#e4f2fc", "roughness": 0.08, "opacity": 0.45},
+				{"shape": "cylinder", "args": [0.04, 0.02, 0.14, 10], "position": [0.02, 1.02, 0.08], "color": "#e4f2fc", "roughness": 0.08, "opacity": 0.45},
 			],
 		},
 	]

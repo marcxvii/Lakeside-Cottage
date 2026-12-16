@@ -81,6 +81,50 @@
         "nor_gl": "res://assets/textures/snow/nor_gl.jpg",
         "rough": "res://assets/textures/snow/rough.jpg"
       }
+    },
+    "marble": {
+      "id": "marble_01",
+      "name": "Marble 01",
+      "files": {
+        "albedo": "res://assets/textures/marble/albedo.jpg",
+        "nor_gl": "res://assets/textures/marble/nor_gl.jpg",
+        "rough": "res://assets/textures/marble/rough.jpg"
+      }
+    },
+    "parquet": {
+      "id": "herringbone_parquet",
+      "name": "Herringbone Parquet",
+      "files": {
+        "albedo": "res://assets/textures/parquet/albedo.jpg",
+        "nor_gl": "res://assets/textures/parquet/nor_gl.jpg",
+        "rough": "res://assets/textures/parquet/rough.jpg"
+      }
+    },
+    "plaster": {
+      "id": "plaster_grey_04",
+      "name": "Plaster Grey 04",
+      "files": {
+        "albedo": "res://assets/textures/plaster/albedo.jpg",
+        "nor_gl": "res://assets/textures/plaster/nor_gl.jpg",
+        "rough": "res://assets/textures/plaster/rough.jpg"
+      }
+    },
+    "tiles": {
+      "id": "floor_tiles_06",
+      "name": "Floor Tiles 06",
+      "files": {
+        "albedo": "res://assets/textures/tiles/albedo.jpg",
+        "nor_gl": "res://assets/textures/tiles/nor_gl.jpg",
+        "rough": "res://assets/textures/tiles/rough.jpg"
+      }
+    },
+    "fabric": {
+      "id": "fabric_pattern_05",
+      "name": "Fabric Pattern 05",
+      "files": {
+        "nor_gl": "res://assets/textures/fabric/nor_gl.jpg",
+        "rough": "res://assets/textures/fabric/rough.jpg"
+      }
     }
   },
   "hdri": {
