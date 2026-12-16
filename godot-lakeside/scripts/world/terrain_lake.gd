@@ -62,6 +62,10 @@ func set_biome(biome: Dictionary) -> void:
 		_build_mountain_ring()
 	if bool(_biome.get("has_lighthouse", false)):
 		_build_coastal_lighthouse()
+	if bool(_biome.get("has_bamboo", false)):
+		_build_bamboo_lanterns()
+	if bool(_biome.get("has_city_skyline", false)):
+		_build_city_skyline()
 	_build_vegetation()
 	_build_ground_flora()
 	_build_shore_rocks()
@@ -654,13 +658,25 @@ func _build_vegetation() -> void:
 
 	var is_autumn: bool = _biome["id"] == "autumn_valley"
 	var is_snow: bool = _biome["id"] == "snowy_mountain"
+	var is_bamboo: bool = bool(_biome.get("has_bamboo", false))
+	var is_city: bool = bool(_biome.get("has_city_skyline", false))
 	var is_stream: bool = _biome["water_mode"] == "stream"
 
-	for i in range(112):
+	var bamboo_stalk_mat := StandardMaterial3D.new()
+	bamboo_stalk_mat.albedo_color = Color.hex(0x63994cff)
+	bamboo_stalk_mat.roughness = 0.52
+	var bamboo_node_mat := StandardMaterial3D.new()
+	bamboo_node_mat.albedo_color = Color.hex(0x3f6632ff)
+	bamboo_node_mat.roughness = 0.68
+
+	var tree_count := 36 if is_city else (128 if is_bamboo else 112)
+	for i in range(tree_count):
 		var x := (rng.randf() - 0.5) * 96.0
 		var z := (rng.randf() - 0.5) * 86.0 if is_stream else (-5.0 + rng.randf() * 54.0)
 
 		if is_stream and absf(z - get_stream_center_z(x)) < 4.4:
+			continue
+		if is_city and z < 1.5 and absf(x) < 22.0:
 			continue
 
 		var y := _get_terrain_only_height(x, z)
@@ -673,6 +689,70 @@ func _build_vegetation() -> void:
 				blocked = true
 				break
 		if blocked:
+			continue
+
+		if is_bamboo and i % 5 != 0:
+			var grove := Node3D.new()
+			grove.position = Vector3(x, y - 0.06, z)
+			var stalks := 3 + (i % 3)
+			for st_idx in range(stalks):
+				var ox := rng.randf_range(-0.65, 0.65)
+				var oz := rng.randf_range(-0.65, 0.65)
+				var h := rng.randf_range(5.2, 8.8)
+				var rad := rng.randf_range(0.055, 0.088)
+				var stalk_root := Node3D.new()
+				stalk_root.position = Vector3(ox, 0.0, oz)
+				stalk_root.rotation = Vector3(rng.randf_range(-0.07, 0.07), rng.randf() * TAU, rng.randf_range(-0.07, 0.07))
+
+				var cm := CylinderMesh.new()
+				cm.top_radius = rad * 0.72
+				cm.bottom_radius = rad
+				cm.height = h
+				cm.radial_segments = 7
+				var smi := MeshInstance3D.new()
+				smi.mesh = cm
+				smi.material_override = bamboo_stalk_mat
+				smi.position.y = h * 0.5
+				stalk_root.add_child(smi)
+
+				# Bamboo nodes (rings)
+				var ring_mesh := CylinderMesh.new()
+				ring_mesh.top_radius = rad * 1.18
+				ring_mesh.bottom_radius = rad * 1.18
+				ring_mesh.height = 0.05
+				ring_mesh.radial_segments = 7
+				for seg in range(1, 5):
+					var ry := h * (float(seg) / 5.2)
+					var rmi := MeshInstance3D.new()
+					rmi.mesh = ring_mesh
+					rmi.material_override = bamboo_node_mat
+					rmi.position.y = ry
+					stalk_root.add_child(rmi)
+
+				# Airy bamboo leaf clusters near top
+				var b_fmat := foliage_mats[(i + st_idx) % foliage_mats.size()]
+				for lf in range(3):
+					var lp := MeshInstance3D.new()
+					lp.mesh = leaf_puff_mesh
+					lp.material_override = b_fmat
+					var lsc := rng.randf_range(0.55, 0.92)
+					lp.scale = Vector3(lsc * 1.45, lsc * 0.36, lsc * 1.15)
+					lp.position = Vector3(rng.randf_range(-0.45, 0.45), h * rng.randf_range(0.72, 0.98), rng.randf_range(-0.45, 0.45))
+					lp.rotation.y = rng.randf() * TAU
+					stalk_root.add_child(lp)
+				grove.add_child(stalk_root)
+
+			var col_body := StaticBody3D.new()
+			col_body.collision_layer = 1
+			var cs := CollisionShape3D.new()
+			var cyl_shape := CylinderShape3D.new()
+			cyl_shape.radius = 0.38
+			cyl_shape.height = 4.0
+			cs.shape = cyl_shape
+			cs.position.y = 2.0
+			col_body.add_child(cs)
+			grove.add_child(col_body)
+			_root.add_child(grove)
 			continue
 
 		var s := 0.82 + rng.randf() * 0.78
@@ -1197,6 +1277,186 @@ func _build_coastal_lighthouse() -> void:
 	_lighthouse_beacon.omni_attenuation = 1.2
 	_lighthouse_beacon.position = Vector3(0.0, cur_y + 0.95, 0.0)
 	root.add_child(_lighthouse_beacon)
+
+	_root.add_child(root)
+
+
+func _build_bamboo_lanterns() -> void:
+	var stone_mat := ProceduralTextures.make_material(
+		"stone_wall", Color.hex(0x889088ff), 0.92, 0.0, Vector3(1.2, 1.2, 1.2), "stone_wall_normal", 0.65
+	)
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.albedo_color = Color.hex(0xfff0ccff)
+	glow_mat.emission_enabled = true
+	glow_mat.emission = Color.hex(0xffbe66ff)
+	glow_mat.emission_energy_multiplier = 2.1
+	glow_mat.roughness = 0.35
+
+	var lantern_coords: Array[Vector2] = [
+		Vector2(-3.2, -3.2),
+		Vector2(3.4, -3.6),
+		Vector2(-2.6, -9.2),
+		Vector2(8.8, -4.6),
+		Vector2(-9.5, 4.2),
+	]
+	for idx in range(lantern_coords.size()):
+		var c: Vector2 = lantern_coords[idx]
+		var y := _get_terrain_only_height(c.x, c.y)
+		if y < WATER_LEVEL + 0.25:
+			continue
+		var lantern := Node3D.new()
+		lantern.name = "StoneLantern_%d" % idx
+		lantern.position = Vector3(c.x, y, c.y)
+		lantern.add_child(_make_box(Vector3(0.46, 0.14, 0.46), stone_mat, Vector3(0.0, 0.07, 0.0)))
+		lantern.add_child(_make_box(Vector3(0.22, 0.72, 0.22), stone_mat, Vector3(0.0, 0.50, 0.0)))
+		lantern.add_child(_make_box(Vector3(0.44, 0.10, 0.44), stone_mat, Vector3(0.0, 0.91, 0.0)))
+		lantern.add_child(_make_box(Vector3(0.26, 0.28, 0.26), glow_mat, Vector3(0.0, 1.10, 0.0)))
+		var cap := CylinderMesh.new()
+		cap.top_radius = 0.04
+		cap.bottom_radius = 0.42
+		cap.height = 0.24
+		cap.radial_segments = 4
+		var cap_mi := MeshInstance3D.new()
+		cap_mi.mesh = cap
+		cap_mi.material_override = stone_mat
+		cap_mi.position = Vector3(0.0, 1.35, 0.0)
+		cap_mi.rotation.y = PI * 0.25
+		lantern.add_child(cap_mi)
+
+		if idx < 3:
+			var light := OmniLight3D.new()
+			light.light_color = Color.hex(0xffc06bff)
+			light.light_energy = 1.35
+			light.omni_range = 6.5
+			light.position = Vector3(0.0, 1.12, 0.0)
+			lantern.add_child(light)
+		_root.add_child(lantern)
+
+
+func _build_city_skyline() -> void:
+	var root := Node3D.new()
+	root.name = "CitySkyline"
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2077
+
+	var bldg_mats: Array[StandardMaterial3D] = []
+	for hex_col in [0x1c2432ff, 0x242c3aff, 0x2a3140ff, 0x181f2cff]:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color.hex(hex_col)
+		m.roughness = 0.78
+		m.metallic = 0.18
+		bldg_mats.append(m)
+
+	var neon_colors: Array[Color] = [
+		Color.hex(0xff6b52ff),
+		Color.hex(0x4dd6e6ff),
+		Color.hex(0xffb84dff),
+		Color.hex(0xff6ba8ff),
+	]
+
+	var win_xforms: Array[Transform3D] = []
+	var win_cols: Array[Color] = []
+
+	# Distant skyline arc across the dark river (-Z) and flanks
+	for i in range(34):
+		var t := float(i) / 33.0
+		var angle := lerpf(-1.28, 1.28, t)
+		var dist := rng.randf_range(44.0, 66.0)
+		var bx := sin(angle) * dist
+		var bz := -cos(angle) * dist - 6.0
+		var bw := rng.randf_range(4.2, 9.5)
+		var bd := rng.randf_range(4.2, 8.5)
+		var bh := rng.randf_range(12.0, 34.0)
+
+		var bldg := _make_box(Vector3(bw, bh, bd), bldg_mats[i % bldg_mats.size()], Vector3(bx, WATER_LEVEL + bh * 0.5 - 1.0, bz))
+		bldg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(bldg)
+
+		# Lit apartment windows on front face
+		var cols := maxi(2, int(bw / 1.45))
+		var rows := maxi(3, int(bh / 2.2))
+		for r in range(1, rows):
+			for c in range(cols):
+				if rng.randf() > 0.52:
+					continue
+				var wx := bx - bw * 0.40 + (float(c) + 0.5) / float(cols) * bw * 0.80
+				var wy := WATER_LEVEL - 0.5 + float(r) * 2.05
+				var wz := bz + bd * 0.5 + 0.08
+				win_xforms.append(Transform3D(Basis.IDENTITY, Vector3(wx, wy, wz)))
+				var wc := Color.hex(0xffe1a6ff) if rng.randf() < 0.72 else Color.hex(0xa8dcffff)
+				win_cols.append(wc)
+
+		# Occasional warm/cyan rooftop neon sign
+		if i % 4 == 1:
+			var nc: Color = neon_colors[(i / 4) % neon_colors.size()]
+			var nmat := StandardMaterial3D.new()
+			nmat.albedo_color = nc
+			nmat.emission_enabled = true
+			nmat.emission = nc
+			nmat.emission_energy_multiplier = 2.8
+			nmat.roughness = 0.2
+			var sign_w := minf(bw * 0.68, 4.6)
+			var nsign := _make_box(Vector3(sign_w, 0.95, 0.22), nmat, Vector3(bx, WATER_LEVEL + bh - 0.2, bz + bd * 0.5 + 0.16))
+			nsign.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(nsign)
+
+	# Batch all glowing skyline windows into one MultiMeshInstance3D
+	if not win_xforms.is_empty():
+		var wmesh := BoxMesh.new()
+		wmesh.size = Vector3(0.62, 0.85, 0.08)
+		var wmat := StandardMaterial3D.new()
+		wmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		wmat.vertex_color_use_as_albedo = true
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = wmesh
+		mm.instance_count = win_xforms.size()
+		for i in range(win_xforms.size()):
+			mm.set_instance_transform(i, win_xforms[i])
+			mm.set_instance_color(i, win_cols[i])
+		var winst := MultiMeshInstance3D.new()
+		winst.name = "SkylineWindows"
+		winst.multimesh = mm
+		winst.material_override = wmat
+		winst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(winst)
+
+	# Warm waterfront streetlamps along the old-city quay
+	var iron_mat := StandardMaterial3D.new()
+	iron_mat.albedo_color = Color.hex(0x282e36ff)
+	iron_mat.roughness = 0.45
+	iron_mat.metallic = 0.78
+	var bulb_mat := StandardMaterial3D.new()
+	bulb_mat.albedo_color = Color.hex(0xffe6b3ff)
+	bulb_mat.emission_enabled = true
+	bulb_mat.emission = Color.hex(0xffb44cff)
+	bulb_mat.emission_energy_multiplier = 2.6
+
+	var lamp_xs: Array[float] = [-11.5, -5.8, 6.2, 12.0]
+	for lx: float in lamp_xs:
+		var lz := get_lake_edge_z(lx) + 1.35
+		var ly := _get_terrain_only_height(lx, lz)
+		var pole := Node3D.new()
+		pole.position = Vector3(lx, ly, lz)
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.045
+		cyl.bottom_radius = 0.07
+		cyl.height = 3.2
+		var pmi := MeshInstance3D.new()
+		pmi.mesh = cyl
+		pmi.material_override = iron_mat
+		pmi.position.y = 1.6
+		pole.add_child(pmi)
+		pole.add_child(_make_box(Vector3(0.28, 0.34, 0.28), bulb_mat, Vector3(0.0, 3.28, 0.0)))
+		var sl := OmniLight3D.new()
+		sl.light_color = Color.hex(0xffbe68ff)
+		sl.light_energy = 1.6
+		sl.omni_range = 8.5
+		sl.position = Vector3(0.0, 3.25, 0.0)
+		pole.add_child(sl)
+		root.add_child(pole)
 
 	_root.add_child(root)
 

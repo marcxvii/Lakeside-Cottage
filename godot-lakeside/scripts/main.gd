@@ -16,6 +16,7 @@ var terrain: TerrainLake
 var cabin: Cabin
 var scavenge: ScavengePoints
 var footprints: SnowFootprints
+var fishing: FishingSystem
 var player: PlayerController
 var placement: PlacementSystem
 var audio: AmbientAudio
@@ -30,6 +31,8 @@ var active_wish: Dictionary = {}
 var active_expansion_id: String = ""
 var active_house_style_wish: String = ""
 var placed_items: Array = []
+var journal_stats: Dictionary = {}
+var photo_mode: bool = false
 
 # Dual-mode journey & onboarding state
 var app_phase: String = "playing" # "onboarding" | "site_aerial" | "site_walking" | "playing"
@@ -100,6 +103,12 @@ func _ready() -> void:
 	footprints = SnowFootprints.new()
 	add_child(footprints)
 
+	fishing = FishingSystem.new()
+	add_child(fishing)
+	fishing.fish_bite_started.connect(_on_fish_bite_started)
+	fishing.fish_caught.connect(_on_fish_caught)
+	fishing.fishing_cancelled.connect(_on_fishing_cancelled)
+
 	player = PlayerController.new()
 	add_child(player)
 	player.water_blocker_callable = Callable(self, "_is_water_blocked_for_player")
@@ -166,7 +175,12 @@ func _ready() -> void:
 
 	# Initialize game state & restore save if available
 	inventory = CraftApi.create_empty_inventory()
+	journal_stats = CozyJournal.create_default_stats()
 	if not saved.is_empty():
+		var saved_js: Variant = saved.get("journalStats", null)
+		if saved_js is Dictionary:
+			for k in saved_js:
+				journal_stats[k] = saved_js[k]
 		cabin.set_house_style(str(saved.get("houseStyle", JourneyProfile.get_recommended_house_style(journey_profile))))
 		cabin.set_stage(int(saved.get("cabinStage", 0)))
 		cabin.set_door_open(bool(saved.get("doorOpen", false)))
@@ -245,6 +259,8 @@ func _process(delta: float) -> void:
 	scavenge.update_points(dt, _elapsed)
 	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor)
 	placement.update_placed_animations(dt, audio.is_vinyl_playing)
+	if fishing and fishing.is_fishing:
+		fishing.update_fishing(dt, player.global_position, player.camera.global_position, -player.camera.global_basis.z)
 
 	# Snow footprints in snowy biome or snowfall
 	var is_snowy := current_biome_id == "snowy_mountain" or time_weather.weather == "snow"
@@ -269,7 +285,7 @@ func _process(delta: float) -> void:
 		current_biome.get("water_mode", "lake") == "stream"
 	)
 
-	if app_phase != "playing":
+	if app_phase != "playing" or photo_mode:
 		hud.set_prompt("")
 	elif player.is_resting:
 		hud.set_prompt("")
@@ -344,10 +360,14 @@ func _input(event: InputEvent) -> void:
 				hud.open_wish()
 			return
 
-		# Escape: close wish, cancel placement, or toggle start/pause overlay
+		# Escape: exit photo mode, close wish, cancel placement/fishing, or toggle pause overlay
 		if key.keycode == KEY_ESCAPE:
 			get_viewport().set_input_as_handled()
-			if hud.is_wish_open:
+			if photo_mode:
+				_set_photo_mode(false)
+			elif fishing and fishing.is_fishing:
+				fishing.cancel("已收起鱼竿")
+			elif hud.is_wish_open:
 				hud.close_wish()
 			elif placement.is_active:
 				placement.cancel(true)
@@ -359,6 +379,22 @@ func _input(event: InputEvent) -> void:
 
 		if hud.is_wish_open or not player.is_pointer_locked:
 			return
+
+		# P: toggle clean Photo Mode
+		if key.keycode == KEY_P:
+			get_viewport().set_input_as_handled()
+			if not placement.is_active:
+				_set_photo_mode(not photo_mode)
+			return
+
+		# Photo mode shutter (Space or F12)
+		if photo_mode:
+			if key.keycode == KEY_SPACE or key.keycode == KEY_F12:
+				get_viewport().set_input_as_handled()
+				_capture_photo()
+				return
+			if key.keycode != KEY_T and key.keycode != KEY_R:
+				return
 
 		# Resting mode: Space or E stands up gracefully
 		if player.is_resting:
@@ -430,6 +466,9 @@ func _input(event: InputEvent) -> void:
 
 
 func _get_current_interact_target() -> Dictionary:
+	if fishing and fishing.is_fishing:
+		return {"kind": "fishing_active"}
+
 	var p := player.global_position
 	if cabin.visible and cabin.stage >= 0:
 		var door_pos := cabin.get_door_world_pos()
@@ -469,6 +508,11 @@ func _get_current_interact_target() -> Dictionary:
 		if not found.is_empty():
 			return {"kind": "furniture", "item": found}
 
+	if fishing and not cabin.is_inside(p):
+		var cast_pos := fishing.find_cast_target(p, -player.camera.global_basis.z, terrain)
+		if cast_pos != Vector3.INF:
+			return {"kind": "fishing_spot", "waterPos": cast_pos}
+
 	return {}
 
 
@@ -479,6 +523,13 @@ func _update_interaction_prompt() -> void:
 		return
 
 	match target["kind"]:
+		"fishing_active":
+			if fishing.is_biting:
+				hud.set_prompt("E", "鱼咬钩了！立即按 [E] 提竿收获！")
+			else:
+				hud.set_prompt("E", "静候鱼儿上钩中...（按 [E] 或 [ESC] 收竿）")
+		"fishing_spot":
+			hud.set_prompt("E", "临水抛竿垂钓（收获生态鱼获与漂流奇物）")
 		"door":
 			hud.set_prompt("E", "关上木门" if cabin.door_open else "打开木门")
 		"workbench":
@@ -520,10 +571,18 @@ func _update_interaction_prompt() -> void:
 					var act := "躺下休息" if pose == "lie" else "坐下观景"
 					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [act, f_name])
 				"vinyl":
-					var v_act := "暂停黑胶唱片" if audio.is_vinyl_playing else "播放黑胶唱片"
-					hud.set_prompt("E / F / X", "%s · [F] 重摆 · [X] 拆解" % v_act)
+					var v_act := "暂停音乐" if audio.is_vinyl_playing else "播放音乐"
+					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [v_act, f_name])
+				"guitar":
+					hud.set_prompt("E / F / X", "弹奏一段民谣和弦「%s」 · [F] 重摆 · [X] 拆解" % f_name)
+				"bathtub":
+					hud.set_prompt("E / F / X", "坐下泡温汤「%s」 · [F] 重摆 · [X] 拆解" % f_name)
+				"grow":
+					var g_stage := int(f_item.get("growthStage", 0))
+					var g_act := "采摘盛放鲜花并重栽" if g_stage >= 3 else "浇水照料（第 %d/3 阶段）" % (g_stage + 1)
+					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [g_act, f_name])
 				"brew":
-					hud.set_prompt("E / F / X", "冲泡热饮「%s」 · [F] 重摆 · [X] 拆解" % f_name)
+					hud.set_prompt("E / F / X", "生火煮茶/烹饪「%s」 · [F] 重摆 · [X] 拆解" % f_name)
 				"light":
 					var lit := bool(f_item.get("isLit", true))
 					var l_act := "关闭" if lit else "点亮"
@@ -544,6 +603,13 @@ func _handle_interact() -> void:
 		return
 
 	match target["kind"]:
+		"fishing_active":
+			fishing.reel_in()
+		"fishing_spot":
+			var wp: Vector3 = target["waterPos"]
+			fishing.start_cast(player.global_position, wp, current_biome_id, time_weather.get_night_factor() > 0.5)
+			audio.play_fishing_splash(false)
+			hud.show_toast("浮漂落入水面，静静等待水波晃动...")
 		"door":
 			var opened := cabin.toggle_door()
 			audio.play_door_creak(opened)
@@ -578,15 +644,59 @@ func _handle_interact() -> void:
 					var pos_arr: Array = f_item.get("position", [0.0, Cabin.FLOOR_Y, 0.0])
 					var seat_pos := Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
 					var yaw := float(f_item.get("rotationY", 0.0))
+					journal_stats["restCount"] = int(journal_stats.get("restCount", 0)) + 1
+					_evaluate_and_sync_journal()
 					player.enter_rest(seat_pos, yaw, pose, f_name)
+				"bathtub":
+					var pos_arr: Array = f_item.get("position", [0.0, Cabin.FLOOR_Y, 0.0])
+					var seat_pos := Vector3(float(pos_arr[0]), float(pos_arr[1]) + 0.12, float(pos_arr[2]))
+					var yaw := float(f_item.get("rotationY", 0.0))
+					placement.trigger_placed_steam(inst_id)
+					journal_stats["restCount"] = int(journal_stats.get("restCount", 0)) + 1
+					journal_stats["brewCount"] = int(journal_stats.get("brewCount", 0)) + 1
+					_evaluate_and_sync_journal()
+					player.enter_rest(seat_pos, yaw, "sit", f_name)
+					hud.show_toast("温热的水汽袅袅升起，洗去一整天的疲惫")
 				"vinyl":
 					var playing := audio.toggle_vinyl()
 					audio.play_switch_click(playing)
-					hud.show_toast("黑胶唱片缓缓转动，温暖的旋律在木屋里流淌" if playing else "黑胶唱片已暂停")
+					if playing:
+						journal_stats["musicPlayed"] = int(journal_stats.get("musicPlayed", 0)) + 1
+						_evaluate_and_sync_journal()
+					hud.show_toast("温暖的旋律在小屋里缓缓流淌" if playing else "音乐已暂停")
+				"guitar":
+					audio.play_guitar_chord()
+					journal_stats["musicPlayed"] = int(journal_stats.get("musicPlayed", 0)) + 1
+					_evaluate_and_sync_journal()
+					hud.show_toast("清澈温暖的民谣吉他和弦在房间里轻轻回荡")
+				"grow":
+					var stage := int(f_item.get("growthStage", 0))
+					audio.play_water_pour()
+					if stage < 3:
+						stage += 1
+						f_item["growthStage"] = stage
+						placement.apply_plant_growth(inst_id, stage)
+						if stage == 1:
+							hud.show_toast("浇下清泉，「%s」探出了嫩绿的新芽！" % f_name)
+						elif stage == 2:
+							hud.show_toast("细心照料下，「%s」抽出了繁茂枝叶！" % f_name)
+						else:
+							journal_stats["bloomsGrown"] = int(journal_stats.get("bloomsGrown", 0)) + 1
+							hud.show_toast("「%s」绚丽绽放！满屋洋溢着清新花香" % f_name)
+					else:
+						f_item["growthStage"] = 0
+						placement.apply_plant_growth(inst_id, 0)
+						inventory["rough_fabric"] = int(inventory.get("rough_fabric", 0)) + 1
+						inventory["driftwood"] = int(inventory.get("driftwood", 0)) + 1
+						hud.show_toast("采摘了盛放的花束（附赠天然材料），已重新播下新种子")
+					_persist_state()
+					_refresh_quest_and_inventory()
 				"brew":
 					placement.trigger_placed_steam(inst_id)
 					audio.play_pickup()
-					hud.show_toast("热气腾腾的饮品已泡好，满屋飘散着温暖香气")
+					journal_stats["brewCount"] = int(journal_stats.get("brewCount", 0)) + 1
+					_evaluate_and_sync_journal()
+					hud.show_toast("热气腾腾的茶饮与暖汤已备好，满屋飘散着温暖香气")
 				"light":
 					var new_lit := not bool(f_item.get("isLit", true))
 					f_item["isLit"] = new_lit
@@ -889,12 +999,18 @@ func _is_water_blocked_for_player(x: float, z: float) -> bool:
 func _get_furniture_action_kind(f_item: Dictionary) -> String:
 	var bp: Dictionary = f_item.get("blueprint", {})
 	var f_name := str(bp.get("name", ""))
+	var lower := (f_name + " " + str(bp.get("id", ""))).to_lower()
+	if bool(bp.get("growable", false)) or lower.contains("planter") or lower.contains("herb_box") or lower.contains("种植"):
+		return "grow"
+	if lower.contains("泡澡") or lower.contains("bathtub"):
+		return "bathtub"
+	if lower.contains("吉他") or lower.contains("guitar"):
+		return "guitar"
 	if not _get_furniture_rest_pose(f_name).is_empty():
 		return "rest"
-	var lower := (f_name + " " + str(bp.get("id", ""))).to_lower()
-	if lower.contains("唱片") or lower.contains("黑胶") or lower.contains("vinyl"):
+	if lower.contains("唱片") or lower.contains("黑胶") or lower.contains("vinyl") or lower.contains("收音机") or lower.contains("radio"):
 		return "vinyl"
-	if lower.contains("咖啡") or lower.contains("暖茶") or lower.contains("coffee") or lower.contains("tea"):
+	if lower.contains("咖啡") or lower.contains("暖茶") or lower.contains("茶席") or lower.contains("厨台") or lower.contains("coffee") or lower.contains("tea") or lower.contains("kitchen"):
 		return "brew"
 	var ls: Variant = bp.get("lightSource", null)
 	if ls is Dictionary and bool((ls as Dictionary).get("enabled", false)):
@@ -930,10 +1046,16 @@ func _apply_biome(biome_id: String, reset_weather_to_default: bool = true) -> vo
 	scavenge.rebuild(terrain, current_biome)
 	if footprints:
 		footprints.clear_all()
+	if fishing:
+		fishing.cancel()
 	time_weather.set_biome(current_biome, reset_weather_to_default)
 	hud.highlight_biome(biome_id)
 	hud.highlight_weather(time_weather.weather)
 	if app_phase == "playing":
+		var visited: Array = journal_stats.get("visitedBiomes", [])
+		if not visited.has(biome_id):
+			visited.append(biome_id)
+			journal_stats["visitedBiomes"] = visited
 		_persist_state()
 	_refresh_quest_and_inventory()
 
@@ -1106,6 +1228,94 @@ func _refresh_quest_and_inventory() -> void:
 
 	hud.update_quest(view)
 	hud.update_expansions_ui(cabin.expansions, cabin.stage)
+	_evaluate_and_sync_journal()
+
+
+func _evaluate_and_sync_journal() -> void:
+	if journal_stats.is_empty():
+		journal_stats = CozyJournal.create_default_stats()
+	var visited: Array = journal_stats.get("visitedBiomes", [])
+	if app_phase == "playing" and not visited.has(current_biome_id):
+		visited.append(current_biome_id)
+		journal_stats["visitedBiomes"] = visited
+
+	var newly := CozyJournal.evaluate_milestones(placed_items, cabin.expansions, cabin.stage, journal_stats)
+	if not newly.is_empty():
+		for ms: Dictionary in newly:
+			var r_mat := str(ms.get("rewardMat", "driftwood"))
+			var r_cnt := int(ms.get("rewardCount", 2))
+			inventory[r_mat] = int(inventory.get(r_mat, 0)) + r_cnt
+		var first_ms: Dictionary = newly[0]
+		hud.update_inventory(inventory)
+		hud.show_chapter_banner(
+			"★ 达成隐居里程碑 · %s" % str(first_ms["title"]),
+			"%s（已自动发放奖励材料到背包，按 [Tab] 隐居日志查看全部成就）" % str(first_ms["desc"])
+		)
+		audio.play_build()
+		_persist_state()
+
+	var summary := CozyJournal.compute_cozy_summary(placed_items, cabin.expansions, cabin.stage, journal_stats)
+	hud.update_cozy_journal(summary, journal_stats, placed_items)
+
+
+func _on_fish_bite_started() -> void:
+	audio.play_fishing_splash(true)
+	hud.show_toast("浮漂剧烈晃动！鱼咬钩了，快按 [E] 提竿！")
+
+
+func _on_fish_caught(fish_def: Dictionary) -> void:
+	audio.play_pickup()
+	var fid := str(fish_def.get("id", ""))
+	var fname := str(fish_def.get("name", "溪鱼"))
+	var rarity := str(fish_def.get("rarity", "常见"))
+	var bonus_mat := str(fish_def.get("bonusMat", "driftwood"))
+	inventory[bonus_mat] = int(inventory.get(bonus_mat, 0)) + 1
+
+	journal_stats["totalCatches"] = int(journal_stats.get("totalCatches", 0)) + 1
+	var caught: Array = journal_stats.get("caughtFish", [])
+	var is_new := not caught.has(fid)
+	if is_new:
+		caught.append(fid)
+		journal_stats["caughtFish"] = caught
+
+	_persist_state()
+	_refresh_quest_and_inventory()
+	var tag := "【新图鉴！】" if is_new else ""
+	hud.show_toast("%s钓获 [%s] %s！附赠 %s +1" % [tag, rarity, fname, CraftApi.get_material_name(bonus_mat)])
+
+
+func _on_fishing_cancelled(reason: String) -> void:
+	if not reason.is_empty():
+		hud.show_toast(reason)
+
+
+func _set_photo_mode(active: bool) -> void:
+	photo_mode = active
+	if active and fishing and fishing.is_fishing:
+		fishing.cancel()
+	hud.set_photo_mode(active)
+	if not active:
+		hud.show_toast("已退出纯净摄影模式")
+
+
+func _capture_photo() -> void:
+	hud.set_photo_banner_hidden_for_capture(true)
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	hud.set_photo_banner_hidden_for_capture(false)
+	var dir_path := "user://screenshots"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir_path))
+	var ts := Time.get_datetime_string_from_system().replace(":", "-").replace("T", "_")
+	var file_path := "%s/lakeside_%s.png" % [dir_path, ts]
+	var err := img.save_png(file_path)
+	audio.play_camera_shutter()
+	if err == OK:
+		journal_stats["photosTaken"] = int(journal_stats.get("photosTaken", 0)) + 1
+		_persist_state()
+		_evaluate_and_sync_journal()
+		hud.show_toast("已拍下高清纪念照并保存至 %s" % ProjectSettings.globalize_path(file_path))
+	else:
+		hud.show_toast("截图保存失败（错误码 %d）" % err)
 
 
 func _persist_state() -> void:
@@ -1128,6 +1338,7 @@ func _persist_state() -> void:
 		"inventory": inventory,
 		"activeWish": active_wish if not active_wish.is_empty() else null,
 		"placedItems": placed_items,
+		"journalStats": journal_stats,
 		"timeOfDay": time_weather.time_of_day,
 		"isRaining": time_weather.weather == "rain",
 	}
@@ -1174,10 +1385,15 @@ func _clear_world_progress() -> void:
 	active_expansion_id = ""
 	active_house_style_wish = ""
 	placed_items = []
+	journal_stats = CozyJournal.create_default_stats()
 	_relocating_item = {}
 	story_chapter = 0
 	if footprints:
 		footprints.clear_all()
+	if fishing:
+		fishing.cancel()
+	if photo_mode:
+		_set_photo_mode(false)
 	placement.cancel(false)
 	placement.clear_all_placed()
 	audio.set_vinyl_playing(false)

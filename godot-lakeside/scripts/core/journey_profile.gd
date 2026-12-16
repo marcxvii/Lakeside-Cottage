@@ -74,6 +74,18 @@ static func get_quiz_questions() -> Array[Dictionary]:
 					"desc": "海湾 · 浪花 · 灯塔",
 					"badge": "海滨",
 				},
+				{
+					"id": "bamboo_valley",
+					"title": "雾竹山谷",
+					"desc": "翠竹 · 清溪 · 石灯",
+					"badge": "禅竹",
+				},
+				{
+					"id": "rainy_rooftop",
+					"title": "雨夜老城",
+					"desc": "霓虹 · 细雨 · 江畔",
+					"badge": "都市",
+				},
 			],
 		},
 		{
@@ -146,6 +158,8 @@ static func generate_cabin_title(profile: Dictionary) -> String:
 		"lakeside": "湖畔",
 		"autumn_valley": "枫谷",
 		"coastal_lighthouse": "灯塔",
+		"bamboo_valley": "翠竹",
+		"rainy_rooftop": "夜城",
 	}
 	var vibe_suffix := {
 		"cozy_hearth": "听火斋",

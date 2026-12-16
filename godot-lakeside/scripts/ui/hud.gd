@@ -32,8 +32,10 @@ var _prompt_panel: PanelContainer
 var _prompt_key_label: Label
 var _prompt_text_label: Label
 
+var _status_root: VBoxContainer
 var _status_dot: ColorRect
 var _status_label: Label
+var _cozy_badge_label: Label
 var _inventory_box: HFlowContainer
 
 var _quest_panel: PanelContainer
@@ -50,6 +52,12 @@ var _rest_banner: PanelContainer
 var _rest_label: Label
 
 var _toast_panel: PanelContainer
+var _photo_banner: PanelContainer
+var _photo_label: Label
+var is_photo_mode: bool = false
+var _cached_cozy_summary: Dictionary = {}
+var _cached_journal_stats: Dictionary = {}
+var _cached_placed_items: Array = []
 var _toast_label: Label
 var _toast_timer: float = 0.0
 
@@ -110,6 +118,7 @@ func _ready() -> void:
 	_build_controls_hint()
 	_build_placement_banner()
 	_build_rest_banner()
+	_build_photo_banner()
 	_build_toast()
 	_build_chapter_banner()
 	_build_site_select_ui()
@@ -244,12 +253,17 @@ func _build_prompt() -> void:
 
 
 func _build_status_and_inventory() -> void:
-	var vbox := VBoxContainer.new()
-	vbox.position = Vector2(20, 18)
-	vbox.custom_minimum_size = Vector2(460, 0)
-	vbox.add_theme_constant_override("separation", 8)
-	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(vbox)
+	_status_root = VBoxContainer.new()
+	_status_root.position = Vector2(20, 18)
+	_status_root.custom_minimum_size = Vector2(520, 0)
+	_status_root.add_theme_constant_override("separation", 8)
+	_status_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_status_root)
+
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 8)
+	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status_root.add_child(top_row)
 
 	var pill := PanelContainer.new()
 	pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -257,7 +271,7 @@ func _build_status_and_inventory() -> void:
 		"panel",
 		_make_glass_style(Color(0.08, 0.11, 0.16, 0.68), Color(1.0, 1.0, 1.0, 0.16), 18, 14, 7)
 	)
-	vbox.add_child(pill)
+	top_row.add_child(pill)
 
 	var hbox := HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 8)
@@ -275,11 +289,25 @@ func _build_status_and_inventory() -> void:
 	_status_label.add_theme_color_override("font_color", Color(0.95, 0.96, 0.98))
 	hbox.add_child(_status_label)
 
+	var cozy_pill := PanelContainer.new()
+	cozy_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	cozy_pill.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.14, 0.12, 0.08, 0.72), Color(0.98, 0.80, 0.44, 0.34), 18, 12, 7)
+	)
+	top_row.add_child(cozy_pill)
+
+	_cozy_badge_label = Label.new()
+	_cozy_badge_label.text = "Lv.1 初临山野 · 温馨度 0"
+	_cozy_badge_label.add_theme_font_size_override("font_size", 12)
+	_cozy_badge_label.add_theme_color_override("font_color", Color(0.99, 0.88, 0.62))
+	cozy_pill.add_child(_cozy_badge_label)
+
 	_inventory_box = HFlowContainer.new()
-	_inventory_box.custom_minimum_size = Vector2(460, 0)
+	_inventory_box.custom_minimum_size = Vector2(520, 0)
 	_inventory_box.add_theme_constant_override("h_separation", 6)
 	_inventory_box.add_theme_constant_override("v_separation", 6)
-	vbox.add_child(_inventory_box)
+	_status_root.add_child(_inventory_box)
 
 
 func _build_quest_card() -> void:
@@ -343,7 +371,7 @@ func _build_controls_hint() -> void:
 	add_child(_controls_panel)
 
 	var lbl := Label.new()
-	lbl.text = "[WASD] 移动 · [Space] 跳跃 · [Shift] 疾走 · [E] 交互 / 坐下 / 篝火\n[T] 昼夜 · [R] 天气 · [B] 地形 · [F2] 窗口置顶 · [Tab] 图鉴 / 手记\n[F] 重摆家具 · [X] 拆解退料 · [ESC] 菜单与热更新"
+	lbl.text = "[WASD] 移动 · [Space] 跳跃 · [Shift] 疾走 · [E] 交互 / 垂钓 / 浇水 / 弹琴\n[T] 昼夜 · [R] 天气 · [B] 地形 · [P] 拍照模式 · [F2] 置顶 · [Tab] 图鉴与日志\n[F] 重摆家具 · [X] 拆解退料 · [ESC] 菜单与热更新"
 	lbl.add_theme_font_size_override("font_size", 12)
 	lbl.add_theme_color_override("font_color", Color(0.86, 0.90, 0.94))
 	_controls_panel.add_child(lbl)
@@ -388,6 +416,29 @@ func _build_rest_banner() -> void:
 	_rest_label = Label.new()
 	_rest_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_rest_label.add_theme_font_size_override("font_size", 13)
+
+
+func _build_photo_banner() -> void:
+	_photo_banner = PanelContainer.new()
+	_photo_banner.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_photo_banner.offset_left = -260
+	_photo_banner.offset_right = 260
+	_photo_banner.offset_top = -62
+	_photo_banner.offset_bottom = -22
+	_photo_banner.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.06, 0.08, 0.12, 0.64), Color(1.0, 0.92, 0.72, 0.36), 18, 16, 7)
+	)
+	_photo_banner.visible = false
+	_photo_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_photo_banner)
+
+	_photo_label = Label.new()
+	_photo_label.text = "纯净摄影模式 · [Space] / [F12] 拍下高清纪念照 · [T]/[R] 调光影 · [P]/[ESC] 退出"
+	_photo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_photo_label.add_theme_font_size_override("font_size", 12)
+	_photo_label.add_theme_color_override("font_color", Color(0.98, 0.95, 0.88))
+	_photo_banner.add_child(_photo_label)
 	_rest_label.add_theme_color_override("font_color", Color(0.98, 0.94, 0.86))
 	_rest_banner.add_child(_rest_label)
 
@@ -742,17 +793,20 @@ func _build_wish_modal() -> void:
 	var all_tabs: Array[String] = ["houses", "expansions"]
 	for cat_id: String in CraftCatalog.CATEGORY_ORDER:
 		all_tabs.append(cat_id)
+	all_tabs.append("journal")
 
 	for tab_id: String in all_tabs:
 		var tbtn := Button.new()
 		tbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tbtn.custom_minimum_size = Vector2(0, 32)
 		if tab_id == "houses":
-			tbtn.text = "房屋设计"
+			tbtn.text = "房屋"
 		elif tab_id == "expansions":
-			tbtn.text = "外观套件"
+			tbtn.text = "套件"
 		elif tab_id == "all":
-			tbtn.text = "全部家具"
+			tbtn.text = "全部(52)"
+		elif tab_id == "journal":
+			tbtn.text = "隐居日志"
 		else:
 			tbtn.text = str(CraftCatalog.CATEGORY_LABELS.get(tab_id, tab_id))
 		tbtn.add_theme_font_size_override("font_size", 12)
@@ -1002,7 +1056,7 @@ func _rebuild_catalog_grid() -> void:
 	for child in _catalog_grid.get_children():
 		child.queue_free()
 
-	if game_mode == "story":
+	if game_mode == "story" and not story_completed and _active_catalog_tab != "journal":
 		_catalog_grid.columns = 1
 		for ch_v in _cached_story_chapters:
 			var ch: Dictionary = ch_v
@@ -1026,6 +1080,10 @@ func _rebuild_catalog_grid() -> void:
 				true,
 				func() -> void: pass
 			)
+		return
+
+	if _active_catalog_tab == "journal":
+		_render_cozy_journal_tab()
 		return
 
 	_catalog_grid.columns = 2
@@ -1184,16 +1242,26 @@ func open_wish() -> void:
 	_wish_overlay.visible = true
 	_wish_status_label.text = ""
 	_wish_submit_btn.disabled = false
-	var is_free := game_mode == "free_build"
-	_wish_tab_row.visible = is_free
-	_wish_ai_box.visible = is_free or story_completed
-	_wish_ai_locked_lbl.visible = not is_free and not story_completed
-	if is_free:
-		_wish_title_lbl.text = "全能建造图鉴 · %s（自由建造专属）" % cabin_title
-		_wish_desc_lbl.text = "自由选择房屋设计、外观套件与室内外家具蓝图，点击即可生成材料清单，收集后回工作台一键建造。"
+	var full_catalog := game_mode == "free_build" or story_completed
+	_wish_tab_row.visible = true
+	for tab_id in _catalog_tab_buttons:
+		var btn: Button = _catalog_tab_buttons[tab_id]
+		if full_catalog:
+			btn.visible = true
+		else:
+			btn.visible = (tab_id == "houses" or tab_id == "journal")
+			if tab_id == "houses":
+				btn.text = "旅人手记"
+	if full_catalog and _catalog_tab_buttons.has("houses"):
+		(_catalog_tab_buttons["houses"] as Button).text = "房屋"
+	_wish_ai_box.visible = full_catalog
+	_wish_ai_locked_lbl.visible = not full_catalog
+	if full_catalog:
+		_wish_title_lbl.text = "全能建造图鉴与隐居日志 · %s" % cabin_title
+		_wish_desc_lbl.text = "内置 52 套手作家具、3 款房型、外观套件与隐居成就/渔获图鉴，随心打造理想避风港。"
 	else:
-		_wish_title_lbl.text = "旅人手记 · %s（主线探索模式）" % cabin_title
-		_wish_desc_lbl.text = "你的专属 5 章隐居旅程进度。主线模式由系统按你的倾向派发任务；通关后可解锁 AI 灵感许愿！"
+		_wish_title_lbl.text = "旅人手记与隐居日志 · %s" % cabin_title
+		_wish_desc_lbl.text = "完成 5 章专属旅程后将解锁全部 52 套图鉴与 AI 许愿；随时可切至「隐居日志」查看渔获与里程碑！"
 	_rebuild_catalog_grid()
 
 
@@ -1426,6 +1494,115 @@ func update_quest(view: Dictionary) -> void:
 	var footer := str(view.get("footerNote", ""))
 	_quest_footer.text = footer
 	_quest_footer.visible = not footer.is_empty()
+
+
+func update_cozy_journal(summary: Dictionary, stats: Dictionary, placed_items: Array) -> void:
+	_cached_cozy_summary = summary.duplicate(true)
+	_cached_journal_stats = stats.duplicate(true)
+	_cached_placed_items = placed_items
+	if _cozy_badge_label:
+		_cozy_badge_label.text = "%s %s · 温馨度 %d" % [
+			str(summary.get("rankBadge", "Lv.1")),
+			str(summary.get("rankTitle", "初临山野")),
+			int(summary.get("score", 0)),
+		]
+	if is_wish_open and _active_catalog_tab == "journal":
+		_rebuild_catalog_grid()
+
+
+func set_photo_mode(active: bool) -> void:
+	is_photo_mode = active
+	_photo_banner.visible = active
+	if _status_root:
+		_status_root.visible = not active
+	_quest_panel.visible = not active
+	_controls_panel.visible = not active
+	_crosshair.visible = not active
+	if active:
+		_prompt_panel.visible = false
+
+
+func set_photo_banner_hidden_for_capture(hidden: bool) -> void:
+	if _photo_banner:
+		_photo_banner.visible = not hidden and is_photo_mode
+
+
+func _render_cozy_journal_tab() -> void:
+	_catalog_grid.columns = 1
+	var score := int(_cached_cozy_summary.get("score", 0))
+	var rank_badge := str(_cached_cozy_summary.get("rankBadge", "Lv.1"))
+	var rank_title := str(_cached_cozy_summary.get("rankTitle", "初临山野"))
+	var next_score := int(_cached_cozy_summary.get("nextScore", 25))
+	var item_count := int(_cached_cozy_summary.get("itemCount", 0))
+	var caught_fish: Array = _cached_journal_stats.get("caughtFish", [])
+	var unlocked_ms: Array = _cached_journal_stats.get("unlockedMilestones", [])
+	var visited: Array = _cached_journal_stats.get("visitedBiomes", [])
+
+	_add_catalog_card(
+		"隐居境界：%s %s（温馨度 %d / %d）" % [rank_badge, rank_title, score, maxi(score, next_score)],
+		["已摆 %d 件" % item_count, "游历 %d/6 风景" % visited.size()],
+		"搭配不同分类家具（灯饰、坐卧、器物、绿植、院落、雅趣）、扩建房屋、垂钓与种花皆可稳步提升温馨度。",
+		"渔获图鉴：%d / %d · 里程碑：%d / %d" % [caught_fish.size(), CozyJournal.FISH_CATALOG.size(), unlocked_ms.size(), CozyJournal.MILESTONES.size()],
+		"持续成长",
+		true,
+		func() -> void: pass
+	)
+
+	var done_ch := 0
+	for ch: Dictionary in CozyJournal.COZY_CHALLENGES:
+		if CozyJournal.is_challenge_done(ch, _cached_placed_items, _cached_journal_stats):
+			done_ch += 1
+	_add_catalog_card(
+		"◆ 慢生活主题心愿单（已完成 %d / %d）" % [done_ch, CozyJournal.COZY_CHALLENGES.size()],
+		["自由灵感"],
+		"按自己的节奏挑选感兴趣的生活小目标，毫无时间限制。",
+		"",
+		"心愿单",
+		true,
+		func() -> void: pass
+	)
+	for ch: Dictionary in CozyJournal.COZY_CHALLENGES:
+		var ok := CozyJournal.is_challenge_done(ch, _cached_placed_items, _cached_journal_stats)
+		_add_catalog_card(
+			("%s %s" % ["✓" if ok else "○", str(ch["title"])]),
+			["已完成" if ok else "待体验"],
+			str(ch["desc"]),
+			str(ch["hint"]),
+			"✓ 达成" if ok else "进行中",
+			true,
+			func() -> void: pass
+		)
+
+	var fish_lines: PackedStringArray = []
+	for f: Dictionary in CozyJournal.FISH_CATALOG:
+		var fid := str(f["id"])
+		if caught_fish.has(fid):
+			fish_lines.append("✓ %s [%s]" % [str(f["name"]), str(f["rarity"])])
+		else:
+			fish_lines.append("? 未知水畔发现 [%s]" % str(f["rarity"]))
+	_add_catalog_card(
+		"◆ 水畔渔获与漂流奇物图鉴（%d / %d）" % [caught_fish.size(), CozyJournal.FISH_CATALOG.size()],
+		["水畔按 [E] 垂钓"],
+		" · ".join(fish_lines),
+		"累计垂钓成功 %d 次 · 不同生态地形有专属鱼种与旧物！" % int(_cached_journal_stats.get("totalCatches", 0)),
+		"图鉴",
+		true,
+		func() -> void: pass
+	)
+
+	for ms: Dictionary in CozyJournal.MILESTONES:
+		var ms_id := str(ms["id"])
+		var ok := unlocked_ms.has(ms_id)
+		var reward_str := "奖励：%s ×%d" % [CraftApi.get_material_name(str(ms["rewardMat"])), int(ms["rewardCount"])]
+		_add_catalog_card(
+			("%s 里程碑 · %s" % ["★" if ok else "☆", str(ms["title"])]),
+			["已解锁" if ok else "未解锁"],
+			str(ms["desc"]),
+			reward_str,
+			"★ 已领取" if ok else "探索中",
+			true,
+			func() -> void: pass
+		)
 
 
 func show_toast(message: String) -> void:

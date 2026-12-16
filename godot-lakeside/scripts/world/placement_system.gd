@@ -89,6 +89,8 @@ func spawn_placed_item(saved: Dictionary) -> Node3D:
 	placed_group.add_child(node)
 	if saved.has("isLit") and not bool(saved["isLit"]):
 		set_placed_light(inst_id, false)
+	if bool(bp.get("growable", false)) or saved.has("growthStage"):
+		apply_plant_growth(inst_id, int(saved.get("growthStage", 0)))
 	return node
 
 
@@ -152,6 +154,78 @@ func trigger_placed_steam(instance_id: String) -> void:
 	steam.emitting = true
 	steam.set_meta("steam_timer", 14.0)
 	node.add_child(steam)
+
+
+func apply_plant_growth(instance_id: String, stage: int) -> void:
+	var node := get_placed_node(instance_id)
+	if node == null:
+		return
+	var old_growth := node.get_node_or_null("PlantGrowth")
+	if old_growth:
+		old_growth.queue_free()
+
+	var clamped := clampi(stage, 0, 3)
+	if clamped <= 0:
+		return
+
+	var growth := Node3D.new()
+	growth.name = "PlantGrowth"
+	var is_small := node.name.find("herb") != -1
+	var base_y := 0.24 if is_small else 0.46
+	var xs: Array[float] = [-0.16, 0.0, 0.16] if is_small else [-0.34, 0.0, 0.34]
+
+	var stem_mat := StandardMaterial3D.new()
+	stem_mat.albedo_color = Color.hex(0x4b8c48ff)
+	stem_mat.roughness = 0.78
+	var leaf_mat := StandardMaterial3D.new()
+	leaf_mat.albedo_color = Color.hex(0x5da854ff)
+	leaf_mat.roughness = 0.74
+	var bloom_colors: Array[Color] = [
+		Color.hex(0xffb7c5ff),
+		Color.hex(0xffe082ff),
+		Color.hex(0xc4b0ffff),
+	]
+
+	for idx in range(xs.size()):
+		var px: float = xs[idx]
+		var stem_h := (0.09 if clamped == 1 else (0.18 if clamped == 2 else 0.26)) * (0.75 if is_small else 1.1)
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.014
+		cyl.bottom_radius = 0.020
+		cyl.height = stem_h
+		var smi := MeshInstance3D.new()
+		smi.mesh = cyl
+		smi.material_override = stem_mat
+		smi.position = Vector3(px, base_y + stem_h * 0.5, 0.0)
+		growth.add_child(smi)
+
+		if clamped >= 2:
+			var sp := SphereMesh.new()
+			sp.radius = 0.075 if is_small else 0.12
+			sp.height = sp.radius * 1.4
+			var lmi := MeshInstance3D.new()
+			lmi.mesh = sp
+			lmi.material_override = leaf_mat
+			lmi.position = Vector3(px, base_y + stem_h * 0.9, 0.0)
+			growth.add_child(lmi)
+
+		if clamped >= 3:
+			var fmat := StandardMaterial3D.new()
+			fmat.albedo_color = bloom_colors[idx % bloom_colors.size()]
+			fmat.roughness = 0.45
+			fmat.emission_enabled = true
+			fmat.emission = bloom_colors[idx % bloom_colors.size()]
+			fmat.emission_energy_multiplier = 0.35
+			var fsp := SphereMesh.new()
+			fsp.radius = 0.048 if is_small else 0.072
+			fsp.height = fsp.radius * 1.5
+			var fmi := MeshInstance3D.new()
+			fmi.mesh = fsp
+			fmi.material_override = fmat
+			fmi.position = Vector3(px, base_y + stem_h + fsp.radius * 0.9, 0.0)
+			growth.add_child(fmi)
+
+	node.add_child(growth)
 
 
 func update_placed_animations(dt: float, vinyl_playing: bool) -> void:

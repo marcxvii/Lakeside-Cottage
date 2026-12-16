@@ -419,6 +419,95 @@ func play_land(impact: float = 0.6) -> void:
 	_play_pcm_wav(data)
 
 
+func play_guitar_chord() -> void:
+	var duration := 1.15
+	var samples := int(MIX_RATE * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+
+	# Warm acoustic guitar arpeggio strum (Gmaj7 / Cadd9 alternating)
+	var notes: Array[float] = [196.0, 246.94, 293.66, 369.99, 493.88] if _rng.randf() > 0.5 else [261.63, 329.63, 392.00, 493.88, 587.33]
+	for i in range(samples):
+		var t := float(i) / MIX_RATE
+		var val := 0.0
+		for idx in range(notes.size()):
+			var delay := float(idx) * 0.055
+			if t >= delay:
+				var nt := t - delay
+				var f: float = notes[idx]
+				var env := minf(1.0, nt / 0.008) * exp(-nt * 2.8)
+				val += (sin(nt * TAU * f) + 0.42 * sin(nt * TAU * f * 2.0) + 0.18 * sin(nt * TAU * f * 3.0)) * env * 0.095
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	_play_pcm_wav(data)
+
+
+func play_water_pour() -> void:
+	var duration := 0.52
+	var samples := int(MIX_RATE * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+
+	var lp := 0.0
+	for i in range(samples):
+		var t := float(i) / MIX_RATE
+		var u := t / duration
+		var env := sin(u * PI)
+		var white := _rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * 0.24
+		var bubble := sin(t * TAU * lerpf(520.0, 960.0, u)) * 0.06
+		var val := (lp * 0.20 + bubble) * env
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	_play_pcm_wav(data)
+
+
+func play_fishing_splash(is_bite: bool = false) -> void:
+	var duration := 0.36 if is_bite else 0.28
+	var samples := int(MIX_RATE * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+
+	var lp := 0.0
+	for i in range(samples):
+		var t := float(i) / MIX_RATE
+		var u := t / duration
+		var env := exp(-t * (8.0 if is_bite else 12.0))
+		var white := _rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * 0.30
+		var plop_f := lerpf(420.0, 780.0, u) if is_bite else lerpf(280.0, 150.0, u)
+		var val := (lp * 0.24 + sin(t * TAU * plop_f) * 0.16) * env
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	_play_pcm_wav(data)
+
+
+func play_camera_shutter() -> void:
+	var duration := 0.16
+	var samples := int(MIX_RATE * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+
+	for i in range(samples):
+		var t := float(i) / MIX_RATE
+		var click1 := exp(-t * 95.0) * (_rng.randf_range(-1.0, 1.0) * 0.26 + sin(t * TAU * 1400.0) * 0.14)
+		var click2 := 0.0
+		if t > 0.065:
+			var t2 := t - 0.065
+			click2 = exp(-t2 * 85.0) * (_rng.randf_range(-1.0, 1.0) * 0.20 + sin(t2 * TAU * 1050.0) * 0.12)
+		var s16 := int(clampf(click1 + click2, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	_play_pcm_wav(data)
+
+
 func _play_pcm_wav(pcm_data: PackedByteArray) -> void:
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS

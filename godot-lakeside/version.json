@@ -1,10 +1,10 @@
 {
-  "version": "0.3.0",
-  "buildNumber": 1,
+  "version": "0.6.0",
+  "buildNumber": 2,
   "commit": "local",
   "date": "2026-12-16",
   "engine": "4.8",
-  "notes": "开场 4 问沉浸式问卷 · 主线探索与自由建造双分支 · 自由选址扎营 · 3 款房屋设计与全能图鉴 · 游戏内一键热更新",
+  "notes": "新增雾竹山谷与雨夜老城两大生态 · 52套手作造物图鉴 · 水畔垂钓与渔获图鉴 · 3段浇水种植 · 吉他弹奏与温汤泡澡 · 温馨度与18项隐居里程碑 · P键纯净摄影模式",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.zip"

@@ -19,10 +19,11 @@ func rebuild(terrain: TerrainLake, biome: Dictionary) -> void:
 
 	var coords: Dictionary = biome["scavenge_coords"]
 	var is_stream: bool = biome.get("water_mode", "lake") == "stream"
-	_create_pine_logs(terrain, coords["pine_logs"])
-	_create_boathouse(terrain, coords["boathouse"], is_stream)
-	_create_old_tent(terrain, coords["old_tent"])
-	_create_generator_shed(terrain, coords["generator_shed"])
+	var biome_id := str(biome.get("id", "lakeside"))
+	_create_pine_logs(terrain, coords["pine_logs"], biome_id)
+	_create_boathouse(terrain, coords["boathouse"], is_stream, biome_id)
+	_create_old_tent(terrain, coords["old_tent"], biome_id)
+	_create_generator_shed(terrain, coords["generator_shed"], biome_id)
 
 
 func _create_glow_ring(pos: Vector3, radius: float = 1.75) -> Dictionary:
@@ -50,7 +51,7 @@ func _create_glow_ring(pos: Vector3, radius: float = 1.75) -> Dictionary:
 	return {"mesh": ring, "mat": mat}
 
 
-func _create_pine_logs(terrain: TerrainLake, coord: Vector2) -> void:
+func _create_pine_logs(terrain: TerrainLake, coord: Vector2, biome_id: String = "") -> void:
 	var y := terrain.get_height_at(coord.x, coord.y)
 	var log_mat := ProceduralTextures.make_material("bark", Color.hex(0x9b724fff), 0.90, 0.0, Vector3(1.0, 2.0, 1.0), "bark_normal", 0.6)
 	var bark_mat := ProceduralTextures.make_material("bark", Color.hex(0x765338ff), 0.94, 0.0, Vector3(1.0, 2.0, 1.0), "bark_normal", 0.6)
@@ -80,9 +81,10 @@ func _create_pine_logs(terrain: TerrainLake, coord: Vector2) -> void:
 
 	_root.add_child(pile)
 	var ring := _create_glow_ring(Vector3(coord.x, y, coord.y), 1.95)
+	var log_name := "老城旧木箱堆" if biome_id == "rainy_rooftop" else ("青竹倒木堆" if biome_id == "bamboo_valley" else "松林倒木堆")
 	nodes.append({
 		"id": "pine_logs",
-		"name": "松林倒木堆",
+		"name": log_name,
 		"position": Vector3(coord.x, y + 0.7, coord.y),
 		"drops": ["driftwood"],
 		"next_drop_idx": 0,
@@ -92,7 +94,7 @@ func _create_pine_logs(terrain: TerrainLake, coord: Vector2) -> void:
 	})
 
 
-func _create_boathouse(terrain: TerrainLake, coord: Vector2, is_stream: bool) -> void:
+func _create_boathouse(terrain: TerrainLake, coord: Vector2, is_stream: bool, biome_id: String = "") -> void:
 	var y := maxf(TerrainLake.WATER_LEVEL + 0.4, terrain.get_height_at(coord.x, coord.y))
 	var wood_mat := ProceduralTextures.make_material("wood_planks", Color.hex(0xbba48dff), 0.88, 0.0, Vector3(2.0, 2.0, 2.0), "wood_planks_normal", 0.5)
 	var metal_mat := ProceduralTextures.make_material("roof_shingles", Color.hex(0x8998a3ff), 0.65, 0.35, Vector3(2.0, 2.0, 2.0))
@@ -121,9 +123,10 @@ func _create_boathouse(terrain: TerrainLake, coord: Vector2, is_stream: bool) ->
 
 	_root.add_child(house)
 	var ring := _create_glow_ring(Vector3(coord.x, y, coord.y), 2.3)
+	var bh_name := "江畔旧渡栈" if biome_id == "rainy_rooftop" else ("溪畔竹木棚" if biome_id == "bamboo_valley" else ("溪畔旧木棚" if is_stream else "湖边废弃船屋"))
 	nodes.append({
 		"id": "boathouse",
-		"name": "溪畔旧木棚" if is_stream else "湖边废弃船屋",
+		"name": bh_name,
 		"position": Vector3(coord.x, y + 0.9, coord.y),
 		"drops": ["salvaged_glass", "scrap_metal"],
 		"next_drop_idx": 0,
@@ -133,7 +136,7 @@ func _create_boathouse(terrain: TerrainLake, coord: Vector2, is_stream: bool) ->
 	})
 
 
-func _create_old_tent(terrain: TerrainLake, coord: Vector2) -> void:
+func _create_old_tent(terrain: TerrainLake, coord: Vector2, biome_id: String = "") -> void:
 	var y := maxf(TerrainLake.WATER_LEVEL + 0.4, terrain.get_height_at(coord.x, coord.y))
 	var canvas_mat := StandardMaterial3D.new()
 	canvas_mat.albedo_color = Color.hex(0xd4c3a3ff)
@@ -173,9 +176,10 @@ func _create_old_tent(terrain: TerrainLake, coord: Vector2) -> void:
 
 	_root.add_child(camp)
 	var ring := _create_glow_ring(Vector3(coord.x, y, coord.y), 2.05)
+	var tent_name := "露台旧货棚" if biome_id == "rainy_rooftop" else ("石阶旧帐篷" if biome_id == "bamboo_valley" else "岸边旧帐篷")
 	nodes.append({
 		"id": "old_tent",
-		"name": "岸边旧帐篷",
+		"name": tent_name,
 		"position": Vector3(coord.x, y + 0.8, coord.y),
 		"drops": ["rough_fabric", "weathered_stone"],
 		"next_drop_idx": 0,
@@ -185,7 +189,7 @@ func _create_old_tent(terrain: TerrainLake, coord: Vector2) -> void:
 	})
 
 
-func _create_generator_shed(terrain: TerrainLake, coord: Vector2) -> void:
+func _create_generator_shed(terrain: TerrainLake, coord: Vector2, biome_id: String = "") -> void:
 	var y := terrain.get_height_at(coord.x, coord.y)
 
 	var rust_mat := StandardMaterial3D.new()
