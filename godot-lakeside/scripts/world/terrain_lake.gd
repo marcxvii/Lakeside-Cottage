@@ -1514,51 +1514,67 @@ func _build_ground_flora() -> void:
 				_root.add_child(ln)
 				placed_logs += 1
 
-	# 4. Biome Accent: Lakeside Wildflowers or Autumn Fallen Leaf Patches
+	# 4. Biome Ground Detail: Realistic CC0 Fieldstones & Mossy Meadow Pebbles
 	if not is_snow:
-		var accent_mesh := BoxMesh.new()
-		accent_mesh.size = Vector3(0.18, 0.03, 0.14) if is_autumn else Vector3(0.11, 0.11, 0.11)
-		var accent_mat := StandardMaterial3D.new()
-		accent_mat.vertex_color_use_as_albedo = true
-		accent_mat.roughness = 0.82
+		var glb_pebbles: Array[PackedScene] = []
+		if not is_web:
+			var pr1 := _load_nature_glb("res://assets/models/nature/boulder_rock_1.glb")
+			var pr2 := _load_nature_glb("res://assets/models/nature/boulder_rock_2.glb")
+			if pr1 != null:
+				glb_pebbles.append(pr1)
+			if pr2 != null:
+				glb_pebbles.append(pr2)
 
-		var accent_palette: Array[Color] = []
-		if is_autumn:
-			accent_palette = [Color.hex(0xd96b38ff), Color.hex(0xe8a43aff), Color.hex(0xc94f32ff), Color.hex(0xbf8638ff)]
-		else:
-			accent_palette = [Color.hex(0xfff1a8ff), Color.hex(0xf7c5d8ff), Color.hex(0xd8ecffff), Color.hex(0xffdca8ff)]
+		var rock_tint: Color = (pal["rock_color"] as Color).darkened(0.14)
+		var pebble_mat := ProceduralTextures.make_material(
+			"stone_wall", rock_tint, 0.90, 0.04, Vector3(1.2, 1.2, 1.2), "stone_wall_normal", 0.9, true, "stone_wall_rough"
+		)
+		var pebble_mesh := _create_natural_rock_mesh(971)
 
-		var acc_xforms: Array[Transform3D] = []
-		var acc_cols: Array[Color] = []
-		for i in range(140):
-			var x := (rng.randf() - 0.5) * 52.0
-			var z := (rng.randf() - 0.5) * 48.0 if is_stream else (-5.5 + rng.randf() * 36.0)
-			if absf(x) < 4.2 and z > -3.5 and z < 3.8:
+		var placed_glb := 0
+		var mm_xforms: Array[Transform3D] = []
+		for i in range(95):
+			var x := (rng.randf() - 0.5) * 54.0
+			var z := (rng.randf() - 0.5) * 48.0 if is_stream else (-5.5 + rng.randf() * 38.0)
+			if Vector2(x - camp_center.x, z - camp_center.y).length() < 5.5:
 				continue
-			if is_stream and absf(z - get_stream_center_z(x)) < 2.5:
+			if is_stream and absf(z - get_stream_center_z(x)) < 2.6:
 				continue
 			var y := _get_terrain_only_height(x, z)
-			if y < WATER_LEVEL + 0.45:
+			if y < WATER_LEVEL + 0.42:
 				continue
-			var sc := rng.randf_range(0.75, 1.35)
-			var py := y + (0.02 if is_autumn else 0.24)
-			var b := Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3.ONE * sc)
-			acc_xforms.append(Transform3D(b, Vector3(x, py, z)))
-			acc_cols.append(accent_palette[i % accent_palette.size()])
 
-		if not acc_xforms.is_empty():
+			# Place real CC0 Poly Haven boulder models as medium fieldstones (first 36)
+			if not glb_pebbles.is_empty() and placed_glb < 36:
+				var p_inst := glb_pebbles[placed_glb % glb_pebbles.size()].instantiate()
+				if p_inst is Node3D:
+					var pn := p_inst as Node3D
+					var sc := rng.randf_range(0.14, 0.30)
+					pn.position = Vector3(x, y - 0.03, z)
+					pn.rotation = Vector3(rng.randf_range(-0.22, 0.22), rng.randf() * TAU, rng.randf_range(-0.22, 0.22))
+					pn.scale = Vector3(sc * rng.randf_range(0.85, 1.25), sc * rng.randf_range(0.65, 1.05), sc * rng.randf_range(0.85, 1.25))
+					_root.add_child(pn)
+					placed_glb += 1
+					continue
+
+			# Remaining micro-stones batched in MultiMesh using sculpted organic rock mesh + CC0 stone PBR
+			var sc_m := rng.randf_range(0.10, 0.22)
+			var b := Basis.from_euler(Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, rng.randf_range(-0.3, 0.3))).scaled(
+				Vector3(sc_m * rng.randf_range(0.85, 1.3), sc_m * rng.randf_range(0.55, 0.9), sc_m * rng.randf_range(0.85, 1.3))
+			)
+			mm_xforms.append(Transform3D(b, Vector3(x, y + 0.01, z)))
+
+		if not mm_xforms.is_empty():
 			var amm := MultiMesh.new()
 			amm.transform_format = MultiMesh.TRANSFORM_3D
-			amm.use_colors = true
-			amm.mesh = accent_mesh
-			amm.instance_count = acc_xforms.size()
-			for i in range(acc_xforms.size()):
-				amm.set_instance_transform(i, acc_xforms[i])
-				amm.set_instance_color(i, acc_cols[i])
+			amm.mesh = pebble_mesh
+			amm.instance_count = mm_xforms.size()
+			for i in range(mm_xforms.size()):
+				amm.set_instance_transform(i, mm_xforms[i])
 			var a_inst := MultiMeshInstance3D.new()
-			a_inst.name = "GroundAccents"
+			a_inst.name = "GroundFieldstones"
 			a_inst.multimesh = amm
-			a_inst.material_override = accent_mat
+			a_inst.material_override = pebble_mat
 			a_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_root.add_child(a_inst)
 
