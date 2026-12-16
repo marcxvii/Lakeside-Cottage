@@ -35,10 +35,13 @@
     buildSha: document.getElementById("buildSha"),
     btnWin: document.getElementById("btnWin"),
     btnMac: document.getElementById("btnMac"),
+    btnMobile: document.getElementById("btnMobile"),
     cardWin: document.getElementById("cardWin"),
     cardMac: document.getElementById("cardMac"),
+    cardMobile: document.getElementById("cardMobile"),
     pillWin: document.getElementById("pillWin"),
     pillMac: document.getElementById("pillMac"),
+    pillMobile: document.getElementById("pillMobile"),
     routeBtns: document.querySelectorAll(".route-btn"),
     copyMacCmd: document.getElementById("copyMacCmd"),
     macCmd: document.getElementById("macCmd"),
@@ -47,26 +50,29 @@
   function detectOS() {
     const ua = (navigator.userAgent || "").toLowerCase();
     const plat = (navigator.platform || "").toLowerCase();
+    if (/iphone|ipad|ipod|android|mobile/.test(ua) || (plat.includes("mac") && navigator.maxTouchPoints > 1)) return "mobile";
     if (ua.includes("mac") || plat.includes("mac")) return "mac";
     return "win";
   }
 
   function applyOSHighlight() {
     const os = detectOS();
-    if (os === "mac") {
+    [els.cardWin, els.cardMac, els.cardMobile].forEach((c) => c && c.classList.remove("recommended"));
+    [els.pillWin, els.pillMac, els.pillMobile].forEach((p) => { if (p) p.hidden = true; });
+    [els.btnWin, els.btnMac, els.btnMobile].forEach((b) => b && b.classList.remove("primary"));
+
+    if (os === "mobile" && els.cardMobile) {
+      els.cardMobile.classList.add("recommended");
+      if (els.pillMobile) els.pillMobile.hidden = false;
+      if (els.btnMobile) els.btnMobile.classList.add("primary");
+    } else if (os === "mac") {
       els.cardMac.classList.add("recommended");
-      els.cardWin.classList.remove("recommended");
       els.pillMac.hidden = false;
-      els.pillWin.hidden = true;
       els.btnMac.classList.add("primary");
-      els.btnWin.classList.remove("primary");
     } else {
       els.cardWin.classList.add("recommended");
-      els.cardMac.classList.remove("recommended");
       els.pillWin.hidden = false;
-      els.pillMac.hidden = true;
       els.btnWin.classList.add("primary");
-      els.btnMac.classList.remove("primary");
     }
   }
 

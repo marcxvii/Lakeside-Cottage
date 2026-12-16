@@ -42,9 +42,13 @@ void fragment() {
 	vec3 view_normal = normalize((VIEW_MATRIX * vec4(world_normal, 0.0)).xyz);
 	NORMAL = view_normal;
 
-	// Reconstruct linear water depth from Godot 4 depth buffer
+	// Reconstruct linear water depth from Godot 4 depth buffer (Forward+ [0,1] & WebGL2 [-1,1])
 	float depth_raw = texture(depth_texture, SCREEN_UV).r;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, depth_raw * 2.0 - 1.0);
+#else
 	vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, depth_raw);
+#endif
 	vec4 view_scene = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
 	view_scene.xyz /= view_scene.w;
 	float scene_depth = -view_scene.z;

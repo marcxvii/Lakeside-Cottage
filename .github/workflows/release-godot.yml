@@ -12,6 +12,8 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 env:
   GODOT_VERSION: "4.8-stable"
@@ -86,7 +88,7 @@ jobs:
 
       - name: Import Godot project resources
         run: |
-          mkdir -p godot-lakeside/build/windows godot-lakeside/build/macos dist
+          mkdir -p godot-lakeside/build/windows godot-lakeside/build/macos godot-lakeside/build/web dist
           cd godot-lakeside
           /tmp/godot-bin/godot --headless --import 2>&1 | tee /tmp/import.log || true
 
@@ -125,6 +127,23 @@ jobs:
           fi
           cp version.json ../dist/version.json
           ls -lh ../dist/
+
+      - name: Export Web / iPhone PWA (Single-threaded WebGL2)
+        run: |
+          cd godot-lakeside
+          if ! /tmp/godot-bin/godot --headless --verbose --export-release "Web" build/web/index.html > /tmp/web_export.log 2>&1; then
+            TAIL=$(tail -n 30 /tmp/web_export.log | tr '\n' ' ')
+            echo "::error::Web export failed: ${TAIL}"
+            cat /tmp/web_export.log
+            exit 1
+          fi
+          touch build/web/.nojekyll
+          ls -lh build/web/
+
+      - name: Upload Web PWA artifact for GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: godot-lakeside/build/web
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -252,3 +271,16 @@ jobs:
             release-files/LakesideCottage-macOS.dmg
             release-files/LakesideCottage.pck
             release-files/version.json
+
+  deploy-web-pwa:
+    name: Deploy iPhone / Mobile Web PWA to GitHub Pages
+    needs: build-core
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Web PWA to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

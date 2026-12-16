@@ -22,6 +22,9 @@ var is_pointer_locked: bool = false
 var is_resting: bool = false
 var rest_label: String = ""
 var water_blocker_callable: Callable
+var touch_mode: bool = false
+var touch_move_input: Vector2 = Vector2.ZERO
+var touch_sprint: bool = false
 
 var head: Node3D
 var camera: Camera3D
@@ -86,8 +89,32 @@ func _ready() -> void:
 
 func set_pointer_locked(locked: bool) -> void:
 	is_pointer_locked = locked
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if locked else Input.MOUSE_MODE_VISIBLE
+	if touch_mode or (OS.has_feature("web") and DisplayServer.is_touchscreen_available()):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if locked else Input.MOUSE_MODE_VISIBLE
 	pointer_lock_changed.emit(locked)
+
+
+func apply_touch_look(delta: Vector2) -> void:
+	if not is_pointer_locked or not movement_enabled:
+		return
+	var sens := MOUSE_SENSITIVITY * 1.45
+	if is_resting:
+		_rest_yaw_offset = clampf(_rest_yaw_offset - delta.x * sens, -1.65, 1.65)
+		_pitch = clampf(_pitch - delta.y * sens, -0.78, 0.88)
+	else:
+		rotate_y(-delta.x * sens)
+		_pitch = clampf(_pitch - delta.y * sens, -PI * 0.47, PI * 0.47)
+		head.rotation.x = _pitch
+
+
+func request_jump() -> void:
+	if is_resting:
+		exit_rest(true)
+		return
+	if is_pointer_locked and movement_enabled and _jump_lockout <= 0.0:
+		_jump_buffer_timer = JUMP_BUFFER_TIME
 
 
 func reset_pose(pos: Vector3, yaw_rad: float = 0.0, pitch_rad: float = -0.05) -> void:
@@ -157,9 +184,9 @@ func _physics_process(delta: float) -> void:
 
 	if is_resting:
 		if is_pointer_locked and movement_enabled:
-			var f_in := Input.get_axis("move_backward", "move_forward")
-			var r_in := Input.get_axis("move_left", "move_right")
-			if absf(f_in) > 0.1 or absf(r_in) > 0.1:
+			var f_in := Input.get_axis("move_backward", "move_forward") + touch_move_input.y
+			var r_in := Input.get_axis("move_left", "move_right") + touch_move_input.x
+			if absf(f_in) > 0.15 or absf(r_in) > 0.15:
 				exit_rest(true)
 				return
 		_rest_phase += dt
@@ -204,13 +231,13 @@ func _physics_process(delta: float) -> void:
 
 	var move_dir := Vector3.ZERO
 	if is_pointer_locked and movement_enabled:
-		var forward := Input.get_axis("move_backward", "move_forward")
-		var right := Input.get_axis("move_left", "move_right")
-		if forward != 0.0 or right != 0.0:
+		var forward := clampf(Input.get_axis("move_backward", "move_forward") + touch_move_input.y, -1.0, 1.0)
+		var right := clampf(Input.get_axis("move_left", "move_right") + touch_move_input.x, -1.0, 1.0)
+		if absf(forward) > 0.05 or absf(right) > 0.05:
 			var local_dir := Vector3(right, 0.0, -forward).normalized()
 			move_dir = (global_basis * local_dir).normalized()
 
-	var speed := SPRINT_SPEED if Input.is_action_pressed("sprint") else WALK_SPEED
+	var speed := SPRINT_SPEED if (Input.is_action_pressed("sprint") or touch_sprint) else WALK_SPEED
 	var is_moving := move_dir.length_squared() > 0.001
 
 	if on_floor_now:

@@ -74,12 +74,14 @@ func _build_environment() -> void:
 	env.glow_hdr_threshold = 1.05
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 
-	# Godot 4.8 Forward+ subtle SSAO & SSIL for grounded cozy lighting
-	env.ssao_enabled = true
+	var is_web := OS.has_feature("web")
+
+	# Godot 4.8 Forward+ subtle SSAO & SSIL for grounded cozy lighting (skipped on WebGL2)
+	env.ssao_enabled = not is_web
 	env.ssao_radius = 0.85
 	env.ssao_intensity = 1.15
 	env.ssao_power = 1.4
-	env.ssil_enabled = true
+	env.ssil_enabled = not is_web
 	env.ssil_radius = 3.5
 	env.ssil_intensity = 0.45
 
@@ -90,7 +92,7 @@ func _build_environment() -> void:
 	env.fog_light_color = Color.hex(0xdfedf8ff)
 	env.fog_sky_affect = 0.45
 
-	env.volumetric_fog_enabled = true
+	env.volumetric_fog_enabled = not is_web
 	env.volumetric_fog_density = 0.011
 	env.volumetric_fog_albedo = Color.hex(0xe8f2faff)
 	env.volumetric_fog_emission = Color(0.04, 0.06, 0.09)
@@ -113,8 +115,8 @@ func _build_sun_light() -> void:
 	sun_light.shadow_enabled = true
 	sun_light.shadow_bias = 0.03
 	sun_light.shadow_normal_bias = 1.4
-	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun_light.directional_shadow_max_distance = 110.0
+	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if OS.has_feature("web") else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun_light.directional_shadow_max_distance = 75.0 if OS.has_feature("web") else 110.0
 	sun_light.directional_shadow_blend_splits = true
 	add_child(sun_light)
 

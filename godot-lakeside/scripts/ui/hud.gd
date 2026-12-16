@@ -1527,6 +1527,11 @@ func set_photo_banner_hidden_for_capture(hidden: bool) -> void:
 		_photo_banner.visible = not hidden and is_photo_mode
 
 
+func set_touch_ui_mode(enabled: bool) -> void:
+	if _controls_panel:
+		_controls_panel.visible = not enabled and not is_photo_mode
+
+
 func _render_cozy_journal_tab() -> void:
 	_catalog_grid.columns = 1
 	var score := int(_cached_cozy_summary.get("score", 0))

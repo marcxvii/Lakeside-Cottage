@@ -23,6 +23,7 @@ var audio: AmbientAudio
 var craft_api: CraftApi
 var updater: AutoUpdater
 var hud: Hud
+var touch_controls: TouchControls
 
 var current_biome_id: String = "snowy_mountain"
 var current_biome: Dictionary = {}
@@ -162,11 +163,85 @@ func _ready() -> void:
 	hud.update_action_clicked.connect(_on_update_action_clicked)
 	hud.open_website_clicked.connect(func() -> void: updater.open_download_website())
 
-	hud.set_update_ui("当前版本 %s · 正在自动检查更新..." % updater.get_version_label(), "检查中...", true, false)
-	get_tree().create_timer(2.2).timeout.connect(func() -> void:
-		if updater:
-			updater.check_for_updates()
+	touch_controls = TouchControls.new()
+	add_child(touch_controls)
+	touch_controls.touch_mode_activated.connect(func() -> void:
+		player.touch_mode = true
+		hud.set_touch_ui_mode(true)
 	)
+	touch_controls.look_delta.connect(func(d: Vector2) -> void: player.apply_touch_look(d))
+	touch_controls.move_changed.connect(func(v: Vector2, sp: bool) -> void:
+		player.touch_move_input = v
+		player.touch_sprint = sp
+	)
+	touch_controls.interact_pressed.connect(func() -> void:
+		if app_phase == "site_walking":
+			if _walk_candidate_valid:
+				_confirm_camp_site(_walk_candidate_pos)
+			else:
+				hud.show_toast("此处靠近水域或拾荒地标，请换一处平地点击交互扎营")
+		elif player.is_resting:
+			player.exit_rest(true)
+		else:
+			_handle_interact()
+	)
+	touch_controls.jump_pressed.connect(func() -> void: player.request_jump())
+	touch_controls.catalog_pressed.connect(func() -> void:
+		if app_phase == "playing" and not hud.is_wish_open:
+			if player.is_resting:
+				player.exit_rest(true)
+			if placement.is_active:
+				placement.cancel(true)
+			hud.update_expansions_ui(cabin.expansions, cabin.stage)
+			player.movement_enabled = false
+			player.set_pointer_locked(false)
+			hud.set_start_overlay_visible(false)
+			hud.open_wish()
+	)
+	touch_controls.menu_pressed.connect(func() -> void:
+		if placement.is_active:
+			placement.cancel(true)
+		elif player.is_pointer_locked:
+			player.set_pointer_locked(false)
+		else:
+			player.set_pointer_locked(true)
+	)
+	touch_controls.time_pressed.connect(func() -> void:
+		var now_night := time_weather.toggle_day_night()
+		_persist_state()
+		hud.show_toast("星夜降临，门廊与室内暖灯亮起" if now_night else "阳光洒满山谷与水岸")
+	)
+	touch_controls.weather_pressed.connect(func() -> void:
+		var next_w := time_weather.cycle_weather()
+		hud.highlight_weather(next_w)
+		_persist_state()
+		hud.show_toast("天气已切换为：%s" % BiomeConfig.get_weather_label(next_w))
+	)
+	touch_controls.biome_pressed.connect(func() -> void:
+		var idx := BiomeConfig.BIOME_ORDER.find(current_biome_id)
+		var next_id := BiomeConfig.BIOME_ORDER[(idx + 1) % BiomeConfig.BIOME_ORDER.size()]
+		_apply_biome(next_id, true)
+		if not cabin.is_inside(player.global_position):
+			var spawn_y := Cabin.FLOOR_Y + 0.05 if cabin.stage >= 0 else 0.12
+			player.reset_pose(cabin.global_position + Vector3(0.0, spawn_y, 0.35), player.rotation.y)
+		hud.show_toast("已切换地形包：「%s」" % current_biome["name"])
+	)
+	touch_controls.place_rotate_left_pressed.connect(func() -> void: placement.rotate_left())
+	touch_controls.place_rotate_right_pressed.connect(func() -> void: placement.rotate_right())
+	touch_controls.place_confirm_pressed.connect(func() -> void: placement.confirm())
+	touch_controls.place_cancel_pressed.connect(func() -> void: placement.cancel(true))
+	if touch_controls.is_touch_device:
+		player.touch_mode = true
+		hud.set_touch_ui_mode(true)
+
+	if OS.has_feature("web"):
+		hud.set_update_ui("网页 / 手机全屏版 %s · 自动保持最新" % updater.get_version_label(), "已为最新", true, true)
+	else:
+		hud.set_update_ui("当前版本 %s · 正在自动检查更新..." % updater.get_version_label(), "检查中...", true, false)
+		get_tree().create_timer(2.2).timeout.connect(func() -> void:
+			if updater:
+				updater.check_for_updates()
+		)
 
 	player.pointer_lock_changed.connect(func(locked: bool) -> void:
 		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open:
@@ -298,6 +373,18 @@ func _process(delta: float) -> void:
 		hud.set_prompt("")
 
 	hud.update_status(time_weather.get_time_label(), is_sheltered)
+	if touch_controls:
+		var touch_play := (app_phase == "playing" or app_phase == "site_walking") and player.is_pointer_locked and not hud.is_wish_open and not hud.is_onboarding_open
+		touch_controls.set_gameplay_active(touch_play)
+		touch_controls.set_placement_mode(placement.is_active)
+		if touch_play and not placement.is_active:
+			if player.is_resting:
+				touch_controls.set_interact_highlighted(true, "起身")
+			elif app_phase == "site_walking":
+				touch_controls.set_interact_highlighted(_walk_candidate_valid, "扎营")
+			else:
+				var tgt := _get_current_interact_target()
+				touch_controls.set_interact_highlighted(not tgt.is_empty(), "提竿" if (fishing and fishing.is_biting) else "交互")
 
 	if app_phase == "playing":
 		_save_timer += dt
