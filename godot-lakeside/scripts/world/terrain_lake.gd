@@ -25,6 +25,8 @@ var _grass_max_instances: int = 0
 var _grass_density_scale: float = 0.58
 var _glb_cache: Dictionary = {}
 static var _cosmo_tree_cache: Dictionary = {}
+var harvestable_trees: Array[Dictionary] = []
+var harvestable_rocks: Array[Dictionary] = []
 
 
 func _load_nature_glb(path: String) -> PackedScene:
@@ -92,6 +94,8 @@ func is_valid_camp_spot(pos: Vector3) -> bool:
 
 func set_biome(biome: Dictionary) -> void:
 	_biome = biome
+	harvestable_trees.clear()
+	harvestable_rocks.clear()
 	_clear_root()
 	_build_terrain()
 	_build_water()
@@ -1079,6 +1083,19 @@ func _build_vegetation() -> void:
 			col_body.add_child(cs)
 			grove.add_child(col_body)
 			_root.add_child(grove)
+			harvestable_trees.append({
+				"kind": "tree",
+				"name": "山谷翠竹",
+				"required_tool": "axe",
+				"pos": Vector3(x, y + 1.0, z),
+				"node": grove,
+				"orig_scale": grove.scale,
+				"col_body": col_body,
+				"hp": 3,
+				"max_hp": 3,
+				"respawn": 0.0,
+				"shake_t": 0.0,
+			})
 			continue
 
 		var s := 0.85 + rng.randf() * 0.65
@@ -1087,7 +1104,9 @@ func _build_vegetation() -> void:
 			var v_idx := i % cosmo_meshes.size()
 			var rot_b := Basis.from_euler(Vector3(rng.randf_range(-0.04, 0.04), rng.randf() * TAU, rng.randf_range(-0.04, 0.04)))
 			var tree_sc := Vector3(s * rng.randf_range(0.92, 1.12), s * rng.randf_range(0.90, 1.18), s * rng.randf_range(0.92, 1.12))
-			cosmo_buckets[v_idx].append(Transform3D(rot_b.scaled(tree_sc), Vector3(x, y - 0.14, z)))
+			var t_xform := Transform3D(rot_b.scaled(tree_sc), Vector3(x, y - 0.14, z))
+			var inst_idx: int = (cosmo_buckets[v_idx] as Array).size()
+			cosmo_buckets[v_idx].append(t_xform)
 
 			var col_body := StaticBody3D.new()
 			col_body.collision_layer = 1
@@ -1100,6 +1119,21 @@ func _build_vegetation() -> void:
 			col.position.y = 1.4 * s
 			col_body.add_child(col)
 			_root.add_child(col_body)
+			harvestable_trees.append({
+				"kind": "tree",
+				"name": "秋日枫树" if is_autumn else ("雪松" if is_snow else "林间松树"),
+				"required_tool": "axe",
+				"pos": Vector3(x, y + 1.1, z),
+				"v_idx": v_idx,
+				"inst_idx": inst_idx,
+				"orig_xform": t_xform,
+				"multimesh": null,
+				"col_body": col_body,
+				"hp": 3,
+				"max_hp": 3,
+				"respawn": 0.0,
+				"shake_t": 0.0,
+			})
 			continue
 
 		var tree := Node3D.new()
@@ -1203,8 +1237,22 @@ func _build_vegetation() -> void:
 		tree.add_child(col_body)
 
 		_root.add_child(tree)
+		harvestable_trees.append({
+			"kind": "tree",
+			"name": "秋日枫树" if is_autumn else ("雪松" if is_snow else "林间松树"),
+			"required_tool": "axe",
+			"pos": Vector3(x, y + 1.1, z),
+			"node": tree,
+			"orig_scale": tree.scale,
+			"col_body": col_body,
+			"hp": 3,
+			"max_hp": 3,
+			"respawn": 0.0,
+			"shake_t": 0.0,
+		})
 
 	# Commit batched MultiMeshInstance3D forest for all CosmoTreeGen species variants
+	var v_multimeshes: Dictionary = {}
 	for v_idx in range(cosmo_meshes.size()):
 		var xforms: Array = cosmo_buckets[v_idx]
 		if xforms.is_empty():
@@ -1220,6 +1268,11 @@ func _build_vegetation() -> void:
 		t_inst.name = "CosmoForestVariant_%d" % v_idx
 		t_inst.multimesh = tmm
 		_root.add_child(t_inst)
+		v_multimeshes[v_idx] = tmm
+
+	for ht: Dictionary in harvestable_trees:
+		if ht.has("v_idx") and v_multimeshes.has(int(ht["v_idx"])):
+			ht["multimesh"] = v_multimeshes[int(ht["v_idx"])]
 
 
 ## Generates and caches realistic multi-branch CosmoTreeGen ArrayMeshes per biome (2 surfaces: Poly Haven bark + botanical leaf cards)
@@ -1625,6 +1678,7 @@ func _build_shore_rocks() -> void:
 		var sy := 0.42 + rng.randf() * 0.62
 		var sz := 0.52 + rng.randf() * 0.90
 
+		var rock_visual: Node3D = null
 		if not glb_rocks.is_empty():
 			var inst := glb_rocks[i % glb_rocks.size()].instantiate()
 			if inst is Node3D:
@@ -1634,6 +1688,7 @@ func _build_shore_rocks() -> void:
 				rock_n.position = Vector3(x, y - 0.08, z)
 				rock_n.rotation = Vector3(rng.randf_range(-0.14, 0.14), rng.randf() * TAU, rng.randf_range(-0.14, 0.14))
 				_root.add_child(rock_n)
+				rock_visual = rock_n
 		else:
 			var rock := MeshInstance3D.new()
 			rock.mesh = rock_meshes[i % rock_meshes.size()]
@@ -1642,7 +1697,9 @@ func _build_shore_rocks() -> void:
 			rock.position = Vector3(x, y + sy * 0.16, z)
 			rock.rotation = Vector3(rng.randf_range(-0.22, 0.22), rng.randf() * TAU, rng.randf_range(-0.22, 0.22))
 			_root.add_child(rock)
+			rock_visual = rock
 
+		var rock_col: StaticBody3D = null
 		if sx > 0.85:
 			var body := StaticBody3D.new()
 			body.collision_layer = 1
@@ -1653,6 +1710,22 @@ func _build_shore_rocks() -> void:
 			col.shape = sp
 			body.add_child(col)
 			_root.add_child(body)
+			rock_col = body
+
+		if rock_visual != null:
+			harvestable_rocks.append({
+				"kind": "rock",
+				"name": "野外岩石",
+				"required_tool": "pickaxe",
+				"pos": Vector3(x, y + 0.45, z),
+				"node": rock_visual,
+				"orig_scale": rock_visual.scale,
+				"col_body": rock_col,
+				"hp": 3,
+				"max_hp": 3,
+				"respawn": 0.0,
+				"shake_t": 0.0,
+			})
 
 
 ## Generates an angular, naturally weathered boulder mesh instead of a uniform sphere
@@ -2346,3 +2419,117 @@ func _make_box(size: Vector3, mat: Material, pos: Vector3) -> MeshInstance3D:
 	mi.material_override = mat
 	mi.position = pos
 	return mi
+
+
+func get_nearest_harvestable_resource(player_pos: Vector3, cam_forward: Vector3) -> Dictionary:
+	var best: Dictionary = {}
+	var best_score := 999.0
+	var fwd_xz := Vector2(cam_forward.x, cam_forward.z)
+	if fwd_xz.length_squared() > 0.001:
+		fwd_xz = fwd_xz.normalized()
+	else:
+		fwd_xz = Vector2(0.0, -1.0)
+
+	for list in [harvestable_trees, harvestable_rocks]:
+		for item: Dictionary in list:
+			if float(item.get("respawn", 0.0)) > 0.0:
+				continue
+			var pos: Vector3 = item["pos"]
+			var delta := Vector2(pos.x - player_pos.x, pos.z - player_pos.z)
+			var dist := delta.length()
+			if dist > 3.75 or dist < 0.25:
+				continue
+			var dot := delta.normalized().dot(fwd_xz)
+			if dot < 0.42:
+				continue
+			var score := dist - dot * 1.4
+			if score < best_score:
+				best_score = score
+				best = item
+	return best
+
+
+func hit_harvestable_resource(entry: Dictionary) -> Dictionary:
+	if entry.is_empty() or float(entry.get("respawn", 0.0)) > 0.0:
+		return {}
+	var hp := int(entry.get("hp", 3)) - 1
+	entry["hp"] = hp
+	entry["shake_t"] = 0.26
+	var kind := str(entry.get("kind", "tree"))
+
+	if hp > 0:
+		return {
+			"completed": false,
+			"kind": kind,
+			"name": str(entry.get("name", "树木")),
+			"hp": hp,
+			"maxHp": int(entry.get("max_hp", 3)),
+			"pos": entry["pos"],
+		}
+
+	# Felled / shattered!
+	entry["respawn"] = 90.0
+	entry["hp"] = int(entry.get("max_hp", 3))
+	entry["shake_t"] = 0.0
+	var mm: Variant = entry.get("multimesh", null)
+	if mm is MultiMesh:
+		var orig: Transform3D = entry["orig_xform"]
+		(mm as MultiMesh).set_instance_transform(int(entry["inst_idx"]), Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), orig.origin))
+	var node: Variant = entry.get("node", null)
+	if node is Node3D:
+		(node as Node3D).visible = false
+	var col_body: Variant = entry.get("col_body", null)
+	if col_body is StaticBody3D:
+		(col_body as StaticBody3D).collision_layer = 0
+
+	var mat_id := "driftwood" if kind == "tree" else "weathered_stone"
+	return {
+		"completed": true,
+		"kind": kind,
+		"name": str(entry.get("name", "树木")),
+		"materialId": mat_id,
+		"count": 2,
+		"pos": entry["pos"],
+	}
+
+
+func update_harvestables(dt: float, elapsed: float, player_pos: Vector3) -> void:
+	for list in [harvestable_trees, harvestable_rocks]:
+		for item: Dictionary in list:
+			var rsp := float(item.get("respawn", 0.0))
+			if rsp > 0.0:
+				rsp -= dt
+				item["respawn"] = maxf(0.0, rsp)
+				if rsp <= 0.0:
+					var pos: Vector3 = item["pos"]
+					if Vector2(player_pos.x - pos.x, player_pos.z - pos.z).length() < 3.5:
+						item["respawn"] = 5.0
+						continue
+					var mm: Variant = item.get("multimesh", null)
+					if mm is MultiMesh:
+						(mm as MultiMesh).set_instance_transform(int(item["inst_idx"]), item["orig_xform"] as Transform3D)
+					var node: Variant = item.get("node", null)
+					if node is Node3D:
+						(node as Node3D).visible = true
+						(node as Node3D).scale = item["orig_scale"] as Vector3
+					var col_body: Variant = item.get("col_body", null)
+					if col_body is StaticBody3D:
+						(col_body as StaticBody3D).collision_layer = 1
+				continue
+
+			var sh := float(item.get("shake_t", 0.0))
+			if sh > 0.0:
+				sh = maxf(0.0, sh - dt)
+				item["shake_t"] = sh
+				var tilt := sin(elapsed * 52.0) * (sh / 0.26) * 0.11
+				var mm: Variant = item.get("multimesh", null)
+				if mm is MultiMesh:
+					var orig: Transform3D = item["orig_xform"]
+					var b := orig.basis.rotated(Vector3.RIGHT, tilt).rotated(Vector3.FORWARD, tilt * 0.7) if sh > 0.0 else orig.basis
+					(mm as MultiMesh).set_instance_transform(int(item["inst_idx"]), Transform3D(b, orig.origin))
+				else:
+					var node: Variant = item.get("node", null)
+					if node is Node3D:
+						var orig_sc: Vector3 = item["orig_scale"]
+						var pulse := 1.0 - (sh / 0.26) * 0.08
+						(node as Node3D).scale = orig_sc * Vector3(pulse, 1.0 / pulse, pulse) if sh > 0.0 else orig_sc

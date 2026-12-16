@@ -57,7 +57,7 @@ const COZY_CHALLENGES: Array[Dictionary] = [
 	{"id": "ch_angler", "title": "水畔慢钓时光", "desc": "前往湖岸、溪畔或江边垂钓，累计收获 3 次", "hint": "走到水边面向水面，按 [E] 即可抛竿", "type": "stat_gte", "stat": "totalCatches", "target": 3},
 	{"id": "ch_warm_bath", "title": "雪夜温汤与小厨", "desc": "打造桧木泡澡桶或原木暖厨台，感受人间烟火", "hint": "在「休憩坐卧」或「居家器物」中挑选", "type": "any_id", "ids": ["cat_wood_bathtub", "cat_kitchen_hearth"]},
 	{"id": "ch_urban_neon", "title": "点亮旧城霓虹夜", "desc": "前往「雨夜老城」并挂上一块复古暖色霓虹灯牌", "hint": "在「暖光灯饰」中找到复古暖色霓虹壁挂牌", "type": "any_id", "ids": ["cat_neon_sign", "cat_cafe_bar_stool"]},
-	{"id": "ch_world_traveler", "title": "走遍山海与旧城", "desc": "按 [B] 或在暂停菜单体验全部 6 处不同风景", "hint": "湖畔、雪山、枫谷、海崖灯塔、雾竹山谷、雨夜老城", "type": "biomes_gte", "target": 6},
+	{"id": "ch_world_traveler", "title": "走遍山海与旧城", "desc": "按 [M] 或在暂停菜单体验全部 6 处不同风景", "hint": "湖畔、雪山、枫谷、海崖灯塔、雾竹山谷、雨夜老城", "type": "biomes_gte", "target": 6},
 	{"id": "ch_xmas_eve", "title": "点亮圣诞奇迹夜", "desc": "开启「圣诞冬夜」并摆放圣诞树或拆开圣诞老人礼物", "hint": "在开局问卷或 [ESC] 菜单开启圣诞冬夜，按 [Tab] 打造圣诞树", "type": "any_id", "ids": ["cat_xmas_tree", "cat_xmas_stocking", "cat_xmas_gingerbread"]},
 ]
 

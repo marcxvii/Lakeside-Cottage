@@ -462,6 +462,7 @@ func _process(delta: float) -> void:
 		_refresh_quest_and_inventory()
 		hud.show_toast("安全归巢！关上木门隔绝屋外风雨，额外整理出 旧铜线+1、完整旧玻璃+1")
 	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor, time_weather.get_rain_intensity())
+	terrain.update_harvestables(dt, _elapsed, player.global_position)
 	placement.update_placed_animations(dt, audio.is_vinyl_playing)
 	if festival:
 		festival.update_festival(dt, _elapsed, night_factor, cabin.global_position, cabin.visible, cabin.stage, terrain, placed_items, audio)
@@ -577,10 +578,10 @@ func _input(event: InputEvent) -> void:
 				return
 			return
 
-		# Tab: toggle AI Wish modal
+		# Tab / B: toggle Wish or Backpack modal
 		if hud.is_story_complete_open:
 			return
-		if key.keycode == KEY_I and not hud.is_wish_open and not hud.is_mailbox_open:
+		if (key.keycode == KEY_B or key.keycode == KEY_I) and not hud.is_wish_open and not hud.is_mailbox_open:
 			get_viewport().set_input_as_handled()
 			if player.is_resting:
 				player.exit_rest(true)
@@ -703,15 +704,15 @@ func _input(event: InputEvent) -> void:
 			hud.show_toast("天气已切换为：%s" % BiomeConfig.get_weather_label(next_w))
 			return
 
-		# B: cycle biome pack live
-		if key.keycode == KEY_B:
+		# M: cycle biome pack live (B is now Backpack!)
+		if key.keycode == KEY_M:
 			var idx := BiomeConfig.BIOME_ORDER.find(current_biome_id)
 			var next_id := BiomeConfig.BIOME_ORDER[(idx + 1) % BiomeConfig.BIOME_ORDER.size()]
 			_apply_biome(next_id, true)
 			if not cabin.is_inside(player.global_position):
 				var spawn_y := Cabin.FLOOR_Y + 0.05 if cabin.stage >= 0 else 0.12
 				player.reset_pose(cabin.global_position + Vector3(0.0, spawn_y, 0.35), player.rotation.y)
-			hud.show_toast("已切换地形包：「%s」· %s" % [current_biome["name"], BiomeConfig.get_weather_label(time_weather.weather)])
+			hud.show_toast("已切换地形：%s（%s）" % [current_biome["name"], BiomeConfig.get_weather_label(time_weather.weather)])
 			return
 
 		# H: enter live house move & rotate editor
@@ -782,9 +783,13 @@ func _input(event: InputEvent) -> void:
 				var near_node := scavenge.get_nearest_interactable(player.global_position)
 				if not near_node.is_empty():
 					_handle_scavenge_hit(near_node)
-				elif equipped_tool != "none" and equipped_tool != "flashlight":
-					player.trigger_tool_swing()
-					audio.play_tool_hit(equipped_tool)
+				else:
+					var wild := terrain.get_nearest_harvestable_resource(player.global_position, -player.camera.global_basis.z)
+					if not wild.is_empty():
+						_handle_wild_harvest_hit(wild)
+					elif equipped_tool != "none" and equipped_tool != "flashlight":
+						player.trigger_tool_swing()
+						audio.play_tool_hit(equipped_tool)
 
 
 func _get_current_interact_target() -> Dictionary:
@@ -845,6 +850,11 @@ func _get_current_interact_target() -> Dictionary:
 		var found := _find_placed_item(aimed_id)
 		if not found.is_empty():
 			return {"kind": "furniture", "item": found}
+
+	if not cabin.is_inside(p):
+		var wild := terrain.get_nearest_harvestable_resource(p, -player.camera.global_basis.z)
+		if not wild.is_empty():
+			return {"kind": "wild_harvest", "entry": wild}
 
 	if fishing and not cabin.is_inside(p):
 		var cast_pos := fishing.find_cast_target(p, -player.camera.global_basis.z, terrain)
@@ -955,15 +965,28 @@ func _update_interaction_prompt() -> void:
 			var mstatus := mailbox.get_order_status(journal_stats)
 			var mready := bool(mstatus.get("ready", false))
 			hud.set_prompt("E", "打开门前旧木信箱（旅人回礼已就绪！）" if mready else "查看门前旧木信箱（旅人来信委托）")
+		"wild_harvest":
+			var entry: Dictionary = target["entry"]
+			var req_t := str(entry.get("required_tool", "axe"))
+			var tdef := BackpackData.get_tool_def(req_t)
+			var wverb := "砍伐" if req_t == "axe" else "敲采"
+			if game_mode == "story" and equipped_tool != req_t:
+				hud.set_prompt(str(int(tdef["slot"])), "需按 %d 切换【%s】才能%s %s" % [int(tdef["slot"]), str(tdef["name"]), wverb, str(entry["name"])])
+			else:
+				hud.set_prompt("左键 / E", "用%s%s %s（耐久 %d/%d）" % [str(tdef["name"]), wverb, str(entry["name"]), int(entry["hp"]), int(entry["max_hp"])])
 		"scavenge":
 			var node: Dictionary = target["node"]
 			var req_tool := str(node.get("required_tool", "crowbar"))
-			var tool_name := BackpackData.get_tool_name(req_tool)
+			var tdef := BackpackData.get_tool_def(req_tool)
+			var tool_name := str(tdef["name"])
 			var verb := str(node.get("action_verb", "采集"))
 			var hits_done := int(node.get("hits_done", 0))
 			var hits_needed := int(node.get("hits_needed", 2))
 			var prog_txt := "（进度 %d/%d）" % [hits_done, hits_needed] if hits_done > 0 else ""
-			hud.set_prompt("左键 / E", "用%s%s %s%s" % [tool_name, verb, node["name"], prog_txt])
+			if game_mode == "story" and equipped_tool != req_tool:
+				hud.set_prompt(str(int(tdef["slot"])), "需按 %d 切换【%s】才能%s %s" % [int(tdef["slot"]), tool_name, verb, node["name"]])
+			else:
+				hud.set_prompt("左键 / E", "用%s%s %s%s" % [tool_name, verb, node["name"], prog_txt])
 
 
 func _handle_interact() -> void:
@@ -1136,6 +1159,8 @@ func _handle_interact() -> void:
 				player.set_pointer_locked(false)
 				hud.set_start_overlay_visible(false)
 				hud.open_mailbox(mstatus)
+		"wild_harvest":
+			_handle_wild_harvest_hit(target["entry"])
 		"scavenge":
 			_handle_scavenge_hit(target["node"])
 
@@ -2631,9 +2656,10 @@ func _cycle_tool(step: int) -> void:
 func _handle_scavenge_hit(node: Dictionary) -> void:
 	var req_tool := str(node.get("required_tool", "crowbar"))
 	if game_mode == "story" and equipped_tool != req_tool:
-		equipped_tool = req_tool
-		hud.highlight_tool(equipped_tool)
-		player.set_equipped_tool(equipped_tool)
+		var tdef := BackpackData.get_tool_def(req_tool)
+		audio.play_switch_click(false)
+		hud.show_toast("请先按 %d 切换到【%s】才能%s「%s」" % [int(tdef["slot"]), str(tdef["name"]), str(node.get("action_verb", "采集")), str(node.get("name", "资源"))])
+		return
 
 	player.trigger_tool_swing()
 	audio.play_tool_hit(req_tool)
@@ -2682,9 +2708,43 @@ func _handle_scavenge_hit(node: Dictionary) -> void:
 	_refresh_quest_and_inventory()
 
 	if kind == "storm_crate":
-		hud.show_toast("风暴抢收成功！已存入背包：%s。快跑回小屋关上门隔绝风雨！" % "、".join(parts))
+		hud.show_toast("风暴抢收成功！已存入背包 [B]：%s。快跑回小屋关上门隔绝风雨！" % "、".join(parts))
 	else:
-		hud.show_toast("已存入背包 [I]：%s" % "、".join(parts))
+		hud.show_toast("已存入背包 [B]：%s" % "、".join(parts))
+
+
+func _handle_wild_harvest_hit(entry: Dictionary) -> void:
+	var req_tool := str(entry.get("required_tool", "axe"))
+	var verb := "砍伐" if req_tool == "axe" else "敲采"
+	if game_mode == "story" and equipped_tool != req_tool:
+		var tdef := BackpackData.get_tool_def(req_tool)
+		audio.play_switch_click(false)
+		hud.show_toast("请先按 %d 切换到【%s】才能%s「%s」" % [int(tdef["slot"]), str(tdef["name"]), verb, str(entry.get("name", "资源"))])
+		return
+
+	player.trigger_tool_swing()
+	audio.play_tool_hit(req_tool)
+
+	var res := terrain.hit_harvestable_resource(entry)
+	if res.is_empty():
+		return
+
+	var debris_col := Color(0.68, 0.48, 0.28) if req_tool == "axe" else Color(0.62, 0.66, 0.70)
+	var hit_pos: Vector3 = res["pos"]
+	scavenge.spawn_burst(hit_pos, debris_col, 16 if bool(res.get("completed", false)) else 8)
+
+	if not bool(res.get("completed", false)):
+		hud.show_toast("%s「%s」（剩余 %d / %d 下）" % [verb, str(res["name"]), int(res["hp"]), int(res["maxHp"])])
+		return
+
+	var mat_id := str(res["materialId"])
+	var cnt := int(res.get("count", 2))
+	inventory[mat_id] = int(inventory.get(mat_id, 0)) + cnt
+	journal_stats["gatherCompletions"] = int(journal_stats.get("gatherCompletions", 0)) + 1
+	audio.play_pickup()
+	_persist_state()
+	_refresh_quest_and_inventory()
+	hud.show_toast("砍倒「%s」！已存入背包 [B]：%s+%d" % [str(res["name"]), CraftApi.get_material_name(mat_id), cnt] if req_tool == "axe" else "敲碎「%s」！已存入背包 [B]：%s+%d" % [str(res["name"]), CraftApi.get_material_name(mat_id), cnt])
 
 
 func _on_storm_patrol_nudged(push_dir: Vector3) -> void:

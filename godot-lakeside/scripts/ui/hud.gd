@@ -154,9 +154,12 @@ var _hotbar_bag_btn: Button
 
 var _backpack_overlay: ColorRect
 var _backpack_card: PanelContainer
-var _backpack_tools_row: HFlowContainer
-var _backpack_mats_grid: GridContainer
-var _backpack_relics_box: VBoxContainer
+var _backpack_grid: GridContainer
+var _backpack_detail_icon: TextureRect
+var _backpack_detail_title: Label
+var _backpack_detail_sub: Label
+var _backpack_detail_desc: Label
+var _backpack_selected_id: String = "axe"
 var _cached_inventory: Dictionary = {}
 var _cached_relics: Array = []
 
@@ -456,20 +459,20 @@ func _build_quest_card() -> void:
 func _build_controls_hint() -> void:
 	_controls_panel = PanelContainer.new()
 	_controls_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_controls_panel.offset_left = 20
-	_controls_panel.offset_right = 520
-	_controls_panel.offset_top = -100
-	_controls_panel.offset_bottom = -18
+	_controls_panel.offset_left = 18
+	_controls_panel.offset_right = 438
+	_controls_panel.offset_top = -168
+	_controls_panel.offset_bottom = -92
 	_controls_panel.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.06, 0.09, 0.14, 0.78), Color(1.0, 1.0, 1.0, 0.20), 12, 14, 10)
+		_make_glass_style(Color(0.06, 0.09, 0.14, 0.72), Color(1.0, 1.0, 1.0, 0.18), 12, 12, 8)
 	)
 	_controls_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_controls_panel)
 
 	var lbl := Label.new()
-	lbl.text = "[WASD] 移动 · [Space] 跳跃 · [Shift] 疾走 · [E] 交互 / 垂钓 / 浇水 / 弹琴\n[T] 昼夜 · [R] 天气 · [B] 地形 · [P] 拍照模式 · [F2] 置顶 · [Tab] 图鉴与日志\n[H] 编辑房屋位置/旋转 · [F] 重摆家具 · [X] 拆解退料 · [ESC] 菜单与热更新"
-	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.text = "[WASD] 移动  [Space] 跳跃  [1-4] 切换工具  [左键/E] 采集与交互\n[B] 打开背包  [Tab] 图鉴  [T] 昼夜  [R] 天气  [M] 切换地形\n[P] 拍照  [H] 移动房屋  [F] 重摆家具  [X] 拆解  [ESC] 菜单"
+	lbl.add_theme_font_size_override("font_size", 12)
 	lbl.add_theme_color_override("font_color", TEXT_WHITE)
 	_controls_panel.add_child(lbl)
 
@@ -1369,36 +1372,71 @@ func close_story_complete_prompt() -> void:
 func _build_tool_hotbar() -> void:
 	_hotbar_panel = PanelContainer.new()
 	_hotbar_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_hotbar_panel.offset_left = -270
-	_hotbar_panel.offset_right = 270
-	_hotbar_panel.offset_top = -104
-	_hotbar_panel.offset_bottom = -56
+	_hotbar_panel.offset_left = -218
+	_hotbar_panel.offset_right = 218
+	_hotbar_panel.offset_top = -84
+	_hotbar_panel.offset_bottom = -10
 	_hotbar_panel.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.06, 0.09, 0.14, 0.86), Color(1.0, 0.88, 0.62, 0.36), 14, 10, 6)
+		_make_glass_style(Color(0.05, 0.08, 0.13, 0.88), Color(1.0, 0.86, 0.56, 0.42), 14, 10, 6)
 	)
 	add_child(_hotbar_panel)
 
 	var hbox := HBoxContainer.new()
 	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	hbox.add_theme_constant_override("separation", 6)
+	hbox.add_theme_constant_override("separation", 8)
 	_hotbar_panel.add_child(hbox)
 
 	for tid: String in BackpackData.TOOL_ORDER:
 		var tdef := BackpackData.get_tool_def(tid)
 		var btn := Button.new()
-		btn.text = "%d %s" % [int(tdef["slot"]), str(tdef["shortName"])]
-		btn.custom_minimum_size = Vector2(88, 34)
-		btn.add_theme_font_size_override("font_size", 13)
+		btn.custom_minimum_size = Vector2(64, 62)
+		btn.clip_contents = true
 		btn.pressed.connect(func() -> void: tool_selected.emit(tid))
+
+		var slot_vb := VBoxContainer.new()
+		slot_vb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		slot_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		slot_vb.add_theme_constant_override("separation", 0)
+		slot_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(slot_vb)
+
+		var icon_tr := TextureRect.new()
+		icon_tr.texture = ItemIcons.get_icon(tid)
+		icon_tr.custom_minimum_size = Vector2(36, 36)
+		icon_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_tr.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		icon_tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot_vb.add_child(icon_tr)
+
+		var name_l := Label.new()
+		name_l.text = str(tdef["shortName"])
+		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_l.add_theme_font_size_override("font_size", 11)
+		name_l.add_theme_color_override("font_color", TEXT_WHITE)
+		name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot_vb.add_child(name_l)
+
+		var num_l := Label.new()
+		num_l.text = str(int(tdef["slot"]))
+		num_l.position = Vector2(6, 2)
+		num_l.add_theme_font_size_override("font_size", 11)
+		num_l.add_theme_color_override("font_color", TEXT_GOLD)
+		num_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(num_l)
+
 		hbox.add_child(btn)
 		_hotbar_buttons[tid] = btn
 
+	var sep := VSeparator.new()
+	hbox.add_child(sep)
+
 	_hotbar_bag_btn = Button.new()
-	_hotbar_bag_btn.text = "[I] 背包"
-	_hotbar_bag_btn.custom_minimum_size = Vector2(96, 34)
+	_hotbar_bag_btn.text = "[B]\n背包"
+	_hotbar_bag_btn.custom_minimum_size = Vector2(78, 62)
 	_hotbar_bag_btn.add_theme_font_size_override("font_size", 13)
-	_style_action_button(_hotbar_bag_btn, Color(0.16, 0.24, 0.34, 0.94), Color(0.74, 0.96, 0.80, 0.52), TEXT_MINT, 8, 10, 5)
+	_style_action_button(_hotbar_bag_btn, Color(0.14, 0.22, 0.32, 0.94), Color(0.74, 0.96, 0.80, 0.56), TEXT_MINT, 10, 6, 4)
 	_hotbar_bag_btn.pressed.connect(func() -> void:
 		if is_backpack_open:
 			close_backpack()
@@ -1415,15 +1453,15 @@ func highlight_tool(tool_id: String) -> void:
 		var btn: Button = _hotbar_buttons[tid]
 		var selected := tid == tool_id
 		if selected:
-			_style_action_button(btn, Color(0.84, 0.60, 0.28, 0.96), Color(1.0, 0.90, 0.62, 0.92), TEXT_DARK, 8, 10, 5)
+			_style_action_button(btn, Color(0.32, 0.25, 0.14, 0.98), Color(1.0, 0.84, 0.42, 1.0), TEXT_WHITE, 10, 4, 4)
 		else:
-			_style_action_button(btn, Color(0.12, 0.16, 0.23, 0.90), Color(1.0, 1.0, 1.0, 0.20), TEXT_BRIGHT, 8, 10, 5)
+			_style_action_button(btn, Color(0.10, 0.14, 0.21, 0.92), Color(1.0, 1.0, 1.0, 0.22), TEXT_BRIGHT, 10, 4, 4)
 
 
 func _build_backpack_modal() -> void:
 	_backpack_overlay = ColorRect.new()
 	_backpack_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_backpack_overlay.color = Color(0.03, 0.05, 0.09, 0.56)
+	_backpack_overlay.color = Color(0.03, 0.05, 0.09, 0.62)
 	_backpack_overlay.visible = false
 	add_child(_backpack_overlay)
 
@@ -1432,10 +1470,10 @@ func _build_backpack_modal() -> void:
 	_backpack_overlay.add_child(center)
 
 	_backpack_card = PanelContainer.new()
-	_backpack_card.custom_minimum_size = Vector2(760, 520)
+	_backpack_card.custom_minimum_size = Vector2(540, 560)
 	_backpack_card.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.06, 0.09, 0.14, 0.96), Color(0.76, 0.94, 0.82, 0.44), 18, 22, 18)
+		_make_glass_style(Color(0.07, 0.10, 0.15, 0.97), Color(0.98, 0.84, 0.52, 0.52), 18, 22, 18)
 	)
 	center.add_child(_backpack_card)
 
@@ -1447,70 +1485,76 @@ func _build_backpack_modal() -> void:
 	root_v.add_child(hdr)
 
 	var title := Label.new()
-	title.text = "随身背包与采集工具"
+	title.text = "随身背包（左键点击图标切换工具或查看物品）"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", 21)
+	title.add_theme_font_size_override("font_size", 18)
 	title.add_theme_color_override("font_color", TEXT_WHITE)
 	hdr.add_child(title)
 
 	var close_btn := Button.new()
-	close_btn.text = "关闭 (I / ESC)"
-	close_btn.custom_minimum_size = Vector2(118, 34)
+	close_btn.text = "关闭 (B / ESC)"
+	close_btn.custom_minimum_size = Vector2(116, 32)
 	close_btn.add_theme_font_size_override("font_size", 13)
-	_style_action_button(close_btn, Color(0.18, 0.23, 0.32, 0.96), Color(1.0, 1.0, 1.0, 0.32), TEXT_WHITE, 8, 12, 5)
+	_style_action_button(close_btn, Color(0.18, 0.23, 0.32, 0.96), Color(1.0, 1.0, 1.0, 0.32), TEXT_WHITE, 8, 10, 4)
 	close_btn.pressed.connect(func() -> void: close_backpack())
 	hdr.add_child(close_btn)
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	root_v.add_child(scroll)
+	# Traditional 5x4 graphical inventory grid (20 square slots)
+	var grid_center := CenterContainer.new()
+	grid_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_v.add_child(grid_center)
 
-	var content := VBoxContainer.new()
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation", 12)
-	scroll.add_child(content)
+	_backpack_grid = GridContainer.new()
+	_backpack_grid.columns = 5
+	_backpack_grid.add_theme_constant_override("h_separation", 8)
+	_backpack_grid.add_theme_constant_override("v_separation", 8)
+	grid_center.add_child(_backpack_grid)
 
-	var tools_hdr := Label.new()
-	tools_hdr.text = "采集工具（按数字键 1-4 或点击下方切换，采集时也会自动顺手切换对应工具）"
-	tools_hdr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tools_hdr.add_theme_font_size_override("font_size", 13)
-	tools_hdr.add_theme_color_override("font_color", TEXT_GOLD)
-	content.add_child(tools_hdr)
+	# Selected item inspection bar at the bottom
+	var detail_panel := PanelContainer.new()
+	detail_panel.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.05, 0.08, 0.12, 0.94), Color(1.0, 1.0, 1.0, 0.20), 12, 14, 12)
+	)
+	root_v.add_child(detail_panel)
 
-	_backpack_tools_row = HFlowContainer.new()
-	_backpack_tools_row.add_theme_constant_override("h_separation", 8)
-	_backpack_tools_row.add_theme_constant_override("v_separation", 8)
-	content.add_child(_backpack_tools_row)
+	var det_h := HBoxContainer.new()
+	det_h.add_theme_constant_override("separation", 14)
+	detail_panel.add_child(det_h)
 
-	var mats_hdr := Label.new()
-	mats_hdr.text = "已采集材料（自动存入背包，用于建造房屋与装修家具）"
-	mats_hdr.add_theme_font_size_override("font_size", 13)
-	mats_hdr.add_theme_color_override("font_color", TEXT_MINT)
-	content.add_child(mats_hdr)
+	_backpack_detail_icon = TextureRect.new()
+	_backpack_detail_icon.custom_minimum_size = Vector2(56, 56)
+	_backpack_detail_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_backpack_detail_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	det_h.add_child(_backpack_detail_icon)
 
-	_backpack_mats_grid = GridContainer.new()
-	_backpack_mats_grid.columns = 2
-	_backpack_mats_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_backpack_mats_grid.add_theme_constant_override("h_separation", 10)
-	_backpack_mats_grid.add_theme_constant_override("v_separation", 10)
-	content.add_child(_backpack_mats_grid)
+	var det_v := VBoxContainer.new()
+	det_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	det_v.add_theme_constant_override("separation", 3)
+	det_h.add_child(det_v)
 
-	var relic_hdr := Label.new()
-	relic_hdr.text = "远足奇物与旅人纪念品"
-	relic_hdr.add_theme_font_size_override("font_size", 13)
-	relic_hdr.add_theme_color_override("font_color", TEXT_GOLD)
-	content.add_child(relic_hdr)
+	_backpack_detail_title = Label.new()
+	_backpack_detail_title.add_theme_font_size_override("font_size", 16)
+	_backpack_detail_title.add_theme_color_override("font_color", TEXT_WHITE)
+	det_v.add_child(_backpack_detail_title)
 
-	_backpack_relics_box = VBoxContainer.new()
-	_backpack_relics_box.add_theme_constant_override("separation", 6)
-	content.add_child(_backpack_relics_box)
+	_backpack_detail_sub = Label.new()
+	_backpack_detail_sub.add_theme_font_size_override("font_size", 12)
+	_backpack_detail_sub.add_theme_color_override("font_color", TEXT_GOLD)
+	det_v.add_child(_backpack_detail_sub)
+
+	_backpack_detail_desc = Label.new()
+	_backpack_detail_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_backpack_detail_desc.add_theme_font_size_override("font_size", 13)
+	_backpack_detail_desc.add_theme_color_override("font_color", TEXT_BRIGHT)
+	det_v.add_child(_backpack_detail_desc)
 
 
 func open_backpack() -> void:
 	is_backpack_open = true
 	_backpack_overlay.visible = true
 	_crosshair.visible = false
+	_backpack_selected_id = current_tool_id
 	_rebuild_backpack_contents()
 
 
@@ -1531,97 +1575,163 @@ func update_backpack_relics(relics: Array) -> void:
 
 
 func _rebuild_backpack_contents() -> void:
-	if _backpack_tools_row == null:
+	if _backpack_grid == null:
 		return
-	for c in _backpack_tools_row.get_children():
-		c.queue_free()
-	for c in _backpack_mats_grid.get_children():
-		c.queue_free()
-	for c in _backpack_relics_box.get_children():
+	for c in _backpack_grid.get_children():
 		c.queue_free()
 
+	# Build ordered list of occupied slots: 4 starter tools -> collected materials -> collected relics
+	var slot_entries: Array[Dictionary] = []
 	for tid: String in BackpackData.TOOL_ORDER:
 		var tdef := BackpackData.get_tool_def(tid)
-		var equipped := tid == current_tool_id
-		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(335, 58)
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		btn.add_theme_font_size_override("font_size", 13)
-		var tag := "  [手持中]" if equipped else ""
-		btn.text = "[%d] %s%s\n%s" % [int(tdef["slot"]), str(tdef["name"]), tag, str(tdef["desc"])]
-		_apply_choice_button_style(btn, equipped, 12, 8)
-		btn.pressed.connect(func() -> void:
-			tool_selected.emit(tid)
-			_rebuild_backpack_contents()
-		)
-		_backpack_tools_row.add_child(btn)
-
-	_backpack_mats_grid.columns = 1 if get_viewport().get_visible_rect().size.x < 680.0 else 2
+		slot_entries.append({
+			"kind": "tool",
+			"id": tid,
+			"name": str(tdef["name"]),
+			"short": str(tdef["shortName"]),
+			"topTag": str(int(tdef["slot"])),
+			"botTag": "手持" if tid == current_tool_id else "工具",
+			"equipped": tid == current_tool_id,
+		})
 	for mat_id: String in CraftApi.MATERIAL_IDS:
-		var meta: Dictionary = BackpackData.MATERIAL_BACKPACK_META.get(mat_id, {})
 		var cnt := int(_cached_inventory.get(mat_id, 0))
-		var card := PanelContainer.new()
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var accent: Color = meta.get("color", Color(0.8, 0.8, 0.8))
-		card.add_theme_stylebox_override(
-			"panel",
-			_make_glass_style(Color(0.10, 0.14, 0.21, 0.92), Color(accent.r, accent.g, accent.b, 0.55 if cnt > 0 else 0.22), 10, 12, 10)
-		)
-		_backpack_mats_grid.add_child(card)
+		if cnt > 0:
+			var meta: Dictionary = BackpackData.MATERIAL_BACKPACK_META.get(mat_id, {})
+			slot_entries.append({
+				"kind": "material",
+				"id": mat_id,
+				"name": str(meta.get("name", CraftApi.get_material_name(mat_id))),
+				"short": str(meta.get("name", "")),
+				"topTag": "",
+				"botTag": "×%d" % cnt,
+				"count": cnt,
+			})
+	for rid_v in _cached_relics:
+		var rid := str(rid_v)
+		var rdef: Dictionary = BackpackData.RELIC_DEFS.get(rid, {})
+		if not rdef.is_empty():
+			slot_entries.append({
+				"kind": "relic",
+				"id": rid,
+				"name": str(rdef["name"]),
+				"short": "奇物",
+				"topTag": "★",
+				"botTag": "奇物",
+			})
 
-		var v := VBoxContainer.new()
-		v.add_theme_constant_override("separation", 4)
-		card.add_child(v)
+	# Render 20 traditional square slots (5 columns x 4 rows)
+	var total_slots := maxi(20, slot_entries.size())
+	for idx in range(total_slots):
+		if idx < slot_entries.size():
+			var entry: Dictionary = slot_entries[idx]
+			var eid := str(entry["id"])
+			var is_tool := str(entry["kind"]) == "tool"
+			var is_equipped := bool(entry.get("equipped", false))
+			var is_sel := eid == _backpack_selected_id
 
-		var top := HBoxContainer.new()
-		v.add_child(top)
-		var name_l := Label.new()
-		name_l.text = str(meta.get("name", CraftApi.get_material_name(mat_id)))
-		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		name_l.add_theme_font_size_override("font_size", 15)
-		name_l.add_theme_color_override("font_color", TEXT_WHITE)
-		top.add_child(name_l)
+			var btn := Button.new()
+			btn.custom_minimum_size = Vector2(88, 88)
+			btn.clip_contents = true
+			if is_equipped:
+				_style_action_button(btn, Color(0.30, 0.23, 0.12, 0.98), Color(1.0, 0.84, 0.42, 1.0), TEXT_WHITE, 10, 4, 4)
+			elif is_sel:
+				_style_action_button(btn, Color(0.18, 0.25, 0.35, 0.96), Color(0.68, 0.92, 1.0, 0.90), TEXT_WHITE, 10, 4, 4)
+			else:
+				_style_action_button(btn, Color(0.11, 0.15, 0.22, 0.94), Color(1.0, 1.0, 1.0, 0.22), TEXT_BRIGHT, 10, 4, 4)
 
-		var cnt_l := Label.new()
-		cnt_l.text = "库存：%d" % cnt
-		cnt_l.add_theme_font_size_override("font_size", 14)
-		cnt_l.add_theme_color_override("font_color", TEXT_MINT if cnt > 0 else Color(0.68, 0.74, 0.80))
-		top.add_child(cnt_l)
+			var icon_tr := TextureRect.new()
+			icon_tr.texture = ItemIcons.get_icon(eid)
+			icon_tr.set_anchors_preset(Control.PRESET_CENTER)
+			icon_tr.offset_left = -26
+			icon_tr.offset_right = 26
+			icon_tr.offset_top = -30
+			icon_tr.offset_bottom = 22
+			icon_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			icon_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			icon_tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			btn.add_child(icon_tr)
 
-		var src_l := Label.new()
-		src_l.text = "推荐工具：%s    产地：%s" % [str(meta.get("tool", "撬棍")), str(meta.get("source", "周边"))]
-		src_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		src_l.add_theme_font_size_override("font_size", 12)
-		src_l.add_theme_color_override("font_color", TEXT_GOLD)
-		v.add_child(src_l)
+			var top_tag := str(entry.get("topTag", ""))
+			if not top_tag.is_empty():
+				var tl := Label.new()
+				tl.text = top_tag
+				tl.position = Vector2(7, 4)
+				tl.add_theme_font_size_override("font_size", 12)
+				tl.add_theme_color_override("font_color", TEXT_GOLD)
+				tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				btn.add_child(tl)
 
-		var desc_l := Label.new()
-		desc_l.text = str(meta.get("desc", ""))
-		desc_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		desc_l.add_theme_font_size_override("font_size", 12)
-		desc_l.add_theme_color_override("font_color", TEXT_BRIGHT)
-		v.add_child(desc_l)
+			var short_l := Label.new()
+			short_l.text = str(entry.get("short", ""))
+			short_l.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+			short_l.offset_left = 6
+			short_l.offset_top = -20
+			short_l.offset_right = 56
+			short_l.offset_bottom = -3
+			short_l.add_theme_font_size_override("font_size", 11)
+			short_l.add_theme_color_override("font_color", TEXT_BRIGHT)
+			short_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			btn.add_child(short_l)
 
-	if _cached_relics.is_empty():
-		var empty_l := Label.new()
-		empty_l.text = "还没有收集到远足奇物。循着远处的微光信标去探险，或者在雨雪夜里开启奇遇补给箱就能找到它们。"
-		empty_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		empty_l.add_theme_font_size_override("font_size", 13)
-		empty_l.add_theme_color_override("font_color", Color(0.76, 0.82, 0.88))
-		_backpack_relics_box.add_child(empty_l)
+			var bot_l := Label.new()
+			bot_l.text = str(entry.get("botTag", ""))
+			bot_l.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+			bot_l.offset_left = -46
+			bot_l.offset_right = -6
+			bot_l.offset_top = -20
+			bot_l.offset_bottom = -3
+			bot_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			bot_l.add_theme_font_size_override("font_size", 12)
+			bot_l.add_theme_color_override("font_color", TEXT_GOLD if is_equipped else TEXT_MINT)
+			bot_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			btn.add_child(bot_l)
+
+			btn.pressed.connect(func() -> void:
+				_backpack_selected_id = eid
+				if is_tool:
+					tool_selected.emit(eid)
+				_rebuild_backpack_contents()
+			)
+			_backpack_grid.add_child(btn)
+		else:
+			# Empty recessed inventory slot
+			var empty_slot := PanelContainer.new()
+			empty_slot.custom_minimum_size = Vector2(88, 88)
+			empty_slot.add_theme_stylebox_override(
+				"panel",
+				_make_glass_style(Color(0.05, 0.08, 0.12, 0.72), Color(1.0, 1.0, 1.0, 0.10), 10, 4, 4)
+			)
+			_backpack_grid.add_child(empty_slot)
+
+	_update_backpack_detail_bar()
+
+
+func _update_backpack_detail_bar() -> void:
+	if _backpack_detail_icon == null:
+		return
+	var sid := _backpack_selected_id
+	_backpack_detail_icon.texture = ItemIcons.get_icon(sid)
+	if BackpackData.TOOL_DEFS.has(sid):
+		var tdef := BackpackData.get_tool_def(sid)
+		var eq := "（当前手持）" if sid == current_tool_id else "（左键点击格子即可切换手持）"
+		_backpack_detail_title.text = "%s %s" % [str(tdef["name"]), eq]
+		_backpack_detail_sub.text = "快捷栏槽位：数字键 %d" % int(tdef["slot"])
+		_backpack_detail_desc.text = str(tdef["desc"])
+	elif BackpackData.MATERIAL_BACKPACK_META.has(sid):
+		var meta: Dictionary = BackpackData.MATERIAL_BACKPACK_META[sid]
+		var cnt := int(_cached_inventory.get(sid, 0))
+		_backpack_detail_title.text = "%s（库存：%d）" % [str(meta["name"]), cnt]
+		_backpack_detail_sub.text = "对应工具：%s    采集来源：%s" % [str(meta["tool"]), str(meta["source"])]
+		_backpack_detail_desc.text = str(meta["desc"])
+	elif BackpackData.RELIC_DEFS.has(sid):
+		var rdef: Dictionary = BackpackData.RELIC_DEFS[sid]
+		_backpack_detail_title.text = "★ 远足奇物：%s" % str(rdef["name"])
+		_backpack_detail_sub.text = "已收藏于随身背包"
+		_backpack_detail_desc.text = str(rdef["desc"])
 	else:
-		for rid_v in _cached_relics:
-			var rid := str(rid_v)
-			var rdef: Dictionary = BackpackData.RELIC_DEFS.get(rid, {})
-			if rdef.is_empty():
-				continue
-			var rl := Label.new()
-			rl.text = "★ %s：%s" % [str(rdef["name"]), str(rdef["desc"])]
-			rl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			rl.add_theme_font_size_override("font_size", 13)
-			rl.add_theme_color_override("font_color", TEXT_WHITE)
-			_backpack_relics_box.add_child(rl)
+		_backpack_detail_title.text = "点击任意格子查看物品"
+		_backpack_detail_sub.text = "左键点击工具图标即可立即切换手持"
+		_backpack_detail_desc.text = ""
 
 
 func _build_mailbox_modal() -> void:
@@ -2358,12 +2468,12 @@ func update_inventory(inv: Dictionary) -> void:
 
 	var total := BackpackData.get_total_material_count(inv)
 	if _hotbar_bag_btn:
-		_hotbar_bag_btn.text = "[I] 背包 (%d)" % total
+		_hotbar_bag_btn.text = "[B]\n背包(%d)" % total
 
 	if total > 0:
-		_add_inv_chip("背包 [I]  已收集 %d 份材料" % total)
+		_add_inv_chip("背包 [B]  已收集 %d 份材料" % total)
 	else:
-		_add_inv_chip("背包 [I]  拿着工具出门采集吧")
+		_add_inv_chip("背包 [B]  按 1-4 切工具出门采集")
 
 	if is_backpack_open:
 		_rebuild_backpack_contents()

@@ -742,6 +742,10 @@ func hit_node(node: Dictionary, tool_id: String) -> Dictionary:
 	}
 
 
+func spawn_burst(origin: Vector3, col: Color, count: int) -> void:
+	_spawn_hit_burst(origin, col, count)
+
+
 func _spawn_hit_burst(origin: Vector3, col: Color, count: int) -> void:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = col

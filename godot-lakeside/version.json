@@ -1,10 +1,10 @@
 {
-  "version": "0.9.6",
-  "buildNumber": 13,
+  "version": "0.9.7",
+  "buildNumber": 14,
   "commit": "local",
   "date": "2026-12-16",
   "engine": "4.8",
-  "notes": "修复部分中文字体变细问题：重建内置 NotoSansSC-UI.ttf 为完整 GB2312 常用汉字（共 7,594 字形）+ 全项目字符的静态 Medium（500）字重，彻底消除缺失字形回退系统细体的问题。",
+  "notes": "图形化方格背包、B键开包/M键换地形、真实砍树采矿与 Poly Haven 社区写实 3D 手持工具大升级：1）将打开/关闭背包改为通用 B 键，切换地形改为 M 键，并在屏幕底部居中展示带高清图形图标的 4 格工具快捷栏与 [B] 背包入口；2）重做随身背包为传统 5×4 方形格子图形界面，含全部工具、材料与奇物的专属图标，左键点击工具图标即可切换手持；3）引入 Poly Haven CC0 社区写实 3D 工具模型（axe.glb、pickaxe.glb、crowbar.glb、flashlight.glb），搭配第一人称手臂袖口、鼠标晃动惯性与 CS/Minecraft 风格切枪挥砍动画；4）严格实行「必须切到对应工具格才能采集对应材料」规则，且手斧可直接砍伐森林中任意真实树木（松树/雪松/枫树/翠竹），矿镐可直接敲采野外真实岩石，砍倒/敲碎后可自然再生。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

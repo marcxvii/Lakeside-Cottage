@@ -58,6 +58,7 @@ var _tool_models: Dictionary = {}
 var _flashlight_beam: SpotLight3D
 var _tool_swing_t: float = 0.0
 var _tool_equip_t: float = 0.0
+var _tool_sway: Vector2 = Vector2.ZERO
 
 
 func _ready() -> void:
@@ -190,6 +191,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			rotate_y(-mm.relative.x * MOUSE_SENSITIVITY)
 			_pitch = clampf(_pitch - mm.relative.y * MOUSE_SENSITIVITY, -PI * 0.47, PI * 0.47)
 			head.rotation.x = _pitch
+			_tool_sway.x = clampf(_tool_sway.x - mm.relative.x * 0.00055, -0.045, 0.045)
+			_tool_sway.y = clampf(_tool_sway.y + mm.relative.y * 0.00045, -0.035, 0.035)
 
 
 func _physics_process(delta: float) -> void:
@@ -319,12 +322,45 @@ func trigger_tool_swing() -> void:
 	_tool_swing_t = 1.0
 
 
+func _load_tool_glb(res_path: String) -> Node3D:
+	if OS.has_feature("web") or not ResourceLoader.exists(res_path):
+		return null
+	var packed := load(res_path)
+	if packed is PackedScene:
+		var inst := (packed as PackedScene).instantiate()
+		if inst is Node3D:
+			var n := inst as Node3D
+			_disable_shadows_recursive(n)
+			return n
+	return null
+
+
+func _disable_shadows_recursive(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_disable_shadows_recursive(child)
+
+
 func _build_held_tools() -> void:
 	_tool_pivot = Node3D.new()
 	_tool_pivot.name = "HeldToolRig"
-	_tool_pivot.position = Vector3(0.32, -0.27, -0.46)
+	_tool_pivot.position = Vector3(0.30, -0.25, -0.44)
 	_tool_pivot.visible = false
 	camera.add_child(_tool_pivot)
+
+	# First-person right forearm + cozy jacket sleeve (CS / Minecraft FPS feel)
+	var sleeve_mat := StandardMaterial3D.new()
+	sleeve_mat.albedo_color = Color(0.24, 0.30, 0.36)
+	sleeve_mat.roughness = 0.88
+	var glove_mat := StandardMaterial3D.new()
+	glove_mat.albedo_color = Color(0.42, 0.28, 0.18)
+	glove_mat.roughness = 0.78
+
+	var arm_root := Node3D.new()
+	arm_root.add_child(_make_tool_cyl(0.048, 0.056, 0.34, sleeve_mat, Vector3(0.06, -0.18, 0.20), Vector3(1.18, -0.22, 0.18)))
+	arm_root.add_child(_make_tool_box(Vector3(0.082, 0.072, 0.092), glove_mat, Vector3(0.01, -0.05, 0.02), Vector3(0.20, -0.15, 0.08)))
+	_tool_pivot.add_child(arm_root)
 
 	var wood_mat := StandardMaterial3D.new()
 	wood_mat.albedo_color = Color(0.54, 0.34, 0.19)
@@ -351,38 +387,66 @@ func _build_held_tools() -> void:
 	lens_mat.emission = Color(1.0, 0.92, 0.68)
 	lens_mat.emission_energy_multiplier = 2.6
 
-	# 1. Axe
+	# 1. Axe (Prefer real Poly Haven CC0 hatchet.glb)
 	var axe := Node3D.new()
-	axe.add_child(_make_tool_cyl(0.022, 0.025, 0.44, wood_mat, Vector3(0.0, 0.0, 0.0), Vector3(0.18, 0.0, 0.0)))
-	axe.add_child(_make_tool_box(Vector3(0.024, 0.11, 0.14), steel_mat, Vector3(0.0, 0.17, -0.055), Vector3(0.18, 0.0, 0.0)))
-	axe.add_child(_make_tool_box(Vector3(0.012, 0.125, 0.045), steel_mat, Vector3(0.0, 0.17, -0.135), Vector3(0.18, 0.0, 0.0)))
+	var axe_glb := _load_tool_glb("res://assets/models/tools/axe.glb")
+	if axe_glb != null:
+		axe_glb.scale = Vector3.ONE * 1.55
+		axe_glb.position = Vector3(0.0, 0.06, -0.02)
+		axe_glb.rotation = Vector3(-0.22, PI - 0.18, 0.08)
+		axe.add_child(axe_glb)
+	else:
+		axe.add_child(_make_tool_cyl(0.022, 0.025, 0.44, wood_mat, Vector3(0.0, 0.0, 0.0), Vector3(0.18, 0.0, 0.0)))
+		axe.add_child(_make_tool_box(Vector3(0.024, 0.11, 0.14), steel_mat, Vector3(0.0, 0.17, -0.055), Vector3(0.18, 0.0, 0.0)))
+		axe.add_child(_make_tool_box(Vector3(0.012, 0.125, 0.045), steel_mat, Vector3(0.0, 0.17, -0.135), Vector3(0.18, 0.0, 0.0)))
 	axe.visible = false
 	_tool_pivot.add_child(axe)
 	_tool_models["axe"] = axe
 
-	# 2. Pickaxe
+	# 2. Pickaxe (Prefer real Poly Haven CC0 picke_dirty_01.glb)
 	var pick := Node3D.new()
-	pick.add_child(_make_tool_cyl(0.020, 0.024, 0.46, wood_mat, Vector3(0.0, 0.0, 0.0), Vector3(0.16, 0.0, 0.0)))
-	pick.add_child(_make_tool_box(Vector3(0.036, 0.038, 0.28), steel_mat, Vector3(0.0, 0.19, -0.02), Vector3(0.16, 0.0, 0.0)))
-	pick.add_child(_make_tool_box(Vector3(0.024, 0.028, 0.09), steel_mat, Vector3(0.0, 0.165, -0.17), Vector3(0.52, 0.0, 0.0)))
-	pick.add_child(_make_tool_box(Vector3(0.024, 0.028, 0.09), steel_mat, Vector3(0.0, 0.165, 0.13), Vector3(-0.34, 0.0, 0.0)))
+	var pick_glb := _load_tool_glb("res://assets/models/tools/pickaxe.glb")
+	if pick_glb != null:
+		pick_glb.scale = Vector3.ONE * 0.56
+		pick_glb.position = Vector3(0.0, 0.02, -0.04)
+		pick_glb.rotation = Vector3(-0.20, PI * 0.5 - 0.16, 0.08)
+		pick.add_child(pick_glb)
+	else:
+		pick.add_child(_make_tool_cyl(0.020, 0.024, 0.46, wood_mat, Vector3(0.0, 0.0, 0.0), Vector3(0.16, 0.0, 0.0)))
+		pick.add_child(_make_tool_box(Vector3(0.036, 0.038, 0.28), steel_mat, Vector3(0.0, 0.19, -0.02), Vector3(0.16, 0.0, 0.0)))
+		pick.add_child(_make_tool_box(Vector3(0.024, 0.028, 0.09), steel_mat, Vector3(0.0, 0.165, -0.17), Vector3(0.52, 0.0, 0.0)))
+		pick.add_child(_make_tool_box(Vector3(0.024, 0.028, 0.09), steel_mat, Vector3(0.0, 0.165, 0.13), Vector3(-0.34, 0.0, 0.0)))
 	pick.visible = false
 	_tool_pivot.add_child(pick)
 	_tool_models["pickaxe"] = pick
 
-	# 3. Crowbar
+	# 3. Crowbar (Prefer real Poly Haven CC0 crowbar_01.glb)
 	var crow := Node3D.new()
-	crow.add_child(_make_tool_cyl(0.015, 0.015, 0.44, red_iron_mat, Vector3(0.0, 0.0, 0.0), Vector3(0.28, 0.0, 0.0)))
-	crow.add_child(_make_tool_box(Vector3(0.036, 0.014, 0.11), steel_mat, Vector3(0.0, 0.21, -0.085), Vector3(0.85, 0.0, 0.0)))
+	var crow_glb := _load_tool_glb("res://assets/models/tools/crowbar.glb")
+	if crow_glb != null:
+		crow_glb.scale = Vector3.ONE * 0.90
+		crow_glb.position = Vector3(0.0, 0.06, -0.02)
+		crow_glb.rotation = Vector3(-0.28, PI - 0.16, 0.10)
+		crow.add_child(crow_glb)
+	else:
+		crow.add_child(_make_tool_cyl(0.015, 0.015, 0.44, red_iron_mat, Vector3(0.0, 0.0, 0.0), Vector3(0.28, 0.0, 0.0)))
+		crow.add_child(_make_tool_box(Vector3(0.036, 0.014, 0.11), steel_mat, Vector3(0.0, 0.21, -0.085), Vector3(0.85, 0.0, 0.0)))
 	crow.visible = false
 	_tool_pivot.add_child(crow)
 	_tool_models["crowbar"] = crow
 
-	# 4. Flashlight + real SpotLight3D
+	# 4. Flashlight (Prefer real Poly Haven CC0 vintage_flashlight.glb + SpotLight3D)
 	var flash := Node3D.new()
-	flash.add_child(_make_tool_cyl(0.026, 0.028, 0.24, brass_mat, Vector3(0.0, 0.02, -0.02), Vector3(PI * 0.5, 0.0, 0.0)))
-	flash.add_child(_make_tool_cyl(0.038, 0.028, 0.06, brass_mat, Vector3(0.0, 0.02, -0.15), Vector3(PI * 0.5, 0.0, 0.0)))
-	flash.add_child(_make_tool_cyl(0.034, 0.034, 0.012, lens_mat, Vector3(0.0, 0.02, -0.182), Vector3(PI * 0.5, 0.0, 0.0)))
+	var flash_glb := _load_tool_glb("res://assets/models/tools/flashlight.glb")
+	if flash_glb != null:
+		flash_glb.scale = Vector3.ONE * 0.92
+		flash_glb.position = Vector3(0.0, -0.06, -0.02)
+		flash_glb.rotation = Vector3(0.04, PI, 0.0)
+		flash.add_child(flash_glb)
+	else:
+		flash.add_child(_make_tool_cyl(0.026, 0.028, 0.24, brass_mat, Vector3(0.0, 0.02, -0.02), Vector3(PI * 0.5, 0.0, 0.0)))
+		flash.add_child(_make_tool_cyl(0.038, 0.028, 0.06, brass_mat, Vector3(0.0, 0.02, -0.15), Vector3(PI * 0.5, 0.0, 0.0)))
+		flash.add_child(_make_tool_cyl(0.034, 0.034, 0.012, lens_mat, Vector3(0.0, 0.02, -0.182), Vector3(PI * 0.5, 0.0, 0.0)))
 	flash.visible = false
 	_tool_pivot.add_child(flash)
 	_tool_models["flashlight"] = flash
@@ -391,10 +455,10 @@ func _build_held_tools() -> void:
 	_flashlight_beam.name = "FlashlightBeam"
 	_flashlight_beam.position = Vector3(0.0, 0.02, -0.20)
 	_flashlight_beam.light_color = Color(1.0, 0.94, 0.80)
-	_flashlight_beam.light_energy = 4.2
-	_flashlight_beam.spot_range = 28.0
-	_flashlight_beam.spot_angle = 36.0
-	_flashlight_beam.spot_attenuation = 1.15
+	_flashlight_beam.light_energy = 4.6
+	_flashlight_beam.spot_range = 30.0
+	_flashlight_beam.spot_angle = 38.0
+	_flashlight_beam.spot_attenuation = 1.12
 	_flashlight_beam.shadow_enabled = false
 	_flashlight_beam.visible = false
 	_tool_pivot.add_child(_flashlight_beam)
@@ -411,24 +475,27 @@ func _update_held_tool_anim(dt: float) -> void:
 		return
 
 	if _tool_swing_t > 0.0:
-		_tool_swing_t = maxf(0.0, _tool_swing_t - dt * 4.4)
+		_tool_swing_t = maxf(0.0, _tool_swing_t - dt * 4.2)
 	if _tool_equip_t > 0.0:
-		_tool_equip_t = maxf(0.0, _tool_equip_t - dt * 5.0)
+		_tool_equip_t = maxf(0.0, _tool_equip_t - dt * 4.6)
+	_tool_sway = _tool_sway.lerp(Vector2.ZERO, minf(1.0, dt * 10.0))
 
+	# Snappy CS/Minecraft diagonal chop arc
 	var swing_arc := sin(_tool_swing_t * PI)
-	var bob_x := cos(_bob_phase * 0.5) * 0.016 * _bob_amount
-	var bob_y := sin(_bob_phase) * 0.014 * _bob_amount
-	var equip_drop := _tool_equip_t * _tool_equip_t * 0.16
+	var chop_snap := pow(swing_arc, 0.72)
+	var bob_x := cos(_bob_phase * 0.5) * 0.018 * _bob_amount
+	var bob_y := sin(_bob_phase) * 0.016 * _bob_amount
+	var equip_drop := _tool_equip_t * _tool_equip_t * 0.22
 
 	_tool_pivot.position = Vector3(
-		0.32 + bob_x - swing_arc * 0.08,
-		-0.27 + bob_y - equip_drop + swing_arc * 0.04,
-		-0.46 - swing_arc * 0.14
+		0.30 + bob_x + _tool_sway.x - chop_snap * 0.11,
+		-0.25 + bob_y + _tool_sway.y - equip_drop + chop_snap * 0.05,
+		-0.44 - chop_snap * 0.16
 	)
 	_tool_pivot.rotation = Vector3(
-		-swing_arc * 0.95 - _tool_equip_t * 0.45,
-		swing_arc * 0.22,
-		swing_arc * 0.18
+		-chop_snap * 1.08 - _tool_equip_t * 0.58 + _tool_sway.y * 1.4,
+		chop_snap * 0.34 + _tool_sway.x * 1.6,
+		chop_snap * 0.28
 	)
 
 
