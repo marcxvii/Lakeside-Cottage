@@ -27,7 +27,23 @@ var current_biome: Dictionary = {}
 var inventory: Dictionary = {}
 var active_wish: Dictionary = {}
 var active_expansion_id: String = ""
+var active_house_style_wish: String = ""
 var placed_items: Array = []
+
+# Dual-mode journey & onboarding state
+var app_phase: String = "playing" # "onboarding" | "site_aerial" | "site_walking" | "playing"
+var game_mode: String = "story" # "story" | "free_build"
+var journey_profile: Dictionary = {}
+var story_chapter: int = 0
+var camp_center: Vector2 = Vector2(0.0, 0.5)
+var camp_placed: bool = true
+
+var _preview_camera: Camera3D
+var _site_marker: MeshInstance3D
+var _site_marker_mat: StandardMaterial3D
+var _selected_site_index: int = 0
+var _walk_candidate_pos: Vector3 = Vector3.ZERO
+var _walk_candidate_valid: bool = false
 
 var _elapsed: float = 0.0
 var _save_timer: float = 0.0
@@ -41,7 +57,20 @@ func _ready() -> void:
 	get_window().min_size = Vector2i(480, 300)
 
 	var saved := _load_save_data()
-	current_biome_id = str(saved.get("biomeId", "snowy_mountain")) if not saved.is_empty() else "snowy_mountain"
+	journey_profile = JourneyProfile.create_default_profile()
+	if not saved.is_empty():
+		var saved_prof: Variant = saved.get("journeyProfile", null)
+		if saved_prof is Dictionary:
+			for k in saved_prof:
+				journey_profile[k] = saved_prof[k]
+		game_mode = str(saved.get("gameMode", journey_profile.get("mode", "story")))
+		story_chapter = int(saved.get("storyChapter", int(saved.get("cabinStage", 0))))
+		camp_placed = bool(saved.get("campPlaced", true))
+		var cp: Variant = saved.get("campCenter", [0.0, 0.5])
+		if cp is Array and cp.size() >= 2:
+			camp_center = Vector2(float(cp[0]), float(cp[1]))
+
+	current_biome_id = str(saved.get("biomeId", journey_profile.get("biome", "snowy_mountain"))) if not saved.is_empty() else "snowy_mountain"
 	if not BiomeConfig.is_valid_biome_id(current_biome_id):
 		current_biome_id = "snowy_mountain"
 	current_biome = BiomeConfig.get_biome(current_biome_id)
@@ -53,11 +82,15 @@ func _ready() -> void:
 
 	terrain = TerrainLake.new()
 	add_child(terrain)
+	terrain.set_camp_center(camp_center)
 	terrain.set_biome(current_biome)
 
 	cabin = Cabin.new()
 	add_child(cabin)
+	var camp_y := terrain.get_height_at(camp_center.x, camp_center.y)
+	cabin.global_position = Vector3(camp_center.x, camp_y, camp_center.y)
 	cabin.set_roof_snow(bool(current_biome.get("has_roof_snow", false)))
+	time_weather.set_roof_collider_pos(cabin.global_position)
 
 	scavenge = ScavengePoints.new()
 	add_child(scavenge)
@@ -70,7 +103,9 @@ func _ready() -> void:
 	add_child(player)
 	player.water_blocker_callable = Callable(self, "_is_water_blocked_for_player")
 	player.rest_state_changed.connect(_on_rest_state_changed)
-	player.reset_pose(Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35), 0.0, -0.05)
+	player.reset_pose(cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35), 0.0, -0.05)
+
+	_build_preview_camera_and_marker()
 
 	placement = PlacementSystem.new()
 	add_child(placement)
@@ -88,6 +123,7 @@ func _ready() -> void:
 	hud = Hud.new()
 	add_child(hud)
 	hud.start_clicked.connect(_on_start_clicked)
+	hud.new_journey_clicked.connect(_on_new_journey_clicked)
 	hud.quit_clicked.connect(func() -> void:
 		_persist_state()
 		get_tree().quit()
@@ -98,15 +134,22 @@ func _ready() -> void:
 	hud.wish_closed.connect(_on_wish_closed)
 	hud.expansion_wished.connect(_on_expansion_wished)
 	hud.catalog_item_selected.connect(_on_catalog_item_selected)
+	hud.house_style_selected.connect(_on_house_style_selected)
+	hud.onboarding_preview_biome.connect(_on_onboarding_preview_biome)
+	hud.onboarding_completed.connect(_on_onboarding_completed)
+	hud.site_anchor_selected.connect(_on_site_anchor_selected)
+	hud.site_confirm_aerial_clicked.connect(_on_site_confirm_aerial)
+	hud.site_switch_walk_clicked.connect(_enter_site_walking)
 
 	player.pointer_lock_changed.connect(func(locked: bool) -> void:
-		if not hud.is_wish_open:
+		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open:
 			hud.set_start_overlay_visible(not locked)
 	)
 
 	# Initialize game state & restore save if available
 	inventory = CraftApi.create_empty_inventory()
 	if not saved.is_empty():
+		cabin.set_house_style(str(saved.get("houseStyle", JourneyProfile.get_recommended_house_style(journey_profile))))
 		cabin.set_stage(int(saved.get("cabinStage", 0)))
 		cabin.set_door_open(bool(saved.get("doorOpen", false)))
 		cabin.set_campfire_lit(bool(saved.get("campfireLit", true)))
@@ -117,6 +160,7 @@ func _ready() -> void:
 		var saved_wish: Variant = saved.get("activeWish", null)
 		if saved_wish is Dictionary:
 			active_wish = saved_wish
+		active_house_style_wish = str(saved.get("activeHouseStyleWish", ""))
 		var saved_exps: Variant = saved.get("expansions", {})
 		if saved_exps is Dictionary:
 			for exp_id: String in Cabin.EXPANSION_ORDER:
@@ -135,20 +179,46 @@ func _ready() -> void:
 		if BiomeConfig.is_valid_weather(saved_weather):
 			time_weather.set_weather(saved_weather)
 
-	hud.highlight_biome(current_biome_id)
-	hud.highlight_weather(time_weather.weather)
-	hud.set_start_overlay_visible(true)
-	_refresh_quest_and_inventory()
+		if cabin.stage < 0:
+			player.reset_pose(cabin.global_position + Vector3(0.0, 0.12, 0.4), 0.0, -0.05)
+
+		hud.highlight_biome(current_biome_id)
+		hud.highlight_weather(time_weather.weather)
+		_sync_hud_journey_mode()
+		_refresh_quest_and_inventory()
+
+		if game_mode == "free_build" and not camp_placed:
+			_enter_site_aerial()
+		else:
+			app_phase = "playing"
+			hud.set_start_overlay_visible(true)
+	else:
+		# Brand new journey -> launch atmospheric 4-question onboarding quiz!
+		hud.highlight_biome(current_biome_id)
+		hud.highlight_weather(time_weather.weather)
+		_enter_onboarding()
 
 
 func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
 	_elapsed += dt
 
-	var has_roof := cabin.stage >= 1
-	time_weather.update_weather(dt, player.global_position, has_roof)
+	# Update onboarding & site-selection preview cameras
+	if app_phase == "onboarding":
+		var angle := _elapsed * 0.12
+		var cam_pos := Vector3(sin(angle) * 20.0, 9.5 + sin(_elapsed * 0.25) * 0.8, cos(angle) * 20.0)
+		_preview_camera.global_position = cam_pos
+		_preview_camera.look_at(Vector3(0.0, 1.4, -3.5), Vector3.UP)
+	elif app_phase == "site_aerial":
+		_update_site_aerial_camera(dt)
+	elif app_phase == "site_walking":
+		_update_site_walking_preview()
 
-	var inside := cabin.is_inside(player.global_position)
+	var has_roof := cabin.visible and cabin.stage >= 1
+	var weather_focus_pos := _preview_camera.global_position if (app_phase == "onboarding" or app_phase == "site_aerial") else player.global_position
+	time_weather.update_weather(dt, weather_focus_pos, has_roof)
+
+	var inside := cabin.visible and cabin.is_inside(player.global_position)
 	var is_sheltered := inside and cabin.stage == 2 and not cabin.door_open
 	var is_partially_sheltered := inside and cabin.stage >= 1 and not is_sheltered
 
@@ -160,17 +230,18 @@ func _process(delta: float) -> void:
 
 	# Snow footprints in snowy biome or snowfall
 	var is_snowy := current_biome_id == "snowy_mountain" or time_weather.weather == "snow"
-	var on_wood_area := inside or cabin.is_on_deck(player.global_position)
-	footprints.update_footprints(dt, player.global_position, player.rotation.y, player.is_on_floor() and not player.is_resting, on_wood_area, is_snowy, terrain)
+	var on_wood_area := inside or (cabin.visible and cabin.is_on_deck(player.global_position))
+	footprints.update_footprints(dt, player.global_position, player.rotation.y, app_phase != "onboarding" and app_phase != "site_aerial" and player.is_on_floor() and not player.is_resting, on_wood_area, is_snowy, terrain)
 
 	# Ambient porch wind chime triggered softly by breeze
-	_chime_timer -= dt * (1.45 if time_weather.weather == "rain" or time_weather.weather == "snow" else 1.0)
-	if _chime_timer <= 0.0:
-		_chime_timer = randf_range(14.0, 25.0)
-		var chime_dist := player.global_position.distance_to(Cabin.WIND_CHIME_POS)
-		if chime_dist < 18.0:
-			cabin.ring_wind_chime(0.55)
-			audio.play_wind_chime(is_sheltered or chime_dist > 8.5)
+	if cabin.visible and cabin.stage >= 0:
+		_chime_timer -= dt * (1.45 if time_weather.weather == "rain" or time_weather.weather == "snow" else 1.0)
+		if _chime_timer <= 0.0:
+			_chime_timer = randf_range(14.0, 25.0)
+			var chime_dist := player.global_position.distance_to(cabin.get_wind_chime_world_pos())
+			if chime_dist < 18.0:
+				cabin.ring_wind_chime(0.55)
+				audio.play_wind_chime(is_sheltered or chime_dist > 8.5)
 
 	audio.update_acoustics(
 		dt,
@@ -180,7 +251,9 @@ func _process(delta: float) -> void:
 		current_biome.get("water_mode", "lake") == "stream"
 	)
 
-	if player.is_resting:
+	if app_phase != "playing":
+		hud.set_prompt("")
+	elif player.is_resting:
 		hud.set_prompt("")
 	elif placement.is_active:
 		placement.update_preview()
@@ -192,10 +265,11 @@ func _process(delta: float) -> void:
 
 	hud.update_status(time_weather.get_time_label(), is_sheltered)
 
-	_save_timer += dt
-	if _save_timer > 8.0:
-		_save_timer = 0.0
-		_persist_state()
+	if app_phase == "playing":
+		_save_timer += dt
+		if _save_timer > 8.0:
+			_save_timer = 0.0
+			_persist_state()
 
 
 func _input(event: InputEvent) -> void:
@@ -214,6 +288,25 @@ func _input(event: InputEvent) -> void:
 		if key.shift_pressed and key.keycode == KEY_BACKSPACE:
 			get_viewport().set_input_as_handled()
 			_reset_save()
+			return
+
+		# Ignore gameplay keys during onboarding or aerial site select
+		if app_phase == "onboarding" or app_phase == "site_aerial":
+			return
+
+		# Walking site-selection mode keys
+		if app_phase == "site_walking":
+			if key.keycode == KEY_TAB or key.keycode == KEY_ESCAPE:
+				get_viewport().set_input_as_handled()
+				_enter_site_aerial()
+				return
+			if key.keycode == KEY_E:
+				get_viewport().set_input_as_handled()
+				if _walk_candidate_valid:
+					_confirm_camp_site(_walk_candidate_pos)
+				else:
+					hud.show_toast("此处靠近水域或拾荒地标，请换一处平地按 [E] 扎营")
+				return
 			return
 
 		# Tab: toggle AI Wish modal
@@ -287,7 +380,8 @@ func _input(event: InputEvent) -> void:
 			var next_id := BiomeConfig.BIOME_ORDER[(idx + 1) % BiomeConfig.BIOME_ORDER.size()]
 			_apply_biome(next_id, true)
 			if not cabin.is_inside(player.global_position):
-				player.reset_pose(Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35), player.rotation.y)
+				var spawn_y := Cabin.FLOOR_Y + 0.05 if cabin.stage >= 0 else 0.12
+				player.reset_pose(cabin.global_position + Vector3(0.0, spawn_y, 0.35), player.rotation.y)
 			hud.show_toast("已切换地形包：「%s」· %s" % [current_biome["name"], BiomeConfig.get_weather_label(time_weather.weather)])
 			return
 
@@ -319,25 +413,33 @@ func _input(event: InputEvent) -> void:
 
 func _get_current_interact_target() -> Dictionary:
 	var p := player.global_position
-	var door_dist := Vector2(p.x - Cabin.DOOR_HITBOX_POS.x, p.z - Cabin.DOOR_HITBOX_POS.z).length()
-	if door_dist < 2.25:
-		return {"kind": "door"}
+	if cabin.visible and cabin.stage >= 0:
+		var door_pos := cabin.get_door_world_pos()
+		var door_dist := Vector2(p.x - door_pos.x, p.z - door_pos.z).length()
+		if door_dist < 2.25:
+			return {"kind": "door"}
 
-	var bench_dist := Vector2(p.x - Cabin.WORKBENCH_POS.x, p.z - Cabin.WORKBENCH_POS.z).length()
-	if bench_dist < 2.35:
-		return {"kind": "workbench"}
+	if cabin.visible:
+		var bench_pos := cabin.get_workbench_world_pos()
+		var bench_dist := Vector2(p.x - bench_pos.x, p.z - bench_pos.z).length()
+		if bench_dist < 2.35:
+			return {"kind": "workbench"}
 
-	var chime_dist := Vector2(p.x - Cabin.WIND_CHIME_POS.x, p.z - Cabin.WIND_CHIME_POS.z).length()
-	if chime_dist < 1.85 and not cabin.is_inside(p):
-		return {"kind": "wind_chime"}
+	if cabin.visible and cabin.stage >= 0:
+		var chime_pos := cabin.get_wind_chime_world_pos()
+		var chime_dist := Vector2(p.x - chime_pos.x, p.z - chime_pos.z).length()
+		if chime_dist < 1.85 and not cabin.is_inside(p):
+			return {"kind": "wind_chime"}
 
-	var seat_dist := Vector2(p.x - Cabin.CAMPFIRE_SEAT_POS.x, p.z - Cabin.CAMPFIRE_SEAT_POS.z).length()
-	if seat_dist < 1.55:
-		return {"kind": "campfire_seat"}
+		var seat_pos := cabin.get_campfire_seat_world_pos()
+		var seat_dist := Vector2(p.x - seat_pos.x, p.z - seat_pos.z).length()
+		if seat_dist < 1.55:
+			return {"kind": "campfire_seat"}
 
-	var fire_dist := Vector2(p.x - Cabin.CAMPFIRE_POS.x, p.z - Cabin.CAMPFIRE_POS.z).length()
-	if fire_dist < 2.25:
-		return {"kind": "campfire"}
+		var fire_pos := cabin.get_campfire_world_pos()
+		var fire_dist := Vector2(p.x - fire_pos.x, p.z - fire_pos.z).length()
+		if fire_dist < 2.25:
+			return {"kind": "campfire"}
 
 	var node := scavenge.get_nearest_interactable(p)
 	if not node.is_empty():
@@ -362,21 +464,28 @@ func _update_interaction_prompt() -> void:
 		"door":
 			hud.set_prompt("E", "关上木门" if cabin.door_open else "打开木门")
 		"workbench":
-			if cabin.stage == 0:
+			if not active_house_style_wish.is_empty() and JourneyProfile.HOUSE_STYLE_DEFS.has(active_house_style_wish):
+				var sdef: Dictionary = JourneyProfile.HOUSE_STYLE_DEFS[active_house_style_wish]
+				var s_reqs: Array = sdef.get("requirements", [])
+				var s_name := str(sdef.get("name", "小屋"))
+				hud.set_prompt("E", "一键建造「%s」" % s_name if _has_requirements(s_reqs) else "工作台（「%s」材料未齐）" % s_name)
+			elif game_mode == "story" and cabin.stage == 0:
 				hud.set_prompt("E", "建造外墙与斜坡屋顶" if _has_requirements(MAIN_QUEST_1_REQS) else "工作台（需 4 浮木建造外墙）")
-			elif cabin.stage == 1:
+			elif game_mode == "story" and cabin.stage == 1:
 				hud.set_prompt("E", "安装巨幅落地窗" if _has_requirements(MAIN_QUEST_2_REQS) else "工作台（需 2 旧玻璃 + 2 浮木）")
 			elif not active_expansion_id.is_empty() and Cabin.EXPANSION_DEFS.has(active_expansion_id):
 				var exp_def: Dictionary = Cabin.EXPANSION_DEFS[active_expansion_id]
 				var exp_reqs: Array = exp_def.get("requirements", [])
-				var exp_name := str(exp_def.get("name", "扩建"))
-				hud.set_prompt("E", "一键扩建「%s」" % exp_name if _has_requirements(exp_reqs) else "工作台（「%s」材料未齐）" % exp_name)
+				var exp_name := str(exp_def.get("name", "外观套件"))
+				hud.set_prompt("E", "一键建造「%s」" % exp_name if _has_requirements(exp_reqs) else "工作台（「%s」材料未齐）" % exp_name)
 			elif not active_wish.is_empty():
 				var reqs: Array = active_wish.get("quest", {}).get("requirements", [])
 				var bp_name := str(active_wish.get("name", "家具"))
 				hud.set_prompt("E", "合成并摆放「%s」" % bp_name if _has_requirements(reqs) else "工作台（「%s」材料未齐）" % bp_name)
+			elif game_mode == "free_build":
+				hud.set_prompt("Tab", "营地工作台已就绪 · 按 Tab 打开全能建造图鉴")
 			else:
-				hud.set_prompt("Tab", "工作台已就绪 · 按 Tab 打开手作造物图鉴")
+				hud.set_prompt("Tab", "工作台已就绪 · 按 Tab 查看旅人手记 / AI许愿")
 		"wind_chime":
 			hud.set_prompt("E", "轻拨门廊黄铜风铃")
 		"campfire_seat":
@@ -430,9 +539,11 @@ func _handle_interact() -> void:
 			audio.play_wind_chime(false)
 			hud.show_toast("清脆的风铃声在门廊下轻轻回荡")
 		"campfire_seat":
-			var fire_dir := Cabin.CAMPFIRE_POS - Cabin.CAMPFIRE_SEAT_POS
+			var fire_pos := cabin.get_campfire_world_pos()
+			var seat_pos := cabin.get_campfire_seat_world_pos()
+			var fire_dir := fire_pos - seat_pos
 			var look_yaw := atan2(-fire_dir.x, -fire_dir.z)
-			player.enter_rest(Cabin.CAMPFIRE_SEAT_POS + Vector3(0.0, 0.15, 0.0), look_yaw, "sit", "篝火木桩")
+			player.enter_rest(seat_pos + Vector3(0.0, 0.15, 0.0), look_yaw, "sit", "篝火木桩")
 		"campfire":
 			var lit := cabin.toggle_campfire()
 			audio.play_pickup()
@@ -477,53 +588,82 @@ func _handle_interact() -> void:
 
 
 func _handle_workbench_interact() -> void:
-	if cabin.stage == 0:
+	# Free Build house construction / style remodel
+	if not active_house_style_wish.is_empty() and JourneyProfile.HOUSE_STYLE_DEFS.has(active_house_style_wish):
+		var sdef: Dictionary = JourneyProfile.HOUSE_STYLE_DEFS[active_house_style_wish]
+		var s_reqs: Array = sdef.get("requirements", [])
+		var s_name := str(sdef.get("name", "小屋"))
+		if not _has_requirements(s_reqs):
+			hud.show_toast("建造「%s」的材料尚未集齐，请查看右上角清单" % s_name)
+			return
+		_consume_requirements(s_reqs)
+		var was_camp_only := cabin.stage < 0
+		cabin.set_house_style(active_house_style_wish)
+		cabin.set_stage(2)
+		active_house_style_wish = ""
+		if was_camp_only:
+			# Lift player safely onto the newly built cabin floor so they never clip into the foundation
+			player.reset_pose(cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.08, 0.45), player.rotation.y, -0.05)
+		audio.play_build()
+		_sync_hud_journey_mode()
+		_persist_state()
+		_refresh_quest_and_inventory()
+		hud.show_chapter_banner("「%s」落成！" % s_name, "关上木门感受室内暖光与隔音，按 [Tab] 继续挑选外观套件与家具！")
+		return
+
+	if game_mode == "story" and cabin.stage == 0:
 		if not _has_requirements(MAIN_QUEST_1_REQS):
 			hud.show_toast("材料不足：去松林倒木堆收集 4 份浮木")
 			return
 		_consume_requirements(MAIN_QUEST_1_REQS)
 		cabin.set_stage(1)
 		audio.play_build()
+		_advance_story_if_matching("cabin_stage_1")
 		_persist_state()
 		_refresh_quest_and_inventory()
-		hud.show_toast("外墙与斜坡屋顶完工！雨雪不再落入屋内")
 		return
 
-	if cabin.stage == 1:
+	if game_mode == "story" and cabin.stage == 1:
 		if not _has_requirements(MAIN_QUEST_2_REQS):
 			hud.show_toast("材料不足：需要 2 份完整旧玻璃与 2 份浮木")
 			return
 		_consume_requirements(MAIN_QUEST_2_REQS)
 		cabin.set_stage(2)
 		audio.play_build()
+		_advance_story_if_matching("cabin_stage_2")
 		_persist_state()
 		_refresh_quest_and_inventory()
-		hud.show_toast("巨幅落地窗完工！关上木门听雨看雪，或按 [Tab] 许愿造物")
 		return
 
 	if not active_expansion_id.is_empty() and Cabin.EXPANSION_DEFS.has(active_expansion_id):
 		var exp_def: Dictionary = Cabin.EXPANSION_DEFS[active_expansion_id]
 		var exp_reqs: Array = exp_def.get("requirements", [])
 		if not _has_requirements(exp_reqs):
-			hud.show_toast("当前扩建材料尚未集齐，请查看右上角清单")
+			hud.show_toast("当前外观套件材料尚未集齐，请查看右上角清单")
 			return
 		_consume_requirements(exp_reqs)
-		cabin.set_expansion_built(active_expansion_id, true)
+		var built_exp_id := active_expansion_id
+		cabin.set_expansion_built(built_exp_id, true)
 		var exp_name := str(exp_def.get("name", "扩建"))
 		active_expansion_id = ""
 		audio.play_build()
+		var advanced := _advance_story_if_matching("build_expansion", built_exp_id)
 		_persist_state()
 		_refresh_quest_and_inventory()
-		hud.show_toast("「%s」扩建完工！出门去看看崭新的空间吧" % exp_name)
+		if not advanced:
+			hud.show_toast("「%s」完工！出门去看看崭新的空间吧" % exp_name)
 		return
 
 	if active_wish.is_empty():
-		hud.show_toast("按 [Tab] 输入想造的家具或选择木屋扩建，生成蓝图后再来工作台合成")
+		if game_mode == "free_build":
+			hud.show_toast("按 [Tab] 打开全能建造图鉴，挑选房屋设计、外观套件或家具蓝图")
+		else:
+			hud.show_toast("按 [Tab] 查看旅人手记，通关后可解锁 AI 灵感许愿")
 		return
 
 	var reqs: Array = active_wish.get("quest", {}).get("requirements", [])
 	if not _has_requirements(reqs):
-		hud.show_toast("当前许愿蓝图材料尚未集齐，请查看右上角清单")
+		hud.show_toast("当前蓝图材料尚未集齐，请查看右上角清单")
 		return
 
 	_pending_placement_bp = active_wish.duplicate(true)
@@ -549,13 +689,16 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 	_consume_requirements(reqs)
 	placed_items.append(saved_item)
 	var item_name := str(_pending_placement_bp.get("name", "家具"))
+	var item_id := str(_pending_placement_bp.get("id", ""))
 	active_wish = {}
 	_pending_placement_bp = {}
 	audio.play_build()
 	hud.set_placement_mode(false)
+	var advanced := _advance_story_if_matching("craft_item", item_id)
 	_persist_state()
 	_refresh_quest_and_inventory()
-	hud.show_toast("已将「%s」摆进木屋并自动存档" % item_name)
+	if not advanced:
+		hud.show_toast("已将「%s」摆放完毕并自动存档" % item_name)
 
 
 func _on_placement_cancelled() -> void:
@@ -663,23 +806,38 @@ func _on_wish_submitted(wish_text: String) -> void:
 
 func _on_expansion_wished(exp_id: String) -> void:
 	if cabin.stage < 2:
-		hud.show_toast("请先完成主线任务，装好落地窗后再进行外部扩建")
+		hud.show_toast("请先建造完成房屋主体，再搭配外观与庭院套件")
 		return
 	if cabin.is_expansion_built(exp_id) or not Cabin.EXPANSION_DEFS.has(exp_id):
 		return
+	active_house_style_wish = ""
 	active_expansion_id = exp_id
 	active_wish = {}
 	_persist_state()
 	_refresh_quest_and_inventory()
 	hud.finish_wish_submission()
 	var exp_name := str(Cabin.EXPANSION_DEFS[exp_id]["name"])
-	hud.show_toast("已接取扩建任务：「%s」，收集材料后回工作台一键建成" % exp_name)
+	hud.show_toast("已选定外观套件：「%s」，收集材料后回工作台一键建成" % exp_name)
+
+
+func _on_house_style_selected(style_id: String) -> void:
+	if not JourneyProfile.HOUSE_STYLE_DEFS.has(style_id):
+		return
+	active_house_style_wish = style_id
+	active_expansion_id = ""
+	active_wish = {}
+	_persist_state()
+	_refresh_quest_and_inventory()
+	hud.finish_wish_submission()
+	var s_name := str(JourneyProfile.HOUSE_STYLE_DEFS[style_id]["name"])
+	hud.show_toast("已选定房屋蓝图：「%s」，收集材料后回工作台一键建造" % s_name)
 
 
 func _on_catalog_item_selected(item_id: String) -> void:
 	var bp := CraftCatalog.get_by_id(item_id)
 	if bp.is_empty():
 		return
+	active_house_style_wish = ""
 	active_expansion_id = ""
 	active_wish = bp
 	_persist_state()
@@ -689,6 +847,7 @@ func _on_catalog_item_selected(item_id: String) -> void:
 
 
 func _on_blueprint_generated(blueprint: Dictionary, source: String) -> void:
+	active_house_style_wish = ""
 	active_expansion_id = ""
 	active_wish = blueprint
 	_persist_state()
@@ -746,14 +905,18 @@ func _apply_biome(biome_id: String, reset_weather_to_default: bool = true) -> vo
 	current_biome_id = biome_id
 	current_biome = BiomeConfig.get_biome(biome_id)
 	terrain.set_biome(current_biome)
+	var camp_y := terrain.get_height_at(camp_center.x, camp_center.y)
+	cabin.global_position = Vector3(camp_center.x, camp_y, camp_center.y)
 	cabin.set_roof_snow(bool(current_biome.get("has_roof_snow", false)))
+	time_weather.set_roof_collider_pos(cabin.global_position)
 	scavenge.rebuild(terrain, current_biome)
 	if footprints:
 		footprints.clear_all()
 	time_weather.set_biome(current_biome, reset_weather_to_default)
 	hud.highlight_biome(biome_id)
 	hud.highlight_weather(time_weather.weather)
-	_persist_state()
+	if app_phase == "playing":
+		_persist_state()
 	_refresh_quest_and_inventory()
 
 
@@ -777,44 +940,88 @@ func _refresh_quest_and_inventory() -> void:
 	hud.update_inventory(inventory)
 
 	var is_stream: bool = current_biome.get("water_mode", "lake") == "stream"
-	var water_word := "山间小溪" if is_stream else "开阔湖面"
 	var glass_hint := "溪畔旧木棚" if is_stream else "湖边废弃船屋"
+	var chapters := JourneyProfile.get_story_chapters(journey_profile, current_biome)
+	hud.update_story_journal(chapters, story_chapter)
 
 	var view := {}
-	if cabin.stage == 0:
-		var ready := _has_requirements(MAIN_QUEST_1_REQS)
+	if not active_house_style_wish.is_empty() and JourneyProfile.HOUSE_STYLE_DEFS.has(active_house_style_wish):
+		var sdef: Dictionary = JourneyProfile.HOUSE_STYLE_DEFS[active_house_style_wish]
+		var s_reqs: Array = sdef.get("requirements", [])
+		var ready := _has_requirements(s_reqs)
 		var req_list: Array = []
-		for r in MAIN_QUEST_1_REQS:
+		for r in s_reqs:
 			req_list.append({
 				"materialId": r["materialId"],
-				"required": r["count"],
+				"required": int(r["count"]),
 				"current": int(inventory.get(r["materialId"], 0)),
-				"hint": r["locationHint"],
+				"hint": glass_hint if r["materialId"] == "salvaged_glass" else str(r.get("locationHint", "")),
 			})
 		view = {
-			"label": "主线任务 1 / 2",
-			"title": "遮风挡雨",
-			"flavor": "你身处「%s」的木屋骨架中。去松林倒木堆收集浮木，回工作台补齐外墙与斜坡屋顶。" % current_biome["name"],
+			"label": "房屋蓝图建造",
+			"title": "建造 · %s" % str(sdef.get("name", "小屋")),
+			"flavor": str(sdef.get("description", "")),
 			"requirements": req_list,
-			"footerNote": "材料已齐备！回到室内角落工作台按 [E] 建造" if ready else "",
+			"footerNote": "材料已齐备！回工作台按 [E] 一键建成房屋" if ready else "按 [Tab] 可在全能图鉴中切换其他房型",
 		}
-	elif cabin.stage == 1:
-		var ready := _has_requirements(MAIN_QUEST_2_REQS)
-		var req_list: Array = []
-		for r in MAIN_QUEST_2_REQS:
-			req_list.append({
-				"materialId": r["materialId"],
-				"required": r["count"],
-				"current": int(inventory.get(r["materialId"], 0)),
-				"hint": glass_hint if r["materialId"] == "salvaged_glass" else r["locationHint"],
-			})
-		view = {
-			"label": "主线任务 2 / 2",
-			"title": "面朝%s" % water_word,
-			"flavor": "外墙与屋顶已经立起。去%s找些完整旧玻璃和浮木，装上正对%s的巨幅落地窗。" % [glass_hint, water_word],
-			"requirements": req_list,
-			"footerNote": "材料已齐备！回到工作台按 [E] 安装落地窗" if ready else "",
-		}
+	elif game_mode == "story" and story_chapter < chapters.size():
+		var ch: Dictionary = chapters[story_chapter]
+		var ch_kind := str(ch.get("kind", ""))
+		if ch_kind == "cabin_stage_1" or ch_kind == "cabin_stage_2":
+			var ch_reqs: Array = ch.get("requirements", [])
+			var ready := _has_requirements(ch_reqs)
+			var req_list: Array = []
+			for r in ch_reqs:
+				req_list.append({
+					"materialId": r["materialId"],
+					"required": int(r["count"]),
+					"current": int(inventory.get(r["materialId"], 0)),
+					"hint": str(r.get("locationHint", "")),
+				})
+			view = {
+				"label": str(ch["label"]),
+				"title": str(ch["title"]),
+				"flavor": str(ch["flavor"]),
+				"requirements": req_list,
+				"footerNote": "材料已齐备！回到室内角落工作台按 [E] 建造" if ready else "跟随任务指引出门拾荒，按 [Tab] 可阅旅人手记",
+			}
+		elif ch_kind == "craft_item" and not active_wish.is_empty():
+			var reqs: Array = active_wish.get("quest", {}).get("requirements", [])
+			var ready := _has_requirements(reqs)
+			var req_list: Array = []
+			for r in reqs:
+				req_list.append({
+					"materialId": r["materialId"],
+					"required": int(r["count"]),
+					"current": int(inventory.get(r["materialId"], 0)),
+					"hint": str(r.get("locationHint", "")),
+				})
+			view = {
+				"label": str(ch["label"]),
+				"title": "%s · %s" % [str(ch["title"]), str(active_wish.get("name", "家具"))],
+				"flavor": str(ch["flavor"]),
+				"requirements": req_list,
+				"footerNote": "材料已齐备！回工作台按 [E] 合成并摆放" if ready else "主线专属偏好任务 · 收集齐材料后回工作台打造",
+			}
+		elif ch_kind == "build_expansion" and Cabin.EXPANSION_DEFS.has(active_expansion_id):
+			var exp_def: Dictionary = Cabin.EXPANSION_DEFS[active_expansion_id]
+			var exp_reqs: Array = exp_def.get("requirements", [])
+			var ready := _has_requirements(exp_reqs)
+			var req_list: Array = []
+			for r in exp_reqs:
+				req_list.append({
+					"materialId": r["materialId"],
+					"required": int(r["count"]),
+					"current": int(inventory.get(r["materialId"], 0)),
+					"hint": str(r.get("locationHint", "")),
+				})
+			view = {
+				"label": str(ch["label"]),
+				"title": str(ch["title"]),
+				"flavor": str(ch["flavor"]),
+				"requirements": req_list,
+				"footerNote": "材料已齐备！回工作台按 [E] 建成外观扩建" if ready else "主线终章 · 完成后解锁 AI 灵感许愿",
+			}
 	elif not active_expansion_id.is_empty() and Cabin.EXPANSION_DEFS.has(active_expansion_id):
 		var exp_def: Dictionary = Cabin.EXPANSION_DEFS[active_expansion_id]
 		var exp_reqs: Array = exp_def.get("requirements", [])
@@ -828,11 +1035,11 @@ func _refresh_quest_and_inventory() -> void:
 				"hint": str(r.get("locationHint", "")),
 			})
 		view = {
-			"label": "木屋扩建任务",
+			"label": "外观套件建造",
 			"title": "扩建 · %s" % str(exp_def.get("name", "")),
 			"flavor": str(exp_def.get("description", "")),
 			"requirements": req_list,
-			"footerNote": "材料已齐备！回工作台按 [E] 一键扩建完工" if ready else "也可随时按 [Tab] 切换其他扩建或家具许愿",
+			"footerNote": "材料已齐备！回工作台按 [E] 一键建成" if ready else "按 [Tab] 可在图鉴中切换其他方案",
 		}
 	elif not active_wish.is_empty():
 		var quest: Dictionary = active_wish.get("quest", {})
@@ -851,15 +1058,32 @@ func _refresh_quest_and_inventory() -> void:
 			"title": "%s · %s" % [quest.get("title", "手作蓝图"), active_wish.get("name", "家具")],
 			"flavor": str(quest.get("flavorText", "")),
 			"requirements": req_list,
-			"footerNote": "材料已齐备！回工作台按 [E] 合成并进入摆放模式" if ready else "也可随时按 [Tab] 更换其他图鉴或 AI 许愿",
+			"footerNote": "材料已齐备！回工作台按 [E] 合成并进入摆放模式" if ready else "按 [Tab] 可更换图鉴或 AI 许愿",
 		}
+	elif game_mode == "free_build":
+		if cabin.stage < 0:
+			view = {
+				"label": "自由建造模式 · 荒野营地",
+				"title": "在「%s」白手起家" % current_biome["name"],
+				"flavor": "工作台已立于身旁！按 [Tab] 打开自由模式专属【全能建造图鉴】，从 3 款不同风格房屋中挑一套亲手建造，或先打造露营家具。",
+				"requirements": [],
+				"footerNote": "按 [Tab] 打开全能建造图鉴（房屋设计 / 外观套件 / 家具）",
+			}
+		else:
+			view = {
+				"label": "自由建造模式 · %s" % JourneyProfile.generate_cabin_title(journey_profile),
+				"title": "随心筑梦与装修",
+				"flavor": "房屋已落成！按 [Tab] 打开全能建造图鉴，随时改造房屋风格、添加外观套件、摆放精选家具或用 AI 自由许愿。",
+				"requirements": [],
+				"footerNote": "已摆放物件：%d 件 · 按 [Tab] 打开全能图鉴" % placed_items.size(),
+			}
 	else:
 		view = {
-			"label": "自由装修模式",
-			"title": "打造你的%s小屋" % current_biome["name"],
-			"flavor": "落地窗已完工！按 [Tab] 打开手作造物图鉴挑选家具与扩建（支持室内、露台、阳光房与院落自由摆放），或用 AI 自由许愿。",
+			"label": "主线圆满 · %s" % JourneyProfile.generate_cabin_title(journey_profile),
+			"title": "静享你的%s小屋" % current_biome["name"],
+			"flavor": "全部 5 章主线探索已圆满完成！现已解锁「AI 灵感许愿」，按 [Tab] 随时许愿打造新家具，或在窗前烤火听雨。",
 			"requirements": [],
-			"footerNote": "已摆放物件：%d 件 · 按 [Tab] 打开造物图鉴" % placed_items.size(),
+			"footerNote": "已摆放物件：%d 件 · 按 [Tab] 阅手记 / AI 许愿" % placed_items.size(),
 		}
 
 	hud.update_quest(view)
@@ -868,7 +1092,14 @@ func _refresh_quest_and_inventory() -> void:
 
 func _persist_state() -> void:
 	var data := {
-		"version": 1,
+		"version": 2,
+		"gameMode": game_mode,
+		"journeyProfile": journey_profile,
+		"storyChapter": story_chapter,
+		"campCenter": [camp_center.x, camp_center.y],
+		"campPlaced": camp_placed,
+		"houseStyle": cabin.house_style,
+		"activeHouseStyleWish": active_house_style_wish,
 		"biomeId": current_biome_id,
 		"weather": time_weather.weather,
 		"cabinStage": cabin.stage,
@@ -897,15 +1128,25 @@ func _load_save_data() -> Dictionary:
 	var raw := file.get_as_text()
 	file.close()
 	var parsed: Variant = JSON.parse_string(raw)
-	if parsed is Dictionary and int(parsed.get("version", 0)) == 1:
-		return parsed
+	if parsed is Dictionary:
+		var v := int(parsed.get("version", 0))
+		if v == 1 or v == 2:
+			return parsed
 	return {}
 
 
 func _reset_save() -> void:
 	if FileAccess.file_exists(SAVE_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	_clear_world_progress()
+	_enter_onboarding()
+	hud.show_toast("存档已重置，重新开启你的隐居问卷")
+
+
+func _clear_world_progress() -> void:
+	cabin.visible = true
 	cabin.set_stage(0)
+	cabin.set_house_style("classic_log")
 	cabin.set_door_open(false)
 	cabin.set_campfire_lit(true)
 	for exp_id: String in Cabin.EXPANSION_ORDER:
@@ -913,15 +1154,247 @@ func _reset_save() -> void:
 	inventory = CraftApi.create_empty_inventory()
 	active_wish = {}
 	active_expansion_id = ""
+	active_house_style_wish = ""
 	placed_items = []
 	_relocating_item = {}
+	story_chapter = 0
 	if footprints:
 		footprints.clear_all()
 	placement.cancel(false)
 	placement.clear_all_placed()
 	audio.set_vinyl_playing(false)
-	_apply_biome(current_biome_id, true)
-	player.reset_pose(Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35), 0.0, -0.05)
 	hud.set_placement_mode(false)
+
+
+func _build_preview_camera_and_marker() -> void:
+	_preview_camera = Camera3D.new()
+	_preview_camera.name = "PreviewCamera"
+	_preview_camera.fov = 62.0
+	_preview_camera.near = 0.1
+	_preview_camera.far = 260.0
+	_preview_camera.current = false
+	add_child(_preview_camera)
+
+	var ring_mesh := TorusMesh.new()
+	ring_mesh.inner_radius = 2.6
+	ring_mesh.outer_radius = 3.1
+	ring_mesh.rings = 32
+	ring_mesh.ring_segments = 12
+
+	_site_marker_mat = StandardMaterial3D.new()
+	_site_marker_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_site_marker_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_site_marker_mat.albedo_color = Color(0.98, 0.78, 0.36, 0.78)
+
+	_site_marker = MeshInstance3D.new()
+	_site_marker.name = "CampSiteMarker"
+	_site_marker.mesh = ring_mesh
+	_site_marker.material_override = _site_marker_mat
+	_site_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_site_marker.visible = false
+	add_child(_site_marker)
+
+
+func _sync_hud_journey_mode() -> void:
+	var title := JourneyProfile.generate_cabin_title(journey_profile)
+	var completed := story_chapter >= 5
+	hud.set_journey_mode(game_mode, title, cabin.house_style, completed)
+
+
+func _enter_onboarding() -> void:
+	app_phase = "onboarding"
+	player.movement_enabled = false
+	player.set_pointer_locked(false)
+	hud.set_site_select_ui("playing")
+	hud.set_start_overlay_visible(false)
+	_site_marker.visible = false
+	_preview_camera.current = true
+	hud.open_onboarding(journey_profile)
+
+
+func _on_new_journey_clicked() -> void:
+	_clear_world_progress()
+	_enter_onboarding()
+
+
+func _on_onboarding_preview_biome(biome_id: String) -> void:
+	_apply_biome(biome_id, true)
+
+
+func _on_onboarding_completed(profile: Dictionary) -> void:
+	_clear_world_progress()
+	journey_profile = profile.duplicate(true)
+	game_mode = str(journey_profile.get("mode", "story"))
+	current_biome_id = str(journey_profile.get("biome", "snowy_mountain"))
+	if not BiomeConfig.is_valid_biome_id(current_biome_id):
+		current_biome_id = "snowy_mountain"
+
+	camp_center = Vector2(0.0, 0.5)
+	terrain.set_camp_center(camp_center)
+	_apply_biome(current_biome_id, true)
+
+	var title := JourneyProfile.generate_cabin_title(journey_profile)
+	if game_mode == "story":
+		camp_placed = true
+		story_chapter = 0
+		var ground_y := terrain.get_height_at(camp_center.x, camp_center.y)
+		cabin.global_position = Vector3(camp_center.x, ground_y, camp_center.y)
+		cabin.visible = true
+		cabin.set_house_style(JourneyProfile.get_recommended_house_style(journey_profile))
+		cabin.set_stage(0)
+		time_weather.set_roof_collider_pos(cabin.global_position)
+		player.reset_pose(cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35), 0.0, -0.05)
+		player.camera.current = true
+		app_phase = "playing"
+		player.movement_enabled = true
+		player.set_pointer_locked(true)
+		_sync_hud_journey_mode()
+		_persist_state()
+		_refresh_quest_and_inventory()
+		hud.show_chapter_banner("旅途启程 · %s" % title, JourneyProfile.get_origin_opening_line(journey_profile))
+	else:
+		# Free Build Mode: hide house completely and let player pick their own birth/camp site!
+		camp_placed = false
+		cabin.set_stage(-1)
+		cabin.visible = false
+		_sync_hud_journey_mode()
+		_enter_site_aerial()
+
+
+func _enter_site_aerial() -> void:
+	app_phase = "site_aerial"
+	player.movement_enabled = false
+	player.set_pointer_locked(false)
+	hud.set_start_overlay_visible(false)
+	_preview_camera.current = true
+	_site_marker.visible = true
+	var sites: Array = current_biome.get("scenic_sites", [])
+	_selected_site_index = clampi(_selected_site_index, 0, maxi(0, sites.size() - 1))
+	hud.set_site_select_ui("site_aerial", sites, _selected_site_index, true)
+
+
+func _on_site_anchor_selected(index: int) -> void:
+	var sites: Array = current_biome.get("scenic_sites", [])
+	if index < 0 or index >= sites.size():
+		return
+	_selected_site_index = index
+	hud.set_site_select_ui("site_aerial", sites, _selected_site_index, true)
+
+
+func _update_site_aerial_camera(dt: float) -> void:
+	var sites: Array = current_biome.get("scenic_sites", [])
+	var target_xz := Vector2(0.0, 0.5)
+	if not sites.is_empty():
+		var s: Dictionary = sites[clampi(_selected_site_index, 0, sites.size() - 1)]
+		target_xz = s["pos"]
+	var ty := terrain.get_height_at(target_xz.x, target_xz.y)
+	var focus := Vector3(target_xz.x, ty + 0.3, target_xz.y)
+	var orbit_x := sin(_elapsed * 0.28) * 3.5
+	var desired_cam := Vector3(target_xz.x + orbit_x, ty + 11.5, target_xz.y + 14.5)
+	_preview_camera.global_position = _preview_camera.global_position.lerp(desired_cam, minf(1.0, dt * 4.2))
+	_preview_camera.look_at(focus + Vector3(0.0, 0.5, -2.5), Vector3.UP)
+
+	_site_marker.global_position = Vector3(target_xz.x, ty + 0.14, target_xz.y)
+	var pulse := 1.0 + sin(_elapsed * 3.2) * 0.06
+	_site_marker.scale = Vector3(pulse, 1.0, pulse)
+	_site_marker_mat.albedo_color = Color(0.98, 0.78, 0.36, 0.78)
+
+
+func _on_site_confirm_aerial() -> void:
+	var sites: Array = current_biome.get("scenic_sites", [])
+	var target_xz := Vector2(0.0, 0.5)
+	if not sites.is_empty():
+		target_xz = sites[clampi(_selected_site_index, 0, sites.size() - 1)]["pos"]
+	_confirm_camp_site(Vector3(target_xz.x, 0.0, target_xz.y))
+
+
+func _enter_site_walking() -> void:
+	app_phase = "site_walking"
+	var sites: Array = current_biome.get("scenic_sites", [])
+	var drop_xz := Vector2(0.0, 4.0)
+	if not sites.is_empty():
+		drop_xz = sites[clampi(_selected_site_index, 0, sites.size() - 1)]["pos"] + Vector2(0.0, 3.2)
+	var dy := terrain.get_height_at(drop_xz.x, drop_xz.y)
+	player.reset_pose(Vector3(drop_xz.x, dy + 0.15, drop_xz.y), 0.0, -0.08)
+	player.camera.current = true
+	player.movement_enabled = true
+	player.set_pointer_locked(true)
+	_site_marker.visible = true
+	hud.set_site_select_ui("site_walking", [], 0, true)
+	hud.show_toast("自由漫步探索地形，找到心仪平地后按 [E] 放下工作台扎营")
+
+
+func _update_site_walking_preview() -> void:
+	var fwd := -player.global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() < 0.001:
+		fwd = Vector3(0.0, 0.0, -1.0)
+	fwd = fwd.normalized()
+	var cand_xz := Vector2(player.global_position.x + fwd.x * 3.6, player.global_position.z + fwd.z * 3.6)
+	var cy := terrain.get_height_at(cand_xz.x, cand_xz.y)
+	_walk_candidate_pos = Vector3(cand_xz.x, cy, cand_xz.y)
+	_walk_candidate_valid = terrain.is_valid_camp_spot(_walk_candidate_pos)
+	_site_marker.global_position = Vector3(cand_xz.x, cy + 0.14, cand_xz.y)
+	var pulse := 1.0 + sin(_elapsed * 3.8) * 0.05
+	_site_marker.scale = Vector3(pulse, 1.0, pulse)
+	_site_marker_mat.albedo_color = Color(0.35, 0.94, 0.56, 0.80) if _walk_candidate_valid else Color(0.96, 0.36, 0.34, 0.80)
+	hud.set_site_select_ui("site_walking", [], 0, _walk_candidate_valid)
+
+
+func _confirm_camp_site(world_pos: Vector3) -> void:
+	camp_center = Vector2(world_pos.x, world_pos.z)
+	camp_placed = true
+	terrain.set_camp_center(camp_center)
+	terrain.set_biome(current_biome)
+	scavenge.rebuild(terrain, current_biome)
+
+	var ground_y := terrain.get_height_at(camp_center.x, camp_center.y)
+	cabin.global_position = Vector3(camp_center.x, ground_y, camp_center.y)
+	cabin.visible = true
+	cabin.set_stage(-1) # Camp-Only Mode: ONLY workbench + brass camp lantern, no house frame!
+	time_weather.set_roof_collider_pos(cabin.global_position)
+
+	_site_marker.visible = false
+	hud.set_site_select_ui("playing")
+	player.reset_pose(cabin.global_position + Vector3(0.0, 0.12, 0.55), 0.0, -0.06)
+	player.camera.current = true
+	app_phase = "playing"
+	player.movement_enabled = true
+	player.set_pointer_locked(true)
+	audio.play_build()
+	_sync_hud_journey_mode()
+	_persist_state()
 	_refresh_quest_and_inventory()
-	hud.show_toast("存档已重置，回到木屋骨架开局")
+	var title := JourneyProfile.generate_cabin_title(journey_profile)
+	hud.show_chapter_banner("营地已扎下 · %s" % title, "工作台已立于身旁！按 [Tab] 打开自由建造专属全能图鉴，选择心仪房屋与家具。")
+
+
+func _advance_story_if_matching(completed_kind: String, target_id: String = "") -> bool:
+	if game_mode != "story":
+		return false
+	var chapters := JourneyProfile.get_story_chapters(journey_profile, current_biome)
+	if story_chapter >= chapters.size():
+		return false
+	var ch: Dictionary = chapters[story_chapter]
+	if str(ch.get("kind", "")) != completed_kind:
+		return false
+	if completed_kind == "craft_item" and str(ch.get("itemId", "")) != target_id:
+		return false
+	if completed_kind == "build_expansion" and str(ch.get("expansionId", "")) != target_id:
+		return false
+
+	hud.show_chapter_banner(str(ch.get("completeTitle", "章节达成")), str(ch.get("completeNote", "")))
+	story_chapter += 1
+
+	# Auto-dispatch next story chapter target!
+	if story_chapter < chapters.size():
+		var next_ch: Dictionary = chapters[story_chapter]
+		var next_kind := str(next_ch.get("kind", ""))
+		if next_kind == "craft_item":
+			var bp := CraftCatalog.get_by_id(str(next_ch.get("itemId", "")))
+			if not bp.is_empty():
+				active_wish = bp
+		elif next_kind == "build_expansion":
+			active_expansion_id = str(next_ch.get("expansionId", ""))
+	_sync_hud_journey_mode()
+	return true

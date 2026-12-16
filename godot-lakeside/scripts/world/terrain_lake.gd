@@ -6,6 +6,7 @@ const WATER_SHADER := preload("res://shaders/lake_water.gdshader")
 const FOLIAGE_SHADER := preload("res://shaders/foliage_wind.gdshader")
 
 var _biome: Dictionary = {}
+var camp_center: Vector2 = Vector2(0.0, 0.5)
 var _root: Node3D
 var _water_mat: ShaderMaterial
 var _bridge_center_z: float = -6.0
@@ -23,6 +24,32 @@ func _ready() -> void:
 
 func get_biome() -> Dictionary:
 	return _biome
+
+
+func set_camp_center(center: Vector2) -> void:
+	camp_center = center
+
+
+func is_valid_camp_spot(pos: Vector3) -> bool:
+	if absf(pos.x) > 26.0 or absf(pos.z) > 24.0:
+		return false
+	if is_water_blocked(pos.x, pos.z):
+		return false
+	var h := _get_terrain_only_height(pos.x, pos.z)
+	if h < WATER_LEVEL + 0.32:
+		return false
+	if _biome.get("water_mode", "lake") == "stream":
+		if absf(pos.z - get_stream_center_z(pos.x)) < 4.8:
+			return false
+	else:
+		if pos.z < get_lake_edge_z(pos.x) + 3.2:
+			return false
+	var spots: Dictionary = _biome.get("scavenge_coords", {})
+	for key in spots:
+		var sc: Vector2 = spots[key]
+		if Vector2(pos.x - sc.x, pos.z - sc.y).length() < 5.6:
+			return false
+	return true
 
 
 func set_biome(biome: Dictionary) -> void:
@@ -74,7 +101,7 @@ func get_height_at(x: float, z: float) -> float:
 	if bridge_y > -9000.0:
 		return bridge_y
 
-	var cabin_dist := sqrt(pow(x * 0.85, 2.0) + pow((z - 0.5) * 0.95, 2.0))
+	var cabin_dist := sqrt(pow((x - camp_center.x) * 0.85, 2.0) + pow((z - camp_center.y) * 0.95, 2.0))
 	var cabin_flat := smoothstep(4.8, 10.2, cabin_dist)
 
 	var spots: Dictionary = _biome.get("scavenge_coords", {})
@@ -231,7 +258,7 @@ func _build_terrain() -> void:
 
 
 func _get_terrain_only_height(x: float, z: float) -> float:
-	var cabin_dist := sqrt(pow(x * 0.85, 2.0) + pow((z - 0.5) * 0.95, 2.0))
+	var cabin_dist := sqrt(pow((x - camp_center.x) * 0.85, 2.0) + pow((z - camp_center.y) * 0.95, 2.0))
 	var cabin_flat := smoothstep(4.8, 10.2, cabin_dist)
 
 	var spots: Dictionary = _biome.get("scavenge_coords", {})
@@ -616,9 +643,9 @@ func _build_vegetation() -> void:
 	leaf_puff_mesh.rings = 6
 
 	var clear_zones: Array[Vector3] = [
-		Vector3(0.0, 0.0, 9.2),
+		Vector3(camp_center.x, camp_center.y, 9.2),
 		Vector3(0.0, -6.0, 7.0),
-		Vector3(-4.2, 2.8, 3.2), # Yard campfire clearing
+		Vector3(camp_center.x - 4.2, camp_center.y + 2.3, 3.2), # Yard campfire clearing
 	]
 	var spots: Dictionary = _biome["scavenge_coords"]
 	for key in spots:

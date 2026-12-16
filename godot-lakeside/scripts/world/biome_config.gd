@@ -56,6 +56,12 @@ static func get_biomes() -> Dictionary:
 				"old_tent": Vector2(-12.5, -3.4),
 				"generator_shed": Vector2(15.0, 11.5),
 			},
+			"scenic_sites": [
+				{"id": "classic_shore", "name": "静水湖岸", "subtitle": "正对开阔湖面，出门即松林", "pos": Vector2(0.0, 0.5)},
+				{"id": "west_meadow", "name": "西岸草坡", "subtitle": "临近西侧水湾与林间空地", "pos": Vector2(-17.0, 4.5)},
+				{"id": "east_pine_knoll", "name": "东林微坡", "subtitle": "背靠松林，俯瞰船屋湖湾", "pos": Vector2(11.5, 3.2)},
+				{"id": "south_clearing", "name": "深林秘境", "subtitle": "被松林环抱的幽静隐居空地", "pos": Vector2(1.5, 16.0)},
+			],
 		},
 		"snowy_mountain": {
 			"id": "snowy_mountain",
@@ -93,6 +99,12 @@ static func get_biomes() -> Dictionary:
 				"old_tent": Vector2(-12.5, -9.5),
 				"generator_shed": Vector2(14.5, 10.5),
 			},
+			"scenic_sites": [
+				{"id": "classic_stream", "name": "溪桥南岸", "subtitle": "门前拱桥雪溪，群峰环抱", "pos": Vector2(0.0, 0.5)},
+				{"id": "north_bank", "name": "北岸林间", "subtitle": "跨过木桥的幽静雪松平地", "pos": Vector2(-1.5, -15.0)},
+				{"id": "west_slope", "name": "西谷雪坡", "subtitle": "居高俯瞰雪溪与银装松林", "pos": Vector2(-18.0, 2.0)},
+				{"id": "east_bend", "name": "东湾听溪", "subtitle": "伴随溪水弯道的开阔营地", "pos": Vector2(18.0, 2.5)},
+			],
 		},
 		"autumn_valley": {
 			"id": "autumn_valley",
@@ -131,6 +143,12 @@ static func get_biomes() -> Dictionary:
 				"old_tent": Vector2(-12.5, -9.5),
 				"generator_shed": Vector2(14.5, 10.5),
 			},
+			"scenic_sites": [
+				{"id": "classic_stream", "name": "枫溪桥畔", "subtitle": "金红枫林环抱，推门见清溪", "pos": Vector2(0.0, 0.5)},
+				{"id": "north_bank", "name": "北岸枫坪", "subtitle": "跨过拱桥的静谧枫叶草坪", "pos": Vector2(-1.5, -15.0)},
+				{"id": "west_slope", "name": "西谷暖坡", "subtitle": "沐浴在秋日暖阳下的林间高地", "pos": Vector2(-18.0, 2.0)},
+				{"id": "east_bend", "name": "东湾红林", "subtitle": "满眼金红叶海的溪畔营地", "pos": Vector2(18.0, 2.5)},
+			],
 		},
 		"coastal_lighthouse": {
 			"id": "coastal_lighthouse",
@@ -169,6 +187,12 @@ static func get_biomes() -> Dictionary:
 				"old_tent": Vector2(-12.5, -3.5),
 				"generator_shed": Vector2(15.0, 11.2),
 			},
+			"scenic_sites": [
+				{"id": "bay_overlook", "name": "海湾正岸", "subtitle": "正望深蓝海湾与红白旋转灯塔", "pos": Vector2(0.0, 0.5)},
+				{"id": "west_bluff", "name": "西岸礁坡", "subtitle": "迎着海风听涛看浪花拍岸", "pos": Vector2(-16.5, 5.0)},
+				{"id": "east_cove", "name": "东湾渔坡", "subtitle": "紧邻海岸船屋与宁静浅湾", "pos": Vector2(11.5, 4.0)},
+				{"id": "pine_ridge", "name": "后山松岭", "subtitle": "地势微高，远眺整片灯塔海湾", "pos": Vector2(1.5, 16.5)},
+			],
 		},
 	}
 	return _biomes_cache

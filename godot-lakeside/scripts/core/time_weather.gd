@@ -354,6 +354,11 @@ func set_weather(new_weather: String) -> void:
 		weather = new_weather
 
 
+func set_roof_collider_pos(cabin_world_pos: Vector3) -> void:
+	if _roof_collider:
+		_roof_collider.position = cabin_world_pos + Vector3(0.0, 3.6, 0.0)
+
+
 func cycle_weather() -> String:
 	var idx := BiomeConfig.WEATHER_ORDER.find(weather)
 	if idx < 0:
