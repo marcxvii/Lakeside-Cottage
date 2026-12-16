@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AABB } from '../core/InputCollision';
 import type { RoofBounds } from '../core/TimeWeather';
+import { getProceduralTextures } from './ProceduralTextures';
 
 export const CABIN_FLOOR_Y = 0.35;
 export const CABIN_HALF_W = 3.2;
@@ -22,8 +23,10 @@ export class Cabin {
 
   private readonly stage1Group = new THREE.Group();
   private readonly stage2Group = new THREE.Group();
+  private readonly roofSnowGroup = new THREE.Group();
   private readonly doorPivot = new THREE.Group();
   private readonly warmLight: THREE.PointLight;
+  private readonly porchLight: THREE.PointLight;
   private readonly lampBulbMat: THREE.MeshStandardMaterial;
 
   private currentDoorAngle = 0;
@@ -43,39 +46,66 @@ export class Cabin {
     this.buildStage1WallsAndRoof();
     this.buildStage2LakesideWindow();
 
+    // Cozy warm outdoor porch lantern next to the front door (always welcoming!)
+    const porchGroup = new THREE.Group();
+    porchGroup.position.set(1.05, CABIN_FLOOR_Y + 2.02, CABIN_HALF_D + 0.22);
+
+    const bracket = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.06, 0.24),
+      new THREE.MeshStandardMaterial({ color: 0x3b332d, roughness: 0.7, metalness: 0.5 })
+    );
+    bracket.position.set(0, 0.12, -0.08);
+    porchGroup.add(bracket);
+
+    const lanternGlow = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.22, 0.16),
+      new THREE.MeshStandardMaterial({
+        color: 0xfff0c8,
+        emissive: 0xffb34d,
+        emissiveIntensity: 1.6,
+        roughness: 0.25,
+      })
+    );
+    porchGroup.add(lanternGlow);
+
+    this.porchLight = new THREE.PointLight(0xffbc66, 1.8, 12, 1.5);
+    this.porchLight.position.set(0, -0.05, 0.12);
+    porchGroup.add(this.porchLight);
+    this.group.add(porchGroup);
+
     // Warm interior pendant light
     const lampGroup = new THREE.Group();
     lampGroup.position.set(0, CABIN_FLOOR_Y + CABIN_WALL_H - 0.45, -0.1);
 
     const cord = new THREE.Mesh(
       new THREE.CylinderGeometry(0.015, 0.015, 0.55, 6),
-      new THREE.MeshStandardMaterial({ color: 0x22201d, roughness: 0.9 })
+      new THREE.MeshStandardMaterial({ color: 0x2c2621, roughness: 0.9 })
     );
     cord.position.y = 0.25;
     lampGroup.add(cord);
 
     const shade = new THREE.Mesh(
-      new THREE.ConeGeometry(0.28, 0.2, 12, 1, true),
+      new THREE.ConeGeometry(0.3, 0.22, 14, 1, true),
       new THREE.MeshStandardMaterial({
-        color: 0x42352a,
-        roughness: 0.75,
-        metalness: 0.25,
+        color: 0x5c4636,
+        roughness: 0.7,
+        metalness: 0.2,
         side: THREE.DoubleSide,
       })
     );
     lampGroup.add(shade);
 
     this.lampBulbMat = new THREE.MeshStandardMaterial({
-      color: 0xffe4b0,
-      emissive: 0xffad48,
-      emissiveIntensity: 0.2,
+      color: 0xffe8b8,
+      emissive: 0xffb454,
+      emissiveIntensity: 0.3,
       roughness: 0.3,
     });
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 10), this.lampBulbMat);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), this.lampBulbMat);
     bulb.position.y = -0.05;
     lampGroup.add(bulb);
 
-    this.warmLight = new THREE.PointLight(0xffb45c, 0, 13.5, 1.4);
+    this.warmLight = new THREE.PointLight(0xffbd6b, 0, 15, 1.35);
     this.warmLight.position.set(0, -0.14, 0);
     this.warmLight.castShadow = true;
     this.warmLight.shadow.mapSize.width = 512;
@@ -84,18 +114,24 @@ export class Cabin {
     lampGroup.add(this.warmLight);
 
     this.stage1Group.add(lampGroup);
+    this.stage1Group.add(this.roofSnowGroup);
 
     this.group.add(this.stage1Group);
     this.group.add(this.stage2Group);
     scene.add(this.group);
 
     this.setStage(0);
+    this.setRoofSnow(false);
   }
 
   public setStage(stage: 0 | 1 | 2): void {
     this.stage = stage;
     this.stage1Group.visible = stage >= 1;
     this.stage2Group.visible = stage >= 2;
+  }
+
+  public setRoofSnow(enabled: boolean): void {
+    this.roofSnowGroup.visible = enabled;
   }
 
   public toggleDoor(): boolean {
@@ -147,48 +183,61 @@ export class Cabin {
     );
     this.doorPivot.rotation.y = this.currentDoorAngle;
 
-    // Warm light turns on automatically at night or when sheltered indoors (cozy atmosphere)
-    const shouldGlow = this.stage >= 1 && (nightFactor > 0.35 || isSheltered);
     const flicker =
-      1 +
-      Math.sin(elapsed * 2.7) * 0.045 +
-      Math.sin(elapsed * 6.1) * 0.02;
+      1 + Math.sin(elapsed * 2.5) * 0.04 + Math.sin(elapsed * 5.8) * 0.018;
+
+    // Porch lantern shines softly during day and warmly bright at dusk/night
+    this.porchLight.intensity = THREE.MathUtils.lerp(0.85, 3.1, nightFactor) * flicker;
+
+    // Warm interior light turns on automatically at night or when sheltered indoors
+    const shouldGlow = this.stage >= 1 && (nightFactor > 0.3 || isSheltered);
     const targetIntensity = shouldGlow
-      ? (isSheltered ? 3.2 : 2.35) * Math.max(0.65, nightFactor) * flicker
-      : 0;
+      ? (isSheltered ? 3.5 : 2.6) * Math.max(0.7, nightFactor) * flicker
+      : this.stage >= 1
+        ? 0.45
+        : 0;
 
     this.warmLight.intensity = THREE.MathUtils.lerp(
       this.warmLight.intensity,
       targetIntensity,
       Math.min(1, dt * 4.5)
     );
-    this.lampBulbMat.emissiveIntensity = shouldGlow ? 1.8 * flicker : 0.1;
+    this.lampBulbMat.emissiveIntensity = shouldGlow ? 1.9 * flicker : 0.25;
   }
 
   private buildStage0Skeleton(): void {
+    const textures = getProceduralTextures();
+
     const foundationMat = new THREE.MeshStandardMaterial({
-      color: 0x5d5a55,
-      roughness: 0.95,
+      map: textures.stoneWall,
+      bumpMap: textures.stoneWallBump,
+      bumpScale: 0.03,
+      color: 0xdad6ce,
+      roughness: 0.92,
     });
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x7c5a3c,
-      roughness: 0.86,
+      map: textures.woodFloor,
+      bumpMap: textures.woodPlanksBump,
+      bumpScale: 0.018,
+      color: 0xe6d3bc,
+      roughness: 0.8,
     });
     const beamMat = new THREE.MeshStandardMaterial({
-      color: 0x5c3f28,
-      roughness: 0.9,
+      map: textures.bark,
+      color: 0x8c6340,
+      roughness: 0.86,
     });
 
-    // Stone foundation
+    // Stone masonry foundation
     const foundation = new THREE.Mesh(
-      new THREE.BoxGeometry(CABIN_HALF_W * 2 + 0.3, CABIN_FLOOR_Y, CABIN_HALF_D * 2 + 0.3),
+      new THREE.BoxGeometry(CABIN_HALF_W * 2 + 0.32, CABIN_FLOOR_Y, CABIN_HALF_D * 2 + 0.32),
       foundationMat
     );
     foundation.position.set(0, CABIN_FLOOR_Y * 0.5 - 0.05, 0);
     foundation.receiveShadow = true;
     this.group.add(foundation);
 
-    // Wooden floor planks
+    // Warm textured wooden floor planks
     const floor = new THREE.Mesh(
       new THREE.BoxGeometry(CABIN_HALF_W * 2, 0.12, CABIN_HALF_D * 2),
       floorMat
@@ -199,13 +248,13 @@ export class Cabin {
     this.floorMeshes.push(floor);
 
     // Front wooden entry step
-    const step = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.18, 0.55), beamMat);
-    step.position.set(0, 0.09, CABIN_HALF_D + 0.32);
+    const step = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.18, 0.58), floorMat);
+    step.position.set(0, 0.09, CABIN_HALF_D + 0.34);
     step.receiveShadow = true;
     step.castShadow = true;
     this.group.add(step);
 
-    // 4 main corner pillars + 2 mid pillars
+    // Corner & mid timber pillars
     const pillarPositions: Array<[number, number]> = [
       [-CABIN_HALF_W, -CABIN_HALF_D],
       [CABIN_HALF_W, -CABIN_HALF_D],
@@ -250,7 +299,7 @@ export class Cabin {
     topRight.position.x = CABIN_HALF_W;
     this.group.add(topRight);
 
-    // Door frame posts & lintel (south side z = +CABIN_HALF_D, opening x in [-0.6, 0.6])
+    // Door frame posts & lintel
     const doorPostGeo = new THREE.BoxGeometry(0.16, 2.25, 0.22);
     const doorLeftPost = new THREE.Mesh(doorPostGeo, beamMat);
     doorLeftPost.position.set(-0.68, CABIN_FLOOR_Y + 1.125, CABIN_HALF_D);
@@ -267,18 +316,18 @@ export class Cabin {
     doorLintel.castShadow = true;
     this.group.add(doorLintel);
 
-    // Lakeside empty window frame (north side z = -CABIN_HALF_D)
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.14, 0.24), beamMat);
+    // Panoramic north window frame
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.14, 0.26), beamMat);
     sill.position.set(0, CABIN_FLOOR_Y + 0.45, -CABIN_HALF_D);
     sill.castShadow = true;
     this.group.add(sill);
 
-    const winHeader = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.14, 0.24), beamMat);
+    const winHeader = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.14, 0.26), beamMat);
     winHeader.position.set(0, CABIN_FLOOR_Y + 2.65, -CABIN_HALF_D);
     winHeader.castShadow = true;
     this.group.add(winHeader);
 
-    const winPostGeo = new THREE.BoxGeometry(0.16, 2.25, 0.24);
+    const winPostGeo = new THREE.BoxGeometry(0.16, 2.25, 0.26);
     const winLeft = new THREE.Mesh(winPostGeo, beamMat);
     winLeft.position.set(-2.52, CABIN_FLOOR_Y + 1.55, -CABIN_HALF_D);
     this.group.add(winLeft);
@@ -287,34 +336,36 @@ export class Cabin {
     winRight.position.set(2.52, CABIN_FLOOR_Y + 1.55, -CABIN_HALF_D);
     this.group.add(winRight);
 
-    // Perimeter AABB colliders (leaving south door opening clear)
+    // Perimeter AABB colliders
     const t = 0.22;
     this.staticColliders.push(
-      // North lakeside wall / window sill
       { minX: -CABIN_HALF_W - t, maxX: CABIN_HALF_W + t, minZ: -CABIN_HALF_D - t, maxZ: -CABIN_HALF_D + t },
-      // West wall
       { minX: -CABIN_HALF_W - t, maxX: -CABIN_HALF_W + t, minZ: -CABIN_HALF_D - t, maxZ: CABIN_HALF_D + t },
-      // East wall
       { minX: CABIN_HALF_W - t, maxX: CABIN_HALF_W + t, minZ: -CABIN_HALF_D - t, maxZ: CABIN_HALF_D + t },
-      // South wall left of door
       { minX: -CABIN_HALF_W - t, maxX: -0.64, minZ: CABIN_HALF_D - t, maxZ: CABIN_HALF_D + t },
-      // South wall right of door
       { minX: 0.64, maxX: CABIN_HALF_W + t, minZ: CABIN_HALF_D - t, maxZ: CABIN_HALF_D + t }
     );
   }
 
   private buildDoor(): void {
-    // Hinge at left post (-0.6, CABIN_FLOOR_Y, CABIN_HALF_D)
+    const textures = getProceduralTextures();
     this.doorPivot.position.set(-0.6, CABIN_FLOOR_Y, CABIN_HALF_D);
 
     const doorMat = new THREE.MeshStandardMaterial({
-      color: 0x6b472b,
+      map: textures.woodPlanks,
+      bumpMap: textures.woodPlanksBump,
+      bumpScale: 0.02,
+      color: 0xd9be9e,
+      roughness: 0.8,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0x7a5536,
       roughness: 0.84,
     });
     const handleMat = new THREE.MeshStandardMaterial({
-      color: 0xc29b5a,
-      roughness: 0.35,
-      metalness: 0.78,
+      color: 0xdcb368,
+      roughness: 0.3,
+      metalness: 0.8,
     });
 
     const panel = new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.18, 0.08), doorMat);
@@ -323,17 +374,15 @@ export class Cabin {
     panel.receiveShadow = true;
     this.doorPivot.add(panel);
 
-    // Cross braces for rustic wood look
-    const braceTop = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.14, 0.11), doorMat);
+    const braceTop = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.14, 0.11), trimMat);
     braceTop.position.set(0.59, 1.75, 0);
     this.doorPivot.add(braceTop);
 
-    const braceBot = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.14, 0.11), doorMat);
+    const braceBot = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.14, 0.11), trimMat);
     braceBot.position.set(0.59, 0.45, 0);
     this.doorPivot.add(braceBot);
 
-    // Brass handles on both sides
-    const handleIn = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), handleMat);
+    const handleIn = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 8), handleMat);
     handleIn.position.set(1.02, 1.04, -0.075);
     this.doorPivot.add(handleIn);
 
@@ -345,14 +394,23 @@ export class Cabin {
   }
 
   private buildWorkbench(): void {
+    const textures = getProceduralTextures();
     const bench = new THREE.Group();
     bench.position.set(2.25, CABIN_FLOOR_Y, 1.55);
 
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x86613e, roughness: 0.85 });
-    const darkWood = new THREE.MeshStandardMaterial({ color: 0x5a3e25, roughness: 0.9 });
+    const woodMat = new THREE.MeshStandardMaterial({
+      map: textures.woodFloor,
+      color: 0xe3cba9,
+      roughness: 0.82,
+    });
+    const darkWood = new THREE.MeshStandardMaterial({
+      map: textures.bark,
+      color: 0x7c5838,
+      roughness: 0.88,
+    });
     const metalMat = new THREE.MeshStandardMaterial({
-      color: 0x737980,
-      roughness: 0.45,
+      color: 0x899199,
+      roughness: 0.42,
       metalness: 0.72,
     });
 
@@ -369,20 +427,18 @@ export class Cabin {
     bench.add(shelf);
 
     const legGeo = new THREE.BoxGeometry(0.08, 0.82, 0.08);
-    const legOffsets: Array<[number, number]> = [
+    for (const [lx, lz] of [
       [-0.56, -0.28],
       [0.56, -0.28],
       [-0.56, 0.28],
       [0.56, 0.28],
-    ];
-    for (const [lx, lz] of legOffsets) {
+    ]) {
       const leg = new THREE.Mesh(legGeo, darkWood);
       leg.position.set(lx, 0.41, lz);
       leg.castShadow = true;
       bench.add(leg);
     }
 
-    // Small decorative hammer on bench
     const hammerHandle = new THREE.Mesh(
       new THREE.CylinderGeometry(0.018, 0.02, 0.28, 6),
       woodMat
@@ -399,7 +455,6 @@ export class Cabin {
 
     this.group.add(bench);
 
-    // Workbench collider
     this.staticColliders.push({
       minX: 2.25 - 0.68,
       maxX: 2.25 + 0.68,
@@ -409,17 +464,30 @@ export class Cabin {
   }
 
   private buildStage1WallsAndRoof(): void {
+    const textures = getProceduralTextures();
     const wallMat = new THREE.MeshStandardMaterial({
-      color: 0x7b583a,
-      roughness: 0.88,
+      map: textures.woodPlanks,
+      bumpMap: textures.woodPlanksBump,
+      bumpScale: 0.025,
+      color: 0xe8d5be,
+      roughness: 0.84,
     });
     const roofMat = new THREE.MeshStandardMaterial({
-      color: 0x3f3734,
-      roughness: 0.92,
+      map: textures.roofShingles,
+      color: 0xc9bdb2,
+      roughness: 0.9,
     });
     const ceilingMat = new THREE.MeshStandardMaterial({
-      color: 0x674931,
-      roughness: 0.9,
+      map: textures.woodFloor,
+      color: 0xd9c0a3,
+      roughness: 0.88,
+    });
+    const stoneMat = new THREE.MeshStandardMaterial({
+      map: textures.stoneWall,
+      bumpMap: textures.stoneWallBump,
+      bumpScale: 0.03,
+      color: 0xd6d2ca,
+      roughness: 0.92,
     });
 
     const wallCenterY = CABIN_FLOOR_Y + CABIN_WALL_H * 0.5;
@@ -461,7 +529,7 @@ export class Cabin {
     southTransom.castShadow = true;
     this.stage1Group.add(southTransom);
 
-    // North wall framing around the huge lakeside window opening
+    // North wall framing around panoramic window
     const northLow = new THREE.Mesh(new THREE.BoxGeometry(CABIN_HALF_W * 2, 0.46, 0.16), wallMat);
     northLow.position.set(0, CABIN_FLOOR_Y + 0.23, -CABIN_HALF_D);
     northLow.castShadow = true;
@@ -484,7 +552,7 @@ export class Cabin {
     northRight.castShadow = true;
     this.stage1Group.add(northRight);
 
-    // Flat wooden inner ceiling (also serves as ceiling placement target)
+    // Flat wooden inner ceiling
     const ceiling = new THREE.Mesh(
       new THREE.BoxGeometry(CABIN_HALF_W * 2, 0.1, CABIN_HALF_D * 2),
       ceilingMat
@@ -494,9 +562,9 @@ export class Cabin {
     this.stage1Group.add(ceiling);
     this.ceilingMeshes.push(ceiling);
 
-    // Sloped pitched gable roof (two tilted panels + gable triangles)
-    const roofSlopeW = 3.95;
-    const roofLen = CABIN_HALF_D * 2 + 1.1;
+    // Sloped pitched gable roof
+    const roofSlopeW = 4.05;
+    const roofLen = CABIN_HALF_D * 2 + 1.25;
     const roofPanelGeo = new THREE.BoxGeometry(roofSlopeW, 0.16, roofLen);
 
     const roofLeft = new THREE.Mesh(roofPanelGeo, roofMat);
@@ -513,7 +581,31 @@ export class Cabin {
     roofRight.receiveShadow = true;
     this.stage1Group.add(roofRight);
 
-    // Gable fill triangles (north & south)
+    // Cozy stone chimney rising through the roof
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.55, 0.68), stoneMat);
+    chimney.position.set(-1.55, CABIN_FLOOR_Y + CABIN_WALL_H + 1.35, -0.75);
+    chimney.castShadow = true;
+    this.stage1Group.add(chimney);
+
+    // Snow blanket on roof (shown in snowy_mountain biome)
+    const snowMat = new THREE.MeshStandardMaterial({
+      color: 0xf4f8fc,
+      roughness: 0.84,
+    });
+    const snowGeo = new THREE.BoxGeometry(roofSlopeW + 0.08, 0.14, roofLen + 0.08);
+    const snowLeft = new THREE.Mesh(snowGeo, snowMat);
+    snowLeft.position.set(-1.72, CABIN_FLOOR_Y + CABIN_WALL_H + 0.8, 0);
+    snowLeft.rotation.z = 0.36;
+    snowLeft.receiveShadow = true;
+    this.roofSnowGroup.add(snowLeft);
+
+    const snowRight = new THREE.Mesh(snowGeo, snowMat);
+    snowRight.position.set(1.72, CABIN_FLOOR_Y + CABIN_WALL_H + 0.8, 0);
+    snowRight.rotation.z = -0.36;
+    snowRight.receiveShadow = true;
+    this.roofSnowGroup.add(snowRight);
+
+    // Gable triangles
     const gableShape = new THREE.Shape();
     gableShape.moveTo(-CABIN_HALF_W, 0);
     gableShape.lineTo(CABIN_HALF_W, 0);
@@ -533,16 +625,16 @@ export class Cabin {
 
   private buildStage2LakesideWindow(): void {
     const frameMat = new THREE.MeshStandardMaterial({
-      color: 0x4b3320,
-      roughness: 0.78,
+      color: 0x6b4a2e,
+      roughness: 0.76,
     });
     const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xcbe4f5,
+      color: 0xd8eefc,
       transparent: true,
-      opacity: 0.24,
-      roughness: 0.08,
-      metalness: 0.05,
-      reflectivity: 0.85,
+      opacity: 0.22,
+      roughness: 0.06,
+      metalness: 0.04,
+      reflectivity: 0.9,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -552,12 +644,10 @@ export class Cabin {
     const winY = CABIN_FLOOR_Y + 1.55;
     const winZ = -CABIN_HALF_D;
 
-    // Large panoramic translucent glass pane
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(winW, winH), glassMat);
     glass.position.set(0, winY, winZ);
     this.stage2Group.add(glass);
 
-    // Wooden vertical mullions & horizontal transom bar
     const mullionGeo = new THREE.BoxGeometry(0.08, winH, 0.14);
     for (const mx of [-1.22, 0, 1.22]) {
       const m = new THREE.Mesh(mullionGeo, frameMat);

@@ -17,7 +17,9 @@ This repository is structured for parallel, multi-agent development with clear m
 | `src/core/SceneManager.ts` | Renderer (`PCFSoftShadowMap`), camera, `FogExp2`, base lighting rig |
 | `src/core/TimeWeather.ts` | Day/night cycle (`T` toggle), rain toggle (`R`), slanted rain particle system (masked over roofed cabin) |
 | `src/core/InputCollision.ts` | PointerLock FPS movement, head bobbing, AABB collision + water boundary |
-| `src/world/TerrainLake.ts` | Lakeside heightmap terrain, animated water shader/ripples, procedural pines & shore rocks |
+| `src/world/BiomeConfig.ts` | Biome pack definitions (`lakeside`, `snowy_mountain`, `autumn_valley`) & 4 weather types (`clear`, `rain`, `snow`, `mist`) |
+| `src/world/ProceduralTextures.ts` | Procedural Canvas textures (wood planks, floor, roof shingles, stone masonry, bark, ground detail) |
+| `src/world/TerrainLake.ts` | Biome-aware terrain, animated lake or flowing mountain stream + arched wooden bridge, mountains, snow-capped firs & maple trees |
 | `src/world/Cabin.ts` | Staged cabin (0 skeleton -> 1 walls/roof -> 2 lakeside panoramic window), hinged door, warm interior light, workbench |
 | `src/world/ScavengePoints.ts` | 4 outdoor scavenging landmarks with glowing rings and material drops |
 | `src/world/PlacementSystem.ts` | Raycast surface placement, 0.25m grid snap, 45° Q/E rotation, translucent green preview |

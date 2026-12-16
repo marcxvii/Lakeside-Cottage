@@ -308,10 +308,9 @@ canvas {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at 50% 42%, rgba(20, 28, 36, 0.42), rgba(10, 14, 18, 0.82));
+  background: radial-gradient(circle at 50% 42%, rgba(28, 42, 58, 0.25), rgba(14, 24, 36, 0.62));
   backdrop-filter: blur(4px);
   z-index: 50;
-  cursor: pointer;
   transition: opacity 0.3s ease;
 }
 
@@ -324,10 +323,16 @@ canvas {
   max-width: 480px;
   padding: 28px 34px;
   border-radius: 18px;
-  background: rgba(16, 20, 26, 0.74);
-  border: 1px solid var(--border-glass);
+  background: rgba(18, 26, 36, 0.78);
+  border: 1px solid rgba(255, 248, 232, 0.24);
   text-align: center;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.36);
+}
+
+.start-card-wide {
+  max-width: 720px;
+  width: min(720px, 94vw);
+  padding: 26px 30px;
 }
 
 .start-card h1 {
@@ -335,24 +340,134 @@ canvas {
   font-weight: 600;
   letter-spacing: 0.06em;
   color: var(--accent-warm);
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .start-card p {
-  font-size: 14px;
-  line-height: 1.7;
+  font-size: 13.5px;
+  line-height: 1.65;
   color: var(--text-muted);
-  margin-bottom: 18px;
+  margin-bottom: 16px;
+}
+
+.selector-label {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: rgba(244, 239, 230, 0.8);
+  text-align: left;
+  margin-bottom: 8px;
+}
+
+.biome-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.biome-card {
+  text-align: left;
+  padding: 12px 13px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 248, 232, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+}
+
+.biome-card:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(232, 179, 107, 0.55);
+  transform: translateY(-2px);
+}
+
+.biome-card.selected {
+  background: rgba(232, 179, 107, 0.16);
+  border-color: var(--accent-warm);
+  box-shadow: 0 0 0 1px rgba(232, 179, 107, 0.35);
+}
+
+.biome-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.biome-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.biome-badge {
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(232, 179, 107, 0.24);
+  color: var(--accent-warm);
+}
+
+.biome-sub {
+  font-size: 11.5px;
+  color: var(--accent-green);
+  margin-bottom: 5px;
+}
+
+.biome-desc {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.weather-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.weather-chip {
+  flex: 1;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 248, 232, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted);
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.weather-chip:hover {
+  color: var(--text-main);
+  border-color: rgba(232, 179, 107, 0.5);
+}
+
+.weather-chip.selected {
+  background: rgba(126, 200, 155, 0.22);
+  border-color: var(--accent-green);
+  color: #e9fff1;
+  font-weight: 600;
 }
 
 .start-card .cta {
   display: inline-block;
-  padding: 10px 24px;
+  padding: 11px 28px;
+  border: none;
   border-radius: 999px;
   background: var(--accent-warm);
   color: #181410;
   font-weight: 600;
-  font-size: 14px;
+  font-size: 14.5px;
+  cursor: pointer;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.start-card .cta:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
 }
 
 /* Wish UI modal */

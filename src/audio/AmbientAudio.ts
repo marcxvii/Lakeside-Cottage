@@ -1,10 +1,14 @@
+import type { WeatherType } from '../world/BiomeConfig';
+
 export class AmbientAudio {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private exteriorFilter: BiquadFilterNode | null = null;
   private windGain: GainNode | null = null;
   private rainGain: GainNode | null = null;
+  private streamGain: GainNode | null = null;
   private windModOsc: OscillatorNode | null = null;
+  private streamModOsc: OscillatorNode | null = null;
   private started = false;
 
   public start(): void {
@@ -25,10 +29,10 @@ export class AmbientAudio {
     this.started = true;
 
     this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = 0.75;
+    this.masterGain.gain.value = 0.72;
     this.masterGain.connect(this.ctx.destination);
 
-    // Main low-pass filter that muffles exterior wind & rain when sheltered indoors
+    // Main low-pass filter that muffles exterior wind, rain & creek when sheltered indoors
     this.exteriorFilter = this.ctx.createBiquadFilter();
     this.exteriorFilter.type = 'lowpass';
     this.exteriorFilter.frequency.value = 12000;
@@ -37,6 +41,7 @@ export class AmbientAudio {
 
     this.setupWindLayer();
     this.setupRainLayer();
+    this.setupStreamLayer();
   }
 
   private createNoiseBuffer(seconds: number, pink: boolean): AudioBuffer {
@@ -52,7 +57,6 @@ export class AmbientAudio {
       return buffer;
     }
 
-    // Voss-McCartney / Paul Kellet pink noise approximation
     let b0 = 0;
     let b1 = 0;
     let b2 = 0;
@@ -82,21 +86,20 @@ export class AmbientAudio {
 
     const band = ctx.createBiquadFilter();
     band.type = 'bandpass';
-    band.frequency.value = 340;
-    band.Q.value = 1.6;
+    band.frequency.value = 320;
+    band.Q.value = 1.5;
 
-    // Gentle wind gust LFO
     const lfo = ctx.createOscillator();
-    lfo.frequency.value = 0.13;
+    lfo.frequency.value = 0.12;
     const lfoGain = ctx.createGain();
-    lfoGain.gain.value = 135;
+    lfoGain.gain.value = 115;
     lfo.connect(lfoGain);
     lfoGain.connect(band.frequency);
     lfo.start();
     this.windModOsc = lfo;
 
     this.windGain = ctx.createGain();
-    this.windGain.gain.value = 0.32;
+    this.windGain.gain.value = 0.22;
 
     source.connect(band);
     band.connect(this.windGain);
@@ -112,14 +115,14 @@ export class AmbientAudio {
 
     const highpass = ctx.createBiquadFilter();
     highpass.type = 'highpass';
-    highpass.frequency.value = 750;
+    highpass.frequency.value = 780;
 
     const shelf = ctx.createBiquadFilter();
     shelf.type = 'lowpass';
-    shelf.frequency.value = 6500;
+    shelf.frequency.value = 6200;
 
     this.rainGain = ctx.createGain();
-    this.rainGain.gain.value = 0.16;
+    this.rainGain.gain.value = 0.0001;
 
     source.connect(highpass);
     highpass.connect(shelf);
@@ -128,42 +131,91 @@ export class AmbientAudio {
     source.start();
   }
 
-  /**
-   * Smoothly adjusts acoustic isolation:
-   * - Fully sheltered (inside && cabinStage === 2 && doorClosed): cozy muffled ~360 Hz low-pass
-   * - Partially sheltered (inside && cabinStage >= 1 && door open or missing window): ~1600 Hz
-   * - Exposed (outside or skeleton cabin): open ~11500 Hz
-   */
+  private setupStreamLayer(): void {
+    const ctx = this.ctx!;
+    const source = ctx.createBufferSource();
+    source.buffer = this.createNoiseBuffer(4, true);
+    source.loop = true;
+
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 920;
+    band.Q.value = 1.1;
+
+    // Gentle babbling brook modulation
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.42;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 260;
+    lfo.connect(lfoGain);
+    lfoGain.connect(band.frequency);
+    lfo.start();
+    this.streamModOsc = lfo;
+
+    this.streamGain = ctx.createGain();
+    this.streamGain.gain.value = 0.0001;
+
+    source.connect(band);
+    band.connect(this.streamGain);
+    this.streamGain.connect(this.exteriorFilter!);
+    source.start();
+  }
+
   public updateAcoustics(
     isSheltered: boolean,
     isPartiallySheltered: boolean,
-    isRaining: boolean
+    weather: WeatherType,
+    hasStream: boolean
   ): void {
-    if (!this.ctx || !this.exteriorFilter || !this.windGain || !this.rainGain) {
+    if (
+      !this.ctx ||
+      !this.exteriorFilter ||
+      !this.windGain ||
+      !this.rainGain ||
+      !this.streamGain
+    ) {
       return;
     }
 
     const now = this.ctx.currentTime;
     const targetCutoff = isSheltered
-      ? 340
+      ? 350
       : isPartiallySheltered
-        ? 1750
-        : 11500;
-    const targetWind = isSheltered ? 0.2 : isPartiallySheltered ? 0.28 : 0.36;
-    const targetRain = !isRaining
+        ? 1800
+        : 12000;
+
+    // Snowfall & clear days have a softer, more serene breeze
+    const weatherWindBase =
+      weather === 'rain' ? 0.32 : weather === 'snow' ? 0.17 : 0.2;
+    const targetWind = isSheltered
+      ? weatherWindBase * 0.55
+      : isPartiallySheltered
+        ? weatherWindBase * 0.8
+        : weatherWindBase;
+
+    const targetRain =
+      weather !== 'rain'
+        ? 0.0001
+        : isSheltered
+          ? 0.13
+          : isPartiallySheltered
+            ? 0.17
+            : 0.21;
+
+    const targetStream = !hasStream
       ? 0.0001
       : isSheltered
-        ? 0.14
+        ? 0.09
         : isPartiallySheltered
-          ? 0.18
-          : 0.22;
+          ? 0.14
+          : 0.18;
 
     this.exteriorFilter.frequency.setTargetAtTime(targetCutoff, now, 0.22);
     this.windGain.gain.setTargetAtTime(targetWind, now, 0.25);
     this.rainGain.gain.setTargetAtTime(targetRain, now, 0.25);
+    this.streamGain.gain.setTargetAtTime(targetStream, now, 0.25);
   }
 
-  /** Wooden door creak + soft latch thud */
   public playDoorCreak(opening: boolean): void {
     if (!this.ctx || !this.masterGain) return;
     const ctx = this.ctx;
@@ -190,7 +242,6 @@ export class AmbientAudio {
     osc.start(now);
     osc.stop(now + 0.4);
 
-    // Soft wooden latch click when closing
     if (!opening) {
       const click = ctx.createOscillator();
       click.type = 'triangle';
@@ -209,7 +260,6 @@ export class AmbientAudio {
     }
   }
 
-  /** Crisp wooden/chime pickup sound */
   public playPickup(): void {
     if (!this.ctx || !this.masterGain) return;
     const ctx = this.ctx;
@@ -233,13 +283,11 @@ export class AmbientAudio {
     });
   }
 
-  /** Warm hammer / construction chord */
   public playBuild(): void {
     if (!this.ctx || !this.masterGain) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
 
-    // Two rhythmic wooden thumps
     [0, 0.14].forEach((offset) => {
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
@@ -256,7 +304,6 @@ export class AmbientAudio {
       osc.stop(now + offset + 0.14);
     });
 
-    // Warm completion chord
     [293.66, 369.99, 440, 587.33].forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       osc.type = 'sine';
@@ -276,6 +323,7 @@ export class AmbientAudio {
 
   public dispose(): void {
     this.windModOsc?.stop();
+    this.streamModOsc?.stop();
     if (this.ctx) {
       void this.ctx.close();
     }

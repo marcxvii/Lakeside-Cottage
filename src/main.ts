@@ -15,6 +15,14 @@ import { SceneManager } from './core/SceneManager';
 import { TimeWeather } from './core/TimeWeather';
 import { Hud, type QuestView } from './ui/Hud';
 import { WishUI } from './ui/WishUI';
+import {
+  BIOMES,
+  BIOME_LIST,
+  WEATHER_LABELS,
+  WEATHER_ORDER,
+  type BiomeId,
+  type WeatherType,
+} from './world/BiomeConfig';
 import { CABIN_FLOOR_Y, Cabin } from './world/Cabin';
 import { PlacementSystem } from './world/PlacementSystem';
 import { ScavengePoints, type ScavengeNode } from './world/ScavengePoints';
@@ -27,7 +35,7 @@ const MAIN_QUEST_1_REQS: CraftRequirement[] = [
 ];
 
 const MAIN_QUEST_2_REQS: CraftRequirement[] = [
-  { materialId: 'salvaged_glass', count: 2, locationHint: '湖边废弃船屋' },
+  { materialId: 'salvaged_glass', count: 2, locationHint: '湖边船屋 / 溪畔木棚' },
   { materialId: 'driftwood', count: 2, locationHint: '松林倒木堆' },
 ];
 
@@ -42,21 +50,41 @@ function createEmptyInventory(): Inventory {
   };
 }
 
+function isValidBiomeId(value: unknown): value is BiomeId {
+  return value === 'lakeside' || value === 'snowy_mountain' || value === 'autumn_valley';
+}
+
+function isValidWeather(value: unknown): value is WeatherType {
+  return WEATHER_ORDER.includes(value as WeatherType);
+}
+
 function loadSaveData(): GameSaveData | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<GameSaveData>;
     if (parsed.version !== 1) return null;
+    const biomeId: BiomeId = isValidBiomeId(parsed.biomeId) ? parsed.biomeId : 'lakeside';
+    const weather: WeatherType = isValidWeather(parsed.weather)
+      ? parsed.weather
+      : parsed.isRaining
+        ? 'rain'
+        : BIOMES[biomeId].defaultWeather;
+
     return {
       version: 1,
+      biomeId,
+      weather,
       cabinStage: parsed.cabinStage === 1 || parsed.cabinStage === 2 ? parsed.cabinStage : 0,
       doorOpen: Boolean(parsed.doorOpen),
       inventory: { ...createEmptyInventory(), ...(parsed.inventory || {}) },
       activeWish: parsed.activeWish ?? null,
       placedItems: Array.isArray(parsed.placedItems) ? parsed.placedItems : [],
-      timeOfDay: typeof parsed.timeOfDay === 'number' ? parsed.timeOfDay : 0.36,
-      isRaining: typeof parsed.isRaining === 'boolean' ? parsed.isRaining : true,
+      timeOfDay:
+        typeof parsed.timeOfDay === 'number'
+          ? parsed.timeOfDay
+          : BIOMES[biomeId].defaultTimeOfDay,
+      isRaining: weather === 'rain',
     };
   } catch {
     return null;
@@ -72,11 +100,19 @@ function bootstrap(): void {
   const app = document.getElementById('app');
   if (!app) return;
 
+  const saved = loadSaveData();
+  let currentBiomeId: BiomeId = saved?.biomeId ?? 'snowy_mountain';
+  let currentBiome = BIOMES[currentBiomeId];
+
   const sceneManager = new SceneManager(app);
   const timeWeather = new TimeWeather(sceneManager);
-  const terrain = new TerrainLake(sceneManager.scene);
+  timeWeather.setBiome(currentBiome, true);
+
+  const terrain = new TerrainLake(sceneManager.scene, currentBiome);
   const cabin = new Cabin(sceneManager.scene);
-  const scavenge = new ScavengePoints(sceneManager.scene, terrain);
+  cabin.setRoofSnow(currentBiome.hasRoofSnow);
+
+  const scavenge = new ScavengePoints(sceneManager.scene, terrain, currentBiome);
   const placement = new PlacementSystem(sceneManager.scene, sceneManager.camera, cabin);
   const audio = new AmbientAudio();
 
@@ -85,8 +121,6 @@ function bootstrap(): void {
   let activeWish: CraftBlueprint | null = null;
   let placedItems: PlacedItemSave[] = [];
 
-  // Restore saved progress
-  const saved = loadSaveData();
   if (saved) {
     cabin.setStage(saved.cabinStage);
     cabin.doorOpen = saved.doorOpen;
@@ -94,7 +128,7 @@ function bootstrap(): void {
     activeWish = saved.activeWish;
     placedItems = saved.placedItems;
     timeWeather.timeOfDay = saved.timeOfDay;
-    timeWeather.isRaining = saved.isRaining;
+    timeWeather.setWeather(saved.weather);
     for (const item of placedItems) {
       placement.spawnPlacedItem(item);
     }
@@ -103,6 +137,8 @@ function bootstrap(): void {
   const persistState = (): void => {
     const data: GameSaveData = {
       version: 1,
+      biomeId: currentBiomeId,
+      weather: timeWeather.weather,
       cabinStage: cabin.stage,
       doorOpen: cabin.doorOpen,
       inventory,
@@ -130,6 +166,19 @@ function bootstrap(): void {
   let hud!: Hud;
   let wishUI!: WishUI;
 
+  const applyBiome = (biomeId: BiomeId, resetWeatherToDefault = true): void => {
+    currentBiomeId = biomeId;
+    currentBiome = BIOMES[biomeId];
+    terrain.setBiome(currentBiome);
+    cabin.setRoofSnow(currentBiome.hasRoofSnow);
+    scavenge.rebuild(terrain, currentBiome);
+    timeWeather.setBiome(currentBiome, resetWeatherToDefault);
+    hud.highlightBiome(biomeId);
+    hud.highlightWeather(timeWeather.weather);
+    persistState();
+    refreshQuestAndInventory();
+  };
+
   const input = new InputCollision(
     sceneManager.camera,
     sceneManager.renderer.domElement,
@@ -144,9 +193,20 @@ function bootstrap(): void {
     }
   );
 
-  hud = new Hud(app, () => {
-    audio.start();
-    input.requestPointerLock();
+  hud = new Hud(app, currentBiomeId, timeWeather.weather, {
+    onStartClick: () => {
+      audio.start();
+      input.requestPointerLock();
+    },
+    onSelectBiome: (biomeId) => {
+      applyBiome(biomeId, true);
+      hud.showToast(`已切换地形包：「${BIOMES[biomeId].name}」`);
+    },
+    onSelectWeather: (weather) => {
+      timeWeather.setWeather(weather);
+      persistState();
+      hud.showToast(`天气已切换为：${WEATHER_LABELS[weather]}`);
+    },
   });
 
   wishUI = new WishUI(
@@ -169,13 +229,16 @@ function bootstrap(): void {
   const refreshQuestAndInventory = (): void => {
     hud.updateInventory(inventory);
 
+    const waterViewWord = currentBiome.waterMode === 'stream' ? '山间小溪' : '开阔湖面';
+    const glassHint = currentBiome.waterMode === 'stream' ? '溪畔旧木棚' : '湖边废弃船屋';
+
     let view: QuestView;
     if (cabin.stage === 0) {
       const ready = hasRequirements(MAIN_QUEST_1_REQS);
       view = {
         label: '主线任务 1 / 2',
         title: '遮风挡雨',
-        flavor: '冷风与细雨正灌进破损的木屋骨架。白天去松林收集浮木，回工作台补齐外墙与斜坡屋顶。',
+        flavor: `你身处「${currentBiome.name}」的木屋骨架中。去松林倒木堆收集浮木，回工作台补齐外墙与斜坡屋顶。`,
         requirements: MAIN_QUEST_1_REQS.map((r) => ({
           materialId: r.materialId,
           required: r.count,
@@ -188,13 +251,13 @@ function bootstrap(): void {
       const ready = hasRequirements(MAIN_QUEST_2_REQS);
       view = {
         label: '主线任务 2 / 2',
-        title: '面朝湖面',
-        flavor: '外墙与屋顶已经立起，但朝湖的窗框仍然空荡。去废弃船屋找些完整旧玻璃和浮木，装上巨幅落地窗。',
+        title: `面朝${waterViewWord}`,
+        flavor: `外墙与屋顶已经立起。去${glassHint}找些完整旧玻璃和浮木，装上正对${waterViewWord}的巨幅落地窗。`,
         requirements: MAIN_QUEST_2_REQS.map((r) => ({
           materialId: r.materialId,
           required: r.count,
           current: inventory[r.materialId] || 0,
-          hint: r.locationHint,
+          hint: r.materialId === 'salvaged_glass' ? glassHint : r.locationHint,
         })),
         footerNote: ready ? '材料已齐备！回到工作台按 [E] 安装落地窗' : undefined,
       };
@@ -217,9 +280,9 @@ function bootstrap(): void {
     } else {
       view = {
         label: '自由装修模式',
-        title: '打造你的湖畔庇护所',
+        title: `打造你的${currentBiome.name}小屋`,
         flavor:
-          '落地窗已完工！关上木门聆听被隔绝在外的雨声，按 [Tab] 许愿任何想造的家具或灯饰，把小屋装点温暖。',
+          '落地窗已完工！关上木门感受屋内暖光与隔音包裹感，按 [Tab] 许愿家具，或按 [R]/[B] 自由搭配天气与地形。',
         requirements: [],
         footerNote: `已摆放家具：${placedItems.length} 件 · 按 [Tab] 发起新许愿`,
       };
@@ -244,7 +307,6 @@ function bootstrap(): void {
   const getCurrentInteractTarget = (): InteractTarget | null => {
     const playerPos = input.position;
 
-    // 1. Check door proximity
     const doorDist = Math.hypot(
       playerPos.x - cabin.doorHitboxPos.x,
       playerPos.z - cabin.doorHitboxPos.z
@@ -253,7 +315,6 @@ function bootstrap(): void {
       return { kind: 'door' };
     }
 
-    // 2. Check workbench proximity
     const benchDist = Math.hypot(
       playerPos.x - cabin.workbenchPos.x,
       playerPos.z - cabin.workbenchPos.z
@@ -262,7 +323,6 @@ function bootstrap(): void {
       return { kind: 'workbench' };
     }
 
-    // 3. Check outdoor scavenge nodes
     const node = scavenge.getNearestInteractable(playerPos);
     if (node) {
       return { kind: 'scavenge', node };
@@ -282,13 +342,13 @@ function bootstrap(): void {
       audio.playBuild();
       persistState();
       refreshQuestAndInventory();
-      hud.showToast('外墙与斜坡屋顶完工！雨水不再落入屋内');
+      hud.showToast('外墙与斜坡屋顶完工！雨雪不再落入屋内');
       return;
     }
 
     if (cabin.stage === 1) {
       if (!hasRequirements(MAIN_QUEST_2_REQS)) {
-        hud.showToast('材料不足：需要 2 份完整旧玻璃（废弃船屋）与 2 份浮木');
+        hud.showToast('材料不足：需要 2 份完整旧玻璃与 2 份浮木');
         return;
       }
       consumeRequirements(MAIN_QUEST_2_REQS);
@@ -296,11 +356,10 @@ function bootstrap(): void {
       audio.playBuild();
       persistState();
       refreshQuestAndInventory();
-      hud.showToast('朝湖巨幅落地窗完工！关上木门听雨，或按 [Tab] 许愿造物');
+      hud.showToast('巨幅落地窗完工！关上木门听雨看雪，或按 [Tab] 许愿造物');
       return;
     }
 
-    // Stage 2: craft active AI wish
     if (!activeWish) {
       hud.showToast('按 [Tab] 输入想造的家具，生成蓝图后再来工作台合成');
       return;
@@ -343,26 +402,22 @@ function bootstrap(): void {
     placedItems = [];
     placement.cancel(false);
     placement.clearAllPlaced();
-    timeWeather.timeOfDay = 0.36;
-    timeWeather.isRaining = true;
+    applyBiome(currentBiomeId, true);
     input.position.set(0, CABIN_FLOOR_Y, 0.35);
     input.yaw = 0;
     input.pitch = -0.05;
     hud.setPlacementMode(false);
     refreshQuestAndInventory();
-    hud.showToast('存档已重置，回到破损木屋开局');
+    hud.showToast('存档已重置，回到木屋骨架开局');
   };
 
-  // Global keyboard shortcuts
   window.addEventListener('keydown', (e) => {
-    // Shift + Backspace: reset save
     if (e.shiftKey && e.code === 'Backspace') {
       e.preventDefault();
       resetSave();
       return;
     }
 
-    // Tab: toggle AI Wish modal
     if (e.code === 'Tab') {
       e.preventDefault();
       if (placement.isActive) {
@@ -389,7 +444,6 @@ function bootstrap(): void {
 
     if (!input.isPointerLocked) return;
 
-    // Placement rotation Q / E
     if (placement.isActive) {
       if (e.code === 'KeyQ') {
         placement.rotateLeft();
@@ -405,15 +459,29 @@ function bootstrap(): void {
     if (e.code === 'KeyT') {
       const nowNight = timeWeather.toggleDayNight();
       persistState();
-      hud.showToast(nowNight ? '夜幕降临湖畔，室内暖灯亮起' : '晨光洒满湖面，适合出门拾荒');
+      hud.showToast(nowNight ? '星夜降临，门廊与室内暖灯亮起' : '阳光洒满山谷与水岸');
       return;
     }
 
-    // R: toggle rain
+    // R: cycle weather (clear -> rain -> snow -> mist)
     if (e.code === 'KeyR') {
-      const raining = timeWeather.toggleRain();
+      const nextWeather = timeWeather.cycleWeather();
+      hud.highlightWeather(nextWeather);
       persistState();
-      hud.showToast(raining ? '湖面飘起斜向细雨' : '雨停了，空气清新');
+      hud.showToast(`天气已切换为：${WEATHER_LABELS[nextWeather]}`);
+      return;
+    }
+
+    // B: cycle biome pack live!
+    if (e.code === 'KeyB') {
+      const idx = BIOME_LIST.findIndex((b) => b.id === currentBiomeId);
+      const nextBiome = BIOME_LIST[(idx + 1) % BIOME_LIST.length];
+      applyBiome(nextBiome.id, true);
+      // Keep player safely positioned if standing outside near stream
+      if (!cabin.isInside(input.position)) {
+        input.position.set(0, CABIN_FLOOR_Y, 0.35);
+      }
+      hud.showToast(`已切换地形包：「${nextBiome.name}」· ${WEATHER_LABELS[timeWeather.weather]}`);
       return;
     }
 
@@ -427,7 +495,7 @@ function bootstrap(): void {
         audio.playDoorCreak(opened);
         persistState();
         if (!opened && cabin.stage === 2 && cabin.isInside(input.position)) {
-          hud.showToast('木门合上，屋外风雨瞬间变得遥远而温柔');
+          hud.showToast('木门合上，屋内暖灯轻摇，屋外风声瞬间温柔下来');
         }
       } else if (target.kind === 'workbench') {
         handleWorkbenchInteract();
@@ -444,7 +512,6 @@ function bootstrap(): void {
     }
   });
 
-  // Mouse click for placement confirm (left) / cancel (right)
   window.addEventListener('mousedown', (e) => {
     if (!input.isPointerLocked || wishUI.isOpen) return;
     if (!placement.isActive) return;
@@ -462,10 +529,8 @@ function bootstrap(): void {
     }
   });
 
-  // Periodic background save of timeOfDay
   let saveTimer = 0;
 
-  // Main render loop
   const clock = new THREE.Clock();
   const animate = (): void => {
     requestAnimationFrame(animate);
@@ -475,7 +540,7 @@ function bootstrap(): void {
     input.update(dt, collisionProvider);
 
     const hasRoof = cabin.stage >= 1;
-    timeWeather.update(dt, input.position, hasRoof, cabin.getRoofBounds());
+    timeWeather.update(dt, elapsed, input.position, hasRoof, cabin.getRoofBounds());
 
     const inside = cabin.isInside(input.position);
     const isSheltered = inside && cabin.stage === 2 && !cabin.doorOpen;
@@ -494,7 +559,12 @@ function bootstrap(): void {
       nightFactor
     );
 
-    audio.updateAcoustics(isSheltered, isPartiallySheltered, timeWeather.isRaining);
+    audio.updateAcoustics(
+      isSheltered,
+      isPartiallySheltered,
+      timeWeather.weather,
+      currentBiome.waterMode === 'stream'
+    );
 
     if (placement.isActive) {
       placement.update();
@@ -517,7 +587,7 @@ function bootstrap(): void {
           hud.setPrompt(
             'E',
             hasRequirements(MAIN_QUEST_2_REQS)
-              ? '安装朝湖巨幅落地窗'
+              ? '安装巨幅落地窗'
               : '工作台（需 2 旧玻璃 + 2 浮木）'
           );
         } else if (activeWish) {

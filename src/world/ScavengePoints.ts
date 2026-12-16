@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { MATERIAL_META, type MaterialId } from '../ai-craft/types';
+import type { BiomeDefinition } from './BiomeConfig';
+import { getProceduralTextures } from './ProceduralTextures';
 import type { TerrainLake } from './TerrainLake';
 
 export interface ScavengeNode {
@@ -14,23 +16,32 @@ export interface ScavengeNode {
 
 export class ScavengePoints {
   public readonly group = new THREE.Group();
-  public readonly nodes: ScavengeNode[] = [];
+  public nodes: ScavengeNode[] = [];
 
-  constructor(scene: THREE.Scene, terrain: TerrainLake) {
-    this.createPineLogs(terrain);
-    this.createBoathouse(terrain);
-    this.createOldTent(terrain);
-    this.createGeneratorShed(terrain);
+  constructor(scene: THREE.Scene, terrain: TerrainLake, biome: BiomeDefinition) {
     scene.add(this.group);
+    this.rebuild(terrain, biome);
   }
 
-  private createGlowRing(x: number, y: number, z: number, radius = 1.65): THREE.Mesh {
-    const ringGeo = new THREE.RingGeometry(radius - 0.14, radius, 32);
+  public rebuild(terrain: TerrainLake, biome: BiomeDefinition): void {
+    while (this.group.children.length > 0) {
+      this.group.remove(this.group.children[0]);
+    }
+    this.nodes = [];
+
+    this.createPineLogs(terrain, biome.scavengeCoords.pineLogs);
+    this.createBoathouse(terrain, biome.scavengeCoords.boathouse, biome.waterMode === 'stream');
+    this.createOldTent(terrain, biome.scavengeCoords.oldTent);
+    this.createGeneratorShed(terrain, biome.scavengeCoords.generatorShed);
+  }
+
+  private createGlowRing(x: number, y: number, z: number, radius = 1.75): THREE.Mesh {
+    const ringGeo = new THREE.RingGeometry(radius - 0.14, radius, 36);
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xe8b970,
+      color: 0xffcf78,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.48,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -40,13 +51,20 @@ export class ScavengePoints {
     return ring;
   }
 
-  private createPineLogs(terrain: TerrainLake): void {
-    const x = -13;
-    const z = 9;
+  private createPineLogs(terrain: TerrainLake, [x, z]: [number, number]): void {
     const y = terrain.getHeightAt(x, z);
+    const textures = getProceduralTextures();
 
-    const logMat = new THREE.MeshStandardMaterial({ color: 0x674931, roughness: 0.92 });
-    const barkMat = new THREE.MeshStandardMaterial({ color: 0x4b3524, roughness: 0.95 });
+    const logMat = new THREE.MeshStandardMaterial({
+      map: textures.bark,
+      color: 0x9b724f,
+      roughness: 0.9,
+    });
+    const barkMat = new THREE.MeshStandardMaterial({
+      map: textures.bark,
+      color: 0x765338,
+      roughness: 0.94,
+    });
 
     const pile = new THREE.Group();
     pile.position.set(x, y, z);
@@ -60,7 +78,7 @@ export class ScavengePoints {
     ];
     for (const [lx, ly, lz, rotY] of logOffsets) {
       const log = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.2, 0.23, 2.7, 8),
+        new THREE.CylinderGeometry(0.2, 0.23, 2.7, 10),
         lx > 0 ? logMat : barkMat
       );
       log.rotation.z = Math.PI / 2;
@@ -72,7 +90,7 @@ export class ScavengePoints {
     }
 
     this.group.add(pile);
-    const ringMesh = this.createGlowRing(x, y, z, 1.9);
+    const ringMesh = this.createGlowRing(x, y, z, 1.95);
 
     this.nodes.push({
       id: 'pine_logs',
@@ -85,35 +103,41 @@ export class ScavengePoints {
     });
   }
 
-  private createBoathouse(terrain: TerrainLake): void {
-    const x = 14;
-    const z = -4.4;
-    const y = Math.max(terrain.waterLevel + 0.35, terrain.getHeightAt(x, z));
+  private createBoathouse(
+    terrain: TerrainLake,
+    [x, z]: [number, number],
+    isStream: boolean
+  ): void {
+    const y = Math.max(terrain.waterLevel + 0.4, terrain.getHeightAt(x, z));
+    const textures = getProceduralTextures();
 
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x5d5349, roughness: 0.92 });
+    const woodMat = new THREE.MeshStandardMaterial({
+      map: textures.woodPlanks,
+      color: 0xbba48d,
+      roughness: 0.88,
+    });
     const metalMat = new THREE.MeshStandardMaterial({
-      color: 0x5c6870,
+      map: textures.roofShingles,
+      color: 0x8998a3,
       roughness: 0.65,
-      metalness: 0.48,
+      metalness: 0.35,
     });
     const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xb7d8eb,
+      color: 0xcbe8fa,
       transparent: true,
       opacity: 0.55,
-      roughness: 0.15,
+      roughness: 0.12,
     });
 
     const house = new THREE.Group();
     house.position.set(x, y, z);
     house.rotation.y = -0.28;
 
-    // Deck
     const deck = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.18, 2.8), woodMat);
     deck.position.y = 0.09;
     deck.receiveShadow = true;
     house.add(deck);
 
-    // 4 weathered posts + corrugated metal roof
     for (const [px, pz] of [
       [-1.4, -1.1],
       [1.4, -1.1],
@@ -132,7 +156,6 @@ export class ScavengePoints {
     roof.castShadow = true;
     house.add(roof);
 
-    // Leaning salvaged glass panes
     const pane1 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.15, 0.05), glassMat);
     pane1.position.set(-0.6, 0.72, 0.5);
     pane1.rotation.x = -0.18;
@@ -144,11 +167,11 @@ export class ScavengePoints {
     house.add(crate);
 
     this.group.add(house);
-    const ringMesh = this.createGlowRing(x, y, z, 2.25);
+    const ringMesh = this.createGlowRing(x, y, z, 2.3);
 
     this.nodes.push({
       id: 'boathouse',
-      name: '湖边废弃船屋',
+      name: isStream ? '溪畔旧木棚' : '湖边废弃船屋',
       position: new THREE.Vector3(x, y + 0.9, z),
       drops: ['salvaged_glass', 'scrap_metal'],
       nextDropIdx: 0,
@@ -157,19 +180,19 @@ export class ScavengePoints {
     });
   }
 
-  private createOldTent(terrain: TerrainLake): void {
-    const x = -12.5;
-    const z = -3.4;
-    const y = Math.max(terrain.waterLevel + 0.35, terrain.getHeightAt(x, z));
+  private createOldTent(terrain: TerrainLake, [x, z]: [number, number]): void {
+    const y = Math.max(terrain.waterLevel + 0.4, terrain.getHeightAt(x, z));
+    const textures = getProceduralTextures();
 
     const canvasMat = new THREE.MeshStandardMaterial({
-      color: 0x9b8d72,
-      roughness: 0.95,
+      color: 0xd4c3a3,
+      roughness: 0.92,
       side: THREE.DoubleSide,
     });
     const stoneMat = new THREE.MeshStandardMaterial({
-      color: 0x767876,
-      roughness: 0.94,
+      map: textures.stoneWall,
+      color: 0x9fa3a1,
+      roughness: 0.9,
       flatShading: true,
     });
 
@@ -177,16 +200,13 @@ export class ScavengePoints {
     camp.position.set(x, y, z);
     camp.rotation.y = 0.45;
 
-    // A-frame tent prism
-    const tentGeo = new THREE.ConeGeometry(1.45, 1.65, 4);
-    const tent = new THREE.Mesh(tentGeo, canvasMat);
+    const tent = new THREE.Mesh(new THREE.ConeGeometry(1.45, 1.65, 4), canvasMat);
     tent.position.y = 0.82;
     tent.rotation.y = Math.PI / 4;
     tent.castShadow = true;
     tent.receiveShadow = true;
     camp.add(tent);
 
-    // Ring of weathered stones (old campfire)
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
       const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), stoneMat);
@@ -196,7 +216,7 @@ export class ScavengePoints {
     }
 
     this.group.add(camp);
-    const ringMesh = this.createGlowRing(x, y, z, 2.0);
+    const ringMesh = this.createGlowRing(x, y, z, 2.05);
 
     this.nodes.push({
       id: 'old_tent',
@@ -209,51 +229,45 @@ export class ScavengePoints {
     });
   }
 
-  private createGeneratorShed(terrain: TerrainLake): void {
-    const x = 15;
-    const z = 11.5;
+  private createGeneratorShed(terrain: TerrainLake, [x, z]: [number, number]): void {
     const y = terrain.getHeightAt(x, z);
 
     const rustMat = new THREE.MeshStandardMaterial({
-      color: 0x6f4b3b,
-      roughness: 0.82,
-      metalness: 0.45,
+      color: 0x91664f,
+      roughness: 0.78,
+      metalness: 0.4,
     });
     const copperMat = new THREE.MeshStandardMaterial({
-      color: 0xb86f42,
-      roughness: 0.42,
+      color: 0xd4844e,
+      roughness: 0.38,
       metalness: 0.78,
     });
     const frameMat = new THREE.MeshStandardMaterial({
-      color: 0x3b4045,
-      roughness: 0.7,
-      metalness: 0.6,
+      color: 0x576068,
+      roughness: 0.68,
+      metalness: 0.55,
     });
 
     const shed = new THREE.Group();
     shed.position.set(x, y, z);
     shed.rotation.y = -0.6;
 
-    // Generator housing
     const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.05, 0.95), rustMat);
     body.position.set(0, 0.58, 0);
     body.castShadow = true;
     body.receiveShadow = true;
     shed.add(body);
 
-    // Exhaust pipe
     const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.9, 8), frameMat);
     pipe.position.set(0.55, 1.25, -0.2);
     shed.add(pipe);
 
-    // Coiled copper wire spool nearby
     const spool = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.08, 8, 18), copperMat);
     spool.rotation.x = Math.PI / 2;
     spool.position.set(-1.1, 0.14, 0.4);
     spool.castShadow = true;
     shed.add(spool);
 
-    // Shelter canopy
     const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.1, 2.0), frameMat);
     canopy.position.set(0, 2.05, 0);
     canopy.rotation.z = -0.1;
@@ -272,7 +286,7 @@ export class ScavengePoints {
     }
 
     this.group.add(shed);
-    const ringMesh = this.createGlowRing(x, y, z, 2.05);
+    const ringMesh = this.createGlowRing(x, y, z, 2.1);
 
     this.nodes.push({
       id: 'generator_shed',
@@ -287,7 +301,7 @@ export class ScavengePoints {
 
   public getNearestInteractable(playerPos: THREE.Vector3): ScavengeNode | null {
     let best: ScavengeNode | null = null;
-    let bestDist = 3.6;
+    let bestDist = 3.7;
 
     for (const node of this.nodes) {
       const d = Math.hypot(playerPos.x - node.position.x, playerPos.z - node.position.z);
@@ -317,7 +331,7 @@ export class ScavengePoints {
       if (node.cooldown > 0) {
         node.cooldown = Math.max(0, node.cooldown - dt);
       }
-      const pulse = 0.28 + 0.22 * (0.5 + 0.5 * Math.sin(elapsed * 2.4 + i * 1.3));
+      const pulse = 0.34 + 0.24 * (0.5 + 0.5 * Math.sin(elapsed * 2.4 + i * 1.3));
       const mat = node.ringMesh.material as THREE.MeshBasicMaterial;
       mat.opacity = pulse;
       const scale = 0.96 + 0.06 * Math.sin(elapsed * 2.4 + i * 1.3);

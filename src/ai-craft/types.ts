@@ -1,3 +1,5 @@
+import type { BiomeId, WeatherType } from '../world/BiomeConfig';
+
 export type MaterialId =
   | 'driftwood'
   | 'scrap_metal'
@@ -79,6 +81,8 @@ export type Inventory = Record<MaterialId, number>;
 
 export interface GameSaveData {
   version: number;
+  biomeId: BiomeId;
+  weather: WeatherType;
   cabinStage: 0 | 1 | 2;
   doorOpen: boolean;
   inventory: Inventory;

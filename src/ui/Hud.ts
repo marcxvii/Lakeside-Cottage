@@ -1,4 +1,11 @@
 import { MATERIAL_IDS, MATERIAL_META, type Inventory, type MaterialId } from '../ai-craft/types';
+import {
+  BIOME_LIST,
+  WEATHER_LABELS,
+  WEATHER_ORDER,
+  type BiomeId,
+  type WeatherType,
+} from '../world/BiomeConfig';
 
 export interface QuestView {
   label: string;
@@ -11,6 +18,12 @@ export interface QuestView {
     hint: string;
   }>;
   footerNote?: string;
+}
+
+export interface HudCallbacks {
+  onStartClick: () => void;
+  onSelectBiome: (biomeId: BiomeId) => void;
+  onSelectWeather: (weather: WeatherType) => void;
 }
 
 export class Hud {
@@ -26,7 +39,12 @@ export class Hud {
 
   private toastTimer: number | null = null;
 
-  constructor(container: HTMLElement, onStartClick: () => void) {
+  constructor(
+    container: HTMLElement,
+    initialBiome: BiomeId,
+    initialWeather: WeatherType,
+    callbacks: HudCallbacks
+  ) {
     // Crosshair
     this.crosshair = document.createElement('div');
     this.crosshair.className = 'hud-crosshair';
@@ -64,8 +82,8 @@ export class Hud {
     controls.className = 'hud-controls';
     controls.innerHTML = `
       <div><kbd>WASD</kbd> 移动 · <kbd>Shift</kbd> 疾走 · <kbd>E</kbd> 交互/拾荒/建造</div>
-      <div><kbd>T</kbd> 切换昼夜 · <kbd>R</kbd> 开关雨天 · <kbd>Tab</kbd> AI 许愿造物</div>
-      <div><kbd>Shift</kbd>+<kbd>Backspace</kbd> 重置存档</div>
+      <div><kbd>T</kbd> 晴昼/星夜 · <kbd>R</kbd> 切换天气(晴/雨/雪/雾) · <kbd>B</kbd> 切换地形包</div>
+      <div><kbd>Tab</kbd> AI 许愿造物 · <kbd>Shift</kbd>+<kbd>Backspace</kbd> 重置存档</div>
     `;
     container.appendChild(controls);
 
@@ -81,18 +99,80 @@ export class Hud {
     this.toastEl.className = 'hud-toast';
     container.appendChild(this.toastEl);
 
-    // Start overlay
+    // Start overlay with Biome & Weather pack selector
     this.startOverlay = document.createElement('div');
     this.startOverlay.className = 'start-overlay';
+
+    const biomeCardsHtml = BIOME_LIST.map(
+      (b) => `
+      <button type="button" class="biome-card ${b.id === initialBiome ? 'selected' : ''}" data-biome="${b.id}">
+        <div class="biome-card-top">
+          <span class="biome-name">${b.name}</span>
+          <span class="biome-badge">${b.badge}</span>
+        </div>
+        <div class="biome-sub">${b.subtitle}</div>
+        <div class="biome-desc">${b.description}</div>
+      </button>
+    `
+    ).join('');
+
+    const weatherChipsHtml = WEATHER_ORDER.map(
+      (w) => `
+      <button type="button" class="weather-chip ${w === initialWeather ? 'selected' : ''}" data-weather="${w}">
+        ${WEATHER_LABELS[w]}
+      </button>
+    `
+    ).join('');
+
     this.startOverlay.innerHTML = `
-      <div class="start-card">
+      <div class="start-card start-card-wide">
         <h1>Lakeside Cottage</h1>
-        <p>你站在湖畔一栋尚未完工的木屋骨架里，风与细雨穿过空荡的窗框。<br/>收集湖岸与松林间的旧物，修好屋顶与落地窗，关上门听雨，然后用 AI 许愿装点你的隐居庇护所。</p>
-        <div class="cta">点击进入第一人称视角</div>
+        <p>挑选一处心仪的隐居地形包与天气组合，亲手修好木屋与落地窗，关上门享受温暖静谧的自然时光。</p>
+        <div class="selector-label">选择初始地形包（实时预览背景）</div>
+        <div class="biome-grid">${biomeCardsHtml}</div>
+        <div class="selector-label">搭配天气氛围</div>
+        <div class="weather-row">${weatherChipsHtml}</div>
+        <button type="button" class="cta start-enter-btn">进入第一人称视角</button>
       </div>
     `;
-    this.startOverlay.addEventListener('click', onStartClick);
+
+    this.startOverlay.querySelectorAll<HTMLButtonElement>('.biome-card').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.biome as BiomeId;
+        this.highlightBiome(id);
+        callbacks.onSelectBiome(id);
+      });
+    });
+
+    this.startOverlay.querySelectorAll<HTMLButtonElement>('.weather-chip').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const w = btn.dataset.weather as WeatherType;
+        this.highlightWeather(w);
+        callbacks.onSelectWeather(w);
+      });
+    });
+
+    const enterBtn = this.startOverlay.querySelector('.start-enter-btn') as HTMLButtonElement;
+    enterBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onStartClick();
+    });
+
     container.appendChild(this.startOverlay);
+  }
+
+  public highlightBiome(biomeId: BiomeId): void {
+    this.startOverlay.querySelectorAll<HTMLButtonElement>('.biome-card').forEach((btn) => {
+      btn.classList.toggle('selected', btn.dataset.biome === biomeId);
+    });
+  }
+
+  public highlightWeather(weather: WeatherType): void {
+    this.startOverlay.querySelectorAll<HTMLButtonElement>('.weather-chip').forEach((btn) => {
+      btn.classList.toggle('selected', btn.dataset.weather === weather);
+    });
   }
 
   public setStartOverlayVisible(visible: boolean): void {
@@ -118,7 +198,7 @@ export class Hud {
   }
 
   public updateStatus(timeWeatherLabel: string, sheltered: boolean): void {
-    const shelterTag = sheltered ? '屋内隔音庇护' : '户外/透风';
+    const shelterTag = sheltered ? '屋内暖光庇护' : '户外微风';
     this.statusTextEl.textContent = `${timeWeatherLabel} · ${shelterTag}`;
     this.statusDotEl.classList.toggle('sheltered', sheltered);
   }
@@ -154,7 +234,7 @@ export class Hud {
       .join('');
 
     const footer = quest.footerNote
-      ? `<div style="margin-top:9px;font-size:12px;color:#e8b36b;">${quest.footerNote}</div>`
+      ? `<div style="margin-top:9px;font-size:12px;color:#f0be74;">${quest.footerNote}</div>`
       : '';
 
     this.questEl.innerHTML = `
