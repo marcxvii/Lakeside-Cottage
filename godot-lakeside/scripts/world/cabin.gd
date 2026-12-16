@@ -1,0 +1,658 @@
+class_name Cabin
+extends Node3D
+
+const FLOOR_Y := 0.35
+const HALF_W := 3.2
+const HALF_D := 2.6
+const WALL_H := 2.9
+
+const DOOR_HITBOX_POS := Vector3(0.0, FLOOR_Y + 1.15, HALF_D)
+const WORKBENCH_POS := Vector3(2.25, FLOOR_Y + 0.45, 1.55)
+const CAMPFIRE_POS := Vector3(-4.2, 0.0, 2.8)
+
+# Collision layers for PlacementSystem raycasting
+const LAYER_WORLD := 1
+const LAYER_FLOOR := 2
+const LAYER_WALL := 4
+const LAYER_SURFACE := 8
+const LAYER_CEILING := 16
+
+var stage: int = 0
+var door_open: bool = false
+var campfire_lit: bool = true
+
+var _stage1_group: Node3D
+var _stage2_group: Node3D
+var _roof_snow_group: Node3D
+var _door_pivot: Node3D
+var _door_collider: CollisionShape3D
+
+var _warm_light: OmniLight3D
+var _porch_light: OmniLight3D
+var _lamp_bulb_mat: StandardMaterial3D
+var _chimney_smoke: GPUParticles3D
+var _campfire_light: OmniLight3D
+var _campfire_flame: MeshInstance3D
+var _campfire_sparks: GPUParticles3D
+var _current_door_angle: float = 0.0
+
+
+func _ready() -> void:
+	name = "Cabin"
+	_stage1_group = Node3D.new()
+	_stage1_group.name = "Stage1WallsRoof"
+	_stage2_group = Node3D.new()
+	_stage2_group.name = "Stage2PanoramicWindow"
+	_roof_snow_group = Node3D.new()
+	_roof_snow_group.name = "RoofSnow"
+
+	_build_stage0_skeleton()
+	_build_door()
+	_build_workbench()
+	_build_porch_lantern()
+	_build_interior_pendant()
+	_build_yard_campfire()
+	_build_stage1_walls_and_roof()
+	_build_stage2_lakeside_window()
+
+	_stage1_group.add_child(_roof_snow_group)
+	add_child(_stage1_group)
+	add_child(_stage2_group)
+
+	set_stage(0)
+	set_roof_snow(false)
+	set_door_open(false)
+	set_campfire_lit(true)
+
+
+func set_stage(new_stage: int) -> void:
+	stage = clampi(new_stage, 0, 2)
+	_stage1_group.visible = stage >= 1
+	_stage2_group.visible = stage >= 2
+	if _chimney_smoke:
+		_chimney_smoke.emitting = stage >= 1
+
+
+func set_campfire_lit(lit: bool) -> void:
+	campfire_lit = lit
+	if _campfire_flame:
+		_campfire_flame.visible = lit
+	if _campfire_sparks:
+		_campfire_sparks.emitting = lit
+	if _campfire_light and not lit:
+		_campfire_light.light_energy = 0.0
+
+
+func toggle_campfire() -> bool:
+	set_campfire_lit(not campfire_lit)
+	return campfire_lit
+
+
+func set_roof_snow(enabled: bool) -> void:
+	_roof_snow_group.visible = enabled
+
+
+func set_door_open(open: bool) -> void:
+	door_open = open
+	if _door_collider:
+		_door_collider.disabled = door_open
+
+
+func toggle_door() -> bool:
+	set_door_open(not door_open)
+	return door_open
+
+
+func is_inside(pos: Vector3) -> bool:
+	return (
+		pos.x > -HALF_W + 0.15
+		and pos.x < HALF_W - 0.15
+		and pos.z > -HALF_D + 0.15
+		and pos.z < HALF_D - 0.15
+	)
+
+
+func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: bool) -> void:
+	var target_angle := -PI * 0.56 if door_open else 0.0
+	_current_door_angle = lerpf(_current_door_angle, target_angle, minf(1.0, dt * 7.5))
+	_door_pivot.rotation.y = _current_door_angle
+
+	var flicker := 1.0 + sin(elapsed * 2.5) * 0.04 + sin(elapsed * 5.8) * 0.018
+	_porch_light.light_energy = lerpf(0.85, 3.2, night_factor) * flicker
+
+	var should_glow := stage >= 1 and (night_factor > 0.3 or is_sheltered)
+	var target_energy := (
+		(3.8 if is_sheltered else 2.8) * maxf(0.7, night_factor) * flicker
+		if should_glow
+		else (0.45 if stage >= 1 else 0.0)
+	)
+	_warm_light.light_energy = lerpf(_warm_light.light_energy, target_energy, minf(1.0, dt * 4.5))
+	_lamp_bulb_mat.emission_energy_multiplier = 2.2 * flicker if should_glow else 0.3
+
+	# Cozy yard campfire flicker
+	if _campfire_light and campfire_lit:
+		var fire_flicker := 1.0 + sin(elapsed * 7.5) * 0.12 + sin(elapsed * 13.2) * 0.07
+		var target_fire := lerpf(1.4, 3.6, night_factor) * fire_flicker
+		_campfire_light.light_energy = lerpf(_campfire_light.light_energy, target_fire, minf(1.0, dt * 8.0))
+		if _campfire_flame:
+			_campfire_flame.scale = Vector3(1.0, 0.92 + sin(elapsed * 11.0) * 0.14, 1.0)
+
+
+func _build_stage0_skeleton() -> void:
+	var foundation_mat := ProceduralTextures.make_material(
+		"stone_wall", Color.hex(0xdad6ceff), 0.92, 0.0, Vector3(2.0, 1.0, 2.0), "stone_wall_normal", 0.85, true
+	)
+	var floor_mat := ProceduralTextures.make_material(
+		"wood_floor", Color.hex(0xe6d3bcff), 0.80, 0.0, Vector3(2.5, 2.5, 2.5), "wood_floor_normal", 0.55
+	)
+	var beam_mat := ProceduralTextures.make_material(
+		"bark", Color.hex(0x8c6340ff), 0.86, 0.0, Vector3(1.0, 2.0, 1.0), "bark_normal", 0.55
+	)
+
+	# Stone masonry foundation
+	add_child(_make_box(Vector3(HALF_W * 2.0 + 0.32, FLOOR_Y, HALF_D * 2.0 + 0.32), foundation_mat, Vector3(0.0, FLOOR_Y * 0.5 - 0.05, 0.0)))
+
+	# Warm textured wooden floor planks + walkable & placement-floor collider
+	var floor_size := Vector3(HALF_W * 2.0, 0.12, HALF_D * 2.0)
+	var floor_pos := Vector3(0.0, FLOOR_Y - 0.06, 0.0)
+	add_child(_make_box(floor_size, floor_mat, floor_pos))
+	add_child(_make_collider(floor_size, floor_pos, LAYER_WORLD | LAYER_FLOOR))
+
+	# Front wooden entry step + walkable collider
+	var step_size := Vector3(1.8, 0.18, 0.58)
+	var step_pos := Vector3(0.0, 0.09, HALF_D + 0.34)
+	add_child(_make_box(step_size, floor_mat, step_pos))
+	add_child(_make_collider(step_size, step_pos, LAYER_WORLD))
+
+	# Corner & mid timber pillars
+	var pillars := [
+		Vector2(-HALF_W, -HALF_D),
+		Vector2(HALF_W, -HALF_D),
+		Vector2(-HALF_W, HALF_D),
+		Vector2(HALF_W, HALF_D),
+		Vector2(-HALF_W, 0.0),
+		Vector2(HALF_W, 0.0),
+	]
+	for p in pillars:
+		add_child(_make_box(Vector3(0.22, WALL_H, 0.22), beam_mat, Vector3(p.x, FLOOR_Y + WALL_H * 0.5, p.y)))
+
+	# Top perimeter wall plates
+	add_child(_make_box(Vector3(HALF_W * 2.0 + 0.22, 0.2, 0.22), beam_mat, Vector3(0.0, FLOOR_Y + WALL_H, HALF_D)))
+	add_child(_make_box(Vector3(HALF_W * 2.0 + 0.22, 0.2, 0.22), beam_mat, Vector3(0.0, FLOOR_Y + WALL_H, -HALF_D)))
+	add_child(_make_box(Vector3(0.22, 0.2, HALF_D * 2.0 + 0.22), beam_mat, Vector3(-HALF_W, FLOOR_Y + WALL_H, 0.0)))
+	add_child(_make_box(Vector3(0.22, 0.2, HALF_D * 2.0 + 0.22), beam_mat, Vector3(HALF_W, FLOOR_Y + WALL_H, 0.0)))
+
+	# Door frame posts & lintel
+	add_child(_make_box(Vector3(0.16, 2.25, 0.22), beam_mat, Vector3(-0.68, FLOOR_Y + 1.125, HALF_D)))
+	add_child(_make_box(Vector3(0.16, 2.25, 0.22), beam_mat, Vector3(0.68, FLOOR_Y + 1.125, HALF_D)))
+	add_child(_make_box(Vector3(1.52, 0.16, 0.22), beam_mat, Vector3(0.0, FLOOR_Y + 2.28, HALF_D)))
+
+	# Panoramic north window frame
+	add_child(_make_box(Vector3(5.2, 0.14, 0.26), beam_mat, Vector3(0.0, FLOOR_Y + 0.45, -HALF_D)))
+	add_child(_make_box(Vector3(5.2, 0.14, 0.26), beam_mat, Vector3(0.0, FLOOR_Y + 2.65, -HALF_D)))
+	add_child(_make_box(Vector3(0.16, 2.25, 0.26), beam_mat, Vector3(-2.52, FLOOR_Y + 1.55, -HALF_D)))
+	add_child(_make_box(Vector3(0.16, 2.25, 0.26), beam_mat, Vector3(2.52, FLOOR_Y + 1.55, -HALF_D)))
+
+	# Perimeter wall colliders (leaving door opening clear)
+	var wall_center_y := FLOOR_Y + WALL_H * 0.5
+	add_child(_make_collider(Vector3(HALF_W * 2.0 + 0.2, WALL_H, 0.24), Vector3(0.0, wall_center_y, -HALF_D), LAYER_WORLD))
+	add_child(_make_collider(Vector3(0.24, WALL_H, HALF_D * 2.0 + 0.2), Vector3(-HALF_W, wall_center_y, 0.0), LAYER_WORLD | LAYER_WALL))
+	add_child(_make_collider(Vector3(0.24, WALL_H, HALF_D * 2.0 + 0.2), Vector3(HALF_W, wall_center_y, 0.0), LAYER_WORLD | LAYER_WALL))
+	var south_seg_w := HALF_W - 0.68
+	add_child(_make_collider(Vector3(south_seg_w, WALL_H, 0.24), Vector3(-(HALF_W + 0.68) * 0.5, wall_center_y, HALF_D), LAYER_WORLD | LAYER_WALL))
+	add_child(_make_collider(Vector3(south_seg_w, WALL_H, 0.24), Vector3((HALF_W + 0.68) * 0.5, wall_center_y, HALF_D), LAYER_WORLD | LAYER_WALL))
+
+
+func _build_door() -> void:
+	_door_pivot = Node3D.new()
+	_door_pivot.name = "DoorPivot"
+	_door_pivot.position = Vector3(-0.6, FLOOR_Y, HALF_D)
+
+	var door_mat := ProceduralTextures.make_material(
+		"wood_planks", Color.hex(0xd9be9eff), 0.80, 0.0, Vector3(1.5, 2.0, 1.5), "wood_planks_normal", 0.55
+	)
+	var trim_mat := StandardMaterial3D.new()
+	trim_mat.albedo_color = Color.hex(0x7a5536ff)
+	trim_mat.roughness = 0.84
+
+	var handle_mat := StandardMaterial3D.new()
+	handle_mat.albedo_color = Color.hex(0xdcb368ff)
+	handle_mat.roughness = 0.3
+	handle_mat.metallic = 0.8
+
+	_door_pivot.add_child(_make_box(Vector3(1.18, 2.18, 0.08), door_mat, Vector3(0.59, 1.09, 0.0)))
+	_door_pivot.add_child(_make_box(Vector3(1.08, 0.14, 0.11), trim_mat, Vector3(0.59, 1.75, 0.0)))
+	_door_pivot.add_child(_make_box(Vector3(1.08, 0.14, 0.11), trim_mat, Vector3(0.59, 0.45, 0.0)))
+
+	var knob := SphereMesh.new()
+	knob.radius = 0.052
+	knob.height = 0.104
+	var handle_in := MeshInstance3D.new()
+	handle_in.mesh = knob
+	handle_in.material_override = handle_mat
+	handle_in.position = Vector3(1.02, 1.04, -0.075)
+	_door_pivot.add_child(handle_in)
+
+	var handle_out := MeshInstance3D.new()
+	handle_out.mesh = knob
+	handle_out.material_override = handle_mat
+	handle_out.position = Vector3(1.02, 1.04, 0.075)
+	_door_pivot.add_child(handle_out)
+
+	# Physical door collider (toggles with door_open state)
+	var door_body := StaticBody3D.new()
+	door_body.name = "DoorCollision"
+	door_body.collision_layer = LAYER_WORLD
+	_door_collider = CollisionShape3D.new()
+	var d_shape := BoxShape3D.new()
+	d_shape.size = Vector3(1.22, 2.2, 0.18)
+	_door_collider.shape = d_shape
+	_door_collider.position = Vector3(0.6, 1.1, 0.0)
+	door_body.add_child(_door_collider)
+	_door_pivot.add_child(door_body)
+
+	add_child(_door_pivot)
+
+
+func _build_workbench() -> void:
+	var bench := Node3D.new()
+	bench.name = "Workbench"
+	bench.position = Vector3(2.25, FLOOR_Y, 1.55)
+
+	var wood_mat := ProceduralTextures.make_material(
+		"wood_floor", Color.hex(0xe3cba9ff), 0.82, 0.0, Vector3(1.5, 1.5, 1.5)
+	)
+	var dark_wood := ProceduralTextures.make_material(
+		"bark", Color.hex(0x7c5838ff), 0.88, 0.0, Vector3(1.0, 1.5, 1.0)
+	)
+	var metal_mat := StandardMaterial3D.new()
+	metal_mat.albedo_color = Color.hex(0x899199ff)
+	metal_mat.roughness = 0.42
+	metal_mat.metallic = 0.72
+
+	bench.add_child(_make_box(Vector3(1.3, 0.09, 0.72), wood_mat, Vector3(0.0, 0.84, 0.0)))
+	bench.add_child(_make_box(Vector3(1.16, 0.05, 0.58), dark_wood, Vector3(0.0, 0.28, 0.0)))
+
+	for offset in [Vector2(-0.56, -0.28), Vector2(0.56, -0.28), Vector2(-0.56, 0.28), Vector2(0.56, 0.28)]:
+		bench.add_child(_make_box(Vector3(0.08, 0.82, 0.08), dark_wood, Vector3(offset.x, 0.41, offset.y)))
+
+	# Decorative hammer
+	var handle_mesh := CylinderMesh.new()
+	handle_mesh.top_radius = 0.018
+	handle_mesh.bottom_radius = 0.02
+	handle_mesh.height = 0.28
+	var hammer_handle := MeshInstance3D.new()
+	hammer_handle.mesh = handle_mesh
+	hammer_handle.material_override = wood_mat
+	hammer_handle.position = Vector3(-0.28, 0.91, 0.08)
+	hammer_handle.rotation = Vector3(0.0, 0.4, PI * 0.45)
+	bench.add_child(hammer_handle)
+
+	var hammer_head := _make_box(Vector3(0.11, 0.05, 0.05), metal_mat, Vector3(-0.14, 0.92, 0.02))
+	hammer_head.rotation.y = 0.4
+	bench.add_child(hammer_head)
+
+	# Workbench collider (also supports surface placement)
+	bench.add_child(_make_collider(Vector3(1.32, 0.88, 0.74), Vector3(0.0, 0.44, 0.0), LAYER_WORLD | LAYER_SURFACE))
+	add_child(bench)
+
+
+func _build_porch_lantern() -> void:
+	var porch := Node3D.new()
+	porch.position = Vector3(1.05, FLOOR_Y + 2.02, HALF_D + 0.22)
+
+	var bracket_mat := StandardMaterial3D.new()
+	bracket_mat.albedo_color = Color.hex(0x3b332dff)
+	bracket_mat.roughness = 0.7
+	bracket_mat.metallic = 0.5
+	porch.add_child(_make_box(Vector3(0.06, 0.06, 0.24), bracket_mat, Vector3(0.0, 0.12, -0.08)))
+
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.albedo_color = Color.hex(0xfff0c8ff)
+	glow_mat.emission_enabled = true
+	glow_mat.emission = Color.hex(0xffb34dff)
+	glow_mat.emission_energy_multiplier = 2.0
+	glow_mat.roughness = 0.25
+	porch.add_child(_make_box(Vector3(0.16, 0.22, 0.16), glow_mat, Vector3.ZERO))
+
+	_porch_light = OmniLight3D.new()
+	_porch_light.light_color = Color.hex(0xffbc66ff)
+	_porch_light.light_energy = 1.8
+	_porch_light.omni_range = 12.0
+	_porch_light.omni_attenuation = 1.4
+	_porch_light.position = Vector3(0.0, -0.05, 0.12)
+	porch.add_child(_porch_light)
+
+	add_child(porch)
+
+
+func _build_interior_pendant() -> void:
+	var lamp := Node3D.new()
+	lamp.position = Vector3(0.0, FLOOR_Y + WALL_H - 0.45, -0.1)
+
+	var cord_mesh := CylinderMesh.new()
+	cord_mesh.top_radius = 0.015
+	cord_mesh.bottom_radius = 0.015
+	cord_mesh.height = 0.55
+	var cord_mat := StandardMaterial3D.new()
+	cord_mat.albedo_color = Color.hex(0x2c2621ff)
+	var cord := MeshInstance3D.new()
+	cord.mesh = cord_mesh
+	cord.material_override = cord_mat
+	cord.position.y = 0.25
+	lamp.add_child(cord)
+
+	var shade_mesh := CylinderMesh.new()
+	shade_mesh.top_radius = 0.06
+	shade_mesh.bottom_radius = 0.30
+	shade_mesh.height = 0.22
+	var shade_mat := StandardMaterial3D.new()
+	shade_mat.albedo_color = Color.hex(0x5c4636ff)
+	shade_mat.roughness = 0.7
+	shade_mat.metallic = 0.2
+	shade_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var shade := MeshInstance3D.new()
+	shade.mesh = shade_mesh
+	shade.material_override = shade_mat
+	lamp.add_child(shade)
+
+	_lamp_bulb_mat = StandardMaterial3D.new()
+	_lamp_bulb_mat.albedo_color = Color.hex(0xffe8b8ff)
+	_lamp_bulb_mat.emission_enabled = true
+	_lamp_bulb_mat.emission = Color.hex(0xffb454ff)
+	_lamp_bulb_mat.emission_energy_multiplier = 0.3
+	_lamp_bulb_mat.roughness = 0.3
+
+	var bulb_mesh := SphereMesh.new()
+	bulb_mesh.radius = 0.08
+	bulb_mesh.height = 0.16
+	var bulb := MeshInstance3D.new()
+	bulb.mesh = bulb_mesh
+	bulb.material_override = _lamp_bulb_mat
+	bulb.position.y = -0.05
+	lamp.add_child(bulb)
+
+	_warm_light = OmniLight3D.new()
+	_warm_light.light_color = Color.hex(0xffbd6bff)
+	_warm_light.light_energy = 0.0
+	_warm_light.omni_range = 15.0
+	_warm_light.omni_attenuation = 1.3
+	_warm_light.shadow_enabled = true
+	_warm_light.shadow_bias = 0.04
+	_warm_light.position = Vector3(0.0, -0.16, 0.0)
+	lamp.add_child(_warm_light)
+
+	_stage1_group.add_child(lamp)
+
+
+func _build_stage1_walls_and_roof() -> void:
+	var wall_mat := ProceduralTextures.make_material(
+		"wood_planks", Color.hex(0xe8d5beff), 0.84, 0.0, Vector3(2.0, 2.0, 2.0), "wood_planks_normal", 0.65, true
+	)
+	var roof_mat := ProceduralTextures.make_material(
+		"roof_shingles", Color.hex(0xc9bdb2ff), 0.90, 0.0, Vector3(3.0, 3.0, 3.0), "roof_shingles_normal", 0.75
+	)
+	var ceiling_mat := ProceduralTextures.make_material(
+		"wood_floor", Color.hex(0xd9c0a3ff), 0.88, 0.0, Vector3(2.0, 2.0, 2.0)
+	)
+	var stone_mat := ProceduralTextures.make_material(
+		"stone_wall", Color.hex(0xd6d2caff), 0.92, 0.0, Vector3(1.5, 2.0, 1.5), "stone_wall_normal", 0.85, true
+	)
+
+	var wall_center_y := FLOOR_Y + WALL_H * 0.5
+
+	# West & East walls
+	_stage1_group.add_child(_make_box(Vector3(0.16, WALL_H, HALF_D * 2.0), wall_mat, Vector3(-HALF_W, wall_center_y, 0.0)))
+	_stage1_group.add_child(_make_box(Vector3(0.16, WALL_H, HALF_D * 2.0), wall_mat, Vector3(HALF_W, wall_center_y, 0.0)))
+
+	# South wall segments around door
+	var south_w := HALF_W - 0.68
+	_stage1_group.add_child(_make_box(Vector3(south_w, WALL_H, 0.16), wall_mat, Vector3(-(HALF_W + 0.68) * 0.5, wall_center_y, HALF_D)))
+	_stage1_group.add_child(_make_box(Vector3(south_w, WALL_H, 0.16), wall_mat, Vector3((HALF_W + 0.68) * 0.5, wall_center_y, HALF_D)))
+	_stage1_group.add_child(_make_box(Vector3(1.4, 0.62, 0.16), wall_mat, Vector3(0.0, FLOOR_Y + 2.59, HALF_D)))
+
+	# North wall framing around panoramic window
+	_stage1_group.add_child(_make_box(Vector3(HALF_W * 2.0, 0.46, 0.16), wall_mat, Vector3(0.0, FLOOR_Y + 0.23, -HALF_D)))
+	_stage1_group.add_child(_make_box(Vector3(HALF_W * 2.0, 0.28, 0.16), wall_mat, Vector3(0.0, FLOOR_Y + WALL_H - 0.14, -HALF_D)))
+	_stage1_group.add_child(_make_box(Vector3(0.7, WALL_H, 0.16), wall_mat, Vector3(-HALF_W + 0.35, wall_center_y, -HALF_D)))
+	_stage1_group.add_child(_make_box(Vector3(0.7, WALL_H, 0.16), wall_mat, Vector3(HALF_W - 0.35, wall_center_y, -HALF_D)))
+
+	# Inner ceiling + ceiling placement collider
+	var ceil_size := Vector3(HALF_W * 2.0, 0.1, HALF_D * 2.0)
+	var ceil_pos := Vector3(0.0, FLOOR_Y + WALL_H - 0.04, 0.0)
+	_stage1_group.add_child(_make_box(ceil_size, ceiling_mat, ceil_pos))
+	_stage1_group.add_child(_make_collider(ceil_size, ceil_pos, LAYER_CEILING))
+
+	# Sloped pitched gable roof
+	var roof_slope_w := 4.05
+	var roof_len := HALF_D * 2.0 + 1.25
+	var roof_left := _make_box(Vector3(roof_slope_w, 0.16, roof_len), roof_mat, Vector3(-1.72, FLOOR_Y + WALL_H + 0.68, 0.0))
+	roof_left.rotation.z = 0.36
+	_stage1_group.add_child(roof_left)
+
+	var roof_right := _make_box(Vector3(roof_slope_w, 0.16, roof_len), roof_mat, Vector3(1.72, FLOOR_Y + WALL_H + 0.68, 0.0))
+	roof_right.rotation.z = -0.36
+	_stage1_group.add_child(roof_right)
+
+	# Stone chimney + rising cozy chimney smoke
+	_stage1_group.add_child(_make_box(Vector3(0.68, 1.55, 0.68), stone_mat, Vector3(-1.55, FLOOR_Y + WALL_H + 1.35, -0.75)))
+
+	var smoke_proc := ParticleProcessMaterial.new()
+	smoke_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	smoke_proc.emission_sphere_radius = 0.18
+	smoke_proc.direction = Vector3(0.25, 1.0, 0.12).normalized()
+	smoke_proc.spread = 14.0
+	smoke_proc.initial_velocity_min = 0.65
+	smoke_proc.initial_velocity_max = 1.15
+	smoke_proc.gravity = Vector3(0.18, 0.12, 0.08)
+	smoke_proc.scale_min = 0.45
+	smoke_proc.scale_max = 1.35
+
+	var smoke_mesh := QuadMesh.new()
+	smoke_mesh.size = Vector2(0.72, 0.72)
+	var smoke_mat := StandardMaterial3D.new()
+	smoke_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smoke_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smoke_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	smoke_mat.albedo_texture = ProceduralTextures.create_soft_circle_texture(32)
+	smoke_mat.albedo_color = Color(0.92, 0.93, 0.96, 0.24)
+	smoke_mesh.material = smoke_mat
+
+	_chimney_smoke = GPUParticles3D.new()
+	_chimney_smoke.name = "ChimneySmoke"
+	_chimney_smoke.position = Vector3(-1.55, FLOOR_Y + WALL_H + 2.2, -0.75)
+	_chimney_smoke.amount = 36
+	_chimney_smoke.lifetime = 4.6
+	_chimney_smoke.process_material = smoke_proc
+	_chimney_smoke.draw_pass_1 = smoke_mesh
+	_chimney_smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_chimney_smoke.emitting = false
+	_stage1_group.add_child(_chimney_smoke)
+
+	# Gable triangles (using PrismMesh)
+	var gable_prism := PrismMesh.new()
+	gable_prism.size = Vector3(HALF_W * 2.0, 1.32, 0.16)
+	var gable_front := MeshInstance3D.new()
+	gable_front.mesh = gable_prism
+	gable_front.material_override = wall_mat
+	gable_front.position = Vector3(0.0, FLOOR_Y + WALL_H + 0.66, HALF_D)
+	_stage1_group.add_child(gable_front)
+
+	var gable_back := MeshInstance3D.new()
+	gable_back.mesh = gable_prism
+	gable_back.material_override = wall_mat
+	gable_back.position = Vector3(0.0, FLOOR_Y + WALL_H + 0.66, -HALF_D)
+	_stage1_group.add_child(gable_back)
+
+	# Roof snow blanket (visible in snowy_mountain biome)
+	var snow_mat := StandardMaterial3D.new()
+	snow_mat.albedo_color = Color.hex(0xf4f8fcff)
+	snow_mat.roughness = 0.84
+
+	var snow_left := _make_box(Vector3(roof_slope_w + 0.08, 0.14, roof_len + 0.08), snow_mat, Vector3(-1.72, FLOOR_Y + WALL_H + 0.80, 0.0))
+	snow_left.rotation.z = 0.36
+	_roof_snow_group.add_child(snow_left)
+
+	var snow_right := _make_box(Vector3(roof_slope_w + 0.08, 0.14, roof_len + 0.08), snow_mat, Vector3(1.72, FLOOR_Y + WALL_H + 0.80, 0.0))
+	snow_right.rotation.z = -0.36
+	_roof_snow_group.add_child(snow_right)
+
+
+func _build_stage2_lakeside_window() -> void:
+	var frame_mat := StandardMaterial3D.new()
+	frame_mat.albedo_color = Color.hex(0x6b4a2eff)
+	frame_mat.roughness = 0.76
+
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.albedo_color = Color(0.84, 0.93, 0.99, 0.22)
+	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_mat.roughness = 0.06
+	glass_mat.metallic = 0.08
+	glass_mat.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	glass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var win_w := 4.92
+	var win_h := 2.16
+	var win_y := FLOOR_Y + 1.55
+	var win_z := -HALF_D
+
+	var glass := _make_box(Vector3(win_w, win_h, 0.03), glass_mat, Vector3(0.0, win_y, win_z))
+	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_stage2_group.add_child(glass)
+
+	for mx in [-1.22, 0.0, 1.22]:
+		_stage2_group.add_child(_make_box(Vector3(0.08, win_h, 0.14), frame_mat, Vector3(mx, win_y, win_z)))
+
+	_stage2_group.add_child(_make_box(Vector3(win_w, 0.07, 0.14), frame_mat, Vector3(0.0, win_y + 0.45, win_z)))
+
+
+func _build_yard_campfire() -> void:
+	var camp := Node3D.new()
+	camp.name = "YardCampfire"
+	camp.position = CAMPFIRE_POS
+
+	var stone_mat := ProceduralTextures.make_material(
+		"stone_wall", Color.hex(0x888782ff), 0.92, 0.0, Vector3(1.5, 1.5, 1.5), "stone_wall_normal", 0.7
+	)
+	var log_mat := ProceduralTextures.make_material(
+		"bark", Color.hex(0x523622ff), 0.94, 0.0, Vector3(1.0, 1.5, 1.0)
+	)
+
+	var rock_mesh := SphereMesh.new()
+	rock_mesh.radius = 0.16
+	rock_mesh.height = 0.26
+	rock_mesh.radial_segments = 7
+	rock_mesh.rings = 4
+	for i in range(9):
+		var a := float(i) / 9.0 * TAU
+		var r := MeshInstance3D.new()
+		r.mesh = rock_mesh
+		r.material_override = stone_mat
+		r.position = Vector3(cos(a) * 0.62, 0.11, sin(a) * 0.62)
+		camp.add_child(r)
+
+	var log_mesh := CylinderMesh.new()
+	log_mesh.top_radius = 0.055
+	log_mesh.bottom_radius = 0.065
+	log_mesh.height = 0.85
+	for i in range(3):
+		var l := MeshInstance3D.new()
+		l.mesh = log_mesh
+		l.material_override = log_mat
+		l.position = Vector3(0.0, 0.14, 0.0)
+		l.rotation = Vector3(0.28, float(i) * (TAU / 3.0), PI * 0.5 - 0.25)
+		camp.add_child(l)
+
+	# Glowing flame core
+	var flame_mesh := CylinderMesh.new()
+	flame_mesh.top_radius = 0.0
+	flame_mesh.bottom_radius = 0.22
+	flame_mesh.height = 0.52
+	flame_mesh.radial_segments = 8
+	var flame_mat := StandardMaterial3D.new()
+	flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flame_mat.albedo_color = Color(1.0, 0.62, 0.18, 0.92)
+	flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flame_mat.emission_enabled = true
+	flame_mat.emission = Color.hex(0xff7a1cff)
+	flame_mat.emission_energy_multiplier = 2.4
+	_campfire_flame = MeshInstance3D.new()
+	_campfire_flame.mesh = flame_mesh
+	_campfire_flame.material_override = flame_mat
+	_campfire_flame.position = Vector3(0.0, 0.34, 0.0)
+	_campfire_flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	camp.add_child(_campfire_flame)
+
+	# Rising glowing sparks
+	var spark_proc := ParticleProcessMaterial.new()
+	spark_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	spark_proc.emission_sphere_radius = 0.22
+	spark_proc.direction = Vector3(0.1, 1.0, 0.05).normalized()
+	spark_proc.spread = 22.0
+	spark_proc.initial_velocity_min = 0.8
+	spark_proc.initial_velocity_max = 1.8
+	spark_proc.gravity = Vector3(0.15, 0.35, 0.1)
+
+	var spark_mesh := QuadMesh.new()
+	spark_mesh.size = Vector2(0.07, 0.07)
+	var spark_mat := StandardMaterial3D.new()
+	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	spark_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	spark_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	spark_mat.albedo_texture = ProceduralTextures.create_soft_circle_texture(16)
+	spark_mat.albedo_color = Color(1.0, 0.72, 0.28, 0.9)
+	spark_mesh.material = spark_mat
+
+	_campfire_sparks = GPUParticles3D.new()
+	_campfire_sparks.position = Vector3(0.0, 0.32, 0.0)
+	_campfire_sparks.amount = 28
+	_campfire_sparks.lifetime = 1.9
+	_campfire_sparks.process_material = spark_proc
+	_campfire_sparks.draw_pass_1 = spark_mesh
+	_campfire_sparks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	camp.add_child(_campfire_sparks)
+
+	_campfire_light = OmniLight3D.new()
+	_campfire_light.light_color = Color.hex(0xff9442ff)
+	_campfire_light.light_energy = 2.4
+	_campfire_light.omni_range = 10.5
+	_campfire_light.omni_attenuation = 1.45
+	_campfire_light.position = Vector3(0.0, 0.65, 0.0)
+	camp.add_child(_campfire_light)
+
+	# Cozy wooden sitting log beside the campfire
+	var seat_log := CylinderMesh.new()
+	seat_log.top_radius = 0.18
+	seat_log.bottom_radius = 0.20
+	seat_log.height = 1.35
+	var seat := MeshInstance3D.new()
+	seat.mesh = seat_log
+	seat.material_override = log_mat
+	seat.position = Vector3(-1.15, 0.18, 0.55)
+	seat.rotation = Vector3(0.0, 0.52, PI * 0.5)
+	camp.add_child(seat)
+
+	add_child(camp)
+
+
+func _make_box(size: Vector3, mat: Material, pos: Vector3) -> MeshInstance3D:
+	var bm := BoxMesh.new()
+	bm.size = size
+	var mi := MeshInstance3D.new()
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	return mi
+
+
+func _make_collider(size: Vector3, pos: Vector3, layers: int) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.collision_layer = layers
+	body.position = pos
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	col.shape = shape
+	body.add_child(col)
+	return body

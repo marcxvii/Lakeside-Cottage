@@ -1,0 +1,1026 @@
+class_name TerrainLake
+extends Node3D
+
+const WATER_LEVEL := -0.55
+const WATER_SHADER := preload("res://shaders/lake_water.gdshader")
+const FOLIAGE_SHADER := preload("res://shaders/foliage_wind.gdshader")
+
+var _biome: Dictionary = {}
+var _root: Node3D
+var _water_mat: ShaderMaterial
+var _bridge_center_z: float = -6.0
+
+
+func _ready() -> void:
+	name = "TerrainLake"
+	_root = Node3D.new()
+	_root.name = "BiomeRoot"
+	add_child(_root)
+
+
+func get_biome() -> Dictionary:
+	return _biome
+
+
+func set_biome(biome: Dictionary) -> void:
+	_biome = biome
+	_clear_root()
+	_build_terrain()
+	_build_water()
+	if _biome.get("water_mode", "lake") == "stream":
+		_build_stream_bridge()
+		_build_mountain_ring()
+	_build_vegetation()
+	_build_ground_flora()
+	_build_shore_rocks()
+
+
+func _clear_root() -> void:
+	if _root:
+		for child in _root.get_children():
+			child.queue_free()
+	_water_mat = null
+
+
+func get_stream_center_z(x: float) -> float:
+	return -6.0 + sin(x * 0.085) * 2.1 + cos(x * 0.04) * 0.85
+
+
+func get_lake_edge_z(x: float) -> float:
+	var shoreline_curve := sin(x * 0.09) * 1.1 + cos(x * 0.045) * 0.7
+	return -6.5 + shoreline_curve
+
+
+func get_bridge_height_at(x: float, z: float) -> float:
+	if _biome.get("water_mode", "lake") != "stream":
+		return -9999.0
+	var bz := get_stream_center_z(0.0)
+	if absf(x) <= 1.25 and absf(z - bz) <= 2.95:
+		var t := 1.0 - absf(z - bz) / 2.95
+		return 0.08 + sin(t * PI * 0.5) * 0.42
+	return -9999.0
+
+
+func get_height_at(x: float, z: float) -> float:
+	var bridge_y := get_bridge_height_at(x, z)
+	if bridge_y > -9000.0:
+		return bridge_y
+
+	var cabin_dist := sqrt(pow(x * 0.85, 2.0) + pow((z - 0.5) * 0.95, 2.0))
+	var cabin_flat := smoothstep(4.8, 10.2, cabin_dist)
+
+	var spots: Dictionary = _biome.get("scavenge_coords", {})
+	var landmark_flat := 1.0
+	for key in spots:
+		var sc: Vector2 = spots[key]
+		var d := sqrt(pow(x - sc.x, 2.0) + pow(z - sc.y, 2.0))
+		landmark_flat = minf(landmark_flat, smoothstep(2.3, 5.2, d))
+
+	var raw_hill := (
+		(sin(x * 0.085) * cos(z * 0.08) + 1.0) * 0.65
+		+ (sin(x * 0.19 + 1.2) * sin(z * 0.16) + 1.0) * 0.24
+	)
+
+	if _biome.get("water_mode", "lake") == "stream":
+		var radial := sqrt(x * x + z * z)
+		var valley_bowl := maxf(0.0, (radial - 18.0) * 0.16)
+		var stream_z := get_stream_center_z(x)
+		var dist_to_stream := absf(z - stream_z)
+
+		var stream_channel := 1.0 - smoothstep(1.1, 3.6, dist_to_stream)
+		var land_elev := (raw_hill * 0.9 + valley_bowl) * cabin_flat * landmark_flat
+		var bank_fade := smoothstep(1.6, 4.2, dist_to_stream)
+		return land_elev * bank_fade - stream_channel * 1.18
+
+	var back_slope := maxf(0.0, (z - 8.0) * 0.08)
+	var lake_edge_z := get_lake_edge_z(x)
+	var lake_drop := 0.0
+	if z < lake_edge_z:
+		var d := lake_edge_z - z
+		lake_drop = -minf(3.2, d * 0.3 + d * d * 0.012)
+
+	var land_elevation := (raw_hill + back_slope) * cabin_flat * landmark_flat
+	var shore_fade := smoothstep(lake_edge_z - 1.0, lake_edge_z + 2.5, z)
+	return land_elevation * shore_fade + lake_drop
+
+
+func is_water_blocked(x: float, z: float) -> bool:
+	if get_bridge_height_at(x, z) > -9000.0:
+		return false
+
+	if _biome.get("water_mode", "lake") == "stream":
+		var dist_to_stream := absf(z - get_stream_center_z(x))
+		return dist_to_stream < 1.35 and get_height_at(x, z) < WATER_LEVEL - 0.12
+
+	return z < get_lake_edge_z(x) - 0.8 and get_height_at(x, z) < WATER_LEVEL + 0.08
+
+
+func _build_terrain() -> void:
+	var size := 148.0
+	var segs := 100
+	var half := size * 0.5
+	var step := size / float(segs)
+
+	var pal: Dictionary = _biome["palette"]
+	var primary: Color = pal["ground_primary"]
+	var secondary: Color = pal["ground_secondary"]
+	var shore: Color = pal["shore_color"]
+	var bed := Color.hex(0x526268ff)
+	var snow_peak := Color.hex(0xf4f8fcff)
+	var is_snow: bool = _biome["id"] == "snowy_mountain"
+
+	var verts := PackedVector3Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	verts.resize((segs + 1) * (segs + 1))
+	colors.resize((segs + 1) * (segs + 1))
+	uvs.resize((segs + 1) * (segs + 1))
+
+	for iz in range(segs + 1):
+		var z := -half + float(iz) * step
+		for ix in range(segs + 1):
+			var x := -half + float(ix) * step
+			var idx := iz * (segs + 1) + ix
+			# Terrain mesh itself does not include bridge height
+			var y := _get_terrain_only_height(x, z)
+			verts[idx] = Vector3(x, y, z)
+			uvs[idx] = Vector2(float(ix) / float(segs) * 26.0, float(iz) / float(segs) * 26.0)
+
+			var col: Color
+			if y < WATER_LEVEL - 0.15:
+				col = bed
+			elif y < WATER_LEVEL + 0.38:
+				var t := clampf((y - (WATER_LEVEL - 0.15)) / 0.53, 0.0, 1.0)
+				col = bed.lerp(shore, t)
+			elif y < 0.28:
+				var t := clampf((y - (WATER_LEVEL + 0.38)) / 0.45, 0.0, 1.0)
+				col = shore.lerp(primary, t)
+			else:
+				var n := 0.5 + 0.5 * sin(x * 0.22 + z * 0.19)
+				col = primary.lerp(secondary, n * 0.6)
+				if is_snow and y > 3.2:
+					col = col.lerp(snow_peak, clampf((y - 3.2) / 4.0, 0.0, 0.75))
+			colors[idx] = col
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for iz in range(segs):
+		for ix in range(segs):
+			var i0 := iz * (segs + 1) + ix
+			var i1 := i0 + 1
+			var i2 := i0 + (segs + 1)
+			var i3 := i2 + 1
+
+			st.set_color(colors[i0])
+			st.set_uv(uvs[i0])
+			st.add_vertex(verts[i0])
+
+			st.set_color(colors[i1])
+			st.set_uv(uvs[i1])
+			st.add_vertex(verts[i1])
+
+			st.set_color(colors[i2])
+			st.set_uv(uvs[i2])
+			st.add_vertex(verts[i2])
+
+			st.set_color(colors[i1])
+			st.set_uv(uvs[i1])
+			st.add_vertex(verts[i1])
+
+			st.set_color(colors[i3])
+			st.set_uv(uvs[i3])
+			st.add_vertex(verts[i3])
+
+			st.set_color(colors[i2])
+			st.set_uv(uvs[i2])
+			st.add_vertex(verts[i2])
+
+	st.generate_normals()
+	var mesh := st.commit()
+
+	var bundle := ProceduralTextures.get_bundle()
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = bundle["ground_detail"]
+	mat.roughness = 0.82 if is_snow else 0.92
+	mat.metallic = 0.02
+
+	var terrain_inst := MeshInstance3D.new()
+	terrain_inst.name = "TerrainMesh"
+	terrain_inst.mesh = mesh
+	terrain_inst.material_override = mat
+	terrain_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_root.add_child(terrain_inst)
+
+	# Native physics trimesh collision
+	var body := StaticBody3D.new()
+	body.name = "TerrainCollision"
+	body.collision_layer = 1
+	var col_shape := CollisionShape3D.new()
+	col_shape.shape = mesh.create_trimesh_shape()
+	body.add_child(col_shape)
+	_root.add_child(body)
+
+
+func _get_terrain_only_height(x: float, z: float) -> float:
+	var cabin_dist := sqrt(pow(x * 0.85, 2.0) + pow((z - 0.5) * 0.95, 2.0))
+	var cabin_flat := smoothstep(4.8, 10.2, cabin_dist)
+
+	var spots: Dictionary = _biome.get("scavenge_coords", {})
+	var landmark_flat := 1.0
+	for key in spots:
+		var sc: Vector2 = spots[key]
+		var d := sqrt(pow(x - sc.x, 2.0) + pow(z - sc.y, 2.0))
+		landmark_flat = minf(landmark_flat, smoothstep(2.3, 5.2, d))
+
+	var raw_hill := (
+		(sin(x * 0.085) * cos(z * 0.08) + 1.0) * 0.65
+		+ (sin(x * 0.19 + 1.2) * sin(z * 0.16) + 1.0) * 0.24
+	)
+
+	if _biome.get("water_mode", "lake") == "stream":
+		var radial := sqrt(x * x + z * z)
+		var valley_bowl := maxf(0.0, (radial - 18.0) * 0.16)
+		var stream_z := get_stream_center_z(x)
+		var dist_to_stream := absf(z - stream_z)
+		var stream_channel := 1.0 - smoothstep(1.1, 3.6, dist_to_stream)
+		var land_elev := (raw_hill * 0.9 + valley_bowl) * cabin_flat * landmark_flat
+		var bank_fade := smoothstep(1.6, 4.2, dist_to_stream)
+		return land_elev * bank_fade - stream_channel * 1.18
+
+	var back_slope := maxf(0.0, (z - 8.0) * 0.08)
+	var lake_edge_z := get_lake_edge_z(x)
+	var lake_drop := 0.0
+	if z < lake_edge_z:
+		var d := lake_edge_z - z
+		lake_drop = -minf(3.2, d * 0.3 + d * d * 0.012)
+
+	var land_elevation := (raw_hill + back_slope) * cabin_flat * landmark_flat
+	var shore_fade := smoothstep(lake_edge_z - 1.0, lake_edge_z + 2.5, z)
+	return land_elevation * shore_fade + lake_drop
+
+
+func _build_water() -> void:
+	var is_stream: bool = _biome.get("water_mode", "lake") == "stream"
+	var pal: Dictionary = _biome["palette"]
+
+	_water_mat = ShaderMaterial.new()
+	_water_mat.shader = WATER_SHADER
+	_water_mat.set_shader_parameter("u_time", 0.0)
+	_water_mat.set_shader_parameter("u_flow_speed", 2.4 if is_stream else 0.0)
+	_water_mat.set_shader_parameter("u_sky_color", pal["day_sky_horizon"])
+	_water_mat.set_shader_parameter("u_deep_color", pal["water_deep"])
+	_water_mat.set_shader_parameter("u_shallow_color", pal["water_shallow"])
+	_water_mat.set_shader_parameter("u_spec_color", Color.hex(0xfff4dcff))
+	_water_mat.set_shader_parameter("u_night_factor", 0.0)
+
+	var water_mesh_inst := MeshInstance3D.new()
+	water_mesh_inst.name = "WaterSurface"
+	water_mesh_inst.material_override = _water_mat
+	water_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	if is_stream:
+		var length_segs := 84
+		var width_segs := 6
+		var width := 6.2
+		var length := 140.0
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+		for ix in range(length_segs):
+			var x0 := -length * 0.5 + float(ix) / float(length_segs) * length
+			var x1 := -length * 0.5 + float(ix + 1) / float(length_segs) * length
+			var cz0 := get_stream_center_z(x0)
+			var cz1 := get_stream_center_z(x1)
+			for iz in range(width_segs):
+				var z0 := -width * 0.5 + float(iz) / float(width_segs) * width
+				var z1 := -width * 0.5 + float(iz + 1) / float(width_segs) * width
+
+				var p00 := Vector3(x0, 0.0, cz0 + z0)
+				var p10 := Vector3(x1, 0.0, cz1 + z0)
+				var p01 := Vector3(x0, 0.0, cz0 + z1)
+				var p11 := Vector3(x1, 0.0, cz1 + z1)
+
+				st.add_vertex(p00)
+				st.add_vertex(p10)
+				st.add_vertex(p01)
+				st.add_vertex(p10)
+				st.add_vertex(p11)
+				st.add_vertex(p01)
+
+		st.generate_normals()
+		water_mesh_inst.mesh = st.commit()
+		water_mesh_inst.position = Vector3(0.0, WATER_LEVEL, 0.0)
+	else:
+		var plane := PlaneMesh.new()
+		plane.size = Vector2(156.0, 98.0)
+		plane.subdivide_width = 72
+		plane.subdivide_depth = 52
+		water_mesh_inst.mesh = plane
+		water_mesh_inst.position = Vector3(0.0, WATER_LEVEL, -51.0)
+
+	_root.add_child(water_mesh_inst)
+
+
+func _build_stream_bridge() -> void:
+	_bridge_center_z = get_stream_center_z(0.0)
+	var wood_mat := ProceduralTextures.make_material(
+		"wood_planks", Color.hex(0xc2986bff), 0.85, 0.0, Vector3(1.5, 1.5, 1.5), "wood_planks_normal", 0.5
+	)
+	var post_mat := ProceduralTextures.make_material(
+		"bark", Color.hex(0x7d593dff), 0.90, 0.0, Vector3(1.0, 2.0, 1.0), "bark_normal", 0.6
+	)
+
+	var bridge := Node3D.new()
+	bridge.name = "StreamBridge"
+	bridge.position = Vector3(0.0, 0.0, _bridge_center_z)
+
+	var planks := 15
+	var span := 5.6
+	for i in range(planks):
+		var u := float(i) / float(planks - 1)
+		var z := (u - 0.5) * span
+		var arch_y := 0.04 + sin(u * PI) * 0.42
+
+		var plank := _make_box(Vector3(2.35, 0.09, 0.34), wood_mat, Vector3(0.0, arch_y, z))
+		bridge.add_child(plank)
+
+		# Walkable collider per plank
+		var col_body := StaticBody3D.new()
+		col_body.collision_layer = 1
+		col_body.position = Vector3(0.0, arch_y, z)
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = Vector3(2.35, 0.14, 0.40)
+		cs.shape = bs
+		col_body.add_child(cs)
+		bridge.add_child(col_body)
+
+	var post_offsets: Array[float] = [-2.5, -1.25, 0.0, 1.25, 2.5]
+	var sides: Array[float] = [-1.08, 1.08]
+	for side: float in sides:
+		for pz: float in post_offsets:
+			var u: float = (pz + span * 0.5) / span
+			var base_y: float = 0.04 + sin(u * PI) * 0.42
+			var post := _make_box(Vector3(0.11, 0.95, 0.11), post_mat, Vector3(side, base_y + 0.45, pz))
+			bridge.add_child(post)
+		var rail := _make_box(Vector3(0.08, 0.08, 5.2), wood_mat, Vector3(side, 1.2, 0.0))
+		bridge.add_child(rail)
+
+	# Warm bridge lantern
+	var lantern_mat := StandardMaterial3D.new()
+	lantern_mat.albedo_color = Color.hex(0xffe7b3ff)
+	lantern_mat.emission_enabled = true
+	lantern_mat.emission = Color.hex(0xffb347ff)
+	lantern_mat.emission_energy_multiplier = 2.0
+	lantern_mat.roughness = 0.3
+	var lantern := _make_box(Vector3(0.18, 0.24, 0.18), lantern_mat, Vector3(1.08, 1.48, -2.5))
+	bridge.add_child(lantern)
+
+	var lantern_light := OmniLight3D.new()
+	lantern_light.light_color = Color.hex(0xffbe66ff)
+	lantern_light.light_energy = 1.6
+	lantern_light.omni_range = 7.5
+	lantern_light.position = Vector3(1.08, 1.52, -2.5)
+	bridge.add_child(lantern_light)
+
+	_root.add_child(bridge)
+
+
+func _build_mountain_ring() -> void:
+	var is_snow: bool = _biome["id"] == "snowy_mountain"
+	var rock_mat := StandardMaterial3D.new()
+	rock_mat.albedo_color = Color.hex(0x7c8ea3ff) if is_snow else Color.hex(0x7d7a72ff)
+	rock_mat.roughness = 0.94
+
+	var cap_mat := StandardMaterial3D.new()
+	cap_mat.albedo_color = Color.hex(0xf2f7fcff) if is_snow else Color.hex(0xc99c63ff)
+	cap_mat.roughness = 0.85
+
+	var peak_count := 18
+	for i in range(peak_count):
+		var a := float(i) / float(peak_count) * TAU
+		var dist := 74.0 + float(i % 3) * 14.0
+		var px := cos(a) * dist
+		var pz := sin(a) * dist
+		var h := 24.0 + float((i * 7) % 16)
+		var r := 18.0 + float((i * 5) % 10)
+
+		var peak := Node3D.new()
+		peak.position = Vector3(px, -1.0, pz)
+
+		var base_cone := CylinderMesh.new()
+		base_cone.top_radius = 0.0
+		base_cone.bottom_radius = r
+		base_cone.height = h
+		base_cone.radial_segments = 6
+		var base_inst := MeshInstance3D.new()
+		base_inst.mesh = base_cone
+		base_inst.material_override = rock_mat
+		base_inst.position.y = h * 0.5
+		base_inst.rotation.y = float(i) * 0.9
+		peak.add_child(base_inst)
+
+		var cap_h := h * 0.44
+		var cap_cone := CylinderMesh.new()
+		cap_cone.top_radius = 0.0
+		cap_cone.bottom_radius = r * 0.46
+		cap_cone.height = cap_h
+		cap_cone.radial_segments = 6
+		var cap_inst := MeshInstance3D.new()
+		cap_inst.mesh = cap_cone
+		cap_inst.material_override = cap_mat
+		cap_inst.position.y = h - cap_h * 0.48
+		cap_inst.rotation.y = float(i) * 0.9
+		peak.add_child(cap_inst)
+
+		_root.add_child(peak)
+
+
+func _make_foliage_material(base_col: Color, tip_col: Color, wind_strength: float, sway_ref: float, backlight: float = 0.28) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = FOLIAGE_SHADER
+	mat.set_shader_parameter("u_base_color", base_col)
+	mat.set_shader_parameter("u_tip_color", tip_col)
+	mat.set_shader_parameter("u_wind_strength", wind_strength)
+	mat.set_shader_parameter("u_wind_speed", 1.55)
+	mat.set_shader_parameter("u_sway_height_ref", sway_ref)
+	mat.set_shader_parameter("u_roughness", 0.85)
+	mat.set_shader_parameter("u_backlight", backlight)
+	return mat
+
+
+## Builds an organic scalloped/drooping pine bough skirt instead of a stiff cone
+func _create_pine_tier_mesh(radius: float, height: float, lobes: int = 9, droop: float = 0.24) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var ring_steps := lobes * 2
+	var apex := Vector3(0.0, height, 0.0)
+	var center_bot := Vector3(0.0, height * 0.14, 0.0)
+	var mid_ring: Array[Vector3] = []
+	var bot_ring: Array[Vector3] = []
+
+	for i in range(ring_steps):
+		var a := float(i) / float(ring_steps) * TAU
+		var is_lobe := (i % 2 == 0)
+		var r_bot := radius * (1.06 if is_lobe else 0.72)
+		var y_bot := -droop * height if is_lobe else height * 0.06
+		var r_mid := r_bot * 0.56
+		var y_mid := height * (0.52 if is_lobe else 0.56)
+		mid_ring.append(Vector3(cos(a) * r_mid, y_mid, sin(a) * r_mid))
+		bot_ring.append(Vector3(cos(a) * r_bot, y_bot, sin(a) * r_bot))
+
+	for i in range(ring_steps):
+		var nxt := (i + 1) % ring_steps
+		# Upper crown cap
+		st.set_color(Color.WHITE)
+		st.add_vertex(apex)
+		st.add_vertex(mid_ring[nxt])
+		st.add_vertex(mid_ring[i])
+		# Drooping bough skirt
+		st.add_vertex(mid_ring[i])
+		st.add_vertex(mid_ring[nxt])
+		st.add_vertex(bot_ring[i])
+		st.add_vertex(mid_ring[nxt])
+		st.add_vertex(bot_ring[nxt])
+		st.add_vertex(bot_ring[i])
+		# Underside closure for fuller silhouette from below
+		st.add_vertex(center_bot)
+		st.add_vertex(bot_ring[i])
+		st.add_vertex(bot_ring[nxt])
+
+	st.generate_normals()
+	return st.commit()
+
+
+## Builds a crossed 3-blade curved grass tuft mesh anchored at y = 0
+func _create_grass_tuft_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var blades := 5
+	for i in range(blades):
+		var a := float(i) / float(blades) * TAU + 0.25
+		var lean := 0.11 + float(i % 2) * 0.06
+		var h := 0.34 + float((i * 7) % 3) * 0.09
+		var w := 0.055
+		var dir := Vector3(cos(a), 0.0, sin(a))
+		var side := Vector3(-sin(a), 0.0, cos(a)) * w
+		var base_offset := dir * 0.06
+
+		var b0 := base_offset - side
+		var b1 := base_offset + side
+		var m0 := base_offset + dir * (lean * 0.45) - side * 0.65 + Vector3(0.0, h * 0.55, 0.0)
+		var m1 := base_offset + dir * (lean * 0.45) + side * 0.65 + Vector3(0.0, h * 0.55, 0.0)
+		var tip := base_offset + dir * lean + Vector3(0.0, h, 0.0)
+
+		st.set_color(Color.WHITE)
+		st.add_vertex(b0)
+		st.add_vertex(b1)
+		st.add_vertex(m0)
+		st.add_vertex(b1)
+		st.add_vertex(m1)
+		st.add_vertex(m0)
+		st.add_vertex(m0)
+		st.add_vertex(m1)
+		st.add_vertex(tip)
+
+	st.generate_normals()
+	return st.commit()
+
+
+## Builds a slender waterfront reed clump mesh
+func _create_reed_clump_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	for i in range(6):
+		var a := float(i) / 6.0 * TAU
+		var h := 0.95 + float(i % 3) * 0.28
+		var lean := 0.16 + float(i % 2) * 0.12
+		var dir := Vector3(cos(a), 0.0, sin(a))
+		var side := Vector3(-sin(a), 0.0, cos(a)) * 0.032
+		var off := dir * 0.09
+
+		var b0 := off - side
+		var b1 := off + side
+		var m0 := off + dir * (lean * 0.45) - side * 0.7 + Vector3(0.0, h * 0.55, 0.0)
+		var m1 := off + dir * (lean * 0.45) + side * 0.7 + Vector3(0.0, h * 0.55, 0.0)
+		var tip := off + dir * lean + Vector3(0.0, h, 0.0)
+
+		st.set_color(Color.WHITE)
+		st.add_vertex(b0)
+		st.add_vertex(b1)
+		st.add_vertex(m0)
+		st.add_vertex(b1)
+		st.add_vertex(m1)
+		st.add_vertex(m0)
+		st.add_vertex(m0)
+		st.add_vertex(m1)
+		st.add_vertex(tip)
+
+	st.generate_normals()
+	return st.commit()
+
+
+func _build_vegetation() -> void:
+	var rng := RandomNumberGenerator.new()
+	match _biome["id"]:
+		"snowy_mountain":
+			rng.seed = 7331
+		"autumn_valley":
+			rng.seed = 5119
+		_:
+			rng.seed = 4219
+
+	var pal: Dictionary = _biome["palette"]
+	var trunk_mat := ProceduralTextures.make_material(
+		"bark", pal["trunk_color"], 0.92, 0.0, Vector3(1.0, 2.0, 1.0), "bark_normal", 0.65
+	)
+
+	var foliage_mats: Array[ShaderMaterial] = []
+	for col: Color in pal["foliage_colors"]:
+		var tip_col := col.lightened(0.22)
+		foliage_mats.append(_make_foliage_material(col.darkened(0.14), tip_col, 0.09, 2.2, 0.30))
+
+	var snow_cap_mat := _make_foliage_material(
+		Color(0.88, 0.93, 0.98, 1.0),
+		Color(0.98, 0.99, 1.0, 1.0),
+		0.07,
+		2.2,
+		0.15
+	)
+
+	# Pre-build reusable organic pine tier meshes (5 tiers)
+	var pine_tiers: Array[ArrayMesh] = []
+	var snow_tiers: Array[ArrayMesh] = []
+	for t in range(5):
+		var r := 1.68 - float(t) * 0.29
+		var h := 1.42 - float(t) * 0.12
+		pine_tiers.append(_create_pine_tier_mesh(r, h, 9 - (t / 2), 0.25))
+		snow_tiers.append(_create_pine_tier_mesh(r * 0.86, h * 0.54, 9 - (t / 2), 0.16))
+
+	var leaf_puff_mesh := SphereMesh.new()
+	leaf_puff_mesh.radius = 1.0
+	leaf_puff_mesh.height = 1.85
+	leaf_puff_mesh.radial_segments = 10
+	leaf_puff_mesh.rings = 6
+
+	var clear_zones: Array[Vector3] = [
+		Vector3(0.0, 0.0, 9.2),
+		Vector3(0.0, -6.0, 7.0),
+		Vector3(-4.2, 2.8, 3.2), # Yard campfire clearing
+	]
+	var spots: Dictionary = _biome["scavenge_coords"]
+	for key in spots:
+		var sc: Vector2 = spots[key]
+		clear_zones.append(Vector3(sc.x, sc.y, 4.6))
+
+	var is_autumn: bool = _biome["id"] == "autumn_valley"
+	var is_snow: bool = _biome["id"] == "snowy_mountain"
+	var is_stream: bool = _biome["water_mode"] == "stream"
+
+	for i in range(112):
+		var x := (rng.randf() - 0.5) * 96.0
+		var z := (rng.randf() - 0.5) * 86.0 if is_stream else (-5.0 + rng.randf() * 54.0)
+
+		if is_stream and absf(z - get_stream_center_z(x)) < 4.4:
+			continue
+
+		var y := _get_terrain_only_height(x, z)
+		if y < WATER_LEVEL + 0.55:
+			continue
+
+		var blocked := false
+		for zone in clear_zones:
+			if Vector2(x - zone.x, z - zone.y).length() < zone.z:
+				blocked = true
+				break
+		if blocked:
+			continue
+
+		var s := 0.82 + rng.randf() * 0.78
+		var tree := Node3D.new()
+		tree.position = Vector3(x, y - 0.08, z)
+		# Natural slight trunk lean
+		tree.rotation = Vector3(rng.randf_range(-0.045, 0.045), rng.randf() * TAU, rng.randf_range(-0.045, 0.045))
+
+		# Root flare + tapered main trunk
+		var flare_mesh := CylinderMesh.new()
+		flare_mesh.top_radius = 0.21 * s
+		flare_mesh.bottom_radius = 0.36 * s
+		flare_mesh.height = 0.55 * s
+		flare_mesh.radial_segments = 8
+		var flare := MeshInstance3D.new()
+		flare.mesh = flare_mesh
+		flare.material_override = trunk_mat
+		flare.position.y = 0.26 * s
+		tree.add_child(flare)
+
+		var trunk_h := (2.6 if (is_autumn and i % 3 != 0) else 2.2) * s
+		var trunk_mesh := CylinderMesh.new()
+		trunk_mesh.top_radius = 0.10 * s
+		trunk_mesh.bottom_radius = 0.22 * s
+		trunk_mesh.height = trunk_h
+		trunk_mesh.radial_segments = 8
+		var trunk := MeshInstance3D.new()
+		trunk.mesh = trunk_mesh
+		trunk.material_override = trunk_mat
+		trunk.position.y = trunk_h * 0.5 + 0.25 * s
+		tree.add_child(trunk)
+
+		var f_mat := foliage_mats[i % foliage_mats.size()]
+
+		if is_autumn and i % 3 != 0:
+			# Spreading wooden primary branches
+			var branch_dirs: Array[Vector3] = [
+				Vector3(0.45, 0.55, 0.15),
+				Vector3(-0.42, 0.52, -0.22),
+				Vector3(0.12, 0.58, -0.45),
+			]
+			for bdir: Vector3 in branch_dirs:
+				var b_mesh := CylinderMesh.new()
+				b_mesh.top_radius = 0.045 * s
+				b_mesh.bottom_radius = 0.095 * s
+				b_mesh.height = 1.15 * s
+				b_mesh.radial_segments = 6
+				var br := MeshInstance3D.new()
+				br.mesh = b_mesh
+				br.material_override = trunk_mat
+				br.position = Vector3(bdir.x * 0.7, 2.05 + bdir.y * 0.55, bdir.z * 0.7) * s
+				br.rotation = Vector3(bdir.z * 1.1, 0.0, -bdir.x * 1.1)
+				tree.add_child(br)
+
+			# Rich asymmetric layered autumn maple canopy
+			var clusters: Array[Vector4] = [
+				Vector4(0.0, 2.95, 0.0, 1.38),
+				Vector4(-0.85, 2.45, 0.42, 1.02),
+				Vector4(0.88, 2.52, -0.35, 1.08),
+				Vector4(0.22, 3.68, -0.18, 0.96),
+				Vector4(-0.35, 2.65, -0.78, 0.92),
+				Vector4(0.52, 2.38, 0.72, 0.86),
+				Vector4(-0.48, 3.42, 0.35, 0.78),
+			]
+			for idx_c in range(clusters.size()):
+				var c: Vector4 = clusters[idx_c]
+				var puff := MeshInstance3D.new()
+				puff.mesh = leaf_puff_mesh
+				puff.material_override = foliage_mats[(i + idx_c) % foliage_mats.size()]
+				var sc_x := c.w * s * rng.randf_range(0.92, 1.16)
+				var sc_y := c.w * s * rng.randf_range(0.72, 0.94)
+				var sc_z := c.w * s * rng.randf_range(0.92, 1.16)
+				puff.scale = Vector3(sc_x, sc_y, sc_z)
+				puff.position = Vector3(c.x, c.y, c.z) * s
+				puff.rotation.y = rng.randf() * TAU
+				tree.add_child(puff)
+		else:
+			# Multi-tier organic scalloped alpine pine / snowy fir
+			var base_y := 1.45 * s
+			for t in range(5):
+				var tier := MeshInstance3D.new()
+				tier.mesh = pine_tiers[t]
+				tier.material_override = f_mat
+				var tier_s := s * rng.randf_range(0.94, 1.08)
+				tier.scale = Vector3(tier_s, s, tier_s)
+				tier.position = Vector3(
+					rng.randf_range(-0.07, 0.07) * s,
+					base_y + float(t) * 0.86 * s,
+					rng.randf_range(-0.07, 0.07) * s
+				)
+				tier.rotation = Vector3(
+					rng.randf_range(-0.04, 0.04),
+					rng.randf() * TAU,
+					rng.randf_range(-0.04, 0.04)
+				)
+				tree.add_child(tier)
+
+				if is_snow:
+					var cap := MeshInstance3D.new()
+					cap.mesh = snow_tiers[t]
+					cap.material_override = snow_cap_mat
+					cap.scale = tier.scale
+					cap.position = tier.position + Vector3(0.0, (0.58 - float(t) * 0.04) * s, 0.0)
+					cap.rotation = tier.rotation
+					tree.add_child(cap)
+
+		# Native trunk physics collider
+		var col_body := StaticBody3D.new()
+		col_body.collision_layer = 1
+		var col := CollisionShape3D.new()
+		var cyl_shape := CylinderShape3D.new()
+		cyl_shape.radius = 0.34 * s
+		cyl_shape.height = 2.4 * s
+		col.shape = cyl_shape
+		col.position.y = 1.2 * s
+		col_body.add_child(col)
+		tree.add_child(col_body)
+
+		_root.add_child(tree)
+
+
+func _build_ground_flora() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3041 if _biome["id"] == "lakeside" else (6199 if _biome["id"] == "snowy_mountain" else 8821)
+
+	var is_snow: bool = _biome["id"] == "snowy_mountain"
+	var is_autumn: bool = _biome["id"] == "autumn_valley"
+	var is_stream: bool = _biome["water_mode"] == "stream"
+
+	# 1. Swaying Grass Tufts (MultiMeshInstance3D)
+	var grass_base := Color(0.55, 0.62, 0.65) if is_snow else (Color(0.56, 0.44, 0.22) if is_autumn else Color(0.28, 0.46, 0.24))
+	var grass_tip := Color(0.84, 0.89, 0.92) if is_snow else (Color(0.84, 0.66, 0.30) if is_autumn else Color(0.54, 0.72, 0.34))
+	var grass_mat := _make_foliage_material(grass_base, grass_tip, 0.14, 0.42, 0.38)
+
+	var grass_transforms: Array[Transform3D] = []
+	var grass_colors: Array[Color] = []
+	var grass_attempts := 280 if is_snow else 560
+
+	for _i in range(grass_attempts):
+		var x := (rng.randf() - 0.5) * 68.0
+		var z := (rng.randf() - 0.5) * 64.0 if is_stream else (-6.5 + rng.randf() * 44.0)
+		# Keep cabin interior & immediate doorway clear
+		if absf(x) < 4.1 and z > -3.4 and z < 3.6:
+			continue
+		if Vector2(x + 4.2, z - 2.8).length() < 1.8:
+			continue
+		if is_stream and absf(z - get_stream_center_z(x)) < 2.2:
+			continue
+		var y := _get_terrain_only_height(x, z)
+		if y < WATER_LEVEL + 0.32:
+			continue
+
+		var sc := rng.randf_range(0.75, 1.45)
+		var b := Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3(sc, sc * rng.randf_range(0.85, 1.3), sc))
+		grass_transforms.append(Transform3D(b, Vector3(x, y - 0.03, z)))
+		var tint := rng.randf_range(0.86, 1.12)
+		grass_colors.append(Color(tint, tint, tint, 1.0))
+
+	if not grass_transforms.is_empty():
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = _create_grass_tuft_mesh()
+		mm.instance_count = grass_transforms.size()
+		for i in range(grass_transforms.size()):
+			mm.set_instance_transform(i, grass_transforms[i])
+			mm.set_instance_color(i, grass_colors[i])
+		var g_inst := MultiMeshInstance3D.new()
+		g_inst.name = "GroundGrassTufts"
+		g_inst.multimesh = mm
+		g_inst.material_override = grass_mat
+		g_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_root.add_child(g_inst)
+
+	# 2. Waterfront Swaying Reeds along shore / stream banks
+	var reed_base := Color(0.42, 0.48, 0.44) if is_snow else (Color(0.46, 0.42, 0.24) if is_autumn else Color(0.24, 0.42, 0.24))
+	var reed_tip := Color(0.76, 0.78, 0.74) if is_snow else (Color(0.76, 0.64, 0.36) if is_autumn else Color(0.52, 0.64, 0.34))
+	var reed_mat := _make_foliage_material(reed_base, reed_tip, 0.20, 1.05, 0.34)
+
+	var reed_transforms: Array[Transform3D] = []
+	for _i in range(160):
+		var x := (rng.randf() - 0.5) * 62.0
+		if is_stream and absf(x) < 2.2:
+			continue
+		var z := (
+			get_stream_center_z(x) + (1.0 if rng.randf() > 0.5 else -1.0) * rng.randf_range(1.65, 3.0)
+			if is_stream
+			else get_lake_edge_z(x) + rng.randf_range(-0.65, 1.55)
+		)
+		var y := _get_terrain_only_height(x, z)
+		if y < WATER_LEVEL - 0.15 or y > WATER_LEVEL + 0.85:
+			continue
+		var sc := rng.randf_range(0.85, 1.35)
+		var b := Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3(sc, sc * rng.randf_range(0.9, 1.25), sc))
+		reed_transforms.append(Transform3D(b, Vector3(x, y - 0.05, z)))
+
+	if not reed_transforms.is_empty():
+		var rmm := MultiMesh.new()
+		rmm.transform_format = MultiMesh.TRANSFORM_3D
+		rmm.use_colors = true
+		rmm.mesh = _create_reed_clump_mesh()
+		rmm.instance_count = reed_transforms.size()
+		for i in range(reed_transforms.size()):
+			rmm.set_instance_transform(i, reed_transforms[i])
+			var t := rng.randf_range(0.88, 1.10)
+			rmm.set_instance_color(i, Color(t, t, t, 1.0))
+		var r_inst := MultiMeshInstance3D.new()
+		r_inst.name = "WaterfrontReeds"
+		r_inst.multimesh = rmm
+		r_inst.material_override = reed_mat
+		r_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_root.add_child(r_inst)
+
+	# 3. Organic Forest Bushes + Wildflowers / Fallen Autumn Leaves
+	var bush_base := Color(0.24, 0.40, 0.32) if is_snow else (Color(0.58, 0.34, 0.20) if is_autumn else Color(0.22, 0.42, 0.24))
+	var bush_tip := Color(0.86, 0.92, 0.96) if is_snow else (Color(0.86, 0.58, 0.26) if is_autumn else Color(0.42, 0.62, 0.32))
+	var bush_mat := _make_foliage_material(bush_base, bush_tip, 0.08, 0.75, 0.25)
+
+	var bush_sphere := SphereMesh.new()
+	bush_sphere.radius = 0.42
+	bush_sphere.height = 0.70
+	bush_sphere.radial_segments = 8
+	bush_sphere.rings = 5
+
+	var bush_transforms: Array[Transform3D] = []
+	var bush_colors: Array[Color] = []
+
+	for _i in range(95):
+		var x := (rng.randf() - 0.5) * 66.0
+		var z := (rng.randf() - 0.5) * 60.0 if is_stream else (-5.5 + rng.randf() * 44.0)
+		if absf(x) < 5.8 and z > -4.8 and z < 5.0:
+			continue
+		if is_stream and absf(z - get_stream_center_z(x)) < 3.2:
+			continue
+		var y := _get_terrain_only_height(x, z)
+		if y < WATER_LEVEL + 0.5:
+			continue
+
+		# 3 overlapping lobes per bush
+		for lobe in range(3):
+			var lx := x + rng.randf_range(-0.32, 0.32)
+			var lz := z + rng.randf_range(-0.32, 0.32)
+			var sc := rng.randf_range(0.65, 1.25)
+			var b := Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3(sc * 1.15, sc * 0.85, sc))
+			bush_transforms.append(Transform3D(b, Vector3(lx, y + 0.16 * sc, lz)))
+			var v := rng.randf_range(0.84, 1.12)
+			bush_colors.append(Color(v, v, v, 1.0))
+
+	if not bush_transforms.is_empty():
+		var bmm := MultiMesh.new()
+		bmm.transform_format = MultiMesh.TRANSFORM_3D
+		bmm.use_colors = true
+		bmm.mesh = bush_sphere
+		bmm.instance_count = bush_transforms.size()
+		for i in range(bush_transforms.size()):
+			bmm.set_instance_transform(i, bush_transforms[i])
+			bmm.set_instance_color(i, bush_colors[i])
+		var b_inst := MultiMeshInstance3D.new()
+		b_inst.name = "ForestBushes"
+		b_inst.multimesh = bmm
+		b_inst.material_override = bush_mat
+		_root.add_child(b_inst)
+
+	# 4. Biome Accent: Lakeside Wildflowers or Autumn Fallen Leaf Patches
+	if not is_snow:
+		var accent_mesh := BoxMesh.new()
+		accent_mesh.size = Vector3(0.18, 0.03, 0.14) if is_autumn else Vector3(0.11, 0.11, 0.11)
+		var accent_mat := StandardMaterial3D.new()
+		accent_mat.vertex_color_use_as_albedo = true
+		accent_mat.roughness = 0.82
+
+		var accent_palette: Array[Color] = []
+		if is_autumn:
+			accent_palette = [Color.hex(0xd96b38ff), Color.hex(0xe8a43aff), Color.hex(0xc94f32ff), Color.hex(0xbf8638ff)]
+		else:
+			accent_palette = [Color.hex(0xfff1a8ff), Color.hex(0xf7c5d8ff), Color.hex(0xd8ecffff), Color.hex(0xffdca8ff)]
+
+		var acc_xforms: Array[Transform3D] = []
+		var acc_cols: Array[Color] = []
+		for i in range(140):
+			var x := (rng.randf() - 0.5) * 52.0
+			var z := (rng.randf() - 0.5) * 48.0 if is_stream else (-5.5 + rng.randf() * 36.0)
+			if absf(x) < 4.2 and z > -3.5 and z < 3.8:
+				continue
+			if is_stream and absf(z - get_stream_center_z(x)) < 2.5:
+				continue
+			var y := _get_terrain_only_height(x, z)
+			if y < WATER_LEVEL + 0.45:
+				continue
+			var sc := rng.randf_range(0.75, 1.35)
+			var py := y + (0.02 if is_autumn else 0.24)
+			var b := Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3.ONE * sc)
+			acc_xforms.append(Transform3D(b, Vector3(x, py, z)))
+			acc_cols.append(accent_palette[i % accent_palette.size()])
+
+		if not acc_xforms.is_empty():
+			var amm := MultiMesh.new()
+			amm.transform_format = MultiMesh.TRANSFORM_3D
+			amm.use_colors = true
+			amm.mesh = accent_mesh
+			amm.instance_count = acc_xforms.size()
+			for i in range(acc_xforms.size()):
+				amm.set_instance_transform(i, acc_xforms[i])
+				amm.set_instance_color(i, acc_cols[i])
+			var a_inst := MultiMeshInstance3D.new()
+			a_inst.name = "GroundAccents"
+			a_inst.multimesh = amm
+			a_inst.material_override = accent_mat
+			a_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_root.add_child(a_inst)
+
+
+func _build_shore_rocks() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9187
+
+	var pal: Dictionary = _biome["palette"]
+	var rock_mat := ProceduralTextures.make_material(
+		"stone_wall", pal["rock_color"], 0.9, 0.04, Vector3(1.5, 1.5, 1.5), "stone_wall_normal", 0.75
+	)
+	var is_stream: bool = _biome["water_mode"] == "stream"
+
+	var base_sphere := SphereMesh.new()
+	base_sphere.radius = 0.62
+	base_sphere.height = 1.24
+	base_sphere.radial_segments = 7
+	base_sphere.rings = 4
+
+	for _i in range(42):
+		var x := (rng.randf() - 0.5) * 68.0
+		var z := (
+			get_stream_center_z(x) + (1.0 if rng.randf() > 0.5 else -1.0) * (1.8 + rng.randf() * 1.9)
+			if is_stream
+			else (-9.0 + rng.randf() * 7.5)
+		)
+		if Vector2(x, z).length() < 5.5:
+			continue
+		if is_stream and absf(x) < 2.2:
+			continue
+
+		var y := _get_terrain_only_height(x, z)
+		var sx := 0.42 + rng.randf() * 0.88
+		var sy := 0.28 + rng.randf() * 0.48
+		var sz := 0.42 + rng.randf() * 0.78
+
+		var rock := MeshInstance3D.new()
+		rock.mesh = base_sphere
+		rock.material_override = rock_mat
+		rock.scale = Vector3(sx, sy, sz)
+		rock.position = Vector3(x, y + sy * 0.22, z)
+		rock.rotation = Vector3(rng.randf() * 2.0, rng.randf() * 3.0, rng.randf() * 2.0)
+		_root.add_child(rock)
+
+		if sx > 0.82:
+			var body := StaticBody3D.new()
+			body.collision_layer = 1
+			body.position = Vector3(x, y + sy * 0.3, z)
+			var col := CollisionShape3D.new()
+			var sp := SphereShape3D.new()
+			sp.radius = sx * 0.46
+			col.shape = sp
+			body.add_child(col)
+			_root.add_child(body)
+
+
+func update_water(elapsed: float, sun_dir: Vector3, sky_color: Color, night_factor: float) -> void:
+	if _water_mat == null:
+		return
+	_water_mat.set_shader_parameter("u_time", elapsed)
+	_water_mat.set_shader_parameter("u_sun_dir", sun_dir)
+	_water_mat.set_shader_parameter("u_sky_color", sky_color)
+	_water_mat.set_shader_parameter("u_night_factor", night_factor)
+	_water_mat.set_shader_parameter(
+		"u_spec_color",
+		Color.hex(0xdbeeffff) if night_factor > 0.5 else Color.hex(0xfff5dcff)
+	)
+
+
+func _make_box(size: Vector3, mat: Material, pos: Vector3) -> MeshInstance3D:
+	var bm := BoxMesh.new()
+	bm.size = size
+	var mi := MeshInstance3D.new()
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	return mi

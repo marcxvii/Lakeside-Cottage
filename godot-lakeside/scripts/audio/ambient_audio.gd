@@ -1,0 +1,243 @@
+class_name AmbientAudio
+extends Node
+
+const MIX_RATE := 22050.0
+
+var _ambient_player: AudioStreamPlayer
+var _ambient_playback: AudioStreamGeneratorPlayback
+var _sfx_player: AudioStreamPlayer
+var _sfx_player_2: AudioStreamPlayer
+
+var _ambient_bus_idx: int = -1
+var _lowpass_effect: AudioEffectLowPassFilter
+
+var _target_cutoff: float = 12000.0
+var _current_cutoff: float = 12000.0
+var _target_wind: float = 0.20
+var _current_wind: float = 0.20
+var _target_rain: float = 0.0
+var _current_rain: float = 0.0
+var _target_stream: float = 0.0
+var _current_stream: float = 0.0
+
+# Procedural synthesis state
+var _rng := RandomNumberGenerator.new()
+var _b0: float = 0.0
+var _b1: float = 0.0
+var _b2: float = 0.0
+var _b3: float = 0.0
+var _b4: float = 0.0
+var _b5: float = 0.0
+var _b6: float = 0.0
+var _wind_lp: float = 0.0
+var _rain_hp: float = 0.0
+var _rain_prev: float = 0.0
+var _stream_lp: float = 0.0
+var _lfo_time: float = 0.0
+
+
+func _ready() -> void:
+	name = "AmbientAudio"
+	_rng.randomize()
+
+	_ambient_bus_idx = AudioServer.get_bus_index("Ambient")
+	if _ambient_bus_idx >= 0 and AudioServer.get_bus_effect_count(_ambient_bus_idx) > 0:
+		var fx := AudioServer.get_bus_effect(_ambient_bus_idx, 0)
+		if fx is AudioEffectLowPassFilter:
+			_lowpass_effect = fx as AudioEffectLowPassFilter
+
+	var gen := AudioStreamGenerator.new()
+	gen.mix_rate = MIX_RATE
+	gen.buffer_length = 0.22
+
+	_ambient_player = AudioStreamPlayer.new()
+	_ambient_player.name = "AmbientGenerator"
+	_ambient_player.stream = gen
+	_ambient_player.bus = "Ambient" if _ambient_bus_idx >= 0 else "Master"
+	_ambient_player.volume_db = -3.0
+	add_child(_ambient_player)
+	_ambient_player.play()
+	_ambient_playback = _ambient_player.get_stream_playback() as AudioStreamGeneratorPlayback
+
+	_sfx_player = AudioStreamPlayer.new()
+	_sfx_player.name = "SfxPlayer1"
+	_sfx_player.bus = "Master"
+	add_child(_sfx_player)
+
+	_sfx_player_2 = AudioStreamPlayer.new()
+	_sfx_player_2.name = "SfxPlayer2"
+	_sfx_player_2.bus = "Master"
+	add_child(_sfx_player_2)
+
+
+func update_acoustics(
+	dt: float,
+	is_sheltered: bool,
+	is_partially_sheltered: bool,
+	weather: String,
+	has_stream: bool
+) -> void:
+	_target_cutoff = 350.0 if is_sheltered else (1800.0 if is_partially_sheltered else 12000.0)
+
+	var wind_base := 0.32 if weather == "rain" else (0.17 if weather == "snow" else 0.20)
+	_target_wind = wind_base * (0.55 if is_sheltered else (0.80 if is_partially_sheltered else 1.0))
+
+	if weather != "rain":
+		_target_rain = 0.0
+	else:
+		_target_rain = 0.14 if is_sheltered else (0.19 if is_partially_sheltered else 0.24)
+
+	if not has_stream:
+		_target_stream = 0.0
+	else:
+		_target_stream = 0.10 if is_sheltered else (0.15 if is_partially_sheltered else 0.20)
+
+	var smooth := minf(1.0, dt * 4.5)
+	_current_cutoff = lerpf(_current_cutoff, _target_cutoff, smooth)
+	_current_wind = lerpf(_current_wind, _target_wind, smooth)
+	_current_rain = lerpf(_current_rain, _target_rain, smooth)
+	_current_stream = lerpf(_current_stream, _target_stream, smooth)
+
+	if _lowpass_effect:
+		_lowpass_effect.cutoff_hz = _current_cutoff
+
+	_fill_ambient_buffer()
+
+
+func _fill_ambient_buffer() -> void:
+	if _ambient_playback == null:
+		return
+	var frames := _ambient_playback.get_frames_available()
+	if frames <= 0:
+		return
+
+	var inv_rate := 1.0 / MIX_RATE
+	for _i in range(frames):
+		_lfo_time += inv_rate
+		var white := _rng.randf_range(-1.0, 1.0)
+
+		# Paul Kellet pink noise approximation
+		_b0 = 0.99886 * _b0 + white * 0.0555179
+		_b1 = 0.99332 * _b1 + white * 0.0750759
+		_b2 = 0.96900 * _b2 + white * 0.1538520
+		_b3 = 0.86650 * _b3 + white * 0.3104856
+		_b4 = 0.55000 * _b4 + white * 0.5329522
+		_b5 = -0.7616 * _b5 - white * 0.0168980
+		var pink := (_b0 + _b1 + _b2 + _b3 + _b4 + _b5 + _b6 + white * 0.5362) * 0.06
+		_b6 = white * 0.115926
+
+		# Wind: gentle LFO-modulated lowpass on pink noise
+		var wind_alpha := 0.055 + 0.025 * sin(_lfo_time * TAU * 0.12)
+		_wind_lp += (pink - _wind_lp) * wind_alpha
+		var sample := _wind_lp * _current_wind * 2.2
+
+		# Rain: soft high-passed white noise
+		if _current_rain > 0.001:
+			_rain_hp = 0.72 * (_rain_hp + white - _rain_prev)
+			_rain_prev = white
+			sample += _rain_hp * _current_rain * 0.42
+
+		# Stream: babbling brook modulated mid-band pink noise
+		if _current_stream > 0.001:
+			var brook_mod := 0.78 + 0.22 * sin(_lfo_time * TAU * 0.42)
+			_stream_lp += (pink - _stream_lp) * 0.18
+			var brook := (pink - _stream_lp) * brook_mod
+			sample += brook * _current_stream * 2.6
+
+		sample = clampf(sample, -0.95, 0.95)
+		_ambient_playback.push_frame(Vector2(sample, sample))
+
+
+func play_door_creak(opening: bool) -> void:
+	var duration := 0.44
+	var samples := int(MIX_RATE * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+
+	var phase := 0.0
+	for i in range(samples):
+		var t := float(i) / MIX_RATE
+		var freq := lerpf(135.0, 215.0, t / 0.36) if opening else lerpf(195.0, 118.0, t / 0.36)
+		phase += TAU * freq / MIX_RATE
+		# Soft sawtooth-like creak
+		var env := sin(clampf(t / 0.36, 0.0, 1.0) * PI) * exp(-t * 3.2)
+		var val := (sin(phase) + 0.35 * sin(phase * 2.0) + 0.15 * sin(phase * 3.0)) * env * 0.14
+
+		if not opening and t >= 0.32:
+			var ct := t - 0.32
+			var c_freq := lerpf(110.0, 42.0, clampf(ct / 0.10, 0.0, 1.0))
+			var c_env := exp(-ct * 28.0)
+			val += sin(ct * TAU * c_freq) * c_env * 0.24
+
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	_play_pcm_wav(data)
+
+
+func play_pickup() -> void:
+	var duration := 0.30
+	var samples := int(MIX_RATE * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+
+	var notes: Array[float] = [440.0, 587.33]
+	for i in range(samples):
+		var t := float(i) / MIX_RATE
+		var val := 0.0
+		for idx in range(notes.size()):
+			var nt := t - float(idx) * 0.065
+			if nt >= 0.0:
+				var env := minf(1.0, nt / 0.015) * exp(-nt * 12.0)
+				val += sin(nt * TAU * notes[idx]) * env * 0.15
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	_play_pcm_wav(data)
+
+
+func play_build() -> void:
+	var duration := 1.05
+	var samples := int(MIX_RATE * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+
+	var chord: Array[float] = [293.66, 369.99, 440.0, 587.33]
+	var hit_offsets: Array[float] = [0.0, 0.14]
+	for i in range(samples):
+		var t := float(i) / MIX_RATE
+		var val := 0.0
+
+		# Two soft wooden hammer thuds
+		for offset: float in hit_offsets:
+			var ht: float = t - offset
+			if ht >= 0.0 and ht < 0.14:
+				var hf: float = lerpf(145.0, 52.0, ht / 0.14)
+				val += sin(ht * TAU * hf) * exp(-ht * 24.0) * 0.26
+
+		# Warm resolving D-major chime
+		for idx in range(chord.size()):
+			var ct := t - (0.26 + float(idx) * 0.04)
+			if ct >= 0.0:
+				var env := minf(1.0, ct / 0.04) * exp(-ct * 4.2)
+				val += sin(ct * TAU * chord[idx]) * env * 0.09
+
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	_play_pcm_wav(data)
+
+
+func _play_pcm_wav(pcm_data: PackedByteArray) -> void:
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = int(MIX_RATE)
+	wav.stereo = false
+	wav.data = pcm_data
+
+	var player := _sfx_player if not _sfx_player.playing else _sfx_player_2
+	player.stream = wav
+	player.play()

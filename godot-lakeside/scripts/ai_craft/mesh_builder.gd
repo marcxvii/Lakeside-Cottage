@@ -1,0 +1,225 @@
+class_name MeshBuilder
+extends RefCounted
+
+## Builds a Node3D from a CraftBlueprint Dictionary.
+## - Extension hook: if `modelPath` (or `model_path`) exists in `res://assets/models/...`,
+##   directly loads & instantiates the `.glb` PackedScene instead of procedural primitives.
+## - Automatically computes combined AABB and aligns bottom to y = 0.
+## - Attaches OmniLight3D if `lightSource.enabled` is true (outside preview_mode).
+## - Generates StaticBody3D collision box (outside preview_mode).
+static func build_blueprint(blueprint: Dictionary, preview_mode: bool = false) -> Node3D:
+	var root := Node3D.new()
+	root.name = "craft_%s" % str(blueprint.get("id", "item"))
+
+	var content := Node3D.new()
+	content.name = "Content"
+	root.add_child(content)
+
+	var preview_mat: StandardMaterial3D = _create_preview_material() if preview_mode else null
+	var used_external := false
+
+	# Extension hook for open-source .glb / .gltf models under res://assets/models/
+	var model_path := str(blueprint.get("modelPath", blueprint.get("model_path", ""))).strip_edges()
+	if not model_path.is_empty() and ResourceLoader.exists(model_path):
+		var res: Resource = load(model_path)
+		if res is PackedScene:
+			var inst: Node = (res as PackedScene).instantiate()
+			if inst is Node3D:
+				if preview_mode:
+					_apply_material_recursive(inst, preview_mat)
+				content.add_child(inst)
+				used_external = true
+
+	if not used_external:
+		var parts: Array = blueprint.get("parts", [])
+		for item in parts:
+			if not (item is Dictionary):
+				continue
+			var part: Dictionary = item
+			var mesh := _create_part_mesh(part)
+			var mat: StandardMaterial3D = preview_mat if preview_mode else _create_part_material(part)
+
+			var mi := MeshInstance3D.new()
+			mi.mesh = mesh
+			mi.material_override = mat
+			var pos: Array = part.get("position", [0.0, 0.0, 0.0])
+			mi.position = Vector3(
+				float(pos[0]) if pos.size() > 0 else 0.0,
+				float(pos[1]) if pos.size() > 1 else 0.0,
+				float(pos[2]) if pos.size() > 2 else 0.0
+			)
+			if part.has("rotation") and part["rotation"] is Array and part["rotation"].size() >= 3:
+				var rot: Array = part["rotation"]
+				mi.rotation = Vector3(float(rot[0]), float(rot[1]), float(rot[2]))
+
+			if preview_mode:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+			content.add_child(mi)
+
+	# Compute combined local AABB and shift content so lowest point rests at y = 0
+	var combined_aabb := _compute_local_aabb(content)
+	var y_shift := 0.0
+	if combined_aabb.size != Vector3.ZERO:
+		y_shift = -combined_aabb.position.y
+		content.position.y += y_shift
+
+	# Mount real OmniLight3D for lamps, fireplaces, candles, etc.
+	if not preview_mode and blueprint.has("lightSource") and blueprint["lightSource"] is Dictionary:
+		var ls: Dictionary = blueprint["lightSource"]
+		if bool(ls.get("enabled", false)):
+			var light := OmniLight3D.new()
+			light.name = "BlueprintLight"
+			light.light_color = Color.html(str(ls.get("color", "#ffb86b")))
+			light.light_energy = clampf(float(ls.get("intensity", 2.2)), 0.4, 6.0)
+			light.omni_range = clampf(float(ls.get("distance", 7.5)), 2.5, 16.0)
+			light.omni_attenuation = 1.4
+			light.shadow_enabled = false
+			var lp: Array = ls.get("position", [0.0, 0.8, 0.0])
+			light.position = Vector3(
+				float(lp[0]) if lp.size() > 0 else 0.0,
+				(float(lp[1]) if lp.size() > 1 else 0.8) + y_shift,
+				float(lp[2]) if lp.size() > 2 else 0.0
+			)
+			root.add_child(light)
+
+	# Generate bounding StaticBody3D collider (outside preview mode)
+	if not preview_mode:
+		var col_size := combined_aabb.size
+		if col_size.length_squared() < 0.01:
+			var bs: Array = blueprint.get("boundingSize", [0.6, 0.8, 0.6])
+			col_size = Vector3(float(bs[0]), float(bs[1]), float(bs[2]))
+		var body := StaticBody3D.new()
+		body.name = "FurnitureCollider"
+		body.collision_layer = Cabin.LAYER_WORLD | Cabin.LAYER_SURFACE
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(maxf(0.15, col_size.x), maxf(0.15, col_size.y), maxf(0.15, col_size.z))
+		cs.shape = box
+		var center := combined_aabb.get_center() + Vector3(0.0, y_shift, 0.0)
+		cs.position = Vector3(center.x, maxf(box.size.y * 0.5, center.y), center.z)
+		body.add_child(cs)
+		root.add_child(body)
+
+	return root
+
+
+static func _create_part_mesh(part: Dictionary) -> Mesh:
+	var shape := str(part.get("shape", "box"))
+	var a: Array = part.get("args", [])
+	match shape:
+		"box":
+			var m := BoxMesh.new()
+			m.size = Vector3(
+				float(a[0]) if a.size() > 0 else 0.4,
+				float(a[1]) if a.size() > 1 else 0.4,
+				float(a[2]) if a.size() > 2 else 0.4
+			)
+			return m
+		"cylinder":
+			var m := CylinderMesh.new()
+			m.top_radius = float(a[0]) if a.size() > 0 else 0.15
+			m.bottom_radius = float(a[1]) if a.size() > 1 else m.top_radius
+			m.height = float(a[2]) if a.size() > 2 else 0.5
+			m.radial_segments = clampi(int(a[3]) if a.size() > 3 else 12, 6, 32)
+			return m
+		"sphere":
+			var m := SphereMesh.new()
+			var r := float(a[0]) if a.size() > 0 else 0.2
+			m.radius = r
+			m.height = r * 2.0
+			m.radial_segments = 14
+			m.rings = 10
+			return m
+		"cone":
+			var m := CylinderMesh.new()
+			m.top_radius = 0.0
+			m.bottom_radius = float(a[0]) if a.size() > 0 else 0.25
+			m.height = float(a[1]) if a.size() > 1 else 0.4
+			m.radial_segments = clampi(int(a[2]) if a.size() > 2 else 12, 6, 32)
+			return m
+		"prism":
+			var m := PrismMesh.new()
+			m.size = Vector3(
+				float(a[0]) if a.size() > 0 else 0.5,
+				float(a[1]) if a.size() > 1 else 0.5,
+				float(a[2]) if a.size() > 2 else 0.5
+			)
+			return m
+		"torus":
+			var m := TorusMesh.new()
+			var major_r := float(a[0]) if a.size() > 0 else 0.22
+			var tube_r := float(a[1]) if a.size() > 1 else 0.05
+			m.inner_radius = maxf(0.01, major_r - tube_r)
+			m.outer_radius = major_r + tube_r
+			m.rings = clampi(int(a[2]) if a.size() > 2 else 16, 8, 32)
+			m.ring_segments = 10
+			return m
+		_:
+			var fallback := BoxMesh.new()
+			fallback.size = Vector3(0.3, 0.3, 0.3)
+			return fallback
+
+
+static func _create_part_material(part: Dictionary) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	var col := Color.html(str(part.get("color", "#8c6d53")))
+	var opacity := clampf(float(part.get("opacity", 1.0)), 0.05, 1.0)
+	col.a = opacity
+	mat.albedo_color = col
+	mat.roughness = clampf(float(part.get("roughness", 0.78)), 0.05, 1.0)
+	mat.metallic = clampf(float(part.get("metalness", 0.12)), 0.0, 1.0)
+	if opacity < 0.99:
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if part.has("emissive") and str(part["emissive"]).begins_with("#"):
+		mat.emission_enabled = true
+		mat.emission = Color.html(str(part["emissive"]))
+		mat.emission_energy_multiplier = 1.5
+	return mat
+
+
+static func _create_preview_material() -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.36, 0.88, 0.55, 0.48)
+	mat.emission_enabled = true
+	mat.emission = Color.hex(0x258a4dff)
+	mat.emission_energy_multiplier = 0.65
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.roughness = 0.5
+	return mat
+
+
+static func _apply_material_recursive(node: Node, mat: Material) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_apply_material_recursive(child, mat)
+
+
+static func _compute_local_aabb(root: Node3D) -> AABB:
+	var has_any := false
+	var merged := AABB()
+	var stack: Array[Array] = [[root, Transform3D.IDENTITY]]
+
+	while not stack.is_empty():
+		var pair: Array = stack.pop_back()
+		var n: Node = pair[0]
+		var xf: Transform3D = pair[1]
+
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			var aabb := mi.get_aabb()
+			var transformed := xf * aabb
+			if not has_any:
+				merged = transformed
+				has_any = true
+			else:
+				merged = merged.merge(transformed)
+
+		for child in n.get_children():
+			if child is Node3D:
+				stack.append([child, xf * (child as Node3D).transform])
+
+	return merged if has_any else AABB()
