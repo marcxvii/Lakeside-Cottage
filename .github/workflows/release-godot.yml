@@ -1,4 +1,4 @@
-name: Build & Publish Lakeside Cottage (Win / macOS / Hot-Update PCK)
+name: Build & Publish Lakeside Cottage (Win / macOS DMG / Hot-Update PCK)
 
 on:
   push:
@@ -7,6 +7,7 @@ on:
     paths:
       - "godot-lakeside/**"
       - ".github/workflows/release-godot.yml"
+      - ".github/scripts/**"
   workflow_dispatch:
 
 permissions:
@@ -17,9 +18,12 @@ env:
   ENGINE_MAJOR_MINOR: "4.8"
 
 jobs:
-  build-and-release:
-    name: Export Windows, macOS & PCK Patch
+  build-core:
+    name: Export Windows, Raw macOS & PCK Patch
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.stamp.outputs.version }}
+      short_sha: ${{ steps.stamp.outputs.short_sha }}
 
     steps:
       - name: Checkout repository
@@ -54,14 +58,13 @@ jobs:
           mkdir -p "$HOME/.local/share/godot/export_templates/${TPL_VER}"
           mv /tmp/templates-raw/templates/* "$HOME/.local/share/godot/export_templates/${TPL_VER}/"
           rm -rf /tmp/templates.tpz /tmp/templates-raw
-          ls -la "$HOME/.local/share/godot/export_templates/${TPL_VER}"
 
       - name: Stamp version.json with build metadata & changelog
         id: stamp
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
           BUILD_NUM="${GITHUB_RUN_NUMBER}"
-          VERSION="0.3.${BUILD_NUM}"
+          VERSION="0.6.${BUILD_NUM}"
           BUILD_DATE=$(date -u +"%Y-%m-%d")
           NOTES=$(git log -n 3 --pretty=format:"• %s" | python3 -c "import sys, json; print(json.dumps(sys.stdin.read()))")
           cat > godot-lakeside/version.json <<EOF
@@ -74,7 +77,7 @@ jobs:
             "notes": ${NOTES},
             "pckFile": "LakesideCottage.pck",
             "winFile": "LakesideCottage-Windows.zip",
-            "macFile": "LakesideCottage-macOS.zip"
+            "macFile": "LakesideCottage-macOS.dmg"
           }
           EOF
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
@@ -84,7 +87,6 @@ jobs:
       - name: Import Godot project resources
         run: |
           mkdir -p godot-lakeside/build/windows godot-lakeside/build/macos dist
-          ls -la "$HOME/.local/share/godot/export_templates/" || true
           cd godot-lakeside
           /tmp/godot-bin/godot --headless --import 2>&1 | tee /tmp/import.log || true
 
@@ -100,17 +102,17 @@ jobs:
           (cd build/windows && zip -r ../../../dist/LakesideCottage-Windows.zip .)
           ls -lh ../dist/LakesideCottage-Windows.zip
 
-      - name: Export macOS Universal
+      - name: Export Raw macOS Universal App Bundle
         run: |
           cd godot-lakeside
-          if ! /tmp/godot-bin/godot --headless --verbose --export-release "macOS" build/macos/LakesideCottage-macOS.zip > /tmp/mac_export.log 2>&1; then
+          if ! /tmp/godot-bin/godot --headless --verbose --export-release "macOS" build/macos/LakesideCottage-macOS-raw.zip > /tmp/mac_export.log 2>&1; then
             TAIL=$(tail -n 30 /tmp/mac_export.log | tr '\n' ' ')
             echo "::error::macOS export failed: ${TAIL}"
             cat /tmp/mac_export.log
             exit 1
           fi
-          cp build/macos/LakesideCottage-macOS.zip ../dist/LakesideCottage-macOS.zip
-          ls -lh ../dist/LakesideCottage-macOS.zip
+          cp build/macos/LakesideCottage-macOS-raw.zip ../dist/LakesideCottage-macOS-raw.zip
+          ls -lh ../dist/LakesideCottage-macOS-raw.zip
 
       - name: Export Hot-Update PCK
         run: |
@@ -124,23 +126,127 @@ jobs:
           cp version.json ../dist/version.json
           ls -lh ../dist/
 
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-dist
+          path: dist/
+          retention-days: 1
+
+  package-macos-dmg:
+    name: Ad-hoc Sign & Package macOS Visual DMG
+    needs: build-core
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download core artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: core-dist
+          path: dist
+
+      - name: Install Pillow and create-dmg
+        run: |
+          python3 -m pip install --quiet pillow
+          brew install create-dmg
+
+      - name: Ad-hoc sign macOS app bundle (fixes Apple Silicon 'damaged' error)
+        run: |
+          set -e
+          mkdir -p dmg-staging
+          unzip -q dist/LakesideCottage-macOS-raw.zip -d dmg-staging
+          APP_PATH=$(find dmg-staging -maxdepth 2 -name "*.app" -print -quit)
+          echo "Found app bundle: ${APP_PATH}"
+          if [ -z "${APP_PATH}" ]; then
+            echo "::error::No .app bundle found inside LakesideCottage-macOS-raw.zip"
+            exit 1
+          fi
+          # Normalize bundle name to LakesideCottage.app
+          if [ "$(basename "${APP_PATH}")" != "LakesideCottage.app" ]; then
+            mv "${APP_PATH}" "dmg-staging/LakesideCottage.app"
+            APP_PATH="dmg-staging/LakesideCottage.app"
+          fi
+          chmod +x "${APP_PATH}/Contents/MacOS/"* || true
+          xattr -cr "${APP_PATH}"
+          codesign --force --deep --sign - --timestamp=none "${APP_PATH}"
+          codesign --verify --deep --strict --verbose=2 "${APP_PATH}"
+          echo "Ad-hoc signature verified successfully!"
+
+      - name: Generate Retina visual DMG background
+        run: |
+          python3 .github/scripts/make_dmg_bg.py dmg-bg.png
+          ls -lh dmg-bg.png
+
+      - name: Create visual drag-to-Applications DMG
+        run: |
+          set -e
+          rm -f dist/LakesideCottage-macOS.dmg
+          if ! create-dmg \
+            --volname "Lakeside Cottage" \
+            --background "dmg-bg.png" \
+            --window-pos 200 120 \
+            --window-size 680 440 \
+            --icon-size 104 \
+            --text-size 13 \
+            --icon "LakesideCottage.app" 175 175 \
+            --hide-extension "LakesideCottage.app" \
+            --app-drop-link 505 175 \
+            --no-internet-enable \
+            "dist/LakesideCottage-macOS.dmg" \
+            "dmg-staging/LakesideCottage.app"; then
+            echo "create-dmg Finder styling unavailable, falling back to clean hdiutil DMG..."
+            ln -s /Applications dmg-staging/Applications
+            hdiutil create -volname "Lakeside Cottage" -srcfolder dmg-staging -ov -format UDZO dist/LakesideCottage-macOS.dmg
+          fi
+          ls -lh dist/LakesideCottage-macOS.dmg
+
+      - name: Upload macOS DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: dist/LakesideCottage-macOS.dmg
+          retention-days: 1
+
+  publish-release:
+    name: Publish Rolling 'latest' GitHub Release
+    needs: [build-core, package-macos-dmg]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: List final release assets
+        run: |
+          rm -f release-files/LakesideCottage-macOS-raw.zip
+          ls -lh release-files/
+
       - name: Publish rolling 'latest' GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "Lakeside Cottage v${{ steps.stamp.outputs.version }} (${{ steps.stamp.outputs.short_sha }})"
+          name: "Lakeside Cottage v${{ needs.build-core.outputs.version }} (${{ needs.build-core.outputs.short_sha }})"
           body: |
-            ## Lakeside Cottage 最新测试版 `v${{ steps.stamp.outputs.version }}`
+            ## Lakeside Cottage 最新测试版 `v${{ needs.build-core.outputs.version }}`
 
             - **官网下载（含国内高速线路）**：https://lakeside-cottage-bk9.pages.dev
+            - **macOS 安装**：下载 `.dmg` 镜像双击打开，直接将图标拖入右侧「Applications」文件夹即可（已完成 Apple 原生签名，不再报「已损坏」）。
             - **已安装玩家**：直接打开游戏，按 `ESC` 点击 **「一键热更新」** 即可在线升级，无需重新下载完整安装包！
-
-            ### 本次更新
-            $(git log -n 5 --pretty=format:"- %s (%h)")
           make_latest: true
           overwrite_files: true
           files: |
-            dist/LakesideCottage-Windows.zip
-            dist/LakesideCottage-macOS.zip
-            dist/LakesideCottage.pck
-            dist/version.json
+            release-files/LakesideCottage-Windows.zip
+            release-files/LakesideCottage-macOS.dmg
+            release-files/LakesideCottage.pck
+            release-files/version.json

@@ -69,10 +69,10 @@
             <div class="os-badge">macOS 12+ (Apple Silicon &amp; Intel)</div>
             <span class="detected-pill" id="pillMac" hidden>已识别为你的系统</span>
           </div>
-          <h2>macOS 通用版</h2>
-          <p class="dl-meta" id="metaMac">通用架构应用包（.zip） · 支持 M 系列与 Intel Mac</p>
+          <h2>macOS 通用安装镜像</h2>
+          <p class="dl-meta" id="metaMac">可视化安装镜像（.dmg） · 拖入应用程序即装 · 支持 M 系列与 Intel</p>
           <a class="dl-btn" id="btnMac" href="#" target="_blank" rel="noopener">
-            <span>下载 macOS 版</span>
+            <span>下载 macOS 版 (.dmg)</span>
             <span class="dl-arrow">↓</span>
           </a>
         </article>
@@ -106,14 +106,14 @@
 
         <article class="feature-card">
           <div class="feature-num">02</div>
-          <h3>自由选址 × 3 款房屋与全能图鉴</h3>
-          <p>自由模式下可高空俯瞰或亲自漫步挑选建房宝地，打开专属图鉴挑选经典原木屋、北欧全景玻璃屋或山居侘寂茶寮，外加 20+ 精选家具与外观套件。</p>
+          <h3>自由选址 × 3 款房型与 52 套图鉴</h3>
+          <p>自由模式下可高空俯瞰或亲自漫步挑选建房宝地，打开图鉴挑选原木屋、北欧玻璃屋或侘寂茶寮，外加 52 套精选家具、垂钓与浇水种花。</p>
         </article>
 
         <article class="feature-card">
           <div class="feature-num">03</div>
-          <h3>四季生态 · 关门低通隔音</h3>
-          <p>内置雪山溪畔、晴雨湖畔、秋日枫谷、海崖灯塔四大地形与晴/雨/雪/雾实时切换。夜晚合上木门，窗外风声瞬间转为温柔低频。</p>
+          <h3>六大生态与都市 · 关门低通隔音</h3>
+          <p>内置雪山溪畔、晴雨湖畔、秋日枫谷、海崖灯塔、雾竹山谷与雨夜老城六大风景，支持晴/雨/雪/雾实时切换。夜晚合上木门，窗外风声瞬间转为温柔低频。</p>
         </article>
 
         <article class="feature-card">
@@ -132,17 +132,15 @@
 
       <div class="guide-grid">
         <details class="guide-card" open>
-          <summary>🍎 macOS 首次打开提示「已损坏」或「无法验证开发者」？</summary>
+          <summary>🍎 macOS 傻瓜式 3 步安装指引（无需终端命令）</summary>
           <div class="guide-content">
-            <p>因独立测试版暂未购买苹果年费开发者签名，macOS 首次拦截属于正常现象。解压并将 <code>LakesideCottage.app</code> 拖入「应用程序」后，任选以下一种方式即可：</p>
+            <p>安装包已升级为原生签名 <code>.dmg</code> 磁盘镜像，全程可视化点选即可完成，<strong>无需打开终端输入任何命令</strong>：</p>
             <ol>
-              <li><strong>方式一（推荐 · 终端一行解除隔离）</strong>：打开「终端」，粘贴下方命令回车：</li>
+              <li><strong>第 1 步（拖拽安装）</strong>：双击下载好的 <code>LakesideCottage-macOS.dmg</code>，将左侧 <code>LakesideCottage</code> 图标直接拖进右侧「<strong>Applications</strong>」文件夹。</li>
+              <li><strong>第 2 步（首次启动）</strong>：打开「应用程序」双击 <code>LakesideCottage</code>；因独立测试版暂未购买苹果年费公证，首次会弹出「无法验证开发者」，直接点击「<strong>完成 / 好</strong>」关闭弹窗。</li>
+              <li><strong>第 3 步（系统放行）</strong>：打开「<strong>系统设置 → 隐私与安全性</strong>」，向下滚动到页面底部，点击「<strong>仍要打开</strong>」即可畅玩！以后每次都能直接双击打开。</li>
             </ol>
-            <div class="code-copy-box">
-              <code id="macCmd">xattr -cr /Applications/LakesideCottage.app</code>
-              <button type="button" class="copy-btn" id="copyMacCmd">复制</button>
-            </div>
-            <p class="small-hint">方式二：尝试双击打开后，前往「系统设置 → 隐私与安全性」，在底部点击「仍要打开」。</p>
+            <p class="small-hint">小贴士：请务必先拖进「应用程序」再双击，这样系统设置底部才会立即出现「仍要打开」按钮。</p>
           </div>
         </details>
 

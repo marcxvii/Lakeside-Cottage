@@ -19,13 +19,13 @@
 
   let activeRoute = "ghproxy";
   let manifest = {
-    version: "0.3.0",
+    version: "0.6.0",
     commit: "latest",
     date: "自动同步中",
     engine: "4.8",
-    notes: "• 开场 4 问沉浸式问卷与实时 3D 预览\n• 主线探索（5 章手记）与自由建造（选址扎营 + 全能图鉴）双分支\n• 3 款风格房屋设计、4 套外观套件与游戏内一键热更新",
+    notes: "• 新增雾竹山谷与雨夜老城两大生态（总计 6 大风景）\n• 52 套手作造物图鉴 · 水畔垂钓 · 3 阶段浇水种花 · 吉他弹奏 · P 键纯净摄影\n• macOS 升级原生签名可视化 .dmg 安装包（拖入 Applications 即可，无需终端命令）",
     winFile: "LakesideCottage-Windows.zip",
-    macFile: "LakesideCottage-macOS.zip",
+    macFile: "LakesideCottage-macOS.dmg",
   };
 
   const els = {
@@ -73,7 +73,7 @@
   function updateDownloadLinks() {
     const route = ROUTES[activeRoute] || ROUTES.ghproxy;
     const winRaw = `${RELEASE_BASE}/${manifest.winFile || "LakesideCottage-Windows.zip"}`;
-    const macRaw = `${RELEASE_BASE}/${manifest.macFile || "LakesideCottage-macOS.zip"}`;
+    const macRaw = `${RELEASE_BASE}/${manifest.macFile || "LakesideCottage-macOS.dmg"}`;
     els.btnWin.href = route.wrap(winRaw);
     els.btnMac.href = route.wrap(macRaw);
   }
