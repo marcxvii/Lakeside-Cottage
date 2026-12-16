@@ -26,6 +26,7 @@ static func get_bundle() -> Dictionary:
 	var stone := _build_stone_wall(719)
 	var bark := _build_bark(991)
 	var ground := _build_ground_detail(555)
+	var ground_normal := _build_ground_normal(555)
 
 	_cache = {
 		"wood_planks": planks["albedo"],
@@ -39,8 +40,13 @@ static func get_bundle() -> Dictionary:
 		"bark": bark["albedo"],
 		"bark_normal": bark["normal"],
 		"ground_detail": ground,
+		"ground_normal": ground_normal,
 	}
 	return _cache
+
+
+static func _tex_res(desktop_res: int, web_res: int) -> int:
+	return web_res if OS.has_feature("web") else desktop_res
 
 
 static func make_material(
@@ -62,6 +68,7 @@ static func make_material(
 	mat.metallic = metallic
 	mat.uv1_scale = uv_scale
 	mat.uv1_triplanar = triplanar
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	if normal_key != "" and bundle.has(normal_key):
 		mat.normal_enabled = true
 		mat.normal_texture = bundle[normal_key]
@@ -89,15 +96,15 @@ static func _build_wood_planks(
 	planks_count: int,
 	seed_val: int
 ) -> Dictionary:
-	var size := 256
+	var size := _tex_res(512, 256)
 	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
 	var height_img := Image.create_empty(size, size, false, Image.FORMAT_RF)
 
 	var noise := FastNoiseLite.new()
 	noise.seed = seed_val
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
-	noise.frequency = 0.045
-	noise.fractal_octaves = 3
+	noise.frequency = 0.026 if size >= 512 else 0.045
+	noise.fractal_octaves = 4
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val
@@ -198,20 +205,21 @@ static func _build_roof_shingles(seed_val: int) -> Dictionary:
 
 
 static func _build_stone_wall(seed_val: int) -> Dictionary:
-	var size := 256
+	var size := _tex_res(512, 256)
 	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
 	var height_img := Image.create_empty(size, size, false, Image.FORMAT_RF)
 
 	var noise := FastNoiseLite.new()
 	noise.seed = seed_val
 	noise.noise_type = FastNoiseLite.TYPE_CELLULAR
-	noise.frequency = 0.032
+	noise.frequency = 0.018 if size >= 512 else 0.032
 	noise.cellular_distance_function = FastNoiseLite.DISTANCE_EUCLIDEAN
 	noise.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
 
 	var grain := FastNoiseLite.new()
 	grain.seed = seed_val + 17
-	grain.frequency = 0.09
+	grain.frequency = 0.055 if size >= 512 else 0.09
+	grain.fractal_octaves = 4
 
 	var mortar := Color.html("#8b877f")
 	for y in range(size):
@@ -275,16 +283,38 @@ static func _build_ground_detail(seed_val: int) -> NoiseTexture2D:
 	var noise := FastNoiseLite.new()
 	noise.seed = seed_val
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
-	noise.frequency = 0.08
-	noise.fractal_octaves = 4
+	noise.frequency = 0.055
+	noise.fractal_octaves = 5
+	noise.fractal_gain = 0.55
 
 	var grad := Gradient.new()
-	grad.colors = PackedColorArray([Color(0.84, 0.84, 0.82, 1.0), Color(1.0, 1.0, 0.98, 1.0)])
+	grad.colors = PackedColorArray([Color(0.80, 0.80, 0.78, 1.0), Color(0.93, 0.93, 0.91, 1.0), Color(1.0, 1.0, 0.98, 1.0)])
+	grad.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
 
+	var res := _tex_res(512, 256)
 	var tex := NoiseTexture2D.new()
-	tex.width = 256
-	tex.height = 256
+	tex.width = res
+	tex.height = res
 	tex.seamless = true
 	tex.noise = noise
 	tex.color_ramp = grad
+	return tex
+
+
+static func _build_ground_normal(seed_val: int) -> NoiseTexture2D:
+	var noise := FastNoiseLite.new()
+	noise.seed = seed_val + 31
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	noise.frequency = 0.075
+	noise.fractal_octaves = 5
+	noise.fractal_gain = 0.58
+
+	var res := _tex_res(512, 256)
+	var tex := NoiseTexture2D.new()
+	tex.width = res
+	tex.height = res
+	tex.seamless = true
+	tex.as_normal_map = true
+	tex.bump_strength = 4.2
+	tex.noise = noise
 	return tex

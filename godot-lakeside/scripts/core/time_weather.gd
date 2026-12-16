@@ -23,6 +23,8 @@ var _rain_particles: GPUParticles3D
 var _snow_particles: GPUParticles3D
 var _firefly_particles: GPUParticles3D
 var _roof_collider: GPUParticlesCollisionBox3D
+var _roof_base_pos: Vector3 = Vector3.ZERO
+var _roof_yaw: float = 0.0
 
 var _current_sky_horizon: Color = Color.hex(0xd5ecfaff)
 var _current_fog_color: Color = Color.hex(0xc8e3f2ff)
@@ -62,28 +64,33 @@ func _build_environment() -> void:
 	env.ambient_light_sky_contribution = 0.65
 	env.ambient_light_energy = 0.85
 
-	# Cinematic ACES Tonemap + Glow
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.08
-	env.tonemap_white = 6.0
-
 	var is_web := OS.has_feature("web")
 
+	# Realistic filmic AgX Tonemap on Forward+ desktop (ACES fallback on WebGL2)
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES if is_web else Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.06
+	env.tonemap_white = 6.5
+
 	env.glow_enabled = not is_web
-	env.glow_intensity = 0.42
-	env.glow_strength = 0.85
-	env.glow_bloom = 0.16
-	env.glow_hdr_threshold = 1.05
+	env.glow_intensity = 0.34
+	env.glow_strength = 0.78
+	env.glow_bloom = 0.12
+	env.glow_hdr_threshold = 1.15
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 
-	# Godot 4.8 Forward+ subtle SSAO & SSIL for grounded cozy lighting (skipped on WebGL2)
+	# Godot 4.8 Forward+ realistic SSAO & SSIL for grounded depth & natural bounce lighting
 	env.ssao_enabled = not is_web
-	env.ssao_radius = 0.85
-	env.ssao_intensity = 1.15
-	env.ssao_power = 1.4
+	env.ssao_radius = 1.15
+	env.ssao_intensity = 1.45
+	env.ssao_power = 1.5
 	env.ssil_enabled = not is_web
-	env.ssil_radius = 3.5
-	env.ssil_intensity = 0.45
+	env.ssil_radius = 4.2
+	env.ssil_intensity = 0.55
+
+	# Subtle realistic contrast & natural saturation via color adjustments
+	env.adjustment_enabled = not is_web
+	env.adjustment_contrast = 1.06
+	env.adjustment_saturation = 1.04
 
 	# Distance exponential fog + Godot 4 Volumetric Fog
 	env.fog_enabled = true
@@ -357,9 +364,12 @@ func set_weather(new_weather: String) -> void:
 		weather = new_weather
 
 
-func set_roof_collider_pos(cabin_world_pos: Vector3) -> void:
+func set_roof_collider_pos(cabin_world_pos: Vector3, cabin_yaw: float = 0.0) -> void:
+	_roof_base_pos = cabin_world_pos
+	_roof_yaw = cabin_yaw
 	if _roof_collider:
 		_roof_collider.position = cabin_world_pos + Vector3(0.0, 3.6, 0.0)
+		_roof_collider.rotation.y = cabin_yaw
 
 
 func cycle_weather() -> String:
@@ -490,9 +500,10 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 	_rain_particles.position = emitter_pos
 	_snow_particles.position = emitter_pos
 
-	# Enable roof mask only when cabin has roof (stage >= 1)
+	# Enable roof mask only when cabin has roof (stage >= 1), following cabin position & yaw
 	_roof_collider.visible = has_roof
-	_roof_collider.position = Vector3(0.0, 3.6, 0.0) if has_roof else Vector3(0.0, -80.0, 0.0)
+	_roof_collider.position = (_roof_base_pos + Vector3(0.0, 3.6, 0.0)) if has_roof else Vector3(0.0, -80.0, 0.0)
+	_roof_collider.rotation.y = _roof_yaw
 
 	_rain_particles.emitting = weather == "rain"
 	_snow_particles.emitting = weather == "snow"

@@ -1,7 +1,7 @@
 shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_disabled, specular_schlick_ggx;
+render_mode blend_mix, depth_draw_never, cull_disabled, specular_schlick_ggx;
 
-uniform vec4 glass_tint : source_color = vec4(0.84, 0.93, 0.99, 0.22);
+uniform vec4 glass_tint : source_color = vec4(0.86, 0.94, 0.98, 0.06);
 uniform float rain_intensity : hint_range(0.0, 1.0) = 0.0;
 uniform float streak_scale : hint_range(1.0, 20.0) = 7.5;
 
@@ -46,17 +46,22 @@ void fragment() {
 	float trails = clamp(layer1.y + layer2.y * 0.65, 0.0, 1.0) * rain;
 	float wetness = clamp(drops + trails, 0.0, 1.0);
 
-	// Subtle cool condensation mist near glass edges when raining
+	// Physical Schlick Fresnel so clear glass is crystal-transparent head-on and catches crisp sky reflections at grazing angles
+	float ndotv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+	float fresnel = pow(1.0 - ndotv, 4.0);
+
+	// Subtle cool condensation mist near glass edges only when raining
 	vec2 edge_d = abs(UV - vec2(0.5)) * 2.0;
-	float edge_mist = smoothstep(0.55, 1.0, max(edge_d.x, edge_d.y)) * 0.16 * rain;
+	float edge_mist = smoothstep(0.62, 1.0, max(edge_d.x, edge_d.y)) * 0.14 * rain;
 
-	vec3 base_col = glass_tint.rgb;
-	vec3 drop_highlight = vec3(0.95, 0.98, 1.0);
-	ALBEDO = mix(base_col, drop_highlight, clamp(drops * 0.75 + trails * 0.25 + edge_mist, 0.0, 1.0));
-	ALPHA = clamp(glass_tint.a + edge_mist + trails * 0.16 + drops * 0.34, 0.08, 0.78);
+	// Neutral cool-clear glass color (avoids absorbing warm indoor light into a muddy yellow sheet)
+	vec3 base_col = mix(glass_tint.rgb * 0.65, vec3(0.88, 0.95, 1.0), fresnel * 0.85);
+	vec3 drop_highlight = vec3(0.96, 0.99, 1.0);
+	ALBEDO = mix(base_col, drop_highlight, clamp(drops * 0.8 + trails * 0.3 + edge_mist, 0.0, 1.0));
+	ALPHA = clamp(glass_tint.a + fresnel * 0.20 + edge_mist + trails * 0.14 + drops * 0.36, 0.04, 0.68);
 
-	ROUGHNESS = mix(0.06, 0.22, edge_mist * 2.5) * (1.0 - drops * 0.75);
-	METALLIC = 0.08;
-	SPECULAR = clamp(0.65 + wetness * 0.35, 0.0, 1.0);
-	EMISSION = vec3(0.75, 0.86, 0.96) * drops * 0.14;
+	ROUGHNESS = mix(0.025, 0.16, edge_mist * 2.5) * (1.0 - drops * 0.75);
+	METALLIC = 0.12;
+	SPECULAR = clamp(0.88 + fresnel * 0.12, 0.0, 1.0);
+	EMISSION = vec3(0.80, 0.90, 0.98) * (drops * 0.10 + fresnel * 0.03);
 }

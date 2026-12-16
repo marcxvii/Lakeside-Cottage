@@ -19,6 +19,11 @@ signal site_anchor_selected(index: int)
 signal site_confirm_aerial_clicked()
 signal site_switch_walk_clicked()
 signal site_switch_aerial_clicked()
+signal cabin_edit_requested()
+signal cabin_edit_rotate_left()
+signal cabin_edit_rotate_right()
+signal cabin_edit_confirm()
+signal cabin_edit_cancel()
 signal update_action_clicked()
 signal open_website_clicked()
 
@@ -124,6 +129,9 @@ var _site_aerial_dock: PanelContainer
 var _site_buttons_row: HBoxContainer
 var _site_walk_banner: PanelContainer
 var _site_walk_label: Label
+var _cabin_edit_dock: PanelContainer
+var _cabin_edit_status_lbl: Label
+var _cabin_edit_confirm_btn: Button
 
 
 func _ready() -> void:
@@ -140,6 +148,7 @@ func _ready() -> void:
 	_build_toast()
 	_build_chapter_banner()
 	_build_site_select_ui()
+	_build_cabin_edit_ui()
 	_build_start_overlay()
 	_build_wish_modal()
 	_build_onboarding_overlay()
@@ -411,7 +420,7 @@ func _build_controls_hint() -> void:
 	add_child(_controls_panel)
 
 	var lbl := Label.new()
-	lbl.text = "[WASD] 移动 · [Space] 跳跃 · [Shift] 疾走 · [E] 交互 / 垂钓 / 浇水 / 弹琴\n[T] 昼夜 · [R] 天气 · [B] 地形 · [P] 拍照模式 · [F2] 置顶 · [Tab] 图鉴与日志\n[F] 重摆家具 · [X] 拆解退料 · [ESC] 菜单与热更新"
+	lbl.text = "[WASD] 移动 · [Space] 跳跃 · [Shift] 疾走 · [E] 交互 / 垂钓 / 浇水 / 弹琴\n[T] 昼夜 · [R] 天气 · [B] 地形 · [P] 拍照模式 · [F2] 置顶 · [Tab] 图鉴与日志\n[H] 编辑房屋位置/旋转 · [F] 重摆家具 · [X] 拆解退料 · [ESC] 菜单与热更新"
 	lbl.add_theme_font_size_override("font_size", 13)
 	lbl.add_theme_color_override("font_color", TEXT_WHITE)
 	_controls_panel.add_child(lbl)
@@ -618,6 +627,95 @@ func _build_site_select_ui() -> void:
 	_site_walk_banner.add_child(_site_walk_label)
 
 
+func _build_cabin_edit_ui() -> void:
+	_cabin_edit_dock = PanelContainer.new()
+	_cabin_edit_dock.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_cabin_edit_dock.offset_left = -390
+	_cabin_edit_dock.offset_right = 390
+	_cabin_edit_dock.offset_top = -132
+	_cabin_edit_dock.offset_bottom = -20
+	_cabin_edit_dock.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.06, 0.09, 0.14, 0.94), Color(0.98, 0.82, 0.50, 0.52), 16, 18, 12)
+	)
+	_cabin_edit_dock.visible = false
+	add_child(_cabin_edit_dock)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	_cabin_edit_dock.add_child(v)
+
+	_cabin_edit_status_lbl = Label.new()
+	_cabin_edit_status_lbl.text = "房屋编辑模式 · 鼠标左键拖拽或 [WASD] 移动房屋 · [Q/E] 旋转朝向（屋内家具将同步搬迁）"
+	_cabin_edit_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_cabin_edit_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_cabin_edit_status_lbl.add_theme_font_size_override("font_size", 14)
+	_cabin_edit_status_lbl.add_theme_color_override("font_color", TEXT_WHITE)
+	v.add_child(_cabin_edit_status_lbl)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	v.add_child(row)
+
+	var rot_l := Button.new()
+	rot_l.text = "↺ 左转 15° (Q)"
+	rot_l.custom_minimum_size = Vector2(126, 38)
+	rot_l.add_theme_font_size_override("font_size", 14)
+	_style_action_button(rot_l, Color(0.14, 0.20, 0.30, 0.96), Color(1.0, 1.0, 1.0, 0.30), TEXT_WHITE, 10, 12, 6)
+	rot_l.pressed.connect(func() -> void: cabin_edit_rotate_left.emit())
+	row.add_child(rot_l)
+
+	var rot_r := Button.new()
+	rot_r.text = "↻ 右转 15° (E)"
+	rot_r.custom_minimum_size = Vector2(126, 38)
+	rot_r.add_theme_font_size_override("font_size", 14)
+	_style_action_button(rot_r, Color(0.14, 0.20, 0.30, 0.96), Color(1.0, 1.0, 1.0, 0.30), TEXT_WHITE, 10, 12, 6)
+	rot_r.pressed.connect(func() -> void: cabin_edit_rotate_right.emit())
+	row.add_child(rot_r)
+
+	_cabin_edit_confirm_btn = Button.new()
+	_cabin_edit_confirm_btn.text = "✓ 确认新位置 (Enter)"
+	_cabin_edit_confirm_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cabin_edit_confirm_btn.custom_minimum_size = Vector2(170, 38)
+	_cabin_edit_confirm_btn.add_theme_font_size_override("font_size", 14)
+	_style_action_button(_cabin_edit_confirm_btn, Color(0.88, 0.64, 0.30, 0.96), Color(1.0, 0.90, 0.65, 0.90), TEXT_DARK, 10, 14, 6)
+	_cabin_edit_confirm_btn.pressed.connect(func() -> void: cabin_edit_confirm.emit())
+	row.add_child(_cabin_edit_confirm_btn)
+
+	var cancel_btn := Button.new()
+	cancel_btn.text = "✕ 取消 (ESC)"
+	cancel_btn.custom_minimum_size = Vector2(114, 38)
+	cancel_btn.add_theme_font_size_override("font_size", 14)
+	_style_action_button(cancel_btn, Color(0.22, 0.14, 0.16, 0.94), Color(0.95, 0.50, 0.50, 0.50), TEXT_WHITE, 10, 12, 6)
+	cancel_btn.pressed.connect(func() -> void: cabin_edit_cancel.emit())
+	row.add_child(cancel_btn)
+
+
+func set_cabin_edit_ui(active: bool, valid: bool = true, yaw_deg: int = 0) -> void:
+	if _cabin_edit_dock:
+		_cabin_edit_dock.visible = active
+	if active:
+		_quest_panel.visible = false
+		_controls_panel.visible = false
+		_crosshair.visible = false
+		_prompt_panel.visible = false
+		if _cabin_edit_status_lbl:
+			if valid:
+				_cabin_edit_status_lbl.text = "房屋编辑中（朝向 %d°）· 鼠标左键拖拽或 [WASD] 平移 · [Q/E] 旋转 · 屋内家具同步跟随" % yaw_deg
+				_cabin_edit_status_lbl.add_theme_color_override("font_color", TEXT_MINT)
+			else:
+				_cabin_edit_status_lbl.text = "当前位置靠近水域或超出范围，请移至平整陆地（朝向 %d°）" % yaw_deg
+				_cabin_edit_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.58, 0.54))
+		if _cabin_edit_confirm_btn:
+			_cabin_edit_confirm_btn.disabled = not valid
+	else:
+		if not is_onboarding_open:
+			_quest_panel.visible = true
+			_controls_panel.visible = not _is_touch_ui and not is_photo_mode
+			_crosshair.visible = not is_photo_mode
+
+
 func _build_start_overlay() -> void:
 	_start_overlay = ColorRect.new()
 	_start_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -755,6 +853,14 @@ func _build_start_overlay() -> void:
 	enter_btn.add_theme_color_override("font_color", Color(0.10, 0.07, 0.03))
 	enter_btn.pressed.connect(func() -> void: start_clicked.emit())
 	action_row.add_child(enter_btn)
+
+	var edit_house_btn := Button.new()
+	edit_house_btn.text = "编辑房屋 (H)"
+	edit_house_btn.custom_minimum_size = Vector2(124, 46)
+	edit_house_btn.add_theme_font_size_override("font_size", 13)
+	_style_action_button(edit_house_btn, Color(0.16, 0.25, 0.36, 0.95), Color(0.72, 0.90, 1.0, 0.52), TEXT_WHITE, 10, 12, 10)
+	edit_house_btn.pressed.connect(func() -> void: cabin_edit_requested.emit())
+	action_row.add_child(edit_house_btn)
 
 	var new_journey_btn := Button.new()
 	new_journey_btn.text = "开启新旅程（问卷/切模式）"
@@ -1718,6 +1824,10 @@ func _update_responsive_layout() -> void:
 		var dock_half := minf(400.0, maxf(150.0, vp.x * 0.47))
 		_site_aerial_dock.offset_left = -dock_half
 		_site_aerial_dock.offset_right = dock_half
+	if _cabin_edit_dock:
+		var edit_half := minf(390.0, maxf(150.0, vp.x * 0.47))
+		_cabin_edit_dock.offset_left = -edit_half
+		_cabin_edit_dock.offset_right = edit_half
 
 	if is_wish_open:
 		_rebuild_catalog_grid()

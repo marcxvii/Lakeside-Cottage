@@ -1,10 +1,10 @@
 {
-  "version": "0.7.2",
-  "buildNumber": 5,
+  "version": "0.8.0",
+  "buildNumber": 6,
   "commit": "local",
   "date": "2026-12-16",
   "engine": "4.8",
-  "notes": "彻底修复手机端双手同时操作（左手摇杆 + 右手转视角）时视野抽搐乱转的 Web 多点触控 Bug · 进一步放大手机端 UI 缩放比例与摇杆/按键热区 · 增强 PWA Service Worker 自动刷新检测，避免手机停留在旧缓存版本",
+  "notes": "写实画质与房屋自由编辑大升级：1）落地窗升级为物理菲涅尔清透透明玻璃，彻底告别发黄感；2）升级 AgX 电影级写实色调映射、512px 各向异性 PBR 纹理、法线多坡度地形、写实雕刻山脉与自然风化岩块；3）新增房屋建造后实时编辑模式（[H] 键或菜单入口：支持鼠标/触屏拖拽平移、WASD 微调、Q/E 旋转朝向，屋内家具自动同步搬迁与存档）",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

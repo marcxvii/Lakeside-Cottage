@@ -38,12 +38,20 @@ var journal_stats: Dictionary = {}
 var photo_mode: bool = false
 
 # Dual-mode journey & onboarding state
-var app_phase: String = "playing" # "onboarding" | "site_aerial" | "site_walking" | "playing"
+var app_phase: String = "playing" # "onboarding" | "site_aerial" | "site_walking" | "cabin_edit" | "playing"
 var game_mode: String = "story" # "story" | "free_build"
 var journey_profile: Dictionary = {}
 var story_chapter: int = 0
 var camp_center: Vector2 = Vector2(0.0, 0.5)
 var camp_placed: bool = true
+var cabin_yaw: float = 0.0
+
+var _edit_orig_pos: Vector3 = Vector3.ZERO
+var _edit_orig_yaw: float = 0.0
+var _edit_target_pos: Vector3 = Vector3.ZERO
+var _edit_target_yaw: float = 0.0
+var _edit_valid: bool = true
+var _edit_dragging: bool = false
 
 var _preview_camera: Camera3D
 var _site_marker: MeshInstance3D
@@ -83,6 +91,7 @@ func _ready() -> void:
 		var cp: Variant = saved.get("campCenter", [0.0, 0.5])
 		if cp is Array and cp.size() >= 2:
 			camp_center = Vector2(float(cp[0]), float(cp[1]))
+		cabin_yaw = float(saved.get("cabinYaw", 0.0))
 
 	current_biome_id = str(saved.get("biomeId", journey_profile.get("biome", "snowy_mountain"))) if not saved.is_empty() else "snowy_mountain"
 	if not BiomeConfig.is_valid_biome_id(current_biome_id):
@@ -103,10 +112,11 @@ func _ready() -> void:
 	add_child(cabin)
 	var camp_y := terrain.get_height_at(camp_center.x, camp_center.y)
 	cabin.global_position = Vector3(camp_center.x, camp_y, camp_center.y)
+	cabin.rotation.y = cabin_yaw
 	cabin.set_roof_snow(bool(current_biome.get("has_roof_snow", false)))
 	if festival:
-		festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage)
-	time_weather.set_roof_collider_pos(cabin.global_position)
+		festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage, cabin_yaw)
+	time_weather.set_roof_collider_pos(cabin.global_position, cabin_yaw)
 
 	scavenge = ScavengePoints.new()
 	add_child(scavenge)
@@ -180,6 +190,11 @@ func _ready() -> void:
 	hud.site_anchor_selected.connect(_on_site_anchor_selected)
 	hud.site_confirm_aerial_clicked.connect(_on_site_confirm_aerial)
 	hud.site_switch_walk_clicked.connect(_enter_site_walking)
+	hud.cabin_edit_requested.connect(_enter_cabin_edit)
+	hud.cabin_edit_rotate_left.connect(func() -> void: _rotate_cabin_edit(15.0))
+	hud.cabin_edit_rotate_right.connect(func() -> void: _rotate_cabin_edit(-15.0))
+	hud.cabin_edit_confirm.connect(_confirm_cabin_edit)
+	hud.cabin_edit_cancel.connect(_cancel_cabin_edit)
 	hud.update_action_clicked.connect(_on_update_action_clicked)
 	hud.open_website_clicked.connect(func() -> void: updater.open_download_website())
 
@@ -352,6 +367,8 @@ func _process(delta: float) -> void:
 		_update_site_aerial_camera(dt)
 	elif app_phase == "site_walking":
 		_update_site_walking_preview()
+	elif app_phase == "cabin_edit":
+		_update_cabin_edit(dt)
 
 	var has_roof := cabin.visible and cabin.stage >= 1
 	var weather_focus_pos := _preview_camera.global_position if (app_phase == "onboarding" or app_phase == "site_aerial") else player.global_position
@@ -447,6 +464,22 @@ func _input(event: InputEvent) -> void:
 
 		# Ignore gameplay keys during onboarding or aerial site select
 		if app_phase == "onboarding" or app_phase == "site_aerial":
+			return
+
+		# House move & rotate editor keys
+		if app_phase == "cabin_edit":
+			if key.keycode == KEY_Q:
+				_rotate_cabin_edit(15.0)
+				get_viewport().set_input_as_handled()
+			elif key.keycode == KEY_E:
+				_rotate_cabin_edit(-15.0)
+				get_viewport().set_input_as_handled()
+			elif key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER:
+				_confirm_cabin_edit()
+				get_viewport().set_input_as_handled()
+			elif key.keycode == KEY_ESCAPE:
+				_cancel_cabin_edit()
+				get_viewport().set_input_as_handled()
 			return
 
 		# Walking site-selection mode keys
@@ -560,6 +593,12 @@ func _input(event: InputEvent) -> void:
 			hud.show_toast("已切换地形包：「%s」· %s" % [current_biome["name"], BiomeConfig.get_weather_label(time_weather.weather)])
 			return
 
+		# H: enter live house move & rotate editor
+		if key.keycode == KEY_H:
+			get_viewport().set_input_as_handled()
+			_enter_cabin_edit()
+			return
+
 		# E: interact
 		if key.keycode == KEY_E:
 			_handle_interact()
@@ -574,6 +613,32 @@ func _input(event: InputEvent) -> void:
 		if key.keycode == KEY_X:
 			_handle_dismantle_furniture()
 			return
+
+	if app_phase == "cabin_edit":
+		if event is InputEventMouseButton:
+			var emb := event as InputEventMouseButton
+			if emb.button_index == MOUSE_BUTTON_LEFT:
+				_edit_dragging = emb.pressed
+				if emb.pressed:
+					_drag_cabin_to_screen_pos(emb.position)
+			elif emb.button_index == MOUSE_BUTTON_RIGHT and emb.pressed:
+				_cancel_cabin_edit()
+			return
+		if event is InputEventMouseMotion and _edit_dragging:
+			var emm := event as InputEventMouseMotion
+			_drag_cabin_to_screen_pos(emm.position)
+			return
+		if event is InputEventScreenTouch:
+			var ste := event as InputEventScreenTouch
+			_edit_dragging = ste.pressed
+			if ste.pressed:
+				_drag_cabin_to_screen_pos(ste.position)
+			return
+		if event is InputEventScreenDrag and _edit_dragging:
+			var sde := event as InputEventScreenDrag
+			_drag_cabin_to_screen_pos(sde.position)
+			return
+		return
 
 	if event is InputEventMouseButton and event.pressed:
 		var mb := event as InputEventMouseButton
@@ -1317,10 +1382,11 @@ func _apply_biome(biome_id: String, reset_weather_to_default: bool = true) -> vo
 	terrain.set_biome(current_biome)
 	var camp_y := terrain.get_height_at(camp_center.x, camp_center.y)
 	cabin.global_position = Vector3(camp_center.x, camp_y, camp_center.y)
+	cabin.rotation.y = cabin_yaw
 	cabin.set_roof_snow(bool(current_biome.get("has_roof_snow", false)))
 	if festival:
-		festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage)
-	time_weather.set_roof_collider_pos(cabin.global_position)
+		festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage, cabin_yaw)
+	time_weather.set_roof_collider_pos(cabin.global_position, cabin_yaw)
 	scavenge.rebuild(terrain, current_biome)
 	if footprints:
 		footprints.clear_all()
@@ -1626,6 +1692,7 @@ func _persist_state() -> void:
 		"storyChapter": story_chapter,
 		"campCenter": [camp_center.x, camp_center.y],
 		"campPlaced": camp_placed,
+		"cabinYaw": cabin_yaw,
 		"houseStyle": cabin.house_style,
 		"activeHouseStyleWish": active_house_style_wish,
 		"biomeId": current_biome_id,
@@ -2023,3 +2090,173 @@ func _update_mobile_viewport_scale() -> void:
 		win.content_scale_factor = target_scale
 	if player and player.camera:
 		player.camera.fov = 78.0 if (is_portrait and is_touch) else 70.0
+
+
+func _enter_cabin_edit() -> void:
+	if not cabin.visible or cabin.stage < 0:
+		hud.show_toast("请先完成选址或建造房屋后再编辑位置与朝向")
+		return
+	if app_phase == "cabin_edit":
+		return
+	if player.is_resting:
+		player.exit_rest(true)
+	if placement.is_active:
+		placement.cancel(true)
+	if hud.is_wish_open:
+		hud.close_wish()
+	hud.set_start_overlay_visible(false)
+
+	app_phase = "cabin_edit"
+	player.movement_enabled = false
+	player.set_pointer_locked(false)
+	_edit_orig_pos = cabin.global_position
+	_edit_orig_yaw = cabin_yaw
+	_edit_target_pos = _edit_orig_pos
+	_edit_target_yaw = _edit_orig_yaw
+	_edit_dragging = false
+	_edit_valid = _is_cabin_edit_pos_valid(_edit_target_pos)
+	_preview_camera.current = true
+	hud.set_cabin_edit_ui(true, _edit_valid, int(roundf(rad_to_deg(_edit_target_yaw))))
+
+
+func _is_cabin_edit_pos_valid(world_pos: Vector3) -> bool:
+	if absf(world_pos.x) > 36.0 or absf(world_pos.z) > 36.0:
+		return false
+	if terrain.is_deep_water(world_pos.x, world_pos.z):
+		return false
+	# Sample 4 corners of the cabin footprint to avoid overlapping water
+	var corners: Array[Vector2] = [
+		Vector2(-3.2, -2.8),
+		Vector2(3.2, -2.8),
+		Vector2(-3.2, 2.8),
+		Vector2(3.2, 2.8),
+	]
+	for c: Vector2 in corners:
+		var rc := c.rotated(-_edit_target_yaw)
+		if terrain.is_deep_water(world_pos.x + rc.x, world_pos.z + rc.y):
+			return false
+	return true
+
+
+func _rotate_cabin_edit(delta_deg: float) -> void:
+	if app_phase != "cabin_edit":
+		return
+	_edit_target_yaw = wrapf(_edit_target_yaw + deg_to_rad(delta_deg), -PI, PI)
+	cabin.rotation.y = _edit_target_yaw
+	_edit_valid = _is_cabin_edit_pos_valid(_edit_target_pos)
+	hud.set_cabin_edit_ui(true, _edit_valid, int(roundf(rad_to_deg(_edit_target_yaw))))
+
+
+func _drag_cabin_to_screen_pos(screen_pos: Vector2) -> void:
+	if app_phase != "cabin_edit" or _preview_camera == null:
+		return
+	var ray_orig := _preview_camera.project_ray_origin(screen_pos)
+	var ray_dir := _preview_camera.project_ray_normal(screen_pos)
+	if absf(ray_dir.y) < 0.02:
+		return
+	var plane_y := _edit_target_pos.y
+	var t := (plane_y - ray_orig.y) / ray_dir.y
+	if t <= 0.0 or t > 140.0:
+		return
+	var hit := ray_orig + ray_dir * t
+	var nx := clampf(hit.x, -36.0, 36.0)
+	var nz := clampf(hit.z, -36.0, 36.0)
+	var ny := terrain.get_height_at(nx, nz)
+	_edit_target_pos = Vector3(nx, ny, nz)
+	_edit_valid = _is_cabin_edit_pos_valid(_edit_target_pos)
+	hud.set_cabin_edit_ui(true, _edit_valid, int(roundf(rad_to_deg(_edit_target_yaw))))
+
+
+func _update_cabin_edit(dt: float) -> void:
+	# Smooth WASD / Arrow key nudging while in house edit mode
+	var f_in := Input.get_axis("move_backward", "move_forward")
+	var r_in := Input.get_axis("move_left", "move_right")
+	if absf(f_in) > 0.05 or absf(r_in) > 0.05:
+		var move_spd := 9.5
+		var nx := clampf(_edit_target_pos.x + r_in * move_spd * dt, -36.0, 36.0)
+		var nz := clampf(_edit_target_pos.z - f_in * move_spd * dt, -36.0, 36.0)
+		var ny := terrain.get_height_at(nx, nz)
+		_edit_target_pos = Vector3(nx, ny, nz)
+		_edit_valid = _is_cabin_edit_pos_valid(_edit_target_pos)
+		hud.set_cabin_edit_ui(true, _edit_valid, int(roundf(rad_to_deg(_edit_target_yaw))))
+
+	cabin.global_position = cabin.global_position.lerp(_edit_target_pos, minf(1.0, dt * 12.0))
+	cabin.rotation.y = lerp_angle(cabin.rotation.y, _edit_target_yaw, minf(1.0, dt * 12.0))
+
+	# Elevated angled preview camera tracking the cabin smoothly
+	var desired_cam := _edit_target_pos + Vector3(0.0, 12.5, 14.5)
+	_preview_camera.global_position = _preview_camera.global_position.lerp(desired_cam, minf(1.0, dt * 6.0))
+	_preview_camera.look_at(_edit_target_pos + Vector3(0.0, 1.4, 0.0), Vector3.UP)
+
+
+func _confirm_cabin_edit() -> void:
+	if app_phase != "cabin_edit":
+		return
+	if not _edit_valid:
+		hud.show_toast("此处靠近水域或超出范围，请先移动到平整陆地")
+		return
+
+	var new_pos := _edit_target_pos
+	var delta_yaw := _edit_target_yaw - _edit_orig_yaw
+	cabin_yaw = _edit_target_yaw
+	camp_center = Vector2(new_pos.x, new_pos.z)
+
+	# Re-flatten terrain pad under the new cabin location
+	terrain.set_camp_center(camp_center)
+	terrain.set_biome(current_biome)
+	scavenge.rebuild(terrain, current_biome)
+
+	var ground_y := terrain.get_height_at(camp_center.x, camp_center.y)
+	new_pos.y = ground_y
+	cabin.global_position = new_pos
+	cabin.rotation.y = cabin_yaw
+
+	# Relocate & rotate placed furniture inside / immediately around the cabin together
+	for item_v in placed_items:
+		if item_v is Dictionary:
+			var item: Dictionary = item_v
+			var pos_arr: Array = item.get("position", [])
+			if pos_arr.size() >= 3:
+				var old_p := Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
+				if Vector2(old_p.x - _edit_orig_pos.x, old_p.z - _edit_orig_pos.z).length() <= 10.5:
+					var rel := old_p - _edit_orig_pos
+					var new_rel := rel.rotated(Vector3.UP, delta_yaw)
+					var moved_p := new_pos + new_rel
+					var new_rot := float(item.get("rotationY", 0.0)) + delta_yaw
+					item["position"] = [moved_p.x, moved_p.y, moved_p.z]
+					item["rotationY"] = new_rot
+					var inst_id := str(item.get("instanceId", ""))
+					var pnode := placement.get_placed_node(inst_id)
+					if pnode:
+						pnode.global_position = moved_p
+						pnode.rotation.y = new_rot
+
+	if festival:
+		festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage, cabin_yaw)
+	time_weather.set_roof_collider_pos(cabin.global_position, cabin_yaw)
+
+	_edit_dragging = false
+	hud.set_cabin_edit_ui(false)
+	var spawn_offset := Vector3(0.0, Cabin.FLOOR_Y + 0.08, 0.45).rotated(Vector3.UP, cabin_yaw)
+	player.reset_pose(cabin.global_position + spawn_offset, cabin_yaw, -0.05)
+	player.camera.current = true
+	app_phase = "playing"
+	player.movement_enabled = true
+	player.set_pointer_locked(true)
+	audio.play_build()
+	_persist_state()
+	hud.show_toast("房屋位置与朝向已更新（朝向 %d°，屋内家具已同步搬迁）" % int(roundf(rad_to_deg(cabin_yaw))))
+
+
+func _cancel_cabin_edit() -> void:
+	if app_phase != "cabin_edit":
+		return
+	cabin.global_position = _edit_orig_pos
+	cabin.rotation.y = _edit_orig_yaw
+	_edit_dragging = false
+	hud.set_cabin_edit_ui(false)
+	player.camera.current = true
+	app_phase = "playing"
+	player.movement_enabled = true
+	player.set_pointer_locked(true)
+	hud.show_toast("已取消房屋位置编辑")

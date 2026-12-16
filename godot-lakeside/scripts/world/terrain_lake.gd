@@ -157,7 +157,7 @@ func is_water_blocked(x: float, z: float) -> bool:
 
 func _build_terrain() -> void:
 	var size := 148.0
-	var segs := 56 if OS.has_feature("web") else 100
+	var segs := 56 if OS.has_feature("web") else 132
 	var half := size * 0.5
 	var step := size / float(segs)
 
@@ -165,9 +165,16 @@ func _build_terrain() -> void:
 	var primary: Color = pal["ground_primary"]
 	var secondary: Color = pal["ground_secondary"]
 	var shore: Color = pal["shore_color"]
-	var bed := Color.hex(0x2b3e48ff)
+	var rock_tint: Color = pal.get("rock_color", Color.hex(0x6e6a64ff))
+	var bed := Color.hex(0x22333dff)
 	var snow_peak := Color.hex(0xf4f8fcff)
 	var is_snow: bool = _biome["id"] == "snowy_mountain"
+
+	var detail_noise := FastNoiseLite.new()
+	detail_noise.seed = 4099
+	detail_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	detail_noise.frequency = 0.095
+	detail_noise.fractal_octaves = 4
 
 	var verts := PackedVector3Array()
 	var colors := PackedColorArray()
@@ -184,22 +191,31 @@ func _build_terrain() -> void:
 			# Terrain mesh itself does not include bridge height
 			var y := _get_terrain_only_height(x, z)
 			verts[idx] = Vector3(x, y, z)
-			uvs[idx] = Vector2(float(ix) / float(segs) * 26.0, float(iz) / float(segs) * 26.0)
+			uvs[idx] = Vector2(float(ix) / float(segs) * 32.0, float(iz) / float(segs) * 32.0)
+
+			var n_val := clampf((detail_noise.get_noise_2d(x, z) + 1.0) * 0.5, 0.0, 1.0)
+			# Approximate local slope for realistic rock/soil exposure on hillsides
+			var hx := _get_terrain_only_height(x + 0.9, z) - y
+			var hz := _get_terrain_only_height(x, z + 0.9) - y
+			var slope := clampf(sqrt(hx * hx + hz * hz) / 0.9, 0.0, 1.0)
 
 			var col: Color
 			if y < WATER_LEVEL - 0.15:
 				col = bed
-			elif y < WATER_LEVEL + 0.38:
-				var t := clampf((y - (WATER_LEVEL - 0.15)) / 0.53, 0.0, 1.0)
-				col = bed.lerp(shore, t)
-			elif y < 0.28:
-				var t := clampf((y - (WATER_LEVEL + 0.38)) / 0.45, 0.0, 1.0)
+			elif y < WATER_LEVEL + 0.42:
+				var t := clampf((y - (WATER_LEVEL - 0.15)) / 0.57, 0.0, 1.0)
+				col = bed.lerp(shore.darkened(0.08 * (1.0 - n_val)), t)
+			elif y < 0.34:
+				var t := clampf((y - (WATER_LEVEL + 0.42)) / 0.50, 0.0, 1.0)
 				col = shore.lerp(primary, t)
 			else:
-				var n := 0.5 + 0.5 * sin(x * 0.22 + z * 0.19)
-				col = primary.lerp(secondary, n * 0.6)
-				if is_snow and y > 3.2:
-					col = col.lerp(snow_peak, clampf((y - 3.2) / 4.0, 0.0, 0.75))
+				col = primary.lerp(secondary, clampf(n_val * 0.78, 0.0, 1.0))
+				# Expose realistic rocky/earthy texture on steeper terrain slopes
+				if slope > 0.24:
+					var rock_blend := clampf((slope - 0.24) * 2.4, 0.0, 0.78)
+					col = col.lerp(rock_tint.darkened(0.10 * n_val), rock_blend)
+				if is_snow and y > 2.6:
+					col = col.lerp(snow_peak, clampf((y - 2.6) / 3.8 + n_val * 0.18, 0.0, 0.85))
 			colors[idx] = col
 
 	var st := SurfaceTool.new()
@@ -242,7 +258,12 @@ func _build_terrain() -> void:
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.albedo_texture = bundle["ground_detail"]
-	mat.roughness = 0.82 if is_snow else 0.92
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	if bundle.has("ground_normal"):
+		mat.normal_enabled = true
+		mat.normal_texture = bundle["ground_normal"]
+		mat.normal_scale = 0.45 if is_snow else 0.72
+	mat.roughness = 0.78 if is_snow else 0.90
 	mat.metallic = 0.02
 
 	var terrain_inst := MeshInstance3D.new()
@@ -430,52 +451,125 @@ func _build_stream_bridge() -> void:
 
 func _build_mountain_ring() -> void:
 	var is_snow: bool = _biome["id"] == "snowy_mountain"
-	var rock_mat := StandardMaterial3D.new()
-	rock_mat.albedo_color = Color.hex(0x7c8ea3ff) if is_snow else Color.hex(0x7d7a72ff)
-	rock_mat.roughness = 0.94
+	var is_autumn: bool = _biome["id"] == "autumn_valley"
+	var bundle := ProceduralTextures.get_bundle()
 
-	var cap_mat := StandardMaterial3D.new()
-	cap_mat.albedo_color = Color.hex(0xf2f7fcff) if is_snow else Color.hex(0xc99c63ff)
-	cap_mat.roughness = 0.85
+	var mtn_mat := StandardMaterial3D.new()
+	mtn_mat.vertex_color_use_as_albedo = true
+	mtn_mat.albedo_texture = bundle["stone_wall"]
+	mtn_mat.uv1_scale = Vector3(5.0, 4.0, 5.0)
+	mtn_mat.uv1_triplanar = true
+	mtn_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	if bundle.has("stone_wall_normal"):
+		mtn_mat.normal_enabled = true
+		mtn_mat.normal_texture = bundle["stone_wall_normal"]
+		mtn_mat.normal_scale = 0.85
+	mtn_mat.roughness = 0.92
+	mtn_mat.metallic = 0.03
 
-	var peak_count := 18
+	var rock_col := Color.hex(0x556475ff) if is_snow else (Color.hex(0x635b52ff) if is_autumn else Color.hex(0x4f5a56ff))
+	var mid_col := Color.hex(0x7c8ea3ff) if is_snow else (Color.hex(0x8e6b48ff) if is_autumn else Color.hex(0x566b52ff))
+	var cap_col := Color.hex(0xf2f7fcff) if is_snow else (Color.hex(0xc48b52ff) if is_autumn else Color.hex(0x76857dff))
+
+	var is_web := OS.has_feature("web")
+	var peak_count := 14 if is_web else 20
 	for i in range(peak_count):
-		var a := float(i) / float(peak_count) * TAU
-		var dist := 74.0 + float(i % 3) * 14.0
+		var a := float(i) / float(peak_count) * TAU + float(i % 2) * 0.08
+		var dist := 76.0 + float(i % 3) * 14.0
 		var px := cos(a) * dist
 		var pz := sin(a) * dist
-		var h := 24.0 + float((i * 7) % 16)
-		var r := 18.0 + float((i * 5) % 10)
+		var h := 26.0 + float((i * 7) % 18)
+		var r := 22.0 + float((i * 5) % 12)
 
-		var peak := Node3D.new()
-		peak.position = Vector3(px, -1.0, pz)
+		var mesh := _create_sculpted_mountain_mesh(r, h, 3100 + i * 73, rock_col, mid_col, cap_col, is_web)
+		var inst := MeshInstance3D.new()
+		inst.mesh = mesh
+		inst.material_override = mtn_mat
+		inst.position = Vector3(px, -2.5, pz)
+		inst.rotation.y = float(i) * 1.13
+		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_root.add_child(inst)
 
-		var base_cone := CylinderMesh.new()
-		base_cone.top_radius = 0.0
-		base_cone.bottom_radius = r
-		base_cone.height = h
-		base_cone.radial_segments = 6
-		var base_inst := MeshInstance3D.new()
-		base_inst.mesh = base_cone
-		base_inst.material_override = rock_mat
-		base_inst.position.y = h * 0.5
-		base_inst.rotation.y = float(i) * 0.9
-		peak.add_child(base_inst)
 
-		var cap_h := h * 0.44
-		var cap_cone := CylinderMesh.new()
-		cap_cone.top_radius = 0.0
-		cap_cone.bottom_radius = r * 0.46
-		cap_cone.height = cap_h
-		cap_cone.radial_segments = 6
-		var cap_inst := MeshInstance3D.new()
-		cap_inst.mesh = cap_cone
-		cap_inst.material_override = cap_mat
-		cap_inst.position.y = h - cap_h * 0.48
-		cap_inst.rotation.y = float(i) * 0.9
-		peak.add_child(cap_inst)
+## Sculpted ridged mountain peak with organic crags and height/slope-based snowline
+func _create_sculpted_mountain_mesh(
+	base_radius: float,
+	height: float,
+	seed_val: int,
+	rock_col: Color,
+	mid_col: Color,
+	cap_col: Color,
+	is_web: bool
+) -> ArrayMesh:
+	var noise := FastNoiseLite.new()
+	noise.seed = seed_val
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	noise.frequency = 0.085
+	noise.fractal_octaves = 4
 
-		_root.add_child(peak)
+	var rings := 6 if is_web else 10
+	var slices := 12 if is_web else 20
+
+	var grid: Array[Array] = []
+	for r_i in range(rings + 1):
+		var row: Array[Dictionary] = []
+		var t := float(r_i) / float(rings)  # 0 at base, 1 at peak
+		var radial_falloff := pow(1.0 - t, 1.18)
+		for s_i in range(slices):
+			var ang := float(s_i) / float(slices) * TAU
+			var ridge := absf(noise.get_noise_2d(cos(ang) * 2.2 + t * 1.6, sin(ang) * 2.2 - t * 1.3))
+			var crag := noise.get_noise_2d(cos(ang) * 5.0 + float(r_i), sin(ang) * 5.0)
+			var rad := base_radius * radial_falloff * (0.76 + ridge * 0.48 + crag * 0.14)
+			var y := height * pow(t, 0.92) + (1.0 - absf(t - 0.5) * 2.0) * crag * height * 0.12
+			if r_i == rings:
+				rad = 0.0
+				y = height
+			var pos := Vector3(cos(ang) * rad, y, sin(ang) * rad)
+
+			var snow_line := 0.54 + crag * 0.14 - ridge * 0.10
+			var col: Color
+			if t < 0.35:
+				col = rock_col.lerp(mid_col, clampf(t / 0.35 + ridge * 0.2, 0.0, 1.0))
+			elif t < snow_line:
+				col = mid_col.lerp(rock_col.darkened(0.08), clampf(ridge * 0.85, 0.0, 1.0))
+			else:
+				var cap_t := clampf((t - snow_line) / maxf(0.12, 1.0 - snow_line), 0.0, 1.0)
+				col = rock_col.lerp(cap_col, clampf(cap_t * 1.35, 0.0, 1.0))
+			row.append({"pos": pos, "col": col, "uv": Vector2(float(s_i) / float(slices) * 3.0, t * 2.5)})
+		grid.append(row)
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for r_i in range(rings):
+		for s_i in range(slices):
+			var next_s := (s_i + 1) % slices
+			var a: Dictionary = grid[r_i][s_i]
+			var b: Dictionary = grid[r_i][next_s]
+			var c: Dictionary = grid[r_i + 1][s_i]
+			var d: Dictionary = grid[r_i + 1][next_s]
+
+			st.set_color(a["col"])
+			st.set_uv(a["uv"])
+			st.add_vertex(a["pos"])
+			st.set_color(b["col"])
+			st.set_uv(b["uv"])
+			st.add_vertex(b["pos"])
+			st.set_color(c["col"])
+			st.set_uv(c["uv"])
+			st.add_vertex(c["pos"])
+
+			st.set_color(b["col"])
+			st.set_uv(b["uv"])
+			st.add_vertex(b["pos"])
+			st.set_color(d["col"])
+			st.set_uv(d["uv"])
+			st.add_vertex(d["pos"])
+			st.set_color(c["col"])
+			st.set_uv(c["uv"])
+			st.add_vertex(c["pos"])
+
+	st.generate_normals()
+	return st.commit()
 
 
 func _make_foliage_material(base_col: Color, tip_col: Color, wind_strength: float, sway_ref: float, backlight: float = 0.28) -> ShaderMaterial:
@@ -1076,17 +1170,18 @@ func _build_shore_rocks() -> void:
 
 	var pal: Dictionary = _biome["palette"]
 	var rock_mat := ProceduralTextures.make_material(
-		"stone_wall", pal["rock_color"], 0.9, 0.04, Vector3(1.5, 1.5, 1.5), "stone_wall_normal", 0.75
+		"stone_wall", pal["rock_color"], 0.88, 0.04, Vector3(1.6, 1.6, 1.6), "stone_wall_normal", 0.92, true
 	)
 	var is_stream: bool = _biome["water_mode"] == "stream"
 
-	var base_sphere := SphereMesh.new()
-	base_sphere.radius = 0.62
-	base_sphere.height = 1.24
-	base_sphere.radial_segments = 7
-	base_sphere.rings = 4
+	# 3 sculpted weathered boulder variants instead of smooth egg-like spheres
+	var rock_meshes: Array[ArrayMesh] = [
+		_create_natural_rock_mesh(901),
+		_create_natural_rock_mesh(902),
+		_create_natural_rock_mesh(903),
+	]
 
-	for _i in range(42):
+	for i in range(42):
 		var x := (rng.randf() - 0.5) * 68.0
 		var z := (
 			get_stream_center_z(x) + (1.0 if rng.randf() > 0.5 else -1.0) * (1.8 + rng.randf() * 1.9)
@@ -1099,16 +1194,16 @@ func _build_shore_rocks() -> void:
 			continue
 
 		var y := _get_terrain_only_height(x, z)
-		var sx := 0.42 + rng.randf() * 0.88
-		var sy := 0.28 + rng.randf() * 0.48
-		var sz := 0.42 + rng.randf() * 0.78
+		var sx := 0.46 + rng.randf() * 0.92
+		var sy := 0.30 + rng.randf() * 0.52
+		var sz := 0.44 + rng.randf() * 0.84
 
 		var rock := MeshInstance3D.new()
-		rock.mesh = base_sphere
+		rock.mesh = rock_meshes[i % rock_meshes.size()]
 		rock.material_override = rock_mat
 		rock.scale = Vector3(sx, sy, sz)
-		rock.position = Vector3(x, y + sy * 0.22, z)
-		rock.rotation = Vector3(rng.randf() * 2.0, rng.randf() * 3.0, rng.randf() * 2.0)
+		rock.position = Vector3(x, y + sy * 0.16, z)
+		rock.rotation = Vector3(rng.randf_range(-0.22, 0.22), rng.randf() * TAU, rng.randf_range(-0.22, 0.22))
 		_root.add_child(rock)
 
 		if sx > 0.82:
@@ -1121,6 +1216,62 @@ func _build_shore_rocks() -> void:
 			col.shape = sp
 			body.add_child(col)
 			_root.add_child(body)
+
+
+## Generates an angular, naturally weathered boulder mesh instead of a uniform sphere
+func _create_natural_rock_mesh(seed_val: int) -> ArrayMesh:
+	var noise := FastNoiseLite.new()
+	noise.seed = seed_val
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	noise.frequency = 1.65
+	noise.fractal_octaves = 3
+
+	var lat_steps := 7
+	var lon_steps := 10
+	var grid: Array[Array] = []
+	for iy in range(lat_steps + 1):
+		var row: Array[Vector3] = []
+		var v := float(iy) / float(lat_steps)
+		var phi := v * PI
+		for ix in range(lon_steps):
+			var u := float(ix) / float(lon_steps)
+			var theta := u * TAU
+			var dir := Vector3(sin(phi) * cos(theta), cos(phi), sin(phi) * sin(theta))
+			var n := noise.get_noise_3d(dir.x, dir.y, dir.z)
+			var rad := 0.62 * (0.78 + absf(n) * 0.42 + n * 0.14)
+			var pos := dir * rad
+			# Slightly flatten bottom so boulder sits naturally in soil/shore
+			if pos.y < -0.18:
+				pos.y = lerpf(pos.y, -0.22, 0.55)
+			row.append(pos)
+		grid.append(row)
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for iy in range(lat_steps):
+		for ix in range(lon_steps):
+			var nx := (ix + 1) % lon_steps
+			var p0: Vector3 = grid[iy][ix]
+			var p1: Vector3 = grid[iy][nx]
+			var p2: Vector3 = grid[iy + 1][ix]
+			var p3: Vector3 = grid[iy + 1][nx]
+
+			st.set_uv(Vector2(float(ix) / float(lon_steps), float(iy) / float(lat_steps)))
+			st.add_vertex(p0)
+			st.set_uv(Vector2(float(ix + 1) / float(lon_steps), float(iy) / float(lat_steps)))
+			st.add_vertex(p1)
+			st.set_uv(Vector2(float(ix) / float(lon_steps), float(iy + 1) / float(lat_steps)))
+			st.add_vertex(p2)
+
+			st.set_uv(Vector2(float(ix + 1) / float(lon_steps), float(iy) / float(lat_steps)))
+			st.add_vertex(p1)
+			st.set_uv(Vector2(float(ix + 1) / float(lon_steps), float(iy + 1) / float(lat_steps)))
+			st.add_vertex(p3)
+			st.set_uv(Vector2(float(ix) / float(lon_steps), float(iy + 1) / float(lat_steps)))
+			st.add_vertex(p2)
+
+	st.generate_normals()
+	return st.commit()
 
 
 func update_water(elapsed: float, sun_dir: Vector3, sky_color: Color, night_factor: float) -> void:

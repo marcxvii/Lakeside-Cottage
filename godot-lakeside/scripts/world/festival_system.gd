@@ -126,13 +126,14 @@ func set_festival(festival_id: String) -> void:
 		_sleigh_cooldown = minf(_sleigh_cooldown, 24.0)
 
 
-func sync_to_cabin(cabin_pos: Vector3, cabin_visible: bool, cabin_stage: int) -> void:
+func sync_to_cabin(cabin_pos: Vector3, cabin_visible: bool, cabin_stage: int, cabin_yaw: float = 0.0) -> void:
 	if _cabin_decor_root == null:
 		return
 	_cabin_decor_root.global_position = cabin_pos
+	_cabin_decor_root.rotation.y = cabin_yaw
 	var show_decor := current_festival == "christmas" and cabin_visible and cabin_stage >= 0
 	_cabin_decor_root.visible = show_decor
-	_snowman_world_pos = cabin_pos + Vector3(3.15, 0.0, 4.15)
+	_snowman_world_pos = cabin_pos + Vector3(3.15, 0.0, 4.15).rotated(Vector3.UP, cabin_yaw)
 
 
 func hasten_santa_visit(seconds_left: float = 6.0) -> void:
