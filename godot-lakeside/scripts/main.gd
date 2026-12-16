@@ -29,6 +29,7 @@ var touch_controls: TouchControls
 var current_biome_id: String = "snowy_mountain"
 var current_biome: Dictionary = {}
 var current_festival_id: String = "none"
+var graphics_quality: String = "balanced"
 var inventory: Dictionary = {}
 var active_wish: Dictionary = {}
 var active_expansion_id: String = ""
@@ -179,6 +180,7 @@ func _ready() -> void:
 	hud.biome_selected.connect(_on_select_biome)
 	hud.weather_selected.connect(_on_select_weather)
 	hud.festival_selected.connect(_on_select_festival)
+	hud.quality_selected.connect(_on_select_quality)
 	hud.wish_submitted.connect(_on_wish_submitted)
 	hud.wish_closed.connect(_on_wish_closed)
 	hud.expansion_wished.connect(_on_expansion_wished)
@@ -331,12 +333,16 @@ func _ready() -> void:
 		var saved_fest := str(saved.get("festivalId", journey_profile.get("festival", "none")))
 		_apply_festival(saved_fest, false)
 
+		var saved_qual := str(saved.get("graphicsQuality", "balanced"))
+		_apply_graphics_quality(saved_qual, false)
+
 		if cabin.stage < 0:
 			player.reset_pose(cabin.global_position + Vector3(0.0, 0.12, 0.4), 0.0, -0.05)
 
 		hud.highlight_biome(current_biome_id)
 		hud.highlight_weather(time_weather.weather)
 		hud.highlight_festival(current_festival_id)
+		hud.highlight_quality(graphics_quality)
 		_sync_hud_journey_mode()
 		_refresh_quest_and_inventory()
 
@@ -347,9 +353,11 @@ func _ready() -> void:
 			hud.set_start_overlay_visible(true)
 	else:
 		# Brand new journey -> launch atmospheric 4-question onboarding quiz!
+		_apply_graphics_quality("balanced", false)
 		hud.highlight_biome(current_biome_id)
 		hud.highlight_weather(time_weather.weather)
 		hud.highlight_festival(current_festival_id)
+		hud.highlight_quality(graphics_quality)
 		_enter_onboarding()
 
 
@@ -1697,6 +1705,7 @@ func _persist_state() -> void:
 		"activeHouseStyleWish": active_house_style_wish,
 		"biomeId": current_biome_id,
 		"festivalId": current_festival_id,
+		"graphicsQuality": graphics_quality,
 		"weather": time_weather.weather,
 		"cabinStage": cabin.stage,
 		"doorOpen": cabin.door_open,
@@ -2260,3 +2269,59 @@ func _cancel_cabin_edit() -> void:
 	player.movement_enabled = true
 	player.set_pointer_locked(true)
 	hud.show_toast("已取消房屋位置编辑")
+
+
+func _on_select_quality(preset_id: String) -> void:
+	_apply_graphics_quality(preset_id, true)
+	_persist_state()
+
+
+func _apply_graphics_quality(preset_id: String, show_feedback: bool = false) -> void:
+	if preset_id != "high" and preset_id != "balanced" and preset_id != "low":
+		preset_id = "balanced"
+	graphics_quality = preset_id
+
+	var vp := get_viewport()
+	var is_web := OS.has_feature("web")
+	var label := "均衡"
+
+	match preset_id:
+		"high":
+			label = "精致（原生分辨率 · SSAO · 体积雾）"
+			if vp and not is_web:
+				vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+				vp.scaling_3d_scale = 1.0
+				vp.msaa_3d = Viewport.MSAA_4X
+			if not is_web:
+				RenderingServer.directional_shadow_atlas_set_size(4096, true)
+			if terrain:
+				terrain.set_grass_density_scale(1.0)
+		"low":
+			label = "流畅（FSR 67% · 关闭 SSAO · 集显稳帧）"
+			if vp and not is_web:
+				vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+				vp.scaling_3d_scale = 0.67
+				vp.fsr_sharpness = 0.35
+				vp.msaa_3d = Viewport.MSAA_DISABLED
+			if not is_web:
+				RenderingServer.directional_shadow_atlas_set_size(1024, true)
+			if terrain:
+				terrain.set_grass_density_scale(0.24)
+		_:
+			label = "均衡（FSR 2.2 80% · 轻 SSAO · 默认）"
+			if vp and not is_web:
+				vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
+				vp.scaling_3d_scale = 0.80
+				vp.fsr_sharpness = 0.20
+				vp.msaa_3d = Viewport.MSAA_DISABLED
+			if not is_web:
+				RenderingServer.directional_shadow_atlas_set_size(2048, true)
+			if terrain:
+				terrain.set_grass_density_scale(0.58)
+
+	if time_weather:
+		time_weather.apply_quality_preset(preset_id)
+	if hud:
+		hud.highlight_quality(preset_id)
+		if show_feedback:
+			hud.show_toast("画质预设已切换：%s" % label)

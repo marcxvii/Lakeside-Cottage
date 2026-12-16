@@ -11,6 +11,12 @@ const DAY_DURATION_SECONDS := 480.0
 var world_env: WorldEnvironment
 var env: Environment
 var sky_mat: ProceduralSkyMaterial
+var pano_sky_mat: PanoramaSkyMaterial
+var _day_hdri: Texture2D
+var _night_hdri: Texture2D
+var _use_hdri: bool = false
+var _hdri_showing_night: bool = false
+var _quality_preset: String = "balanced"
 var sun_light: DirectionalLight3D
 
 var _celestial_disc: MeshInstance3D
@@ -45,73 +51,132 @@ func _ready() -> void:
 	_build_weather_particles()
 
 
+func _load_hdri_safe(path: String) -> Texture2D:
+	if ResourceLoader.exists(path):
+		var res := load(path)
+		if res is Texture2D:
+			return res as Texture2D
+	if FileAccess.file_exists(path):
+		var img := Image.load_from_file(ProjectSettings.globalize_path(path))
+		if img != null and not img.is_empty():
+			return ImageTexture.create_from_image(img)
+	return null
+
+
 func _build_environment() -> void:
-	sky_mat = ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color.hex(0x6cb0ecff)
-	sky_mat.sky_horizon_color = Color.hex(0xe6f2fbff)
-	sky_mat.ground_bottom_color = Color.hex(0x3a4752ff)
-	sky_mat.ground_horizon_color = Color.hex(0xdce8f2ff)
-	sky_mat.sun_angle_max = 28.0
-	sky_mat.sun_curve = 0.14
+	var is_web := OS.has_feature("web")
+	if not is_web:
+		_day_hdri = _load_hdri_safe("res://assets/hdri/day.hdr")
+		_night_hdri = _load_hdri_safe("res://assets/hdri/night.hdr")
 
 	var sky := Sky.new()
-	sky.sky_material = sky_mat
+	if _day_hdri != null or _night_hdri != null:
+		_use_hdri = true
+		pano_sky_mat = PanoramaSkyMaterial.new()
+		pano_sky_mat.panorama = _day_hdri if _day_hdri != null else _night_hdri
+		pano_sky_mat.energy_multiplier = 1.0
+		sky.sky_material = pano_sky_mat
+		sky.radiance_size = Sky.RADIANCE_SIZE_256
+	else:
+		sky_mat = ProceduralSkyMaterial.new()
+		sky_mat.sky_top_color = Color.hex(0x6cb0ecff)
+		sky_mat.sky_horizon_color = Color.hex(0xe6f2fbff)
+		sky_mat.ground_bottom_color = Color.hex(0x3a4752ff)
+		sky_mat.ground_horizon_color = Color.hex(0xdce8f2ff)
+		sky_mat.sun_angle_max = 28.0
+		sky_mat.sun_curve = 0.14
+		sky.sky_material = sky_mat
 
 	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
+	env.background_energy_multiplier = 0.92
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.65
-	env.ambient_light_energy = 0.85
+	env.ambient_light_sky_contribution = 0.72
+	env.ambient_light_energy = 0.78
 
-	var is_web := OS.has_feature("web")
+	# Cost-effective filmic ACES Filmic tonemapping (Mac / iGPU / Web friendly)
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.04
+	env.tonemap_white = 6.0
 
-	# Realistic filmic AgX Tonemap on Forward+ desktop (ACES fallback on WebGL2)
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES if is_web else Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.06
-	env.tonemap_white = 6.5
-
+	# Restrained Glow affecting only bright lights, campfire flames & water highlights
 	env.glow_enabled = not is_web
-	env.glow_intensity = 0.34
+	env.glow_intensity = 0.36
 	env.glow_strength = 0.78
-	env.glow_bloom = 0.12
-	env.glow_hdr_threshold = 1.15
+	env.glow_bloom = 0.14
+	env.glow_hdr_threshold = 1.25
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 
-	# Godot 4.8 Forward+ realistic SSAO & SSIL for grounded depth & natural bounce lighting
+	# Grounded contact shadows via SSAO; keep SDFGI & SSIL disabled to protect Mac & iGPU FPS
 	env.ssao_enabled = not is_web
-	env.ssao_radius = 1.15
-	env.ssao_intensity = 1.45
-	env.ssao_power = 1.5
-	env.ssil_enabled = not is_web
-	env.ssil_radius = 4.2
-	env.ssil_intensity = 0.55
+	env.ssao_radius = 0.95
+	env.ssao_intensity = 1.35
+	env.ssao_power = 1.45
+	env.ssil_enabled = false
+	env.sdfgi_enabled = false
 
-	# Subtle realistic contrast & natural saturation via color adjustments
+	# Subtle natural contrast & saturation
 	env.adjustment_enabled = not is_web
 	env.adjustment_contrast = 1.06
 	env.adjustment_saturation = 1.04
 
-	# Distance exponential fog + Godot 4 Volumetric Fog
+	# Distance exponential fog + optional light Volumetric Fog (toggled by quality preset)
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_density = 0.0085
+	env.fog_density = 0.0082
 	env.fog_light_color = Color.hex(0xdfedf8ff)
-	env.fog_sky_affect = 0.45
+	env.fog_sky_affect = 0.38
 
-	env.volumetric_fog_enabled = not is_web
-	env.volumetric_fog_density = 0.011
+	env.volumetric_fog_enabled = false
+	env.volumetric_fog_density = 0.009
 	env.volumetric_fog_albedo = Color.hex(0xe8f2faff)
-	env.volumetric_fog_emission = Color(0.04, 0.06, 0.09)
-	env.volumetric_fog_emission_energy = 0.35
-	env.volumetric_fog_gi_inject = 0.6
-	env.volumetric_fog_length = 72.0
-	env.volumetric_fog_sky_affect = 0.35
+	env.volumetric_fog_emission = Color(0.03, 0.04, 0.06)
+	env.volumetric_fog_emission_energy = 0.25
+	env.volumetric_fog_gi_inject = 0.35
+	env.volumetric_fog_length = 68.0
+	env.volumetric_fog_sky_affect = 0.30
 
 	world_env = WorldEnvironment.new()
 	world_env.name = "WorldEnvironment"
 	world_env.environment = env
 	add_child(world_env)
+
+
+func apply_quality_preset(preset: String) -> void:
+	_quality_preset = preset
+	var is_web := OS.has_feature("web")
+	if env == null or sun_light == null:
+		return
+	match preset:
+		"high":
+			env.ssao_enabled = not is_web
+			env.ssao_radius = 1.15
+			env.ssao_intensity = 1.65
+			env.ssao_power = 1.55
+			env.volumetric_fog_enabled = not is_web
+			env.glow_enabled = not is_web
+			sun_light.shadow_enabled = not is_web
+			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			sun_light.directional_shadow_max_distance = 115.0
+		"low":
+			env.ssao_enabled = false
+			env.volumetric_fog_enabled = false
+			env.glow_enabled = false
+			sun_light.shadow_enabled = not is_web
+			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+			sun_light.directional_shadow_max_distance = 55.0
+		_:
+			# "balanced" (default for Mac / thin-and-light laptops)
+			env.ssao_enabled = not is_web
+			env.ssao_radius = 0.92
+			env.ssao_intensity = 1.25
+			env.ssao_power = 1.40
+			env.volumetric_fog_enabled = false
+			env.glow_enabled = not is_web
+			sun_light.shadow_enabled = not is_web
+			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			sun_light.directional_shadow_max_distance = 85.0
 
 
 func _build_sun_light() -> void:
@@ -452,48 +517,71 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 		var tint := Color.hex(0x2d4261ff) if night_now else Color.hex(0xf4eadbff)
 		horizon_col = horizon_col.lerp(tint, 0.35)
 
-	sky_mat.sky_top_color = top_col
-	sky_mat.sky_horizon_color = horizon_col
-	sky_mat.ground_horizon_color = horizon_col.darkened(0.12)
-	sky_mat.ground_bottom_color = top_col.darkened(0.55)
+	if _use_hdri and pano_sky_mat != null:
+		var want_night := night_factor >= 0.56
+		if want_night != _hdri_showing_night:
+			_hdri_showing_night = want_night
+			var target_tex: Texture2D = _night_hdri if (want_night and _night_hdri != null) else _day_hdri
+			if target_tex != null:
+				pano_sky_mat.panorama = target_tex
+		var weather_sky_dim := 0.72 if weather == "rain" else (0.84 if weather == "snow" else (0.80 if weather == "mist" else 1.0))
+		# Smooth twilight dip across the day/night HDRI swap so transitions feel natural
+		var twilight_dip := 1.0 - twilight * 0.38
+		var bg_energy := lerpf(0.95, 0.36, night_factor) * weather_sky_dim * twilight_dip
+		env.background_energy_multiplier = bg_energy
+		pano_sky_mat.energy_multiplier = lerpf(1.0, 0.85, night_factor)
+	elif sky_mat != null:
+		sky_mat.sky_top_color = top_col
+		sky_mat.sky_horizon_color = horizon_col
+		sky_mat.ground_horizon_color = horizon_col.darkened(0.12)
+		sky_mat.ground_bottom_color = top_col.darkened(0.55)
 	_current_sky_horizon = horizon_col
 
 	var fog_col: Color = (pal["fog_day"] as Color).lerp(pal["fog_night"], night_factor).lerp(horizon_col, 0.45)
+	if night_now:
+		fog_col = fog_col.darkened(0.45)
 	_current_fog_color = fog_col
 	env.fog_light_color = fog_col
 
-	var base_fog := 0.0072
-	var vol_fog := 0.0085
+	var base_fog := 0.0068
+	var vol_fog := 0.0075
 	match weather:
 		"mist":
-			base_fog = 0.0155
-			vol_fog = 0.024
+			base_fog = 0.0145
+			vol_fog = 0.020
 		"rain":
-			base_fog = 0.0125
-			vol_fog = 0.017
-		"snow":
-			base_fog = 0.0112
+			base_fog = 0.0118
 			vol_fog = 0.014
+		"snow":
+			base_fog = 0.0105
+			vol_fog = 0.012
 
-	env.fog_density = base_fog * lerpf(1.0, 1.18, night_factor)
-	env.volumetric_fog_density = vol_fog * lerpf(1.0, 1.25, night_factor)
-	env.volumetric_fog_albedo = fog_col.lightened(0.08)
-	env.volumetric_fog_emission = fog_col * (0.06 if night_now else 0.14)
+	env.fog_density = base_fog * lerpf(1.0, 1.15, night_factor)
+	env.volumetric_fog_density = vol_fog * lerpf(1.0, 1.2, night_factor)
+	env.volumetric_fog_albedo = fog_col.lightened(0.05)
+	env.volumetric_fog_emission = fog_col * (0.02 if night_now else 0.12)
 
-	# Lighting rig
+	# High-contrast warm/cool lighting rig: deep dark night shadows so cabin & campfire glow pop
 	var sun_col := DAY_SUN_COLOR.lerp(MOON_COLOR, night_factor).lerp(DUSK_SUN_COLOR, twilight * 0.55)
 	sun_light.light_color = sun_col
 
-	var weather_sun_scale := 0.76 if weather == "rain" else (0.88 if weather == "snow" else 1.0)
-	sun_light.light_energy = lerpf(1.85, 0.42, night_factor) * weather_sun_scale
-	env.ambient_light_energy = lerpf(0.92, 0.34, night_factor)
+	var weather_sun_scale := 0.72 if weather == "rain" else (0.86 if weather == "snow" else 1.0)
+	sun_light.light_energy = lerpf(1.82, 0.18, night_factor) * weather_sun_scale
+	env.ambient_light_energy = lerpf(0.78, 0.13, night_factor) * lerpf(1.0, 0.85, 1.0 - weather_sun_scale)
+	env.ambient_light_sky_contribution = lerpf(0.75, 0.55, night_factor)
 
-	# Clouds & stars
-	_clouds_group.rotation.y += dt * 0.006
-	_clouds_group.visible = night_factor < 0.85
-	var star_alpha := clampf((night_factor - 0.35) * 1.4, 0.0, 0.88)
-	_stars_mat.albedo_color = Color(1.0, 0.96, 0.86, star_alpha)
-	_stars_mesh.visible = star_alpha > 0.02
+	# Hide low-poly sphere clouds & dot stars when realistic HDRI sky is active
+	if _use_hdri:
+		_clouds_group.visible = false
+		_stars_mesh.visible = false
+		_celestial_disc.visible = false
+	else:
+		_clouds_group.rotation.y += dt * 0.006
+		_clouds_group.visible = night_factor < 0.85
+		var star_alpha := clampf((night_factor - 0.35) * 1.4, 0.0, 0.88)
+		_stars_mat.albedo_color = Color(1.0, 0.96, 0.86, star_alpha)
+		_stars_mesh.visible = star_alpha > 0.02
+		_celestial_disc.visible = true
 
 	# Follow player with precipitation emitters
 	var emitter_pos := Vector3(player_pos.x, player_pos.y + 16.0, player_pos.z)

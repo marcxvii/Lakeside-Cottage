@@ -7,6 +7,7 @@ signal new_journey_clicked()
 signal biome_selected(biome_id: String)
 signal weather_selected(weather: String)
 signal festival_selected(festival_id: String)
+signal quality_selected(preset_id: String)
 signal wish_submitted(wish_text: String)
 signal wish_closed()
 signal expansion_wished(exp_id: String)
@@ -93,6 +94,7 @@ var _update_action_btn: Button
 var _biome_buttons: Dictionary = {}
 var _weather_buttons: Dictionary = {}
 var _festival_buttons: Dictionary = {}
+var _quality_buttons: Dictionary = {}
 
 var _wish_overlay: ColorRect
 var _wish_panel: PanelContainer
@@ -836,6 +838,35 @@ func _build_start_overlay() -> void:
 		)
 		fest_row.add_child(fbtn)
 		_festival_buttons[fid] = fbtn
+
+	var qual_lbl := Label.new()
+	qual_lbl.text = "画质预设（实时生效 · 自动保存 · 适配 Mac / 集显）"
+	qual_lbl.add_theme_font_size_override("font_size", 13)
+	qual_lbl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
+	vbox.add_child(qual_lbl)
+
+	var qual_row := HBoxContainer.new()
+	qual_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(qual_row)
+
+	var quality_defs: Array[Array] = [
+		["high", "精致", "原生分辨率 · 体积雾"],
+		["balanced", "均衡（默认）", "FSR 80% · 轻 SSAO"],
+		["low", "流畅", "FSR 67% · 集显稳帧"],
+	]
+	for q_item: Array in quality_defs:
+		var qid := str(q_item[0])
+		var qbtn := Button.new()
+		qbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		qbtn.custom_minimum_size = Vector2(0, 44)
+		qbtn.text = "%s\n%s" % [str(q_item[1]), str(q_item[2])]
+		qbtn.add_theme_font_size_override("font_size", 12)
+		qbtn.pressed.connect(func() -> void:
+			highlight_quality(qid)
+			quality_selected.emit(qid)
+		)
+		qual_row.add_child(qbtn)
+		_quality_buttons[qid] = qbtn
 
 	var action_row := HBoxContainer.new()
 	action_row.add_theme_constant_override("separation", 10)
@@ -1624,6 +1655,20 @@ func highlight_festival(festival_id: String) -> void:
 		var selected: bool = fid == festival_id
 		btn.text = "%s%s · %s" % ["✓ " if selected else "", str(f_def["name"]), str(f_def["badge"])]
 		_apply_choice_button_style(btn, selected, 12, 6)
+
+
+func highlight_quality(preset_id: String) -> void:
+	var labels: Dictionary = {
+		"high": ["精致", "原生分辨率 · 体积雾"],
+		"balanced": ["均衡（默认）", "FSR 80% · 轻 SSAO"],
+		"low": ["流畅", "FSR 67% · 集显稳帧"],
+	}
+	for qid: String in _quality_buttons:
+		var btn: Button = _quality_buttons[qid]
+		var selected: bool = qid == preset_id
+		var pair: Array = labels.get(qid, [qid, ""])
+		btn.text = "%s%s\n%s" % ["✓ " if selected else "", str(pair[0]), str(pair[1])]
+		_apply_choice_button_style(btn, selected, 10, 6)
 
 
 func set_prompt(key_label: String, text: String = "") -> void:

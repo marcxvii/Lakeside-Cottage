@@ -309,17 +309,17 @@ func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: 
 	_current_door_angle = lerpf(_current_door_angle, target_angle, minf(1.0, dt * 7.5))
 	_door_pivot.rotation.y = _current_door_angle
 
-	var flicker := 1.0 + sin(elapsed * 2.5) * 0.04 + sin(elapsed * 5.8) * 0.018
-	_porch_light.light_energy = lerpf(0.85, 3.2, night_factor) * flicker
+	var flicker := 1.0 + sin(elapsed * 2.5) * 0.045 + sin(elapsed * 5.8) * 0.022
+	_porch_light.light_energy = lerpf(0.65, 4.2, night_factor) * flicker
 
-	var should_glow := stage >= 1 and (night_factor > 0.3 or is_sheltered)
+	var should_glow := stage >= 1 and (night_factor > 0.28 or is_sheltered)
 	var target_energy := (
-		(3.8 if is_sheltered else 2.8) * maxf(0.7, night_factor) * flicker
+		(4.8 if is_sheltered else 3.6) * maxf(0.75, night_factor) * flicker
 		if should_glow
 		else (0.45 if stage >= 1 else 0.0)
 	)
 	_warm_light.light_energy = lerpf(_warm_light.light_energy, target_energy, minf(1.0, dt * 4.5))
-	_lamp_bulb_mat.emission_energy_multiplier = 2.2 * flicker if should_glow else 0.3
+	_lamp_bulb_mat.emission_energy_multiplier = 2.8 * flicker if should_glow else 0.3
 
 	# Smoothly blend raindrops on panoramic & sunroom glass
 	if _window_rain_mat:
@@ -344,24 +344,28 @@ func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: 
 	if _camp_lantern_light and stage < 0:
 		_camp_lantern_light.light_energy = lerpf(1.2, 3.0, night_factor) * flicker
 
-	# Cozy yard campfire flicker
+	# Cozy yard campfire flicker (becomes a warm visual focal point at night)
 	if _campfire_light and campfire_lit:
-		var fire_flicker := 1.0 + sin(elapsed * 7.5) * 0.12 + sin(elapsed * 13.2) * 0.07
-		var target_fire := lerpf(1.4, 3.6, night_factor) * fire_flicker
-		_campfire_light.light_energy = lerpf(_campfire_light.light_energy, target_fire, minf(1.0, dt * 8.0))
+		var fire_flicker := 1.0 + sin(elapsed * 7.5) * 0.14 + sin(elapsed * 13.7) * 0.08 + sin(elapsed * 21.3) * 0.04
+		var target_fire := lerpf(1.6, 5.2, night_factor) * fire_flicker
+		_campfire_light.light_energy = lerpf(_campfire_light.light_energy, target_fire, minf(1.0, dt * 9.0))
 		if _campfire_flame:
-			_campfire_flame.scale = Vector3(1.0, 0.92 + sin(elapsed * 11.0) * 0.14, 1.0)
+			_campfire_flame.scale = Vector3(
+				0.96 + sin(elapsed * 9.2) * 0.08,
+				0.90 + sin(elapsed * 11.4) * 0.16,
+				0.96 + cos(elapsed * 8.6) * 0.08
+			)
 
 
 func _build_stage0_skeleton() -> void:
 	var foundation_mat := ProceduralTextures.make_material(
-		"stone_wall", Color.hex(0xdad6ceff), 0.92, 0.0, Vector3(2.0, 1.0, 2.0), "stone_wall_normal", 0.85, true
+		"stone_wall", Color.hex(0xdad6ceff), 0.90, 0.0, Vector3(0.55, 0.55, 0.55), "stone_wall_normal", 0.95, true
 	)
 	_floor_mat = ProceduralTextures.make_material(
-		"wood_floor", Color.hex(0xe6d3bcff), 0.80, 0.0, Vector3(2.5, 2.5, 2.5), "wood_floor_normal", 0.55
+		"wood_floor", Color.hex(0xe6d3bcff), 0.78, 0.0, Vector3(0.45, 0.45, 0.45), "wood_floor_normal", 0.85, true
 	)
 	_beam_mat = ProceduralTextures.make_material(
-		"bark", Color.hex(0x8c6340ff), 0.86, 0.0, Vector3(1.0, 2.0, 1.0), "bark_normal", 0.55
+		"bark", Color.hex(0x8c6340ff), 0.88, 0.0, Vector3(0.60, 0.60, 0.60), "bark_normal", 0.85, true
 	)
 	var floor_mat := _floor_mat
 	var beam_mat := _beam_mat
@@ -566,10 +570,10 @@ func _build_porch_lantern() -> void:
 	porch.add_child(_make_box(Vector3(0.16, 0.22, 0.16), glow_mat, Vector3.ZERO))
 
 	_porch_light = OmniLight3D.new()
-	_porch_light.light_color = Color.hex(0xffbc66ff)
-	_porch_light.light_energy = 1.8
-	_porch_light.omni_range = 12.0
-	_porch_light.omni_attenuation = 1.4
+	_porch_light.light_color = Color.hex(0xffb458ff)
+	_porch_light.light_energy = 2.2
+	_porch_light.omni_range = 12.5
+	_porch_light.omni_attenuation = 1.6
 	_porch_light.position = Vector3(0.0, -0.05, 0.12)
 	porch.add_child(_porch_light)
 
@@ -623,10 +627,10 @@ func _build_interior_pendant() -> void:
 	lamp.add_child(bulb)
 
 	_warm_light = OmniLight3D.new()
-	_warm_light.light_color = Color.hex(0xffbd6bff)
+	_warm_light.light_color = Color.hex(0xffb65eff)
 	_warm_light.light_energy = 0.0
-	_warm_light.omni_range = 15.0
-	_warm_light.omni_attenuation = 1.3
+	_warm_light.omni_range = 15.5
+	_warm_light.omni_attenuation = 1.45
 	_warm_light.shadow_enabled = true
 	_warm_light.shadow_bias = 0.04
 	_warm_light.position = Vector3(0.0, -0.16, 0.0)
@@ -637,18 +641,18 @@ func _build_interior_pendant() -> void:
 
 func _build_stage1_walls_and_roof() -> void:
 	_wall_mat = ProceduralTextures.make_material(
-		"wood_planks", Color.hex(0xe8d5beff), 0.84, 0.0, Vector3(2.0, 2.0, 2.0), "wood_planks_normal", 0.65, true
+		"wood_planks", Color.hex(0xe8d5beff), 0.80, 0.0, Vector3(0.42, 0.42, 0.42), "wood_planks_normal", 0.90, true
 	)
 	_roof_mat = ProceduralTextures.make_material(
-		"roof_shingles", Color.hex(0xc9bdb2ff), 0.90, 0.0, Vector3(3.0, 3.0, 3.0), "roof_shingles_normal", 0.75
+		"roof_shingles", Color.hex(0xd6cfc8ff), 0.84, 0.0, Vector3(0.48, 0.48, 0.48), "roof_shingles_normal", 0.95, true
 	)
 	var wall_mat := _wall_mat
 	var roof_mat := _roof_mat
 	var ceiling_mat := ProceduralTextures.make_material(
-		"wood_floor", Color.hex(0xd9c0a3ff), 0.88, 0.0, Vector3(2.0, 2.0, 2.0)
+		"wood_floor", Color.hex(0xd9c0a3ff), 0.85, 0.0, Vector3(0.45, 0.45, 0.45), "wood_floor_normal", 0.70, true
 	)
 	var stone_mat := ProceduralTextures.make_material(
-		"stone_wall", Color.hex(0xd6d2caff), 0.92, 0.0, Vector3(1.5, 2.0, 1.5), "stone_wall_normal", 0.85, true
+		"stone_wall", Color.hex(0xd6d2caff), 0.90, 0.0, Vector3(0.55, 0.55, 0.55), "stone_wall_normal", 0.95, true
 	)
 
 	var wall_center_y := FLOOR_Y + WALL_H * 0.5
@@ -688,35 +692,67 @@ func _build_stage1_walls_and_roof() -> void:
 	roof_right.rotation.z = -0.36
 	_stage1_group.add_child(roof_right)
 
-	# Stone chimney + rising cozy chimney smoke
+	# Stone chimney + realistic wispy billowing smoke (noise wisp texture + grow/rotate/fade-out)
 	_stage1_group.add_child(_make_box(Vector3(0.68, 1.55, 0.68), stone_mat, Vector3(-1.55, FLOOR_Y + WALL_H + 1.35, -0.75)))
+
+	var smoke_curve := Curve.new()
+	smoke_curve.add_point(Vector2(0.0, 0.38))
+	smoke_curve.add_point(Vector2(0.35, 0.95))
+	smoke_curve.add_point(Vector2(1.0, 2.35))
+	var smoke_scale_tex := CurveTexture.new()
+	smoke_scale_tex.curve = smoke_curve
+
+	var smoke_grad := Gradient.new()
+	smoke_grad.offsets = PackedFloat32Array([0.0, 0.14, 0.58, 1.0])
+	smoke_grad.colors = PackedColorArray([
+		Color(0.86, 0.85, 0.83, 0.0),
+		Color(0.88, 0.88, 0.90, 0.34),
+		Color(0.90, 0.92, 0.95, 0.16),
+		Color(0.92, 0.94, 0.98, 0.0),
+	])
+	var smoke_color_tex := GradientTexture1D.new()
+	smoke_color_tex.gradient = smoke_grad
 
 	var smoke_proc := ParticleProcessMaterial.new()
 	smoke_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	smoke_proc.emission_sphere_radius = 0.18
-	smoke_proc.direction = Vector3(0.25, 1.0, 0.12).normalized()
-	smoke_proc.spread = 14.0
-	smoke_proc.initial_velocity_min = 0.65
-	smoke_proc.initial_velocity_max = 1.15
-	smoke_proc.gravity = Vector3(0.18, 0.12, 0.08)
-	smoke_proc.scale_min = 0.45
-	smoke_proc.scale_max = 1.35
+	smoke_proc.emission_sphere_radius = 0.14
+	smoke_proc.direction = Vector3(0.24, 1.0, 0.12).normalized()
+	smoke_proc.spread = 11.0
+	smoke_proc.initial_velocity_min = 0.55
+	smoke_proc.initial_velocity_max = 0.98
+	smoke_proc.gravity = Vector3(0.20, 0.06, 0.09)
+	smoke_proc.damping_min = 0.08
+	smoke_proc.damping_max = 0.18
+	smoke_proc.angle_min = -180.0
+	smoke_proc.angle_max = 180.0
+	smoke_proc.angular_velocity_min = -16.0
+	smoke_proc.angular_velocity_max = 16.0
+	smoke_proc.scale_min = 0.85
+	smoke_proc.scale_max = 1.25
+	smoke_proc.scale_curve = smoke_scale_tex
+	smoke_proc.color_ramp = smoke_color_tex
+	smoke_proc.turbulence_enabled = true
+	smoke_proc.turbulence_noise_strength = 0.42
+	smoke_proc.turbulence_noise_scale = 2.6
 
 	var smoke_mesh := QuadMesh.new()
-	smoke_mesh.size = Vector2(0.72, 0.72)
+	smoke_mesh.size = Vector2(0.85, 0.85)
 	var smoke_mat := StandardMaterial3D.new()
 	smoke_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	smoke_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	smoke_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	smoke_mat.albedo_texture = ProceduralTextures.create_soft_circle_texture(32)
-	smoke_mat.albedo_color = Color(0.92, 0.93, 0.96, 0.24)
+	smoke_mat.vertex_color_use_as_albedo = true
+	smoke_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	smoke_mat.billboard_keep_scale = true
+	smoke_mat.albedo_texture = ProceduralTextures.create_smoke_wisp_texture(128)
+	smoke_mat.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
 	smoke_mesh.material = smoke_mat
 
 	_chimney_smoke = GPUParticles3D.new()
 	_chimney_smoke.name = "ChimneySmoke"
-	_chimney_smoke.position = Vector3(-1.55, FLOOR_Y + WALL_H + 2.2, -0.75)
-	_chimney_smoke.amount = 36
-	_chimney_smoke.lifetime = 4.6
+	_chimney_smoke.position = Vector3(-1.55, FLOOR_Y + WALL_H + 2.18, -0.75)
+	_chimney_smoke.amount = 42
+	_chimney_smoke.lifetime = 5.6
+	_chimney_smoke.preprocess = 2.5
 	_chimney_smoke.process_material = smoke_proc
 	_chimney_smoke.draw_pass_1 = smoke_mesh
 	_chimney_smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1232,42 +1268,56 @@ func _build_yard_campfire() -> void:
 	_campfire_flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	camp.add_child(_campfire_flame)
 
-	# Rising glowing sparks
+	# Rising glowing embers with warm color ramp fade-out
+	var spark_grad := Gradient.new()
+	spark_grad.offsets = PackedFloat32Array([0.0, 0.4, 1.0])
+	spark_grad.colors = PackedColorArray([
+		Color(1.0, 0.88, 0.45, 1.0),
+		Color(1.0, 0.50, 0.15, 0.85),
+		Color(0.85, 0.22, 0.05, 0.0),
+	])
+	var spark_color_tex := GradientTexture1D.new()
+	spark_color_tex.gradient = spark_grad
+
 	var spark_proc := ParticleProcessMaterial.new()
 	spark_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	spark_proc.emission_sphere_radius = 0.22
+	spark_proc.emission_sphere_radius = 0.24
 	spark_proc.direction = Vector3(0.1, 1.0, 0.05).normalized()
-	spark_proc.spread = 22.0
-	spark_proc.initial_velocity_min = 0.8
-	spark_proc.initial_velocity_max = 1.8
-	spark_proc.gravity = Vector3(0.15, 0.35, 0.1)
+	spark_proc.spread = 24.0
+	spark_proc.initial_velocity_min = 0.75
+	spark_proc.initial_velocity_max = 1.75
+	spark_proc.gravity = Vector3(0.15, 0.28, 0.1)
+	spark_proc.turbulence_enabled = true
+	spark_proc.turbulence_noise_strength = 0.65
+	spark_proc.color_ramp = spark_color_tex
 
 	var spark_mesh := QuadMesh.new()
-	spark_mesh.size = Vector2(0.07, 0.07)
+	spark_mesh.size = Vector2(0.065, 0.065)
 	var spark_mat := StandardMaterial3D.new()
 	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	spark_mat.vertex_color_use_as_albedo = true
 	spark_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	spark_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	spark_mat.albedo_texture = ProceduralTextures.create_soft_circle_texture(16)
-	spark_mat.albedo_color = Color(1.0, 0.72, 0.28, 0.9)
+	spark_mat.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
 	spark_mesh.material = spark_mat
 
 	_campfire_sparks = GPUParticles3D.new()
 	_campfire_sparks.position = Vector3(0.0, 0.32, 0.0)
-	_campfire_sparks.amount = 28
-	_campfire_sparks.lifetime = 1.9
+	_campfire_sparks.amount = 34
+	_campfire_sparks.lifetime = 2.1
 	_campfire_sparks.process_material = spark_proc
 	_campfire_sparks.draw_pass_1 = spark_mesh
 	_campfire_sparks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	camp.add_child(_campfire_sparks)
 
 	_campfire_light = OmniLight3D.new()
-	_campfire_light.light_color = Color.hex(0xff9442ff)
-	_campfire_light.light_energy = 2.4
-	_campfire_light.omni_range = 10.5
-	_campfire_light.omni_attenuation = 1.45
-	_campfire_light.position = Vector3(0.0, 0.65, 0.0)
+	_campfire_light.light_color = Color.hex(0xff8c38ff)
+	_campfire_light.light_energy = 2.8
+	_campfire_light.omni_range = 12.5
+	_campfire_light.omni_attenuation = 1.65
+	_campfire_light.position = Vector3(0.0, 0.68, 0.0)
 	camp.add_child(_campfire_light)
 
 	# Cozy wooden sitting log beside the campfire

@@ -14,6 +14,36 @@ var _bridge_center_z: float = -6.0
 var _lighthouse_beam_pivot: Node3D
 var _lighthouse_beam_mat: StandardMaterial3D
 var _lighthouse_beacon: OmniLight3D
+var _grass_multimesh: MultiMesh
+var _grass_max_instances: int = 0
+var _grass_density_scale: float = 0.58
+var _glb_cache: Dictionary = {}
+
+
+func _load_nature_glb(path: String) -> PackedScene:
+	if _glb_cache.has(path):
+		return _glb_cache[path] as PackedScene
+	if ResourceLoader.exists(path):
+		var res := load(path)
+		if res is PackedScene:
+			_glb_cache[path] = res
+			return res as PackedScene
+	_glb_cache[path] = null
+	return null
+
+
+func set_grass_density_scale(scale: float) -> void:
+	_grass_density_scale = clampf(scale, 0.1, 1.0)
+	if _grass_multimesh != null and _grass_max_instances > 0:
+		_grass_multimesh.visible_instance_count = clampi(
+			int(roundf(float(_grass_max_instances) * _grass_density_scale)),
+			0,
+			_grass_max_instances
+		)
+
+
+func is_deep_water(x: float, z: float) -> bool:
+	return is_water_blocked(x, z)
 
 
 func _ready() -> void:
@@ -80,6 +110,8 @@ func _clear_root() -> void:
 	_lighthouse_beam_pivot = null
 	_lighthouse_beam_mat = null
 	_lighthouse_beacon = null
+	_grass_multimesh = null
+	_grass_max_instances = 0
 
 
 func get_stream_center_z(x: float) -> float:
@@ -258,12 +290,20 @@ func _build_terrain() -> void:
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.albedo_texture = bundle["ground_detail"]
+	mat.uv1_triplanar = true
+	mat.uv1_scale = Vector3(0.24, 0.24, 0.24)
+	mat.uv1_triplanar_sharpness = 1.8
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	if bundle.has("ground_normal"):
 		mat.normal_enabled = true
 		mat.normal_texture = bundle["ground_normal"]
-		mat.normal_scale = 0.45 if is_snow else 0.72
-	mat.roughness = 0.78 if is_snow else 0.90
+		mat.normal_scale = 0.65 if is_snow else 1.15
+	if bundle.has("ground_rough"):
+		mat.roughness_texture = bundle["ground_rough"]
+		mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		mat.roughness = 0.86 if is_snow else 0.96
+	else:
+		mat.roughness = 0.78 if is_snow else 0.90
 	mat.metallic = 0.02
 
 	var terrain_inst := MeshInstance3D.new()
@@ -572,7 +612,16 @@ func _create_sculpted_mountain_mesh(
 	return st.commit()
 
 
-func _make_foliage_material(base_col: Color, tip_col: Color, wind_strength: float, sway_ref: float, backlight: float = 0.28) -> ShaderMaterial:
+func _make_foliage_material(
+	base_col: Color,
+	tip_col: Color,
+	wind_strength: float,
+	sway_ref: float,
+	backlight: float = 0.28,
+	albedo_tex: Texture2D = null,
+	alpha_scissor: float = 0.42,
+	sway_from_uv: bool = false
+) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = FOLIAGE_SHADER
 	mat.set_shader_parameter("u_base_color", base_col)
@@ -582,84 +631,193 @@ func _make_foliage_material(base_col: Color, tip_col: Color, wind_strength: floa
 	mat.set_shader_parameter("u_sway_height_ref", sway_ref)
 	mat.set_shader_parameter("u_roughness", 0.85)
 	mat.set_shader_parameter("u_backlight", backlight)
+	mat.set_shader_parameter("u_use_texture", albedo_tex != null)
+	mat.set_shader_parameter("u_alpha_scissor", alpha_scissor)
+	mat.set_shader_parameter("u_sway_from_uv", sway_from_uv)
+	if albedo_tex != null:
+		mat.set_shader_parameter("u_albedo_tex", albedo_tex)
 	return mat
 
 
-## Builds an organic scalloped/drooping pine bough skirt instead of a stiff cone
-func _create_pine_tier_mesh(radius: float, height: float, lobes: int = 9, droop: float = 0.24) -> ArrayMesh:
+## Builds a multi-card layered pine bough whorl (replaces cone meshes with alpha-scissored needle cards)
+func _create_pine_bough_whorl_mesh(radius: float, card_width: float, droop: float = 0.28, branches: int = 6) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	var ring_steps := lobes * 2
-	var apex := Vector3(0.0, height, 0.0)
-	var center_bot := Vector3(0.0, height * 0.14, 0.0)
-	var mid_ring: Array[Vector3] = []
-	var bot_ring: Array[Vector3] = []
+	for i in range(branches):
+		var a := float(i) / float(branches) * TAU + (0.28 if i % 2 == 1 else 0.0)
+		var dir := Vector3(cos(a), 0.0, sin(a))
+		var side := Vector3(-sin(a), 0.0, cos(a))
+		var hw := card_width * 0.5
+		var pitch_offset := 0.16 if i % 2 == 0 else -0.05
+		var tilt_roll := 0.22 if i % 2 == 0 else -0.22
 
-	for i in range(ring_steps):
-		var a := float(i) / float(ring_steps) * TAU
-		var is_lobe := (i % 2 == 0)
-		var r_bot := radius * (1.06 if is_lobe else 0.72)
-		var y_bot := -droop * height if is_lobe else height * 0.06
-		var r_mid := r_bot * 0.56
-		var y_mid := height * (0.52 if is_lobe else 0.56)
-		mid_ring.append(Vector3(cos(a) * r_mid, y_mid, sin(a) * r_mid))
-		bot_ring.append(Vector3(cos(a) * r_bot, y_bot, sin(a) * r_bot))
+		# Anchor slightly inside trunk, arch outward and droop naturally at the tip
+		var p_root_l := dir * 0.06 - side * (hw * 0.55) + Vector3(0.0, 0.16 + pitch_offset, 0.0)
+		var p_root_r := dir * 0.06 + side * (hw * 0.55) + Vector3(0.0, 0.16 + pitch_offset, 0.0)
+		var p_mid_l := dir * (radius * 0.54) - side * hw + Vector3(0.0, 0.04 + pitch_offset + tilt_roll * hw, 0.0)
+		var p_mid_r := dir * (radius * 0.54) + side * hw + Vector3(0.0, 0.04 + pitch_offset - tilt_roll * hw, 0.0)
+		var p_tip_l := dir * radius - side * (hw * 0.68) + Vector3(0.0, -droop + pitch_offset + tilt_roll * hw * 0.6, 0.0)
+		var p_tip_r := dir * radius + side * (hw * 0.68) + Vector3(0.0, -droop + pitch_offset - tilt_roll * hw * 0.6, 0.0)
 
-	for i in range(ring_steps):
-		var nxt := (i + 1) % ring_steps
-		# Upper crown cap
+		# First segment (root -> mid): UV.y 1.0 -> 0.48
 		st.set_color(Color.WHITE)
-		st.add_vertex(apex)
-		st.add_vertex(mid_ring[nxt])
-		st.add_vertex(mid_ring[i])
-		# Drooping bough skirt
-		st.add_vertex(mid_ring[i])
-		st.add_vertex(mid_ring[nxt])
-		st.add_vertex(bot_ring[i])
-		st.add_vertex(mid_ring[nxt])
-		st.add_vertex(bot_ring[nxt])
-		st.add_vertex(bot_ring[i])
-		# Underside closure for fuller silhouette from below
-		st.add_vertex(center_bot)
-		st.add_vertex(bot_ring[i])
-		st.add_vertex(bot_ring[nxt])
+		st.set_uv(Vector2(0.0, 1.0))
+		st.add_vertex(p_root_l)
+		st.set_uv(Vector2(1.0, 1.0))
+		st.add_vertex(p_root_r)
+		st.set_uv(Vector2(0.0, 0.48))
+		st.add_vertex(p_mid_l)
+
+		st.set_uv(Vector2(1.0, 1.0))
+		st.add_vertex(p_root_r)
+		st.set_uv(Vector2(1.0, 0.48))
+		st.add_vertex(p_mid_r)
+		st.set_uv(Vector2(0.0, 0.48))
+		st.add_vertex(p_mid_l)
+
+		# Second segment (mid -> tip): UV.y 0.48 -> 0.0
+		st.set_uv(Vector2(0.0, 0.48))
+		st.add_vertex(p_mid_l)
+		st.set_uv(Vector2(1.0, 0.48))
+		st.add_vertex(p_mid_r)
+		st.set_uv(Vector2(0.0, 0.0))
+		st.add_vertex(p_tip_l)
+
+		st.set_uv(Vector2(1.0, 0.48))
+		st.add_vertex(p_mid_r)
+		st.set_uv(Vector2(1.0, 0.0))
+		st.add_vertex(p_tip_r)
+		st.set_uv(Vector2(0.0, 0.0))
+		st.add_vertex(p_tip_l)
 
 	st.generate_normals()
 	return st.commit()
 
 
-## Builds a crossed 3-blade curved grass tuft mesh anchored at y = 0
+## Builds a slightly crooked, organically tapered tree trunk with root flare
+func _create_organic_trunk_mesh(bottom_r: float, top_r: float, height: float, bend_x: float, bend_z: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var rings := 6
+	var sides := 8
+	var ring_verts: Array[Array] = []
+
+	for r_i in range(rings + 1):
+		var t := float(r_i) / float(rings)
+		var y := t * height
+		# Root flare near t = 0
+		var flare := pow(maxf(0.0, 1.0 - t * 4.2), 2.0) * bottom_r * 0.58
+		var rad := lerpf(bottom_r, top_r, t) + flare
+		var cx := sin(t * PI * 0.85) * bend_x
+		var cz := sin(t * PI * 0.95) * bend_z
+		var row: Array[Vector3] = []
+		for s_i in range(sides):
+			var a := float(s_i) / float(sides) * TAU
+			var irreg := 1.0 + 0.07 * sin(a * 3.0 + t * 5.0)
+			row.append(Vector3(cx + cos(a) * rad * irreg, y, cz + sin(a) * rad * irreg))
+		ring_verts.append(row)
+
+	for r_i in range(rings):
+		var v0 := float(r_i) / float(rings) * 3.0
+		var v1 := float(r_i + 1) / float(rings) * 3.0
+		for s_i in range(sides):
+			var ns := (s_i + 1) % sides
+			var u0 := float(s_i) / float(sides)
+			var u1 := float(s_i + 1) / float(sides)
+			var p00: Vector3 = ring_verts[r_i][s_i]
+			var p10: Vector3 = ring_verts[r_i][ns]
+			var p01: Vector3 = ring_verts[r_i + 1][s_i]
+			var p11: Vector3 = ring_verts[r_i + 1][ns]
+
+			st.set_uv(Vector2(u0, v0))
+			st.add_vertex(p00)
+			st.set_uv(Vector2(u1, v0))
+			st.add_vertex(p10)
+			st.set_uv(Vector2(u0, v1))
+			st.add_vertex(p01)
+
+			st.set_uv(Vector2(u1, v0))
+			st.add_vertex(p10)
+			st.set_uv(Vector2(u1, v1))
+			st.add_vertex(p11)
+			st.set_uv(Vector2(u0, v1))
+			st.add_vertex(p01)
+
+	st.generate_normals()
+	return st.commit()
+
+
+## Builds a crossed 3-quad star grass clump mesh with clean UVs for alpha-scissored grass texture
 func _create_grass_tuft_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	var blades := 5
-	for i in range(blades):
-		var a := float(i) / float(blades) * TAU + 0.25
-		var lean := 0.11 + float(i % 2) * 0.06
-		var h := 0.34 + float((i * 7) % 3) * 0.09
-		var w := 0.055
-		var dir := Vector3(cos(a), 0.0, sin(a))
-		var side := Vector3(-sin(a), 0.0, cos(a)) * w
-		var base_offset := dir * 0.06
-
-		var b0 := base_offset - side
-		var b1 := base_offset + side
-		var m0 := base_offset + dir * (lean * 0.45) - side * 0.65 + Vector3(0.0, h * 0.55, 0.0)
-		var m1 := base_offset + dir * (lean * 0.45) + side * 0.65 + Vector3(0.0, h * 0.55, 0.0)
-		var tip := base_offset + dir * lean + Vector3(0.0, h, 0.0)
+	var planes := 3
+	var w := 0.56
+	var h := 0.52
+	for i in range(planes):
+		var a := float(i) / float(planes) * PI
+		var side := Vector3(cos(a), 0.0, sin(a)) * (w * 0.5)
+		var b0 := -side
+		var b1 := side
+		var t0 := -side + Vector3(0.0, h, 0.0)
+		var t1 := side + Vector3(0.0, h, 0.0)
 
 		st.set_color(Color.WHITE)
+		st.set_uv(Vector2(0.0, 1.0))
 		st.add_vertex(b0)
+		st.set_uv(Vector2(1.0, 1.0))
 		st.add_vertex(b1)
-		st.add_vertex(m0)
+		st.set_uv(Vector2(0.0, 0.0))
+		st.add_vertex(t0)
+
+		st.set_uv(Vector2(1.0, 1.0))
 		st.add_vertex(b1)
-		st.add_vertex(m1)
-		st.add_vertex(m0)
-		st.add_vertex(m0)
-		st.add_vertex(m1)
-		st.add_vertex(tip)
+		st.set_uv(Vector2(1.0, 0.0))
+		st.add_vertex(t1)
+		st.set_uv(Vector2(0.0, 0.0))
+		st.add_vertex(t0)
+
+	st.generate_normals()
+	return st.commit()
+
+
+## Builds a crossed foliage card cluster for deciduous/maple canopies & fallback bushes (no smooth spheres)
+func _create_foliage_card_cluster_mesh(radius: float = 0.85) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var angles: Array[Vector3] = [
+		Vector3(0.0, 0.0, 0.25),
+		Vector3(0.22, 1.05, -0.18),
+		Vector3(-0.20, 2.10, 0.20),
+		Vector3(0.62, 0.52, 0.12),
+	]
+	for rot: Vector3 in angles:
+		var basis := Basis.from_euler(rot)
+		var sx := basis.x * radius
+		var sy := basis.y * radius
+		var p0 := -sx - sy * 0.65
+		var p1 := sx - sy * 0.65
+		var p2 := -sx + sy * 0.85
+		var p3 := sx + sy * 0.85
+
+		st.set_color(Color.WHITE)
+		st.set_uv(Vector2(0.0, 1.0))
+		st.add_vertex(p0)
+		st.set_uv(Vector2(1.0, 1.0))
+		st.add_vertex(p1)
+		st.set_uv(Vector2(0.0, 0.0))
+		st.add_vertex(p2)
+
+		st.set_uv(Vector2(1.0, 1.0))
+		st.add_vertex(p1)
+		st.set_uv(Vector2(1.0, 0.0))
+		st.add_vertex(p3)
+		st.set_uv(Vector2(0.0, 0.0))
+		st.add_vertex(p2)
 
 	st.generate_normals()
 	return st.commit()
@@ -711,36 +869,47 @@ func _build_vegetation() -> void:
 
 	var pal: Dictionary = _biome["palette"]
 	var trunk_mat := ProceduralTextures.make_material(
-		"bark", pal["trunk_color"], 0.92, 0.0, Vector3(1.0, 2.0, 1.0), "bark_normal", 0.65
+		"bark", pal["trunk_color"], 0.92, 0.0, Vector3(0.75, 0.75, 0.75), "bark_normal", 0.95, true
 	)
+	var pine_tex := ProceduralTextures.create_pine_bough_texture(256)
 
 	var foliage_mats: Array[ShaderMaterial] = []
 	for col: Color in pal["foliage_colors"]:
-		var tip_col := col.lightened(0.22)
-		foliage_mats.append(_make_foliage_material(col.darkened(0.14), tip_col, 0.09, 2.2, 0.30))
+		var tip_col := col.lightened(0.20)
+		foliage_mats.append(
+			_make_foliage_material(col.darkened(0.18), tip_col, 0.055, 1.0, 0.32, pine_tex, 0.40, true)
+		)
 
 	var snow_cap_mat := _make_foliage_material(
-		Color(0.88, 0.93, 0.98, 1.0),
+		Color(0.84, 0.90, 0.96, 1.0),
 		Color(0.98, 0.99, 1.0, 1.0),
-		0.07,
-		2.2,
-		0.15
+		0.045,
+		1.0,
+		0.18,
+		pine_tex,
+		0.45,
+		true
 	)
 
-	# Pre-build reusable organic pine tier meshes (5 tiers)
+	# Pre-build reusable layered alpha-cutout pine bough whorls (6 staggered tiers, zero cones!)
 	var pine_tiers: Array[ArrayMesh] = []
 	var snow_tiers: Array[ArrayMesh] = []
-	for t in range(5):
-		var r := 1.68 - float(t) * 0.29
-		var h := 1.42 - float(t) * 0.12
-		pine_tiers.append(_create_pine_tier_mesh(r, h, 9 - (t / 2), 0.25))
-		snow_tiers.append(_create_pine_tier_mesh(r * 0.86, h * 0.54, 9 - (t / 2), 0.16))
+	for t in range(6):
+		var frac := float(t) / 5.0
+		var r := lerpf(2.05, 0.58, frac)
+		var cw := lerpf(1.55, 0.55, frac)
+		var droop := lerpf(0.46, 0.06, frac)
+		var br_count := 7 if t < 2 else (6 if t < 4 else 5)
+		pine_tiers.append(_create_pine_bough_whorl_mesh(r, cw, droop, br_count))
+		snow_tiers.append(_create_pine_bough_whorl_mesh(r * 0.88, cw * 0.86, droop * 0.65, br_count))
 
-	var leaf_puff_mesh := SphereMesh.new()
-	leaf_puff_mesh.radius = 1.0
-	leaf_puff_mesh.height = 1.85
-	leaf_puff_mesh.radial_segments = 10
-	leaf_puff_mesh.rings = 6
+	# Pre-build 3 slightly crooked organic trunk variants
+	var trunk_variants: Array[ArrayMesh] = [
+		_create_organic_trunk_mesh(0.24, 0.05, 5.8, 0.16, 0.08),
+		_create_organic_trunk_mesh(0.22, 0.05, 5.4, -0.14, 0.12),
+		_create_organic_trunk_mesh(0.26, 0.06, 6.2, 0.09, -0.15),
+	]
+	var leaf_cluster_mesh := _create_foliage_card_cluster_mesh(0.95)
 
 	var clear_zones: Array[Vector3] = [
 		Vector3(camp_center.x, camp_center.y, 9.2),
@@ -826,14 +995,14 @@ func _build_vegetation() -> void:
 					rmi.position.y = ry
 					stalk_root.add_child(rmi)
 
-				# Airy bamboo leaf clusters near top
+				# Airy bamboo leaf clusters near top (alpha-scissored cards)
 				var b_fmat := foliage_mats[(i + st_idx) % foliage_mats.size()]
 				for lf in range(3):
 					var lp := MeshInstance3D.new()
-					lp.mesh = leaf_puff_mesh
+					lp.mesh = leaf_cluster_mesh
 					lp.material_override = b_fmat
 					var lsc := rng.randf_range(0.55, 0.92)
-					lp.scale = Vector3(lsc * 1.45, lsc * 0.36, lsc * 1.15)
+					lp.scale = Vector3(lsc * 1.35, lsc * 0.55, lsc * 1.15)
 					lp.position = Vector3(rng.randf_range(-0.45, 0.45), h * rng.randf_range(0.72, 0.98), rng.randf_range(-0.45, 0.45))
 					lp.rotation.y = rng.randf() * TAU
 					stalk_root.add_child(lp)
@@ -858,28 +1027,12 @@ func _build_vegetation() -> void:
 		# Natural slight trunk lean
 		tree.rotation = Vector3(rng.randf_range(-0.045, 0.045), rng.randf() * TAU, rng.randf_range(-0.045, 0.045))
 
-		# Root flare + tapered main trunk
-		var flare_mesh := CylinderMesh.new()
-		flare_mesh.top_radius = 0.21 * s
-		flare_mesh.bottom_radius = 0.36 * s
-		flare_mesh.height = 0.55 * s
-		flare_mesh.radial_segments = 8
-		var flare := MeshInstance3D.new()
-		flare.mesh = flare_mesh
-		flare.material_override = trunk_mat
-		flare.position.y = 0.26 * s
-		tree.add_child(flare)
-
-		var trunk_h := (2.6 if (is_autumn and i % 3 != 0) else 2.2) * s
-		var trunk_mesh := CylinderMesh.new()
-		trunk_mesh.top_radius = 0.10 * s
-		trunk_mesh.bottom_radius = 0.22 * s
-		trunk_mesh.height = trunk_h
-		trunk_mesh.radial_segments = 8
+		# Crooked organic bark-textured main trunk with root flare
 		var trunk := MeshInstance3D.new()
-		trunk.mesh = trunk_mesh
+		trunk.mesh = trunk_variants[i % trunk_variants.size()]
 		trunk.material_override = trunk_mat
-		trunk.position.y = trunk_h * 0.5 + 0.25 * s
+		var trunk_h_scale := s * (0.62 if (is_autumn and i % 3 != 0) else 1.0)
+		trunk.scale = Vector3(s, trunk_h_scale, s)
 		tree.add_child(trunk)
 
 		var f_mat := foliage_mats[i % foliage_mats.size()]
@@ -895,7 +1048,7 @@ func _build_vegetation() -> void:
 				var b_mesh := CylinderMesh.new()
 				b_mesh.top_radius = 0.045 * s
 				b_mesh.bottom_radius = 0.095 * s
-				b_mesh.height = 1.15 * s
+				b_mesh.height = 1.25 * s
 				b_mesh.radial_segments = 6
 				var br := MeshInstance3D.new()
 				br.mesh = b_mesh
@@ -904,47 +1057,47 @@ func _build_vegetation() -> void:
 				br.rotation = Vector3(bdir.z * 1.1, 0.0, -bdir.x * 1.1)
 				tree.add_child(br)
 
-			# Rich asymmetric layered autumn maple canopy
+			# Rich asymmetric layered autumn maple canopy using alpha-cutout foliage cards
 			var clusters: Array[Vector4] = [
-				Vector4(0.0, 2.95, 0.0, 1.38),
-				Vector4(-0.85, 2.45, 0.42, 1.02),
-				Vector4(0.88, 2.52, -0.35, 1.08),
-				Vector4(0.22, 3.68, -0.18, 0.96),
-				Vector4(-0.35, 2.65, -0.78, 0.92),
-				Vector4(0.52, 2.38, 0.72, 0.86),
-				Vector4(-0.48, 3.42, 0.35, 0.78),
+				Vector4(0.0, 3.05, 0.0, 1.42),
+				Vector4(-0.90, 2.50, 0.45, 1.08),
+				Vector4(0.92, 2.58, -0.38, 1.12),
+				Vector4(0.22, 3.75, -0.18, 1.02),
+				Vector4(-0.38, 2.70, -0.80, 0.96),
+				Vector4(0.55, 2.42, 0.75, 0.92),
+				Vector4(-0.48, 3.46, 0.36, 0.85),
 			]
 			for idx_c in range(clusters.size()):
 				var c: Vector4 = clusters[idx_c]
 				var puff := MeshInstance3D.new()
-				puff.mesh = leaf_puff_mesh
+				puff.mesh = leaf_cluster_mesh
 				puff.material_override = foliage_mats[(i + idx_c) % foliage_mats.size()]
-				var sc_x := c.w * s * rng.randf_range(0.92, 1.16)
-				var sc_y := c.w * s * rng.randf_range(0.72, 0.94)
-				var sc_z := c.w * s * rng.randf_range(0.92, 1.16)
+				var sc_x := c.w * s * rng.randf_range(0.92, 1.18)
+				var sc_y := c.w * s * rng.randf_range(0.75, 0.98)
+				var sc_z := c.w * s * rng.randf_range(0.92, 1.18)
 				puff.scale = Vector3(sc_x, sc_y, sc_z)
 				puff.position = Vector3(c.x, c.y, c.z) * s
-				puff.rotation.y = rng.randf() * TAU
+				puff.rotation = Vector3(rng.randf_range(-0.18, 0.18), rng.randf() * TAU, rng.randf_range(-0.18, 0.18))
 				tree.add_child(puff)
 		else:
-			# Multi-tier organic scalloped alpine pine / snowy fir
-			var base_y := 1.45 * s
-			var tier_count := 3 if is_web else 5
+			# Realistic multi-tier layered evergreen pine with alpha-scissored needle bough cards
+			var base_y := 1.42 * s
+			var tier_count := 4 if is_web else 6
 			for t in range(tier_count):
 				var tier := MeshInstance3D.new()
 				tier.mesh = pine_tiers[t]
 				tier.material_override = f_mat
-				var tier_s := s * rng.randf_range(0.94, 1.08)
+				var tier_s := s * rng.randf_range(0.92, 1.12)
 				tier.scale = Vector3(tier_s, s, tier_s)
 				tier.position = Vector3(
-					rng.randf_range(-0.07, 0.07) * s,
-					base_y + float(t) * 0.86 * s,
-					rng.randf_range(-0.07, 0.07) * s
+					rng.randf_range(-0.08, 0.08) * s,
+					base_y + float(t) * 0.74 * s,
+					rng.randf_range(-0.08, 0.08) * s
 				)
 				tier.rotation = Vector3(
-					rng.randf_range(-0.04, 0.04),
-					rng.randf() * TAU,
-					rng.randf_range(-0.04, 0.04)
+					rng.randf_range(-0.06, 0.06),
+					rng.randf() * TAU + float(t) * 0.55,
+					rng.randf_range(-0.06, 0.06)
 				)
 				tree.add_child(tier)
 
@@ -953,7 +1106,7 @@ func _build_vegetation() -> void:
 					cap.mesh = snow_tiers[t]
 					cap.material_override = snow_cap_mat
 					cap.scale = tier.scale
-					cap.position = tier.position + Vector3(0.0, (0.58 - float(t) * 0.04) * s, 0.0)
+					cap.position = tier.position + Vector3(0.0, 0.09 * s, 0.0)
 					cap.rotation = tier.rotation
 					tree.add_child(cap)
 
@@ -980,34 +1133,35 @@ func _build_ground_flora() -> void:
 	var is_autumn: bool = _biome["id"] == "autumn_valley"
 	var is_stream: bool = _biome["water_mode"] == "stream"
 
-	# 1. Swaying Grass Tufts (MultiMeshInstance3D)
-	var grass_base := Color(0.55, 0.62, 0.65) if is_snow else (Color(0.56, 0.44, 0.22) if is_autumn else Color(0.28, 0.46, 0.24))
-	var grass_tip := Color(0.84, 0.89, 0.92) if is_snow else (Color(0.84, 0.66, 0.30) if is_autumn else Color(0.54, 0.72, 0.34))
-	var grass_mat := _make_foliage_material(grass_base, grass_tip, 0.14, 0.42, 0.38)
+	# 1. Realistic Alpha-Scissored Crossed-Quad Grass Tufts (MultiMeshInstance3D)
+	var grass_tex := ProceduralTextures.create_grass_blade_texture(256)
+	var grass_base := Color(0.56, 0.64, 0.68) if is_snow else (Color(0.54, 0.42, 0.22) if is_autumn else Color(0.24, 0.42, 0.20))
+	var grass_tip := Color(0.86, 0.91, 0.94) if is_snow else (Color(0.84, 0.66, 0.30) if is_autumn else Color(0.48, 0.66, 0.30))
+	var grass_mat := _make_foliage_material(grass_base, grass_tip, 0.11, 0.52, 0.36, grass_tex, 0.36, true)
 
 	var grass_transforms: Array[Transform3D] = []
 	var grass_colors: Array[Color] = []
 	var is_web := OS.has_feature("web")
-	var grass_attempts := (110 if is_snow else 190) if is_web else (280 if is_snow else 560)
+	var grass_attempts := (140 if is_snow else 260) if is_web else (620 if is_snow else 1450)
 
 	for _i in range(grass_attempts):
-		var x := (rng.randf() - 0.5) * 68.0
-		var z := (rng.randf() - 0.5) * 64.0 if is_stream else (-6.5 + rng.randf() * 44.0)
-		# Keep cabin interior & immediate doorway clear
-		if absf(x) < 4.1 and z > -3.4 and z < 3.6:
+		var x := (rng.randf() - 0.5) * 72.0
+		var z := (rng.randf() - 0.5) * 68.0 if is_stream else (-6.5 + rng.randf() * 48.0)
+		# Keep cabin interior & immediate doorway clear around camp_center
+		if absf(x - camp_center.x) < 4.3 and absf(z - camp_center.y) < 3.8:
 			continue
-		if Vector2(x + 4.2, z - 2.8).length() < 1.8:
+		if Vector2(x - (camp_center.x - 4.2), z - (camp_center.y + 2.8)).length() < 1.9:
 			continue
 		if is_stream and absf(z - get_stream_center_z(x)) < 2.2:
 			continue
 		var y := _get_terrain_only_height(x, z)
-		if y < WATER_LEVEL + 0.32:
+		if y < WATER_LEVEL + 0.30:
 			continue
 
-		var sc := rng.randf_range(0.75, 1.45)
-		var b := Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3(sc, sc * rng.randf_range(0.85, 1.3), sc))
-		grass_transforms.append(Transform3D(b, Vector3(x, y - 0.03, z)))
-		var tint := rng.randf_range(0.86, 1.12)
+		var sc := rng.randf_range(0.75, 1.48)
+		var b := Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3(sc, sc * rng.randf_range(0.82, 1.32), sc))
+		grass_transforms.append(Transform3D(b, Vector3(x, y - 0.04, z)))
+		var tint := rng.randf_range(0.82, 1.14)
 		grass_colors.append(Color(tint, tint, tint, 1.0))
 
 	if not grass_transforms.is_empty():
@@ -1019,6 +1173,9 @@ func _build_ground_flora() -> void:
 		for i in range(grass_transforms.size()):
 			mm.set_instance_transform(i, grass_transforms[i])
 			mm.set_instance_color(i, grass_colors[i])
+		_grass_multimesh = mm
+		_grass_max_instances = grass_transforms.size()
+		set_grass_density_scale(_grass_density_scale)
 		var g_inst := MultiMeshInstance3D.new()
 		g_inst.name = "GroundGrassTufts"
 		g_inst.multimesh = mm
@@ -1065,55 +1222,71 @@ func _build_ground_flora() -> void:
 		r_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_root.add_child(r_inst)
 
-	# 3. Organic Forest Bushes + Wildflowers / Fallen Autumn Leaves
-	var bush_base := Color(0.24, 0.40, 0.32) if is_snow else (Color(0.58, 0.34, 0.20) if is_autumn else Color(0.22, 0.42, 0.24))
-	var bush_tip := Color(0.86, 0.92, 0.96) if is_snow else (Color(0.86, 0.58, 0.26) if is_autumn else Color(0.42, 0.62, 0.32))
-	var bush_mat := _make_foliage_material(bush_base, bush_tip, 0.08, 0.75, 0.25)
+	# 3. Realistic Forest Ferns & Shrubs (CC0 Poly Haven .glb, with alpha-card fallback — zero smooth spheres!)
+	var bush_scene := _load_nature_glb("res://assets/models/nature/bush_shrub.glb")
+	if bush_scene != null and not is_web:
+		var bush_count := 38 if is_snow else 56
+		var placed_bushes := 0
+		for _i in range(bush_count * 2):
+			if placed_bushes >= bush_count:
+				break
+			var x := (rng.randf() - 0.5) * 66.0
+			var z := (rng.randf() - 0.5) * 60.0 if is_stream else (-5.5 + rng.randf() * 44.0)
+			if absf(x - camp_center.x) < 5.6 and absf(z - camp_center.y) < 4.8:
+				continue
+			if is_stream and absf(z - get_stream_center_z(x)) < 3.0:
+				continue
+			var y := _get_terrain_only_height(x, z)
+			if y < WATER_LEVEL + 0.45:
+				continue
+			var inst := bush_scene.instantiate()
+			if inst is Node3D:
+				var n3 := inst as Node3D
+				var sc := rng.randf_range(0.75, 1.55)
+				n3.position = Vector3(x, y - 0.03, z)
+				n3.rotation = Vector3(rng.randf_range(-0.08, 0.08), rng.randf() * TAU, rng.randf_range(-0.08, 0.08))
+				n3.scale = Vector3(sc, sc * rng.randf_range(0.85, 1.25), sc)
+				_root.add_child(n3)
+				placed_bushes += 1
+	else:
+		var bush_tex := ProceduralTextures.create_pine_bough_texture(256)
+		var bush_base := Color(0.24, 0.40, 0.32) if is_snow else (Color(0.58, 0.34, 0.20) if is_autumn else Color(0.22, 0.42, 0.24))
+		var bush_tip := Color(0.86, 0.92, 0.96) if is_snow else (Color(0.86, 0.58, 0.26) if is_autumn else Color(0.42, 0.62, 0.32))
+		var bush_mat := _make_foliage_material(bush_base, bush_tip, 0.06, 0.75, 0.28, bush_tex, 0.40, true)
+		var bush_mesh := _create_foliage_card_cluster_mesh(0.55)
 
-	var bush_sphere := SphereMesh.new()
-	bush_sphere.radius = 0.42
-	bush_sphere.height = 0.70
-	bush_sphere.radial_segments = 8
-	bush_sphere.rings = 5
-
-	var bush_transforms: Array[Transform3D] = []
-	var bush_colors: Array[Color] = []
-
-	for _i in range(95):
-		var x := (rng.randf() - 0.5) * 66.0
-		var z := (rng.randf() - 0.5) * 60.0 if is_stream else (-5.5 + rng.randf() * 44.0)
-		if absf(x) < 5.8 and z > -4.8 and z < 5.0:
-			continue
-		if is_stream and absf(z - get_stream_center_z(x)) < 3.2:
-			continue
-		var y := _get_terrain_only_height(x, z)
-		if y < WATER_LEVEL + 0.5:
-			continue
-
-		# 3 overlapping lobes per bush
-		for lobe in range(3):
-			var lx := x + rng.randf_range(-0.32, 0.32)
-			var lz := z + rng.randf_range(-0.32, 0.32)
-			var sc := rng.randf_range(0.65, 1.25)
+		var bush_transforms: Array[Transform3D] = []
+		var bush_colors: Array[Color] = []
+		for _i in range(70):
+			var x := (rng.randf() - 0.5) * 66.0
+			var z := (rng.randf() - 0.5) * 60.0 if is_stream else (-5.5 + rng.randf() * 44.0)
+			if absf(x - camp_center.x) < 5.6 and absf(z - camp_center.y) < 4.8:
+				continue
+			if is_stream and absf(z - get_stream_center_z(x)) < 3.0:
+				continue
+			var y := _get_terrain_only_height(x, z)
+			if y < WATER_LEVEL + 0.5:
+				continue
+			var sc := rng.randf_range(0.75, 1.35)
 			var b := Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3(sc * 1.15, sc * 0.85, sc))
-			bush_transforms.append(Transform3D(b, Vector3(lx, y + 0.16 * sc, lz)))
+			bush_transforms.append(Transform3D(b, Vector3(x, y + 0.28 * sc, z)))
 			var v := rng.randf_range(0.84, 1.12)
 			bush_colors.append(Color(v, v, v, 1.0))
 
-	if not bush_transforms.is_empty():
-		var bmm := MultiMesh.new()
-		bmm.transform_format = MultiMesh.TRANSFORM_3D
-		bmm.use_colors = true
-		bmm.mesh = bush_sphere
-		bmm.instance_count = bush_transforms.size()
-		for i in range(bush_transforms.size()):
-			bmm.set_instance_transform(i, bush_transforms[i])
-			bmm.set_instance_color(i, bush_colors[i])
-		var b_inst := MultiMeshInstance3D.new()
-		b_inst.name = "ForestBushes"
-		b_inst.multimesh = bmm
-		b_inst.material_override = bush_mat
-		_root.add_child(b_inst)
+		if not bush_transforms.is_empty():
+			var bmm := MultiMesh.new()
+			bmm.transform_format = MultiMesh.TRANSFORM_3D
+			bmm.use_colors = true
+			bmm.mesh = bush_mesh
+			bmm.instance_count = bush_transforms.size()
+			for i in range(bush_transforms.size()):
+				bmm.set_instance_transform(i, bush_transforms[i])
+				bmm.set_instance_color(i, bush_colors[i])
+			var b_inst := MultiMeshInstance3D.new()
+			b_inst.name = "ForestBushes"
+			b_inst.multimesh = bmm
+			b_inst.material_override = bush_mat
+			_root.add_child(b_inst)
 
 	# 4. Biome Accent: Lakeside Wildflowers or Autumn Fallen Leaf Patches
 	if not is_snow:
@@ -1170,43 +1343,65 @@ func _build_shore_rocks() -> void:
 
 	var pal: Dictionary = _biome["palette"]
 	var rock_mat := ProceduralTextures.make_material(
-		"stone_wall", pal["rock_color"], 0.88, 0.04, Vector3(1.6, 1.6, 1.6), "stone_wall_normal", 0.92, true
+		"stone_wall", pal["rock_color"], 0.88, 0.04, Vector3(0.8, 0.8, 0.8), "stone_wall_normal", 0.95, true
 	)
 	var is_stream: bool = _biome["water_mode"] == "stream"
+	var is_web := OS.has_feature("web")
 
-	# 3 sculpted weathered boulder variants instead of smooth egg-like spheres
-	var rock_meshes: Array[ArrayMesh] = [
-		_create_natural_rock_mesh(901),
-		_create_natural_rock_mesh(902),
-		_create_natural_rock_mesh(903),
-	]
+	# Prefer real CC0 Poly Haven weathered boulder .glb models, with sculpted procedural fallback
+	var glb_rocks: Array[PackedScene] = []
+	if not is_web:
+		var r1 := _load_nature_glb("res://assets/models/nature/boulder_rock_1.glb")
+		var r2 := _load_nature_glb("res://assets/models/nature/boulder_rock_2.glb")
+		if r1 != null:
+			glb_rocks.append(r1)
+		if r2 != null:
+			glb_rocks.append(r2)
 
-	for i in range(42):
+	var rock_meshes: Array[ArrayMesh] = []
+	if glb_rocks.is_empty():
+		rock_meshes = [
+			_create_natural_rock_mesh(901),
+			_create_natural_rock_mesh(902),
+			_create_natural_rock_mesh(903),
+		]
+
+	for i in range(36):
 		var x := (rng.randf() - 0.5) * 68.0
 		var z := (
 			get_stream_center_z(x) + (1.0 if rng.randf() > 0.5 else -1.0) * (1.8 + rng.randf() * 1.9)
 			if is_stream
 			else (-9.0 + rng.randf() * 7.5)
 		)
-		if Vector2(x, z).length() < 5.5:
+		if Vector2(x - camp_center.x, z - camp_center.y).length() < 5.5:
 			continue
 		if is_stream and absf(x) < 2.2:
 			continue
 
 		var y := _get_terrain_only_height(x, z)
-		var sx := 0.46 + rng.randf() * 0.92
-		var sy := 0.30 + rng.randf() * 0.52
-		var sz := 0.44 + rng.randf() * 0.84
+		var sx := 0.55 + rng.randf() * 0.95
+		var sy := 0.42 + rng.randf() * 0.62
+		var sz := 0.52 + rng.randf() * 0.90
 
-		var rock := MeshInstance3D.new()
-		rock.mesh = rock_meshes[i % rock_meshes.size()]
-		rock.material_override = rock_mat
-		rock.scale = Vector3(sx, sy, sz)
-		rock.position = Vector3(x, y + sy * 0.16, z)
-		rock.rotation = Vector3(rng.randf_range(-0.22, 0.22), rng.randf() * TAU, rng.randf_range(-0.22, 0.22))
-		_root.add_child(rock)
+		if not glb_rocks.is_empty():
+			var inst := glb_rocks[i % glb_rocks.size()].instantiate()
+			if inst is Node3D:
+				var rock_n := inst as Node3D
+				var base_sc := 0.68 if (i % glb_rocks.size() == 0) else 0.85
+				rock_n.scale = Vector3(sx, sy, sz) * base_sc
+				rock_n.position = Vector3(x, y - 0.08, z)
+				rock_n.rotation = Vector3(rng.randf_range(-0.14, 0.14), rng.randf() * TAU, rng.randf_range(-0.14, 0.14))
+				_root.add_child(rock_n)
+		else:
+			var rock := MeshInstance3D.new()
+			rock.mesh = rock_meshes[i % rock_meshes.size()]
+			rock.material_override = rock_mat
+			rock.scale = Vector3(sx, sy, sz)
+			rock.position = Vector3(x, y + sy * 0.16, z)
+			rock.rotation = Vector3(rng.randf_range(-0.22, 0.22), rng.randf() * TAU, rng.randf_range(-0.22, 0.22))
+			_root.add_child(rock)
 
-		if sx > 0.82:
+		if sx > 0.85:
 			var body := StaticBody3D.new()
 			body.collision_layer = 1
 			body.position = Vector3(x, y + sy * 0.3, z)

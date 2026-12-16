@@ -3,45 +3,109 @@ extends RefCounted
 
 static var _cache: Dictionary = {}
 
+const PBR_PATHS: Dictionary = {
+	"wood_planks": "res://assets/textures/wood_planks/albedo.jpg",
+	"wood_planks_normal": "res://assets/textures/wood_planks/nor_gl.jpg",
+	"wood_planks_rough": "res://assets/textures/wood_planks/rough.jpg",
+	"roof_shingles": "res://assets/textures/roof/albedo.jpg",
+	"roof_shingles_normal": "res://assets/textures/roof/nor_gl.jpg",
+	"roof_shingles_rough": "res://assets/textures/roof/rough.jpg",
+	"ground_detail": "res://assets/textures/ground_grass/albedo.jpg",
+	"ground_normal": "res://assets/textures/ground_grass/nor_gl.jpg",
+	"ground_rough": "res://assets/textures/ground_grass/rough.jpg",
+	"stone_wall": "res://assets/textures/rock/albedo.jpg",
+	"stone_wall_normal": "res://assets/textures/rock/nor_gl.jpg",
+	"stone_wall_rough": "res://assets/textures/rock/rough.jpg",
+	"bark": "res://assets/textures/bark/albedo.jpg",
+	"bark_normal": "res://assets/textures/bark/nor_gl.jpg",
+	"bark_rough": "res://assets/textures/bark/rough.jpg",
+}
+
+
+static func _load_pbr_texture(path: String) -> Texture2D:
+	if ResourceLoader.exists(path):
+		var res := load(path)
+		if res is Texture2D:
+			return res as Texture2D
+	if FileAccess.file_exists(path):
+		var img := Image.load_from_file(ProjectSettings.globalize_path(path))
+		if img != null and not img.is_empty():
+			img.generate_mipmaps()
+			return ImageTexture.create_from_image(img)
+	return null
+
 
 static func get_bundle() -> Dictionary:
 	if not _cache.is_empty():
 		return _cache
 
-	var planks := _build_wood_planks(
+	# Load real CC0 Poly Haven PBR sets first, falling back to procedural PBR if any file is absent
+	var real_wood := _load_pbr_texture(PBR_PATHS["wood_planks"])
+	var real_wood_nor := _load_pbr_texture(PBR_PATHS["wood_planks_normal"])
+	var real_wood_rough := _load_pbr_texture(PBR_PATHS["wood_planks_rough"])
+
+	var real_roof := _load_pbr_texture(PBR_PATHS["roof_shingles"])
+	var real_roof_nor := _load_pbr_texture(PBR_PATHS["roof_shingles_normal"])
+	var real_roof_rough := _load_pbr_texture(PBR_PATHS["roof_shingles_rough"])
+
+	var real_ground := _load_pbr_texture(PBR_PATHS["ground_detail"])
+	var real_ground_nor := _load_pbr_texture(PBR_PATHS["ground_normal"])
+	var real_ground_rough := _load_pbr_texture(PBR_PATHS["ground_rough"])
+
+	var real_stone := _load_pbr_texture(PBR_PATHS["stone_wall"])
+	var real_stone_nor := _load_pbr_texture(PBR_PATHS["stone_wall_normal"])
+	var real_stone_rough := _load_pbr_texture(PBR_PATHS["stone_wall_rough"])
+
+	var real_bark := _load_pbr_texture(PBR_PATHS["bark"])
+	var real_bark_nor := _load_pbr_texture(PBR_PATHS["bark_normal"])
+	var real_bark_rough := _load_pbr_texture(PBR_PATHS["bark_rough"])
+
+	var planks := {} if (real_wood != null and real_wood_nor != null) else _build_wood_planks(
 		Color.html("#a87c52"),
 		Color.html("#5b3c22"),
 		Color.html("#4c321c"),
 		7,
 		101
 	)
-	var floor_planks := _build_wood_planks(
+	var floor_planks := {} if (real_wood != null and real_wood_nor != null) else _build_wood_planks(
 		Color.html("#b98c5f"),
 		Color.html("#6b472a"),
 		Color.html("#593b22"),
 		8,
 		202
 	)
-	var shingles := _build_roof_shingles(312)
-	var stone := _build_stone_wall(719)
-	var bark := _build_bark(991)
-	var ground := _build_ground_detail(555)
-	var ground_normal := _build_ground_normal(555)
+	var shingles := {} if (real_roof != null and real_roof_nor != null) else _build_roof_shingles(312)
+	var stone := {} if (real_stone != null and real_stone_nor != null) else _build_stone_wall(719)
+	var bark := {} if (real_bark != null and real_bark_nor != null) else _build_bark(991)
+	var ground: Texture2D = real_ground if real_ground != null else _build_ground_detail(555)
+	var ground_normal: Texture2D = real_ground_nor if real_ground_nor != null else _build_ground_normal(555)
 
 	_cache = {
-		"wood_planks": planks["albedo"],
-		"wood_planks_normal": planks["normal"],
-		"wood_floor": floor_planks["albedo"],
-		"wood_floor_normal": floor_planks["normal"],
-		"roof_shingles": shingles["albedo"],
-		"roof_shingles_normal": shingles["normal"],
-		"stone_wall": stone["albedo"],
-		"stone_wall_normal": stone["normal"],
-		"bark": bark["albedo"],
-		"bark_normal": bark["normal"],
+		"wood_planks": real_wood if real_wood != null else planks["albedo"],
+		"wood_planks_normal": real_wood_nor if real_wood_nor != null else planks["normal"],
+		"wood_floor": real_wood if real_wood != null else floor_planks["albedo"],
+		"wood_floor_normal": real_wood_nor if real_wood_nor != null else floor_planks["normal"],
+		"roof_shingles": real_roof if real_roof != null else shingles["albedo"],
+		"roof_shingles_normal": real_roof_nor if real_roof_nor != null else shingles["normal"],
+		"stone_wall": real_stone if real_stone != null else stone["albedo"],
+		"stone_wall_normal": real_stone_nor if real_stone_nor != null else stone["normal"],
+		"bark": real_bark if real_bark != null else bark["albedo"],
+		"bark_normal": real_bark_nor if real_bark_nor != null else bark["normal"],
 		"ground_detail": ground,
 		"ground_normal": ground_normal,
 	}
+	if real_wood_rough != null:
+		_cache["wood_planks_rough"] = real_wood_rough
+		_cache["wood_floor_rough"] = real_wood_rough
+	if real_roof_rough != null:
+		_cache["roof_shingles_rough"] = real_roof_rough
+	if real_stone_rough != null:
+		_cache["stone_wall_rough"] = real_stone_rough
+	if real_bark_rough != null:
+		_cache["bark_rough"] = real_bark_rough
+	if real_ground_rough != null:
+		_cache["ground_rough"] = real_ground_rough
+
 	return _cache
 
 
@@ -56,27 +120,41 @@ static func make_material(
 	metallic: float = 0.0,
 	uv_scale: Vector3 = Vector3(2.0, 2.0, 2.0),
 	normal_key: String = "",
-	normal_scale: float = 0.65,
-	triplanar: bool = false
+	normal_scale: float = 0.75,
+	triplanar: bool = false,
+	rough_key: String = ""
 ) -> StandardMaterial3D:
 	var bundle := get_bundle()
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
 	if bundle.has(albedo_key):
 		mat.albedo_texture = bundle[albedo_key]
-	mat.roughness = roughness
 	mat.metallic = metallic
 	mat.uv1_scale = uv_scale
 	mat.uv1_triplanar = triplanar
+	mat.uv1_triplanar_sharpness = 2.0
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	if normal_key != "" and bundle.has(normal_key):
+
+	var eff_normal_key := normal_key if normal_key != "" else (albedo_key + "_normal")
+	if bundle.has(eff_normal_key):
 		mat.normal_enabled = true
-		mat.normal_texture = bundle[normal_key]
+		mat.normal_texture = bundle[eff_normal_key]
 		mat.normal_scale = normal_scale
+
+	var eff_rough_key := rough_key if rough_key != "" else (albedo_key + "_rough")
+	if bundle.has(eff_rough_key):
+		mat.roughness_texture = bundle[eff_rough_key]
+		mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		mat.roughness = clampf(roughness * 1.12, 0.55, 1.0)
+	else:
+		mat.roughness = roughness
 	return mat
 
 
 static func create_soft_circle_texture(size: int = 32) -> ImageTexture:
+	var key := "_soft_circle_%d" % size
+	if _cache.has(key):
+		return _cache[key] as ImageTexture
 	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
 	var half := size * 0.5
 	for y in range(size):
@@ -86,7 +164,188 @@ static func create_soft_circle_texture(size: int = 32) -> ImageTexture:
 			var d := sqrt(dx * dx + dy * dy)
 			var a := clampf(1.0 - smoothstep(0.1, 1.0, d), 0.0, 1.0)
 			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a * a))
-	return ImageTexture.create_from_image(img)
+	var tex := ImageTexture.create_from_image(img)
+	_cache[key] = tex
+	return tex
+
+
+## Organic billowing smoke wisp texture with multi-octave noise & soft radial edge falloff
+static func create_smoke_wisp_texture(size: int = 128) -> ImageTexture:
+	var key := "_smoke_wisp_%d" % size
+	if _cache.has(key):
+		return _cache[key] as ImageTexture
+	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	var n1 := FastNoiseLite.new()
+	n1.seed = 4073
+	n1.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	n1.frequency = 0.036
+	n1.fractal_octaves = 4
+	n1.fractal_gain = 0.55
+
+	var n2 := FastNoiseLite.new()
+	n2.seed = 8129
+	n2.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	n2.frequency = 0.075
+	n2.fractal_octaves = 3
+
+	var half := float(size) * 0.5
+	for y in range(size):
+		for x in range(size):
+			var dx := (float(x) + 0.5 - half) / half
+			var dy := (float(y) + 0.5 - half) / half
+			var dist := sqrt(dx * dx + dy * dy)
+			var radial := clampf(1.0 - smoothstep(0.16, 0.96, dist), 0.0, 1.0)
+			var fbm := clampf((n1.get_noise_2d(float(x), float(y)) + 1.0) * 0.5, 0.0, 1.0)
+			var detail := clampf((n2.get_noise_2d(float(x), float(y)) + 1.0) * 0.5, 0.0, 1.0)
+			var wisp := clampf(radial * (0.48 + fbm * 0.55 + detail * 0.22) - 0.14 * dist, 0.0, 1.0)
+			var alpha := pow(wisp, 1.45)
+			var shade := lerpf(0.84, 1.0, fbm * 0.65 + (1.0 - dist) * 0.35)
+			img.set_pixel(x, y, Color(shade, shade, shade * 1.01, alpha))
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_cache[key] = tex
+	return tex
+
+
+## Procedural high-detail feathered pine bough alpha-cutout texture (central twig + radiating needles)
+static func create_pine_bough_texture(size: int = 256) -> ImageTexture:
+	var key := "_pine_bough_%d" % size
+	if _cache.has(key):
+		return _cache[key] as ImageTexture
+	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9411
+
+	var f_size := float(size)
+
+	# Helper closure to paint a soft-edged needle stroke
+	var draw_needle := func(x0: float, y0: float, x1: float, y1: float, radius: float, col: Color) -> void:
+		var steps := maxi(6, int(Vector2(x1 - x0, y1 - y0).length() * 1.35))
+		for s in range(steps + 1):
+			var t := float(s) / float(steps)
+			var px := lerpf(x0, x1, t)
+			var py := lerpf(y0, y1, t)
+			var r := radius * (1.0 - t * 0.55)
+			var ir := maxi(1, int(ceil(r)))
+			var shade := lerpf(0.76, 1.12, t)
+			var c := Color(
+				clampf(col.r * shade, 0.0, 1.0),
+				clampf(col.g * shade, 0.0, 1.0),
+				clampf(col.b * shade, 0.0, 1.0),
+				1.0
+			)
+			for oy in range(-ir, ir + 1):
+				var iy := int(py) + oy
+				if iy < 0 or iy >= size:
+					continue
+				for ox in range(-ir, ir + 1):
+					var ix := int(px) + ox
+					if ix < 0 or ix >= size:
+						continue
+					var d := sqrt(float(ox * ox + oy * oy))
+					if d <= r:
+						var a := clampf(1.0 - (d / maxf(r, 0.5)) * 0.35, 0.0, 1.0)
+						var prev := img.get_pixel(ix, iy)
+						if a >= prev.a:
+							img.set_pixel(ix, iy, Color(c.r, c.g, c.b, maxf(prev.a, a)))
+
+	# Draw 5 sub-twigs fanning out from base (bottom-center v=1.0 -> tip v=0.06)
+	var sub_branches: Array[Vector4] = [
+		Vector4(0.50, 0.96, 0.50, 0.06), # main central spine
+		Vector4(0.50, 0.80, 0.14, 0.32), # left lower bough
+		Vector4(0.50, 0.80, 0.86, 0.32), # right lower bough
+		Vector4(0.50, 0.52, 0.20, 0.14), # left upper bough
+		Vector4(0.50, 0.52, 0.80, 0.14), # right upper bough
+	]
+
+	for b_idx in range(sub_branches.size()):
+		var br: Vector4 = sub_branches[b_idx]
+		var bx0 := br.x * f_size
+		var by0 := br.y * f_size
+		var bx1 := br.z * f_size
+		var by1 := br.w * f_size
+		var b_vec := Vector2(bx1 - bx0, by1 - by0)
+		var b_len := b_vec.length()
+		var b_dir := b_vec.normalized()
+		var b_perp := Vector2(-b_dir.y, b_dir.x)
+
+		# Woody twig core
+		draw_needle.call(bx0, by0, bx1, by1, 2.6 if b_idx == 0 else 1.8, Color(0.46, 0.36, 0.25, 1.0))
+
+		# Dense clusters of pine needles along both sides of the twig
+		var pairs := 34 if b_idx == 0 else 22
+		for p in range(pairs):
+			var u := float(p) / float(pairs)
+			var origin := Vector2(bx0, by0) + b_dir * (u * b_len)
+			var taper := sin(clampf(u, 0.05, 0.98) * PI)
+			var n_len := f_size * (0.12 + taper * 0.11) * (1.0 if b_idx == 0 else 0.78)
+			for side_sign: float in [-1.0, 1.0]:
+				var ang_spread := rng.randf_range(0.45, 0.85)
+				var n_dir := (b_dir * (1.0 - ang_spread * 0.45) + b_perp * (side_sign * ang_spread)).normalized()
+				var tip := origin + n_dir * (n_len * rng.randf_range(0.75, 1.15))
+				var v_tone := rng.randf_range(0.78, 1.05)
+				var col := Color(v_tone * 0.86, v_tone, v_tone * 0.82, 1.0)
+				draw_needle.call(origin.x, origin.y, tip.x, tip.y, 1.75, col)
+
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_cache[key] = tex
+	return tex
+
+
+## Procedural realistic wild meadow grass tuft alpha-cutout texture (curved tapered blades)
+static func create_grass_blade_texture(size: int = 256) -> ImageTexture:
+	var key := "_grass_blades_%d" % size
+	if _cache.has(key):
+		return _cache[key] as ImageTexture
+	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6217
+	var f_size := float(size)
+
+	var blade_count := 18
+	for i in range(blade_count):
+		var base_x := f_size * (0.10 + float(i) / float(blade_count - 1) * 0.80 + rng.randf_range(-0.03, 0.03))
+		var base_y := f_size - 1.0
+		var height := f_size * rng.randf_range(0.46, 0.94)
+		var lean := f_size * rng.randf_range(-0.22, 0.22)
+		var base_w := f_size * rng.randf_range(0.018, 0.032)
+		var tone := rng.randf_range(0.76, 1.06)
+
+		var steps := int(height * 1.25)
+		for s in range(steps + 1):
+			var t := float(s) / float(max(steps, 1))
+			var cx := base_x + lean * t * t
+			var cy := base_y - height * t
+			var half_w := maxf(0.8, base_w * (1.0 - pow(t, 1.25)))
+			var iy := int(cy)
+			if iy < 0 or iy >= size:
+				continue
+			var shade := lerpf(0.62, 1.08, t) * tone
+			var col := Color(
+				clampf(shade * 0.92, 0.0, 1.0),
+				clampf(shade, 0.0, 1.0),
+				clampf(shade * 0.84, 0.0, 1.0),
+				1.0
+			)
+			var x_start := maxi(0, int(floor(cx - half_w)))
+			var x_end := mini(size - 1, int(ceil(cx + half_w)))
+			for ix in range(x_start, x_end + 1):
+				var edge := absf(float(ix) - cx) / maxf(half_w, 0.5)
+				var a := clampf(1.0 - smoothstep(0.65, 1.05, edge), 0.0, 1.0)
+				if a > 0.05:
+					var prev := img.get_pixel(ix, iy)
+					if a >= prev.a:
+						img.set_pixel(ix, iy, Color(col.r, col.g, col.b, maxf(prev.a, a)))
+
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_cache[key] = tex
+	return tex
 
 
 static func _build_wood_planks(

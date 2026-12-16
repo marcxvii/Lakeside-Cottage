@@ -1,0 +1,410 @@
+#!/usr/bin/env python3
+"""
+Lakeside Cottage — Poly Haven CC0 Realistic PBR / HDRI / GLB Asset Fetcher
+Uses Poly Haven's public unauthenticated API (https://api.polyhaven.com) to fetch:
+  1. 1K/2K PBR textures (Diffuse + OpenGL Normal nor_gl + Roughness)
+  2. 1K/2K HDRI panoramas (day + starry night)
+  3. Realistic nature 3D models converted/packaged as self-contained .glb files
+
+All downloaded assets are CC0 (Public Domain) from Poly Haven.
+"""
+
+import json
+import os
+import struct
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+API_BASE = "https://api.polyhaven.com"
+USER_AGENT = "LakesideCottageAssetFetcher/1.0 (+https://polyhaven.com)"
+ROOT_DIR = Path(__file__).resolve().parent.parent
+ASSETS_DIR = ROOT_DIR / "godot-lakeside" / "assets"
+
+# Desired PBR texture categories -> (target_subdir, search_keywords, exclude_keywords)
+TEXTURE_SPECS = [
+    (
+        "wood_planks",
+        ["wood_planks", "plank", "weathered_planks", "old_wood", "rough_wood"],
+        ["parquet", "herringbone", "painted", "floor_tiles"],
+    ),
+    (
+        "roof",
+        ["roof_slates", "wood_shingles", "roof_tiles", "shingles", "slate_roof"],
+        ["terracotta", "clay_roof_tiles_02"],
+    ),
+    (
+        "ground_grass",
+        ["forest_ground", "mossy_ground", "forest_floor", "brown_mud_leaves", "grass_path", "dirt_grass"],
+        ["dry_crack", "sand", "snow"],
+    ),
+    (
+        "rock",
+        ["rock_wall", "rough_rock", "weathered_rock", "rock_face", "mossy_rock", "cliff"],
+        ["brick", "pavement", "cobble"],
+    ),
+    (
+        "bark",
+        ["bark_brown", "pine_bark", "tree_bark", "bark_willow", "bark"],
+        ["wood_plank"],
+    ),
+]
+
+HDRI_SPECS = [
+    (
+        "day.hdr",
+        ["kloofendal", "meadow", "sunflowers", "golden_bay", "syferfontein", "clear_sky", "sunset", "evening_road"],
+        ["night", "studio", "indoor", "warehouse", "interior", "moon"],
+    ),
+    (
+        "night.hdr",
+        ["dikhololo_night", "kloppenheim_02_puresky", "moonless_golf", "rogland_clear_night", "satara_night", "night", "star"],
+        ["studio", "indoor", "street", "city", "neon", "car", "interior"],
+    ),
+]
+
+MODEL_SPECS = [
+    (
+        "boulder_rock_1.glb",
+        ["boulder", "rock_moss", "moss_rock", "stone_rock", "rock_0"],
+        ["wall", "arch", "cliff_wall"],
+    ),
+    (
+        "boulder_rock_2.glb",
+        ["rock_04", "rock_05", "rock_06", "rock_07", "rock_08", "rock_boulder", "namaqualand_boulder"],
+        ["wall", "arch"],
+    ),
+    (
+        "bush_shrub.glb",
+        ["fern", "shrub", "bush", "dead_tree_trunk", "tree_stump", "fallen_log", "moss_log"],
+        ["pot", "vase", "indoor", "planter"],
+    ),
+]
+
+
+def http_get_json(url: str, retries: int = 3) -> dict:
+    last_err = None
+    for attempt in range(1, retries + 1):
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            last_err = exc
+            print(f"  [retry {attempt}/{retries}] JSON fetch failed for {url}: {exc}")
+            time.sleep(1.2 * attempt)
+    raise RuntimeError(f"Failed to fetch JSON {url}: {last_err}")
+
+
+def http_download(url: str, dest: Path, retries: int = 3) -> bool:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    for attempt in range(1, retries + 1):
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                data = resp.read()
+            if len(data) < 64:
+                raise ValueError("Downloaded file too small")
+            dest.write_bytes(data)
+            return True
+        except Exception as exc:
+            print(f"  [retry {attempt}/{retries}] Download failed for {url}: {exc}")
+            time.sleep(1.5 * attempt)
+    return False
+
+
+def pick_best_asset(catalog: dict, keywords: list[str], excludes: list[str], used_ids: set[str]) -> str | None:
+    scored: list[tuple[int, str]] = []
+    for asset_id, meta in catalog.items():
+        if asset_id in used_ids:
+            continue
+        aid_low = asset_id.lower()
+        name_low = str(meta.get("name", "")).lower()
+        tags = [str(t).lower() for t in meta.get("tags", [])]
+        cats = [str(c).lower() for c in meta.get("categories", [])]
+        haystack = " ".join([aid_low, name_low] + tags + cats)
+
+        if any(ex in haystack for ex in excludes):
+            continue
+
+        score = 0
+        for idx, kw in enumerate(keywords):
+            weight = len(keywords) - idx + 2
+            if kw == aid_low or aid_low.startswith(kw):
+                score += weight * 12
+            elif kw in aid_low:
+                score += weight * 6
+            elif kw in name_low:
+                score += weight * 4
+            elif any(kw in t for t in tags + cats):
+                score += weight * 2
+
+        if score > 0:
+            # Prefer moderately popular/well-tested assets
+            dl = int(meta.get("download_count", 0))
+            score += min(dl // 20000, 5)
+            scored.append((score, asset_id))
+
+    if not scored:
+        return None
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return scored[0][1]
+
+
+def find_map_url(files_json: dict, map_candidates: list[str], res_order=("1k", "2k"), fmt_order=("jpg", "png")) -> tuple[str | None, str | None]:
+    for map_key in map_candidates:
+        if map_key not in files_json:
+            continue
+        node = files_json[map_key]
+        if not isinstance(node, dict):
+            continue
+        for res in res_order:
+            if res not in node or not isinstance(node[res], dict):
+                continue
+            for fmt in fmt_order:
+                if fmt in node[res] and isinstance(node[res][fmt], dict) and "url" in node[res][fmt]:
+                    return node[res][fmt]["url"], fmt
+    return None, None
+
+
+def fetch_textures(manifest: dict) -> None:
+    print("\n=== [1/3] Fetching Poly Haven CC0 PBR Textures (Diffuse + nor_gl + Rough) ===")
+    catalog = http_get_json(f"{API_BASE}/assets?t=textures")
+    used: set[str] = set()
+    manifest["textures"] = {}
+
+    for subdir, keywords, excludes in TEXTURE_SPECS:
+        out_dir = ASSETS_DIR / "textures" / subdir
+        out_dir.mkdir(parents=True, exist_ok=True)
+        asset_id = pick_best_asset(catalog, keywords, excludes, used)
+        if not asset_id:
+            print(f"  [WARN] No matching texture found for {subdir}")
+            continue
+        used.add(asset_id)
+        print(f"  -> {subdir}: selected '{asset_id}' ({catalog[asset_id].get('name', asset_id)})")
+        files_json = http_get_json(f"{API_BASE}/files/{asset_id}")
+
+        # Strict OpenGL normal map (nor_gl ONLY, never nor_dx)
+        diff_url, diff_ext = find_map_url(files_json, ["Diffuse", "diff", "col"])
+        nor_url, nor_ext = find_map_url(files_json, ["nor_gl"])
+        rough_url, rough_ext = find_map_url(files_json, ["Rough", "rough"])
+
+        entry = {"id": asset_id, "name": catalog[asset_id].get("name", asset_id), "files": {}}
+        if diff_url:
+            dest = out_dir / f"albedo.{diff_ext}"
+            if http_download(diff_url, dest):
+                entry["files"]["albedo"] = f"res://assets/textures/{subdir}/{dest.name}"
+                print(f"     OK albedo -> {dest.name} ({dest.stat().st_size // 1024} KB)")
+        if nor_url:
+            dest = out_dir / f"nor_gl.{nor_ext}"
+            if http_download(nor_url, dest):
+                entry["files"]["nor_gl"] = f"res://assets/textures/{subdir}/{dest.name}"
+                print(f"     OK nor_gl -> {dest.name} ({dest.stat().st_size // 1024} KB)")
+        if rough_url:
+            dest = out_dir / f"rough.{rough_ext}"
+            if http_download(rough_url, dest):
+                entry["files"]["rough"] = f"res://assets/textures/{subdir}/{dest.name}"
+                print(f"     OK rough  -> {dest.name} ({dest.stat().st_size // 1024} KB)")
+
+        manifest["textures"][subdir] = entry
+
+
+def fetch_hdris(manifest: dict) -> None:
+    print("\n=== [2/3] Fetching Poly Haven CC0 HDRI Skies (1K/2K .hdr) ===")
+    catalog = http_get_json(f"{API_BASE}/assets?t=hdris")
+    used: set[str] = set()
+    manifest["hdri"] = {}
+    out_dir = ASSETS_DIR / "hdri"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    for filename, keywords, excludes in HDRI_SPECS:
+        asset_id = pick_best_asset(catalog, keywords, excludes, used)
+        if not asset_id:
+            print(f"  [WARN] No matching HDRI found for {filename}")
+            continue
+        used.add(asset_id)
+        print(f"  -> {filename}: selected '{asset_id}' ({catalog[asset_id].get('name', asset_id)})")
+        files_json = http_get_json(f"{API_BASE}/files/{asset_id}")
+        hdri_node = files_json.get("hdri", {})
+        hdr_url = None
+        picked_res = None
+        for res in ("1k", "2k"):
+            if res in hdri_node and "hdr" in hdri_node[res]:
+                hdr_url = hdri_node[res]["hdr"]["url"]
+                picked_res = res
+                break
+        if hdr_url:
+            dest = out_dir / filename
+            if http_download(hdr_url, dest):
+                manifest["hdri"][filename] = {
+                    "id": asset_id,
+                    "name": catalog[asset_id].get("name", asset_id),
+                    "res": picked_res,
+                    "path": f"res://assets/hdri/{filename}",
+                }
+                print(f"     OK {filename} ({picked_res}, {dest.stat().st_size // 1024} KB)")
+
+
+def pack_gltf_to_glb(gltf_path: Path, glb_path: Path) -> bool:
+    """Packs a Poly Haven .gltf + external .bin + image textures into a self-contained .glb."""
+    gltf = json.loads(gltf_path.read_text(encoding="utf-8"))
+    base_dir = gltf_path.parent
+
+    bin_chunks = bytearray()
+
+    def append_aligned(raw: bytes) -> tuple[int, int]:
+        while len(bin_chunks) % 4 != 0:
+            bin_chunks.append(0)
+        offset = len(bin_chunks)
+        bin_chunks.extend(raw)
+        return offset, len(raw)
+
+    # 1. Embed buffers (typically 1 .bin file)
+    buffers = gltf.get("buffers", [])
+    if len(buffers) > 1:
+        return False
+    if buffers:
+        buf_uri = buffers[0].get("uri")
+        if buf_uri:
+            buf_file = base_dir / buf_uri
+            if not buf_file.exists():
+                return False
+            append_aligned(buf_file.read_bytes())
+            del buffers[0]["uri"]
+
+    buffer_views = gltf.setdefault("bufferViews", [])
+
+    # 2. Embed external images into BIN buffer and point image -> bufferView
+    for img in gltf.get("images", []):
+        uri = img.get("uri")
+        if not uri or uri.startswith("data:"):
+            continue
+        img_file = base_dir / uri
+        if not img_file.exists():
+            continue
+        raw_img = img_file.read_bytes()
+        offset, length = append_aligned(raw_img)
+        bv_idx = len(buffer_views)
+        buffer_views.append({
+            "buffer": 0,
+            "byteOffset": offset,
+            "byteLength": length,
+        })
+        ext = img_file.suffix.lower()
+        mime = "image/png" if ext == ".png" else ("image/webp" if ext == ".webp" else "image/jpeg")
+        img["bufferView"] = bv_idx
+        img["mimeType"] = mime
+        del img["uri"]
+
+    while len(bin_chunks) % 4 != 0:
+        bin_chunks.append(0)
+    if buffers:
+        buffers[0]["byteLength"] = len(bin_chunks)
+
+    json_bytes = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
+    while len(json_bytes) % 4 != 0:
+        json_bytes += b" "
+
+    total_length = 12 + 8 + len(json_bytes) + 8 + len(bin_chunks)
+    header = struct.pack("<III", 0x46546C67, 2, total_length)
+    json_chunk = struct.pack("<II", len(json_bytes), 0x4E4F534A) + json_bytes
+    bin_chunk = struct.pack("<II", len(bin_chunks), 0x004E4942) + bytes(bin_chunks)
+
+    glb_path.parent.mkdir(parents=True, exist_ok=True)
+    glb_path.write_bytes(header + json_chunk + bin_chunk)
+    return True
+
+
+def fetch_models(manifest: dict) -> None:
+    print("\n=== [3/3] Fetching Poly Haven CC0 Nature 3D Models (.glb) ===")
+    catalog = http_get_json(f"{API_BASE}/assets?t=models")
+    used: set[str] = set()
+    manifest["models"] = {}
+    out_dir = ASSETS_DIR / "models" / "nature"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tmp_root = out_dir / "_tmp_gltf"
+
+    for glb_name, keywords, excludes in MODEL_SPECS:
+        asset_id = pick_best_asset(catalog, keywords, excludes, used)
+        if not asset_id:
+            print(f"  [WARN] No matching model found for {glb_name}")
+            continue
+        used.add(asset_id)
+        print(f"  -> {glb_name}: selected '{asset_id}' ({catalog[asset_id].get('name', asset_id)})")
+        files_json = http_get_json(f"{API_BASE}/files/{asset_id}")
+        gltf_node = files_json.get("gltf", {})
+        picked = None
+        picked_res = None
+        for res in ("1k", "2k"):
+            if res in gltf_node and "gltf" in gltf_node[res]:
+                picked = gltf_node[res]["gltf"]
+                picked_res = res
+                break
+        if not picked or "url" not in picked:
+            print(f"  [WARN] No glTF package available for {asset_id}")
+            continue
+
+        work_dir = tmp_root / asset_id
+        work_dir.mkdir(parents=True, exist_ok=True)
+        gltf_file = work_dir / f"{asset_id}.gltf"
+        if not http_download(picked["url"], gltf_file):
+            continue
+
+        include_map = picked.get("include", {})
+        ok_all = True
+        for rel_path, info in include_map.items():
+            sub_url = info.get("url")
+            if not sub_url:
+                continue
+            target = work_dir / rel_path
+            if not http_download(sub_url, target):
+                ok_all = False
+                break
+
+        if not ok_all:
+            print(f"  [WARN] Incomplete glTF includes for {asset_id}")
+            continue
+
+        glb_dest = out_dir / glb_name
+        if pack_gltf_to_glb(gltf_file, glb_dest):
+            manifest["models"][glb_name] = {
+                "id": asset_id,
+                "name": catalog[asset_id].get("name", asset_id),
+                "res": picked_res,
+                "path": f"res://assets/models/nature/{glb_name}",
+                "size_kb": glb_dest.stat().st_size // 1024,
+            }
+            print(f"     OK packed -> {glb_name} ({picked_res}, {glb_dest.stat().st_size // 1024} KB)")
+
+    # Clean up temporary unpacked glTF files
+    if tmp_root.exists():
+        import shutil
+        shutil.rmtree(tmp_root, ignore_errors=True)
+
+
+def main() -> int:
+    manifest: dict = {"source": "Poly Haven (CC0)", "textures": {}, "hdri": {}, "models": {}}
+    try:
+        fetch_textures(manifest)
+    except Exception as exc:
+        print(f"[ERROR] Textures fetch failed: {exc}")
+    try:
+        fetch_hdris(manifest)
+    except Exception as exc:
+        print(f"[ERROR] HDRI fetch failed: {exc}")
+    try:
+        fetch_models(manifest)
+    except Exception as exc:
+        print(f"[ERROR] Models fetch failed: {exc}")
+
+    manifest_path = ASSETS_DIR / "polyhaven_manifest.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"\nSaved manifest to {manifest_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

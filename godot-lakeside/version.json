@@ -1,10 +1,10 @@
 {
-  "version": "0.8.0",
-  "buildNumber": 6,
+  "version": "0.9.0",
+  "buildNumber": 7,
   "commit": "local",
   "date": "2026-12-16",
   "engine": "4.8",
-  "notes": "写实画质与房屋自由编辑大升级：1）落地窗升级为物理菲涅尔清透透明玻璃，彻底告别发黄感；2）升级 AgX 电影级写实色调映射、512px 各向异性 PBR 纹理、法线多坡度地形、写实雕刻山脉与自然风化岩块；3）新增房屋建造后实时编辑模式（[H] 键或菜单入口：支持鼠标/触屏拖拽平移、WASD 微调、Q/E 旋转朝向，屋内家具自动同步搬迁与存档）",
+  "notes": "轻量级写实 PBR 画质大升级：1）接入 Poly Haven CC0 真实 1K PBR（木板/石板屋顶/林地苔藓/岩石/树皮 Albedo+OpenGL法线+粗糙度）与 Triplanar 映射；2）彻底淘汰圆锥松树、绿球灌木与白球烟雾，升级为分层 Alpha-Scissor 针叶松树、写实自然 .glb 岩块/蕨类灌木、高密度交叉草丛与噪点云絮炊烟；3）接入白天/星空 HDRI PanoramaSkyMaterial、压暗夜色环境光拉大暖灯与篝火冷暖对比，默认开启 ACES Filmic + SSAO + 节制 Glow（关闭 SDFGI/SSIL 保护 Mac 与集显帧率）；4）ESC 菜单新增「精致 / 均衡(FSR 2.2 80%) / 流畅(FSR 67%)」三档实时画质预设并自动保存",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

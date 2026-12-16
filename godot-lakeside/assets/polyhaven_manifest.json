@@ -1,0 +1,87 @@
+{
+  "source": "Poly Haven (CC0)",
+  "textures": {
+    "wood_planks": {
+      "id": "wood_planks",
+      "name": "Wood Planks",
+      "files": {
+        "albedo": "res://assets/textures/wood_planks/albedo.jpg",
+        "nor_gl": "res://assets/textures/wood_planks/nor_gl.jpg",
+        "rough": "res://assets/textures/wood_planks/rough.jpg"
+      }
+    },
+    "roof": {
+      "id": "roof_slates_03",
+      "name": "Roof Slates 03",
+      "files": {
+        "albedo": "res://assets/textures/roof/albedo.jpg",
+        "nor_gl": "res://assets/textures/roof/nor_gl.jpg",
+        "rough": "res://assets/textures/roof/rough.jpg"
+      }
+    },
+    "ground_grass": {
+      "id": "forest_ground_04",
+      "name": "Forest Ground 04",
+      "files": {
+        "albedo": "res://assets/textures/ground_grass/albedo.jpg",
+        "nor_gl": "res://assets/textures/ground_grass/nor_gl.jpg",
+        "rough": "res://assets/textures/ground_grass/rough.jpg"
+      }
+    },
+    "rock": {
+      "id": "rock_wall_02",
+      "name": "Rock Wall 02",
+      "files": {
+        "albedo": "res://assets/textures/rock/albedo.jpg",
+        "nor_gl": "res://assets/textures/rock/nor_gl.jpg",
+        "rough": "res://assets/textures/rock/rough.jpg"
+      }
+    },
+    "bark": {
+      "id": "bark_brown_01",
+      "name": "Bark Brown 01",
+      "files": {
+        "albedo": "res://assets/textures/bark/albedo.jpg",
+        "nor_gl": "res://assets/textures/bark/nor_gl.jpg",
+        "rough": "res://assets/textures/bark/rough.jpg"
+      }
+    }
+  },
+  "hdri": {
+    "day.hdr": {
+      "id": "kloofendal_43d_clear_puresky",
+      "name": "Kloofendal 43d Clear (Pure Sky)",
+      "res": "1k",
+      "path": "res://assets/hdri/day.hdr"
+    },
+    "night.hdr": {
+      "id": "dikhololo_night",
+      "name": "Dikhololo Night",
+      "res": "1k",
+      "path": "res://assets/hdri/night.hdr"
+    }
+  },
+  "models": {
+    "boulder_rock_1.glb": {
+      "id": "boulder_01",
+      "name": "Boulder 01",
+      "res": "1k",
+      "path": "res://assets/models/nature/boulder_rock_1.glb",
+      "size_kb": 5635
+    },
+    "boulder_rock_2.glb": {
+      "id": "rock_07",
+      "name": "Rock 07",
+      "res": "1k",
+      "path": "res://assets/models/nature/boulder_rock_2.glb",
+      "size_kb": 2131
+    },
+    "bush_shrub.glb": {
+      "id": "fern_02",
+      "name": "Fern 02",
+      "res": "1k",
+      "path": "res://assets/models/nature/bush_shrub.glb",
+      "size_kb": 1116
+    }
+  }
+}
