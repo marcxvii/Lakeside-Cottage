@@ -67,14 +67,14 @@ func _build_environment() -> void:
 	env.tonemap_exposure = 1.08
 	env.tonemap_white = 6.0
 
-	env.glow_enabled = true
+	var is_web := OS.has_feature("web")
+
+	env.glow_enabled = not is_web
 	env.glow_intensity = 0.42
 	env.glow_strength = 0.85
 	env.glow_bloom = 0.16
 	env.glow_hdr_threshold = 1.05
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
-
-	var is_web := OS.has_feature("web")
 
 	# Godot 4.8 Forward+ subtle SSAO & SSIL for grounded cozy lighting (skipped on WebGL2)
 	env.ssao_enabled = not is_web
@@ -112,7 +112,7 @@ func _build_sun_light() -> void:
 	sun_light.name = "SunMoonLight"
 	sun_light.light_color = DAY_SUN_COLOR
 	sun_light.light_energy = 1.75
-	sun_light.shadow_enabled = true
+	sun_light.shadow_enabled = not OS.has_feature("web")
 	sun_light.shadow_bias = 0.03
 	sun_light.shadow_normal_bias = 1.4
 	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if OS.has_feature("web") else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
@@ -257,9 +257,10 @@ func _build_weather_particles() -> void:
 	rain_mat.albedo_color = Color(0.83, 0.91, 0.98, 0.42)
 	rain_mesh.material = rain_mat
 
+	var is_web := OS.has_feature("web")
 	_rain_particles = GPUParticles3D.new()
 	_rain_particles.name = "RainParticles"
-	_rain_particles.amount = 2200
+	_rain_particles.amount = 360 if is_web else 2200
 	_rain_particles.lifetime = 1.45
 	_rain_particles.preprocess = 1.2
 	_rain_particles.visibility_aabb = AABB(Vector3(-32, -26, -32), Vector3(64, 34, 64))
@@ -298,7 +299,7 @@ func _build_weather_particles() -> void:
 
 	_snow_particles = GPUParticles3D.new()
 	_snow_particles.name = "SnowParticles"
-	_snow_particles.amount = 1800
+	_snow_particles.amount = 280 if is_web else 1800
 	_snow_particles.lifetime = 8.5
 	_snow_particles.preprocess = 4.0
 	_snow_particles.visibility_aabb = AABB(Vector3(-32, -26, -32), Vector3(64, 34, 64))

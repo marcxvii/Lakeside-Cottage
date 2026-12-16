@@ -61,6 +61,13 @@ func _ready() -> void:
 	# Allow shrinking to a cozy desktop companion window
 	get_window().min_size = Vector2i(480, 300)
 
+	# Web / mobile performance guard: keep 3D crisp yet cool & smooth on WebGL2 / iPhone Safari
+	if OS.has_feature("web"):
+		var is_mobile_web := DisplayServer.is_touchscreen_available()
+		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+		get_viewport().scaling_3d_scale = 0.62 if is_mobile_web else 0.78
+		Engine.max_fps = 30 if is_mobile_web else 60
+
 	var saved := _load_save_data()
 	journey_profile = JourneyProfile.create_default_profile()
 	if not saved.is_empty():
@@ -168,6 +175,9 @@ func _ready() -> void:
 	touch_controls.touch_mode_activated.connect(func() -> void:
 		player.touch_mode = true
 		hud.set_touch_ui_mode(true)
+		if OS.has_feature("web"):
+			get_viewport().scaling_3d_scale = 0.62
+			Engine.max_fps = 30
 	)
 	touch_controls.look_delta.connect(func(d: Vector2) -> void: player.apply_touch_look(d))
 	touch_controls.move_changed.connect(func(v: Vector2, sp: bool) -> void:

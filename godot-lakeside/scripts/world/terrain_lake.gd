@@ -3,6 +3,7 @@ extends Node3D
 
 const WATER_LEVEL := -0.55
 const WATER_SHADER := preload("res://shaders/lake_water.gdshader")
+const WATER_SHADER_WEB := preload("res://shaders/lake_water_web.gdshader")
 const FOLIAGE_SHADER := preload("res://shaders/foliage_wind.gdshader")
 
 var _biome: Dictionary = {}
@@ -156,7 +157,7 @@ func is_water_blocked(x: float, z: float) -> bool:
 
 func _build_terrain() -> void:
 	var size := 148.0
-	var segs := 100
+	var segs := 56 if OS.has_feature("web") else 100
 	var half := size * 0.5
 	var step := size / float(segs)
 
@@ -303,8 +304,9 @@ func _build_water() -> void:
 	var is_stream: bool = _biome.get("water_mode", "lake") == "stream"
 	var pal: Dictionary = _biome["palette"]
 
+	var is_web := OS.has_feature("web")
 	_water_mat = ShaderMaterial.new()
-	_water_mat.shader = WATER_SHADER
+	_water_mat.shader = WATER_SHADER_WEB if is_web else WATER_SHADER
 	_water_mat.set_shader_parameter("u_time", 0.0)
 	_water_mat.set_shader_parameter("u_flow_speed", 2.4 if is_stream else 0.0)
 	_water_mat.set_shader_parameter("u_sky_color", pal["day_sky_horizon"])
@@ -353,8 +355,8 @@ func _build_water() -> void:
 	else:
 		var plane := PlaneMesh.new()
 		plane.size = Vector2(156.0, 98.0)
-		plane.subdivide_width = 72
-		plane.subdivide_depth = 52
+		plane.subdivide_width = 28 if is_web else 72
+		plane.subdivide_depth = 20 if is_web else 52
 		water_mesh_inst.mesh = plane
 		water_mesh_inst.position = Vector3(0.0, WATER_LEVEL, -51.0)
 
@@ -669,7 +671,8 @@ func _build_vegetation() -> void:
 	bamboo_node_mat.albedo_color = Color.hex(0x3f6632ff)
 	bamboo_node_mat.roughness = 0.68
 
-	var tree_count := 36 if is_city else (128 if is_bamboo else 112)
+	var is_web := OS.has_feature("web")
+	var tree_count := (20 if is_city else (52 if is_bamboo else 46)) if is_web else (36 if is_city else (128 if is_bamboo else 112))
 	for i in range(tree_count):
 		var x := (rng.randf() - 0.5) * 96.0
 		var z := (rng.randf() - 0.5) * 86.0 if is_stream else (-5.0 + rng.randf() * 54.0)
@@ -832,7 +835,8 @@ func _build_vegetation() -> void:
 		else:
 			# Multi-tier organic scalloped alpine pine / snowy fir
 			var base_y := 1.45 * s
-			for t in range(5):
+			var tier_count := 3 if is_web else 5
+			for t in range(tier_count):
 				var tier := MeshInstance3D.new()
 				tier.mesh = pine_tiers[t]
 				tier.material_override = f_mat
@@ -889,7 +893,8 @@ func _build_ground_flora() -> void:
 
 	var grass_transforms: Array[Transform3D] = []
 	var grass_colors: Array[Color] = []
-	var grass_attempts := 280 if is_snow else 560
+	var is_web := OS.has_feature("web")
+	var grass_attempts := (110 if is_snow else 190) if is_web else (280 if is_snow else 560)
 
 	for _i in range(grass_attempts):
 		var x := (rng.randf() - 0.5) * 68.0
@@ -933,7 +938,7 @@ func _build_ground_flora() -> void:
 	var reed_mat := _make_foliage_material(reed_base, reed_tip, 0.20, 1.05, 0.34)
 
 	var reed_transforms: Array[Transform3D] = []
-	for _i in range(160):
+	for _i in range(60 if is_web else 160):
 		var x := (rng.randf() - 0.5) * 62.0
 		if is_stream and absf(x) < 2.2:
 			continue

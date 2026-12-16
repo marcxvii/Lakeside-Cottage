@@ -1,7 +1,7 @@
 class_name AmbientAudio
 extends Node
 
-const MIX_RATE := 22050.0
+var _mix_rate: float = 22050.0
 
 var _ambient_player: AudioStreamPlayer
 var _ambient_playback: AudioStreamGeneratorPlayback
@@ -45,6 +45,7 @@ var _lfo_time: float = 0.0
 func _ready() -> void:
 	name = "AmbientAudio"
 	_rng.randomize()
+	_mix_rate = 11025.0 if OS.has_feature("web") else 22050.0
 
 	_ambient_bus_idx = AudioServer.get_bus_index("Ambient")
 	if _ambient_bus_idx >= 0 and AudioServer.get_bus_effect_count(_ambient_bus_idx) > 0:
@@ -53,7 +54,7 @@ func _ready() -> void:
 			_lowpass_effect = fx as AudioEffectLowPassFilter
 
 	var gen := AudioStreamGenerator.new()
-	gen.mix_rate = MIX_RATE
+	gen.mix_rate = _mix_rate
 	gen.buffer_length = 0.22
 
 	_ambient_player = AudioStreamPlayer.new()
@@ -76,7 +77,7 @@ func _ready() -> void:
 	add_child(_sfx_player_2)
 
 	var v_gen := AudioStreamGenerator.new()
-	v_gen.mix_rate = MIX_RATE
+	v_gen.mix_rate = _mix_rate
 	v_gen.buffer_length = 0.25
 	_vinyl_player = AudioStreamPlayer.new()
 	_vinyl_player.name = "VinylMusicPlayer"
@@ -152,7 +153,7 @@ func _fill_vinyl_buffer() -> void:
 		[220.00, 277.18, 329.63, 440.00],
 	]
 	var melody: Array[float] = [587.33, 659.25, 739.99, 554.37, 493.88, 587.33, 440.00, 493.88]
-	var inv_rate := 1.0 / MIX_RATE
+	var inv_rate := 1.0 / _mix_rate
 	var bar_len := 2.6
 
 	for _i in range(frames):
@@ -190,7 +191,7 @@ func _fill_ambient_buffer() -> void:
 	if frames <= 0:
 		return
 
-	var inv_rate := 1.0 / MIX_RATE
+	var inv_rate := 1.0 / _mix_rate
 	for _i in range(frames):
 		_lfo_time += inv_rate
 		var white := _rng.randf_range(-1.0, 1.0)
@@ -229,15 +230,15 @@ func _fill_ambient_buffer() -> void:
 
 func play_door_creak(opening: bool) -> void:
 	var duration := 0.44
-	var samples := int(MIX_RATE * duration)
+	var samples := int(_mix_rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 
 	var phase := 0.0
 	for i in range(samples):
-		var t := float(i) / MIX_RATE
+		var t := float(i) / _mix_rate
 		var freq := lerpf(135.0, 215.0, t / 0.36) if opening else lerpf(195.0, 118.0, t / 0.36)
-		phase += TAU * freq / MIX_RATE
+		phase += TAU * freq / _mix_rate
 		# Soft sawtooth-like creak
 		var env := sin(clampf(t / 0.36, 0.0, 1.0) * PI) * exp(-t * 3.2)
 		var val := (sin(phase) + 0.35 * sin(phase * 2.0) + 0.15 * sin(phase * 3.0)) * env * 0.14
@@ -257,13 +258,13 @@ func play_door_creak(opening: bool) -> void:
 
 func play_pickup() -> void:
 	var duration := 0.30
-	var samples := int(MIX_RATE * duration)
+	var samples := int(_mix_rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 
 	var notes: Array[float] = [440.0, 587.33]
 	for i in range(samples):
-		var t := float(i) / MIX_RATE
+		var t := float(i) / _mix_rate
 		var val := 0.0
 		for idx in range(notes.size()):
 			var nt := t - float(idx) * 0.065
@@ -279,14 +280,14 @@ func play_pickup() -> void:
 
 func play_build() -> void:
 	var duration := 1.05
-	var samples := int(MIX_RATE * duration)
+	var samples := int(_mix_rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 
 	var chord: Array[float] = [293.66, 369.99, 440.0, 587.33]
 	var hit_offsets: Array[float] = [0.0, 0.14]
 	for i in range(samples):
-		var t := float(i) / MIX_RATE
+		var t := float(i) / _mix_rate
 		var val := 0.0
 
 		# Two soft wooden hammer thuds
@@ -312,7 +313,7 @@ func play_build() -> void:
 
 func play_wind_chime(soft: bool = false) -> void:
 	var duration := 1.65
-	var samples := int(MIX_RATE * duration)
+	var samples := int(_mix_rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 
@@ -326,7 +327,7 @@ func play_wind_chime(soft: bool = false) -> void:
 
 	var gain := 0.045 if soft else 0.095
 	for i in range(samples):
-		var t := float(i) / MIX_RATE
+		var t := float(i) / _mix_rate
 		var val := 0.0
 		for idx in range(chosen.size()):
 			var nt: float = t - offsets[idx]
@@ -344,12 +345,12 @@ func play_wind_chime(soft: bool = false) -> void:
 
 func play_sit_down(sitting: bool) -> void:
 	var duration := 0.22
-	var samples := int(MIX_RATE * duration)
+	var samples := int(_mix_rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 
 	for i in range(samples):
-		var t := float(i) / MIX_RATE
+		var t := float(i) / _mix_rate
 		var freq := lerpf(160.0, 95.0, t / duration) if sitting else lerpf(110.0, 185.0, t / duration)
 		var env := sin(clampf(t / duration, 0.0, 1.0) * PI) * exp(-t * 8.0)
 		var val := sin(t * TAU * freq) * env * 0.12
@@ -362,13 +363,13 @@ func play_sit_down(sitting: bool) -> void:
 
 func play_switch_click(on: bool) -> void:
 	var duration := 0.11
-	var samples := int(MIX_RATE * duration)
+	var samples := int(_mix_rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 
 	var f0 := 680.0 if on else 460.0
 	for i in range(samples):
-		var t := float(i) / MIX_RATE
+		var t := float(i) / _mix_rate
 		var env := exp(-t * 48.0)
 		var val := sin(t * TAU * f0) * env * 0.18
 		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
@@ -380,12 +381,12 @@ func play_switch_click(on: bool) -> void:
 
 func play_jump() -> void:
 	var duration := 0.13
-	var samples := int(MIX_RATE * duration)
+	var samples := int(_mix_rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 
 	for i in range(samples):
-		var t := float(i) / MIX_RATE
+		var t := float(i) / _mix_rate
 		var u := t / duration
 		var freq := lerpf(135.0, 290.0, u)
 		var env := sin(u * PI) * exp(-t * 10.0)
@@ -400,13 +401,13 @@ func play_jump() -> void:
 
 func play_land(impact: float = 0.6) -> void:
 	var duration := 0.14
-	var samples := int(MIX_RATE * duration)
+	var samples := int(_mix_rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 	var gain := clampf(impact, 0.25, 1.0) * 0.18
 
 	for i in range(samples):
-		var t := float(i) / MIX_RATE
+		var t := float(i) / _mix_rate
 		var u := t / duration
 		var freq := lerpf(118.0, 52.0, u)
 		var env := exp(-t * 28.0)
@@ -421,14 +422,14 @@ func play_land(impact: float = 0.6) -> void:
 
 func play_guitar_chord() -> void:
 	var duration := 1.15
-	var samples := int(MIX_RATE * duration)
+	var samples := int(_mix_rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 
 	# Warm acoustic guitar arpeggio strum (Gmaj7 / Cadd9 alternating)
 	var notes: Array[float] = [196.0, 246.94, 293.66, 369.99, 493.88] if _rng.randf() > 0.5 else [261.63, 329.63, 392.00, 493.88, 587.33]
 	for i in range(samples):
-		var t := float(i) / MIX_RATE
+		var t := float(i) / _mix_rate
 		var val := 0.0
 		for idx in range(notes.size()):
 			var delay := float(idx) * 0.055
@@ -446,13 +447,13 @@ func play_guitar_chord() -> void:
 
 func play_water_pour() -> void:
 	var duration := 0.52
-	var samples := int(MIX_RATE * duration)
+	var samples := int(_mix_rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 
 	var lp := 0.0
 	for i in range(samples):
-		var t := float(i) / MIX_RATE
+		var t := float(i) / _mix_rate
 		var u := t / duration
 		var env := sin(u * PI)
 		var white := _rng.randf_range(-1.0, 1.0)
@@ -468,13 +469,13 @@ func play_water_pour() -> void:
 
 func play_fishing_splash(is_bite: bool = false) -> void:
 	var duration := 0.36 if is_bite else 0.28
-	var samples := int(MIX_RATE * duration)
+	var samples := int(_mix_rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 
 	var lp := 0.0
 	for i in range(samples):
-		var t := float(i) / MIX_RATE
+		var t := float(i) / _mix_rate
 		var u := t / duration
 		var env := exp(-t * (8.0 if is_bite else 12.0))
 		var white := _rng.randf_range(-1.0, 1.0)
@@ -490,12 +491,12 @@ func play_fishing_splash(is_bite: bool = false) -> void:
 
 func play_camera_shutter() -> void:
 	var duration := 0.16
-	var samples := int(MIX_RATE * duration)
+	var samples := int(_mix_rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 
 	for i in range(samples):
-		var t := float(i) / MIX_RATE
+		var t := float(i) / _mix_rate
 		var click1 := exp(-t * 95.0) * (_rng.randf_range(-1.0, 1.0) * 0.26 + sin(t * TAU * 1400.0) * 0.14)
 		var click2 := 0.0
 		if t > 0.065:
@@ -511,7 +512,7 @@ func play_camera_shutter() -> void:
 func _play_pcm_wav(pcm_data: PackedByteArray) -> void:
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = int(MIX_RATE)
+	wav.mix_rate = int(_mix_rate)
 	wav.stereo = false
 	wav.data = pcm_data
 
