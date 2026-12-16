@@ -364,7 +364,7 @@ func _ready() -> void:
 			player.reset_pose(cabin.global_position + Vector3(0.0, 0.12, 0.4), 0.0, -0.05)
 
 		var saved_tool := str(saved.get("equippedTool", "axe"))
-		if BackpackData.TOOL_DEFS.has(saved_tool):
+		if saved_tool == "none" or BackpackData.TOOL_DEFS.has(saved_tool):
 			equipped_tool = saved_tool
 		hud.highlight_tool(equipped_tool)
 		var saved_mb: Variant = saved.get("mailbox", {})
@@ -390,7 +390,7 @@ func _ready() -> void:
 		# Brand new journey -> launch atmospheric 4-question onboarding quiz!
 		_apply_graphics_quality("balanced", false)
 		var saved_tool := str(saved.get("equippedTool", "axe"))
-		if BackpackData.TOOL_DEFS.has(saved_tool):
+		if saved_tool == "none" or BackpackData.TOOL_DEFS.has(saved_tool):
 			equipped_tool = saved_tool
 		hud.highlight_tool(equipped_tool)
 		var saved_mb: Variant = saved.get("mailbox", {})
@@ -641,19 +641,22 @@ func _input(event: InputEvent) -> void:
 		if hud.is_wish_open or hud.is_backpack_open or hud.is_mailbox_open or not player.is_pointer_locked:
 			return
 
-		# 1-4: switch starter gathering tools in Story Mode
+		# 1-4: switch tools (re-pressing current tool sheaths to empty hand); 5 / 0: empty hand
 		if game_mode == "story" and not photo_mode and not placement.is_active:
 			if key.keycode == KEY_1:
-				_on_select_tool("axe")
+				_on_select_tool("none" if equipped_tool == "axe" else "axe")
 				return
 			if key.keycode == KEY_2:
-				_on_select_tool("pickaxe")
+				_on_select_tool("none" if equipped_tool == "pickaxe" else "pickaxe")
 				return
 			if key.keycode == KEY_3:
-				_on_select_tool("crowbar")
+				_on_select_tool("none" if equipped_tool == "crowbar" else "crowbar")
 				return
 			if key.keycode == KEY_4:
-				_on_select_tool("flashlight")
+				_on_select_tool("none" if equipped_tool == "flashlight" else "flashlight")
+				return
+			if key.keycode == KEY_5 or key.keycode == KEY_0:
+				_on_select_tool("none")
 				return
 
 		# P: toggle clean Photo Mode
@@ -2634,18 +2637,20 @@ func _apply_graphics_quality(preset_id: String, show_feedback: bool = false) -> 
 
 
 func _on_select_tool(tool_id: String) -> void:
-	if not BackpackData.TOOL_DEFS.has(tool_id):
+	if tool_id != "none" and not BackpackData.TOOL_DEFS.has(tool_id):
 		return
 	equipped_tool = tool_id
 	hud.highlight_tool(tool_id)
 	audio.play_switch_click(tool_id == "flashlight")
 	if not hud.is_backpack_open:
-		var tname := BackpackData.get_tool_name(tool_id)
-		hud.show_toast("已手持：%s" % tname)
+		if tool_id == "none":
+			hud.show_toast("已收起工具（空手）")
+		else:
+			hud.show_toast("已手持：%s" % BackpackData.get_tool_name(tool_id))
 
 
 func _cycle_tool(step: int) -> void:
-	var order := BackpackData.TOOL_ORDER
+	var order: Array[String] = ["axe", "pickaxe", "crowbar", "flashlight", "none"]
 	var idx := order.find(equipped_tool)
 	if idx < 0:
 		idx = 0

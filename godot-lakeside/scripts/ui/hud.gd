@@ -471,7 +471,7 @@ func _build_controls_hint() -> void:
 	add_child(_controls_panel)
 
 	var lbl := Label.new()
-	lbl.text = "[WASD] 移动  [Space] 跳跃  [1-4] 切换工具  [左键/E] 采集与交互\n[B] 打开背包  [Tab] 图鉴  [T] 昼夜  [R] 天气  [M] 切换地形\n[P] 拍照  [H] 移动房屋  [F] 重摆家具  [X] 拆解  [ESC] 菜单"
+	lbl.text = "[WASD] 移动  [Space] 跳跃  [1-4] 工具  [5] 空手  [左键/E] 采集与交互\n[B] 打开背包  [Tab] 图鉴  [T] 昼夜  [R] 天气  [M] 切换地形\n[P] 拍照  [H] 移动房屋  [F] 重摆家具  [X] 拆解  [ESC] 菜单"
 	lbl.add_theme_font_size_override("font_size", 12)
 	lbl.add_theme_color_override("font_color", TEXT_WHITE)
 	_controls_panel.add_child(lbl)
@@ -1372,8 +1372,8 @@ func close_story_complete_prompt() -> void:
 func _build_tool_hotbar() -> void:
 	_hotbar_panel = PanelContainer.new()
 	_hotbar_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_hotbar_panel.offset_left = -218
-	_hotbar_panel.offset_right = 218
+	_hotbar_panel.offset_left = -256
+	_hotbar_panel.offset_right = 256
 	_hotbar_panel.offset_top = -84
 	_hotbar_panel.offset_bottom = -10
 	_hotbar_panel.add_theme_stylebox_override(
@@ -1428,6 +1428,47 @@ func _build_tool_hotbar() -> void:
 
 		hbox.add_child(btn)
 		_hotbar_buttons[tid] = btn
+
+	# Slot 5: Empty Hand (pure unobstructed view!)
+	var hand_btn := Button.new()
+	hand_btn.custom_minimum_size = Vector2(64, 62)
+	hand_btn.clip_contents = true
+	hand_btn.pressed.connect(func() -> void: tool_selected.emit("none"))
+
+	var hand_vb := VBoxContainer.new()
+	hand_vb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hand_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	hand_vb.add_theme_constant_override("separation", 0)
+	hand_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hand_btn.add_child(hand_vb)
+
+	var hand_icon := TextureRect.new()
+	hand_icon.texture = ItemIcons.get_icon("none")
+	hand_icon.custom_minimum_size = Vector2(36, 36)
+	hand_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	hand_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	hand_icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	hand_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hand_vb.add_child(hand_icon)
+
+	var hand_lbl := Label.new()
+	hand_lbl.text = "空手"
+	hand_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hand_lbl.add_theme_font_size_override("font_size", 11)
+	hand_lbl.add_theme_color_override("font_color", TEXT_WHITE)
+	hand_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hand_vb.add_child(hand_lbl)
+
+	var hand_num := Label.new()
+	hand_num.text = "5"
+	hand_num.position = Vector2(6, 2)
+	hand_num.add_theme_font_size_override("font_size", 11)
+	hand_num.add_theme_color_override("font_color", TEXT_GOLD)
+	hand_num.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hand_btn.add_child(hand_num)
+
+	hbox.add_child(hand_btn)
+	_hotbar_buttons["none"] = hand_btn
 
 	var sep := VSeparator.new()
 	hbox.add_child(sep)
@@ -1689,7 +1730,7 @@ func _rebuild_backpack_contents() -> void:
 			btn.pressed.connect(func() -> void:
 				_backpack_selected_id = eid
 				if is_tool:
-					tool_selected.emit(eid)
+					tool_selected.emit("none" if is_equipped else eid)
 				_rebuild_backpack_contents()
 			)
 			_backpack_grid.add_child(btn)
@@ -1711,9 +1752,13 @@ func _update_backpack_detail_bar() -> void:
 		return
 	var sid := _backpack_selected_id
 	_backpack_detail_icon.texture = ItemIcons.get_icon(sid)
-	if BackpackData.TOOL_DEFS.has(sid):
+	if sid == "none":
+		_backpack_detail_title.text = "空手状态（纯净视野）"
+		_backpack_detail_sub.text = "快捷栏槽位：数字键 5（或再按一次当前工具键收起）"
+		_backpack_detail_desc.text = "收起手中的所有工具，回归清爽无遮挡的第一人称视野，适合漫步看风景。"
+	elif BackpackData.TOOL_DEFS.has(sid):
 		var tdef := BackpackData.get_tool_def(sid)
-		var eq := "（当前手持）" if sid == current_tool_id else "（左键点击格子即可切换手持）"
+		var eq := "（当前手持，再次点击可收起为空手）" if sid == current_tool_id else "（左键点击格子即可切换手持）"
 		_backpack_detail_title.text = "%s %s" % [str(tdef["name"]), eq]
 		_backpack_detail_sub.text = "快捷栏槽位：数字键 %d" % int(tdef["slot"])
 		_backpack_detail_desc.text = str(tdef["desc"])

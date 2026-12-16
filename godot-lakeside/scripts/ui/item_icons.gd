@@ -23,6 +23,8 @@ static func get_icon(item_id: String) -> Texture2D:
 			_draw_crowbar(img)
 		"flashlight":
 			_draw_flashlight(img)
+		"none", "hand":
+			_draw_hand(img)
 		"driftwood":
 			_draw_driftwood(img)
 		"weathered_stone":
@@ -149,6 +151,25 @@ static func _draw_flashlight(img: Image) -> void:
 	# Head bezel
 	_draw_line(img, 34, 28, 42, 20, 16.0, Color(0.76, 0.60, 0.30))
 	_draw_disc(img, 43, 19, 6.2, Color(1.0, 0.96, 0.78))
+
+
+static func _draw_hand(img: Image) -> void:
+	var skin_out := Color(0.76, 0.55, 0.42)
+	var skin := Color(0.96, 0.79, 0.66)
+	# Cute rounded palm
+	_draw_disc(img, 33, 39, 13.5, skin_out)
+	_draw_disc(img, 33, 39, 11.2, skin)
+	# 4 cute fingers + thumb
+	_draw_line(img, 24, 32, 22, 18, 7.2, skin_out)
+	_draw_line(img, 24, 32, 22, 18, 4.8, skin)
+	_draw_line(img, 31, 30, 31, 14, 7.2, skin_out)
+	_draw_line(img, 31, 30, 31, 14, 4.8, skin)
+	_draw_line(img, 38, 31, 40, 16, 7.2, skin_out)
+	_draw_line(img, 38, 31, 40, 16, 4.8, skin)
+	_draw_line(img, 44, 35, 48, 23, 6.6, skin_out)
+	_draw_line(img, 44, 35, 48, 23, 4.4, skin)
+	_draw_line(img, 22, 42, 14, 35, 7.0, skin_out)
+	_draw_line(img, 22, 42, 14, 35, 4.6, skin)
 
 
 static func _draw_driftwood(img: Image) -> void:

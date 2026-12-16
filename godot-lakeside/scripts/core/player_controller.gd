@@ -349,18 +349,34 @@ func _build_held_tools() -> void:
 	_tool_pivot.visible = false
 	camera.add_child(_tool_pivot)
 
-	# First-person right forearm + cozy jacket sleeve (CS / Minecraft FPS feel)
+	# Cozy stylized cute right hand & knit sweater sleeve gripping the handle at origin (0, 0, 0)
 	var sleeve_mat := StandardMaterial3D.new()
-	sleeve_mat.albedo_color = Color(0.24, 0.30, 0.36)
-	sleeve_mat.roughness = 0.88
-	var glove_mat := StandardMaterial3D.new()
-	glove_mat.albedo_color = Color(0.42, 0.28, 0.18)
-	glove_mat.roughness = 0.78
+	sleeve_mat.albedo_color = Color(0.30, 0.42, 0.36) # Warm forest-sage knit sweater
+	sleeve_mat.roughness = 0.92
+	var cuff_mat := StandardMaterial3D.new()
+	cuff_mat.albedo_color = Color(0.88, 0.82, 0.72) # Soft cream ribbed cuff
+	cuff_mat.roughness = 0.90
+	var skin_mat := StandardMaterial3D.new()
+	skin_mat.albedo_color = Color(0.95, 0.78, 0.66) # Soft warm peach skin
+	skin_mat.roughness = 0.72
 
-	var arm_root := Node3D.new()
-	arm_root.add_child(_make_tool_cyl(0.048, 0.056, 0.34, sleeve_mat, Vector3(0.06, -0.18, 0.20), Vector3(1.18, -0.22, 0.18)))
-	arm_root.add_child(_make_tool_box(Vector3(0.082, 0.072, 0.092), glove_mat, Vector3(0.01, -0.05, 0.02), Vector3(0.20, -0.15, 0.08)))
-	_tool_pivot.add_child(arm_root)
+	var hand_root := Node3D.new()
+	hand_root.name = "CuteHandRig"
+	# Forearm sweater leading back-right-down off screen
+	hand_root.add_child(_make_tool_cap(0.052, 0.34, sleeve_mat, Vector3(0.085, -0.14, 0.22), Vector3(1.12, -0.32, 0.14)))
+	# Soft cream knit cuff ring at the wrist
+	hand_root.add_child(_make_tool_cap(0.048, 0.12, cuff_mat, Vector3(0.036, -0.052, 0.088), Vector3(1.12, -0.32, 0.14)))
+	# Rounded palm nestled on the right/back side of the handle
+	hand_root.add_child(_make_tool_sphere(0.046, Vector3(1.0, 0.92, 1.08), skin_mat, Vector3(0.024, -0.008, 0.014)))
+	# 4 cute chubby fingers curled snugly around the front/left of the tool handle!
+	for f_idx in range(4):
+		var fy := 0.028 - float(f_idx) * 0.020
+		var fx := -0.008 + float(f_idx) * 0.002
+		var fz := -0.024 + float(f_idx) * 0.003
+		hand_root.add_child(_make_tool_cap(0.0125, 0.062, skin_mat, Vector3(fx, fy, fz), Vector3(0.0, 0.12, PI * 0.5 + 0.08)))
+	# Cute thumb wrapping across the upper-left side of the grip
+	hand_root.add_child(_make_tool_cap(0.014, 0.060, skin_mat, Vector3(-0.014, 0.038, 0.006), Vector3(0.55, 0.35, 1.15)))
+	_tool_pivot.add_child(hand_root)
 
 	var wood_mat := StandardMaterial3D.new()
 	wood_mat.albedo_color = Color(0.54, 0.34, 0.19)
@@ -387,66 +403,66 @@ func _build_held_tools() -> void:
 	lens_mat.emission = Color(1.0, 0.92, 0.68)
 	lens_mat.emission_energy_multiplier = 2.6
 
-	# 1. Axe (Prefer real Poly Haven CC0 hatchet.glb)
+	# 1. Axe (Prefer real Poly Haven CC0 hatchet.glb, grip centered in hand at origin)
 	var axe := Node3D.new()
 	var axe_glb := _load_tool_glb("res://assets/models/tools/axe.glb")
 	if axe_glb != null:
-		axe_glb.scale = Vector3.ONE * 1.55
-		axe_glb.position = Vector3(0.0, 0.06, -0.02)
-		axe_glb.rotation = Vector3(-0.22, PI - 0.18, 0.08)
+		axe_glb.scale = Vector3.ONE * 1.48
+		axe_glb.position = Vector3(-0.005, 0.04, -0.006)
+		axe_glb.rotation = Vector3(-0.14, PI - 0.12, 0.05)
 		axe.add_child(axe_glb)
 	else:
-		axe.add_child(_make_tool_cyl(0.022, 0.025, 0.44, wood_mat, Vector3(0.0, 0.0, 0.0), Vector3(0.18, 0.0, 0.0)))
-		axe.add_child(_make_tool_box(Vector3(0.024, 0.11, 0.14), steel_mat, Vector3(0.0, 0.17, -0.055), Vector3(0.18, 0.0, 0.0)))
-		axe.add_child(_make_tool_box(Vector3(0.012, 0.125, 0.045), steel_mat, Vector3(0.0, 0.17, -0.135), Vector3(0.18, 0.0, 0.0)))
+		axe.add_child(_make_tool_cyl(0.020, 0.022, 0.44, wood_mat, Vector3(0.0, 0.08, 0.0), Vector3(0.08, 0.0, 0.0)))
+		axe.add_child(_make_tool_box(Vector3(0.024, 0.11, 0.14), steel_mat, Vector3(0.0, 0.25, -0.055), Vector3(0.08, 0.0, 0.0)))
+		axe.add_child(_make_tool_box(Vector3(0.012, 0.125, 0.045), steel_mat, Vector3(0.0, 0.25, -0.135), Vector3(0.08, 0.0, 0.0)))
 	axe.visible = false
 	_tool_pivot.add_child(axe)
 	_tool_models["axe"] = axe
 
-	# 2. Pickaxe (Prefer real Poly Haven CC0 picke_dirty_01.glb)
+	# 2. Pickaxe (Prefer real Poly Haven CC0 picke_dirty_01.glb, grip centered in hand)
 	var pick := Node3D.new()
 	var pick_glb := _load_tool_glb("res://assets/models/tools/pickaxe.glb")
 	if pick_glb != null:
-		pick_glb.scale = Vector3.ONE * 0.56
-		pick_glb.position = Vector3(0.0, 0.02, -0.04)
-		pick_glb.rotation = Vector3(-0.20, PI * 0.5 - 0.16, 0.08)
+		pick_glb.scale = Vector3.ONE * 0.54
+		pick_glb.position = Vector3(-0.005, 0.04, -0.008)
+		pick_glb.rotation = Vector3(-0.14, PI * 0.5 - 0.12, 0.05)
 		pick.add_child(pick_glb)
 	else:
-		pick.add_child(_make_tool_cyl(0.020, 0.024, 0.46, wood_mat, Vector3(0.0, 0.0, 0.0), Vector3(0.16, 0.0, 0.0)))
-		pick.add_child(_make_tool_box(Vector3(0.036, 0.038, 0.28), steel_mat, Vector3(0.0, 0.19, -0.02), Vector3(0.16, 0.0, 0.0)))
-		pick.add_child(_make_tool_box(Vector3(0.024, 0.028, 0.09), steel_mat, Vector3(0.0, 0.165, -0.17), Vector3(0.52, 0.0, 0.0)))
-		pick.add_child(_make_tool_box(Vector3(0.024, 0.028, 0.09), steel_mat, Vector3(0.0, 0.165, 0.13), Vector3(-0.34, 0.0, 0.0)))
+		pick.add_child(_make_tool_cyl(0.019, 0.022, 0.46, wood_mat, Vector3(0.0, 0.08, 0.0), Vector3(0.08, 0.0, 0.0)))
+		pick.add_child(_make_tool_box(Vector3(0.036, 0.038, 0.28), steel_mat, Vector3(0.0, 0.27, -0.02), Vector3(0.08, 0.0, 0.0)))
+		pick.add_child(_make_tool_box(Vector3(0.024, 0.028, 0.09), steel_mat, Vector3(0.0, 0.245, -0.17), Vector3(0.46, 0.0, 0.0)))
+		pick.add_child(_make_tool_box(Vector3(0.024, 0.028, 0.09), steel_mat, Vector3(0.0, 0.245, 0.13), Vector3(-0.34, 0.0, 0.0)))
 	pick.visible = false
 	_tool_pivot.add_child(pick)
 	_tool_models["pickaxe"] = pick
 
-	# 3. Crowbar (Prefer real Poly Haven CC0 crowbar_01.glb)
+	# 3. Crowbar (Prefer real Poly Haven CC0 crowbar_01.glb, grip centered in hand)
 	var crow := Node3D.new()
 	var crow_glb := _load_tool_glb("res://assets/models/tools/crowbar.glb")
 	if crow_glb != null:
-		crow_glb.scale = Vector3.ONE * 0.90
-		crow_glb.position = Vector3(0.0, 0.06, -0.02)
-		crow_glb.rotation = Vector3(-0.28, PI - 0.16, 0.10)
+		crow_glb.scale = Vector3.ONE * 0.86
+		crow_glb.position = Vector3(-0.005, 0.06, -0.008)
+		crow_glb.rotation = Vector3(-0.18, PI - 0.12, 0.06)
 		crow.add_child(crow_glb)
 	else:
-		crow.add_child(_make_tool_cyl(0.015, 0.015, 0.44, red_iron_mat, Vector3(0.0, 0.0, 0.0), Vector3(0.28, 0.0, 0.0)))
-		crow.add_child(_make_tool_box(Vector3(0.036, 0.014, 0.11), steel_mat, Vector3(0.0, 0.21, -0.085), Vector3(0.85, 0.0, 0.0)))
+		crow.add_child(_make_tool_cyl(0.015, 0.015, 0.44, red_iron_mat, Vector3(0.0, 0.08, 0.0), Vector3(0.16, 0.0, 0.0)))
+		crow.add_child(_make_tool_box(Vector3(0.036, 0.014, 0.11), steel_mat, Vector3(0.0, 0.28, -0.075), Vector3(0.80, 0.0, 0.0)))
 	crow.visible = false
 	_tool_pivot.add_child(crow)
 	_tool_models["crowbar"] = crow
 
-	# 4. Flashlight (Prefer real Poly Haven CC0 vintage_flashlight.glb + SpotLight3D)
+	# 4. Flashlight (Prefer real Poly Haven CC0 vintage_flashlight.glb, body held in hand)
 	var flash := Node3D.new()
 	var flash_glb := _load_tool_glb("res://assets/models/tools/flashlight.glb")
 	if flash_glb != null:
-		flash_glb.scale = Vector3.ONE * 0.92
-		flash_glb.position = Vector3(0.0, -0.06, -0.02)
+		flash_glb.scale = Vector3.ONE * 0.86
+		flash_glb.position = Vector3(-0.006, -0.042, -0.012)
 		flash_glb.rotation = Vector3(0.04, PI, 0.0)
 		flash.add_child(flash_glb)
 	else:
-		flash.add_child(_make_tool_cyl(0.026, 0.028, 0.24, brass_mat, Vector3(0.0, 0.02, -0.02), Vector3(PI * 0.5, 0.0, 0.0)))
-		flash.add_child(_make_tool_cyl(0.038, 0.028, 0.06, brass_mat, Vector3(0.0, 0.02, -0.15), Vector3(PI * 0.5, 0.0, 0.0)))
-		flash.add_child(_make_tool_cyl(0.034, 0.034, 0.012, lens_mat, Vector3(0.0, 0.02, -0.182), Vector3(PI * 0.5, 0.0, 0.0)))
+		flash.add_child(_make_tool_cyl(0.024, 0.026, 0.24, brass_mat, Vector3(-0.006, 0.005, -0.02), Vector3(PI * 0.5, 0.0, 0.0)))
+		flash.add_child(_make_tool_cyl(0.036, 0.026, 0.06, brass_mat, Vector3(-0.006, 0.005, -0.15), Vector3(PI * 0.5, 0.0, 0.0)))
+		flash.add_child(_make_tool_cyl(0.032, 0.032, 0.012, lens_mat, Vector3(-0.006, 0.005, -0.182), Vector3(PI * 0.5, 0.0, 0.0)))
 	flash.visible = false
 	_tool_pivot.add_child(flash)
 	_tool_models["flashlight"] = flash
@@ -511,6 +527,36 @@ func _make_tool_box(size: Vector3, mat: Material, pos: Vector3, rot: Vector3) ->
 	return mi
 
 
+func _make_tool_cap(radius: float, height: float, mat: Material, pos: Vector3, rot: Vector3) -> MeshInstance3D:
+	var cm := CapsuleMesh.new()
+	cm.radius = radius
+	cm.height = height
+	cm.radial_segments = 12
+	cm.rings = 5
+	var mi := MeshInstance3D.new()
+	mi.mesh = cm
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+func _make_tool_sphere(radius: float, sc: Vector3, mat: Material, pos: Vector3) -> MeshInstance3D:
+	var sm := SphereMesh.new()
+	sm.radius = radius
+	sm.height = radius * 2.0
+	sm.radial_segments = 12
+	sm.rings = 6
+	var mi := MeshInstance3D.new()
+	mi.mesh = sm
+	mi.material_override = mat
+	mi.position = pos
+	mi.scale = sc
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
 func _make_tool_cyl(top_r: float, bot_r: float, h: float, mat: Material, pos: Vector3, rot: Vector3) -> MeshInstance3D:
 	var cm := CylinderMesh.new()
 	cm.top_radius = top_r
@@ -522,5 +568,35 @@ func _make_tool_cyl(top_r: float, bot_r: float, h: float, mat: Material, pos: Ve
 	mi.material_override = mat
 	mi.position = pos
 	mi.rotation = rot
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+func _make_tool_cap(radius: float, height: float, mat: Material, pos: Vector3, rot: Vector3) -> MeshInstance3D:
+	var cm := CapsuleMesh.new()
+	cm.radius = radius
+	cm.height = height
+	cm.radial_segments = 12
+	cm.rings = 5
+	var mi := MeshInstance3D.new()
+	mi.mesh = cm
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+func _make_tool_sphere(radius: float, sc: Vector3, mat: Material, pos: Vector3) -> MeshInstance3D:
+	var sm := SphereMesh.new()
+	sm.radius = radius
+	sm.height = radius * 2.0
+	sm.radial_segments = 12
+	sm.rings = 6
+	var mi := MeshInstance3D.new()
+	mi.mesh = sm
+	mi.material_override = mat
+	mi.position = pos
+	mi.scale = sc
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
