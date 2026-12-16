@@ -1,12 +1,16 @@
 # Lakeside Cottage — 多 Agent 开发指南
 
-> **当前默认主开发目标**：**`godot-lakeside/`**（Godot 4.3–4.6+ 标准版，Forward+，GDScript 2.0）。
+> **当前默认主开发目标**：**`godot-lakeside/`**（**Godot 4.8 stable** 标准版，Forward+，GDScript 2.0）。
 > 除非用户明确提到旧版 Three.js 网页原型（`src/`），否则**所有新功能开发、Bug 修复、美术/着色器升级与 UI 改动都必须直接针对 `godot-lakeside/` 进行**，不要再询问要修改哪个版本。
+>
+> **引擎与发布约定**：
+> - **面向 Godot 4.8 最新特性开发**：优先充分利用 Godot 4.8 Forward+ 引擎的最新画质与性能能力（如 Vulkan 1.4、AgX/ACES 色调映射、VolumetricFog、SSAO/SSIL/SDFGI、Jolt 物理引擎、GPUParticles3D、MultiMeshInstance3D 等）持续提升游戏质感，无需为了兼容旧版 4.0–4.3 而妥协。
+> - **迭代自动提交推送**：每完成一轮版本迭代并静态核查无误后，**自动执行 `git commit` 并 `git push` 推送到远程仓库**，无需用户额外提醒。
 >
 > **产品愿景红线**：在设计任何新玩法、新地形或新 UI 之前，必须先阅读 [VISION.md](./VISION.md)。核心定位：末世余生 / 主动隐居体验（白天出门拾荒与搭建房屋外部结构，晚上关门在温暖隔音的室内装修）；**零门槛「许愿 → 发布任务 → 出门收集 → 一键打造摆放」循环**（严禁引入繁琐的配方记忆或九宫格合成表）；未来同时拓展更多自然生态地形与传统大城市生活场景。
 
-## Godot 4 主工程（`godot-lakeside/`）
-- **引擎**：Godot 4.3–4.6+（Forward+，MSAA 4x，ACES 色调映射，Glow 泛光，VolumetricFog 体积雾）
+## Godot 4.8 主工程（`godot-lakeside/`）
+- **引擎**：Godot 4.8 stable（Forward+，MSAA 4x，ACES 色调映射，Glow 泛光，VolumetricFog 体积雾）
 - **语言**：GDScript 2.0（`scripts/**/*.gd`）+ Godot 空间着色器（`shaders/*.gdshader`）
 - **运行方式**：在 Godot 4 中打开 `godot-lakeside/project.godot` 按 `F5` 运行（独立可缩放窗口，`F2` 一键置顶，`user://save_data.json` 本地持久化存档）。
 - **模块分工（`godot-lakeside/`）**：
@@ -25,7 +29,7 @@
   - `scripts/ai_craft/craft_api.gd` — `HTTPRequest` 调用 OpenAI 兼容大模型接口（自动读取 `.env`）+ 5 套离线精选 Mock 蓝图
   - `scripts/ai_craft/mesh_builder.gd` — 基础几何体拼装 + 底部 `y = 0` 自动贴地 + `OmniLight3D` 挂载 + 碰撞盒生成 + `modelPath` 外部 `.glb` 扩展口（`res://assets/models/`）
   - `scripts/ui/hud.gd` — `CanvasLayer` 毛玻璃 HUD、准星、`[E]` 交互提示、右上角任务卡片、开场/暂停地形天气面板、`Tab` AI 许愿弹窗与退出按钮
-- **Godot 4.6 GDScript 2.0 编码规范（避坑红线）**：
+- **Godot 4.8 GDScript 2.0 编码规范（避坑红线）**：
   1. 禁止把非编译期常量表达式（如 `Color.hex(...)`）赋给 `const`，必须使用字面量 `Color(r, g, b, a)` 构造。
   2. 禁止对未声明元素类型的 `Array` 循环变量或含 `null` 的三元表达式使用 `:=`，必须显式标注数组类型（如 `Array[Vector4]`、`Array[float]`）或变量类型。
   3. 保持 `scenes/main.tscn` 极简（`format=3`），所有 3D 几何体、材质、灯光、粒子与 UI 控件均在脚本 `_ready()` 中程序化构建。
