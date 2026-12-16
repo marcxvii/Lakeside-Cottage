@@ -14,7 +14,6 @@ permissions:
 
 env:
   GODOT_VERSION: "4.8-stable"
-  GODOT_TEMPLATE_DIR: "4.8.stable"
   ENGINE_MAJOR_MINOR: "4.8"
 
 jobs:
@@ -35,12 +34,13 @@ jobs:
           path: |
             /tmp/godot-bin
             ~/.local/share/godot/export_templates
-          key: godot-${{ env.GODOT_VERSION }}-linux-v1
+          key: godot-${{ env.GODOT_VERSION }}-linux-v2
 
       - name: Download Godot ${{ env.GODOT_VERSION }} & Export Templates
         if: steps.godot-cache.outputs.cache-hit != 'true'
         run: |
-          mkdir -p /tmp/godot-bin ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}
+          set -e
+          mkdir -p /tmp/godot-bin
           curl -fL "https://github.com/godotengine/godot/releases/download/${{ env.GODOT_VERSION }}/Godot_v${{ env.GODOT_VERSION }}_linux.x86_64.zip" -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp/godot-bin
           mv /tmp/godot-bin/Godot_v${{ env.GODOT_VERSION }}_linux.x86_64 /tmp/godot-bin/godot
@@ -49,8 +49,12 @@ jobs:
 
           curl -fL "https://github.com/godotengine/godot/releases/download/${{ env.GODOT_VERSION }}/Godot_v${{ env.GODOT_VERSION }}_export_templates.tpz" -o /tmp/templates.tpz
           unzip -q /tmp/templates.tpz -d /tmp/templates-raw
-          mv /tmp/templates-raw/templates/* ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}/
+          TPL_VER=$(tr -d '\r\n' < /tmp/templates-raw/templates/version.txt)
+          echo "Detected template version: ${TPL_VER}"
+          mkdir -p "$HOME/.local/share/godot/export_templates/${TPL_VER}"
+          mv /tmp/templates-raw/templates/* "$HOME/.local/share/godot/export_templates/${TPL_VER}/"
           rm -rf /tmp/templates.tpz /tmp/templates-raw
+          ls -la "$HOME/.local/share/godot/export_templates/${TPL_VER}"
 
       - name: Stamp version.json with build metadata & changelog
         id: stamp
@@ -77,25 +81,46 @@ jobs:
           echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           cat godot-lakeside/version.json
 
-      - name: Export Windows, macOS & Hot-Update PCK
+      - name: Import Godot project resources
         run: |
           mkdir -p godot-lakeside/build/windows godot-lakeside/build/macos dist
+          ls -la "$HOME/.local/share/godot/export_templates/" || true
           cd godot-lakeside
+          /tmp/godot-bin/godot --headless --import 2>&1 | tee /tmp/import.log || true
 
-          # Warm up project resource import cache headlessly
-          /tmp/godot-bin/godot --headless --import --quit || true
-
-          # 1. Windows Desktop build
-          /tmp/godot-bin/godot --headless --export-release "Windows Desktop" build/windows/LakesideCottage.exe
+      - name: Export Windows Desktop
+        run: |
+          cd godot-lakeside
+          if ! /tmp/godot-bin/godot --headless --verbose --export-release "Windows Desktop" build/windows/LakesideCottage.exe > /tmp/win_export.log 2>&1; then
+            TAIL=$(tail -n 30 /tmp/win_export.log | tr '\n' ' ')
+            echo "::error::Windows export failed: ${TAIL}"
+            cat /tmp/win_export.log
+            exit 1
+          fi
           (cd build/windows && zip -r ../../../dist/LakesideCottage-Windows.zip .)
+          ls -lh ../dist/LakesideCottage-Windows.zip
 
-          # 2. macOS Universal build
-          /tmp/godot-bin/godot --headless --export-release "macOS" build/macos/LakesideCottage-macOS.zip
+      - name: Export macOS Universal
+        run: |
+          cd godot-lakeside
+          if ! /tmp/godot-bin/godot --headless --verbose --export-release "macOS" build/macos/LakesideCottage-macOS.zip > /tmp/mac_export.log 2>&1; then
+            TAIL=$(tail -n 30 /tmp/mac_export.log | tr '\n' ' ')
+            echo "::error::macOS export failed: ${TAIL}"
+            cat /tmp/mac_export.log
+            exit 1
+          fi
           cp build/macos/LakesideCottage-macOS.zip ../dist/LakesideCottage-macOS.zip
+          ls -lh ../dist/LakesideCottage-macOS.zip
 
-          # 3. Lightweight PCK patch for instant in-game hot-updates
-          /tmp/godot-bin/godot --headless --export-pack "Windows Desktop" ../dist/LakesideCottage.pck
-
+      - name: Export Hot-Update PCK
+        run: |
+          cd godot-lakeside
+          if ! /tmp/godot-bin/godot --headless --verbose --export-pack "Windows Desktop" ../dist/LakesideCottage.pck > /tmp/pck_export.log 2>&1; then
+            TAIL=$(tail -n 30 /tmp/pck_export.log | tr '\n' ' ')
+            echo "::error::PCK export failed: ${TAIL}"
+            cat /tmp/pck_export.log
+            exit 1
+          fi
           cp version.json ../dist/version.json
           ls -lh ../dist/
 
