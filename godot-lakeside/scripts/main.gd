@@ -187,8 +187,11 @@ func _ready() -> void:
 	hud.catalog_item_selected.connect(_on_catalog_item_selected)
 	hud.house_style_selected.connect(_on_house_style_selected)
 	hud.onboarding_preview_biome.connect(_on_onboarding_preview_biome)
+	hud.onboarding_preview_weather.connect(_on_onboarding_preview_weather)
 	hud.onboarding_preview_festival.connect(_on_onboarding_preview_festival)
 	hud.onboarding_completed.connect(_on_onboarding_completed)
+	hud.story_switch_to_decorate_clicked.connect(_on_story_switch_to_decorate)
+	hud.story_keep_playing_clicked.connect(_on_story_keep_playing)
 	hud.site_anchor_selected.connect(_on_site_anchor_selected)
 	hud.site_confirm_aerial_clicked.connect(_on_site_confirm_aerial)
 	hud.site_switch_walk_clicked.connect(_enter_site_walking)
@@ -288,7 +291,7 @@ func _ready() -> void:
 		)
 
 	player.pointer_lock_changed.connect(func(locked: bool) -> void:
-		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open:
+		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open:
 			hud.set_start_overlay_visible(not locked)
 	)
 
@@ -507,6 +510,8 @@ func _input(event: InputEvent) -> void:
 			return
 
 		# Tab: toggle AI Wish modal
+		if hud.is_story_complete_open:
+			return
 		if key.keycode == KEY_TAB:
 			get_viewport().set_input_as_handled()
 			if player.is_resting:
@@ -769,9 +774,9 @@ func _update_interaction_prompt() -> void:
 				var bp_name := str(active_wish.get("name", "家具"))
 				hud.set_prompt("E", "合成并摆放「%s」" % bp_name if _has_requirements(reqs) else "工作台（「%s」材料未齐）" % bp_name)
 			elif game_mode == "free_build":
-				hud.set_prompt("Tab", "营地工作台已就绪 · 按 Tab 打开全能建造图鉴")
+				hud.set_prompt("Tab", "按 Tab 打开装修图鉴，免材料直接建造房屋与家具")
 			else:
-				hud.set_prompt("Tab", "工作台已就绪 · 按 Tab 查看旅人手记 / AI许愿")
+				hud.set_prompt("Tab", "工作台已就绪，按 Tab 查看主线进度或许愿")
 		"wind_chime":
 			hud.set_prompt("E", "轻拨门廊黄铜风铃")
 		"campfire_seat":
@@ -1091,9 +1096,9 @@ func _handle_workbench_interact() -> void:
 
 	if active_wish.is_empty():
 		if game_mode == "free_build":
-			hud.show_toast("按 [Tab] 打开全能建造图鉴，挑选房屋设计、外观套件或家具蓝图")
+			hud.show_toast("按 Tab 打开装修图鉴，直接挑选房屋、院落或家具就能免费建造摆放")
 		else:
-			hud.show_toast("按 [Tab] 查看旅人手记，通关后可解锁 AI 灵感许愿")
+			hud.show_toast("按 Tab 查看主线进度，完成主线后可解锁全部图鉴与 AI 许愿")
 		return
 
 	var reqs: Array = active_wish.get("quest", {}).get("requirements", [])
@@ -1120,8 +1125,9 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 		hud.show_toast("已重新摆放「%s」并自动存档" % item_name)
 		return
 
-	var reqs: Array = _pending_placement_bp.get("quest", {}).get("requirements", [])
-	_consume_requirements(reqs)
+	if game_mode != "free_build":
+		var reqs: Array = _pending_placement_bp.get("quest", {}).get("requirements", [])
+		_consume_requirements(reqs)
 	placed_items.append(saved_item)
 	var item_name := str(_pending_placement_bp.get("name", "家具"))
 	var item_id := str(_pending_placement_bp.get("id", ""))
@@ -1305,18 +1311,46 @@ func _on_expansion_wished(exp_id: String) -> void:
 		return
 	if cabin.is_expansion_built(exp_id) or not Cabin.EXPANSION_DEFS.has(exp_id):
 		return
+	var exp_name := str(Cabin.EXPANSION_DEFS[exp_id]["name"])
+	if game_mode == "free_build":
+		cabin.set_expansion_built(exp_id, true)
+		active_expansion_id = ""
+		audio.play_build()
+		_persist_state()
+		_refresh_quest_and_inventory()
+		hud.finish_wish_submission()
+		hud.show_toast("已免费建成「%s」" % exp_name)
+		return
 	active_house_style_wish = ""
 	active_expansion_id = exp_id
 	active_wish = {}
 	_persist_state()
 	_refresh_quest_and_inventory()
 	hud.finish_wish_submission()
-	var exp_name := str(Cabin.EXPANSION_DEFS[exp_id]["name"])
-	hud.show_toast("已选定外观套件：「%s」，收集材料后回工作台一键建成" % exp_name)
+	hud.show_toast("已选定外观套件「%s」，收集材料后回工作台一键建成" % exp_name)
 
 
 func _on_house_style_selected(style_id: String) -> void:
 	if not JourneyProfile.HOUSE_STYLE_DEFS.has(style_id):
+		return
+	var s_name := str(JourneyProfile.HOUSE_STYLE_DEFS[style_id]["name"])
+	if game_mode == "free_build":
+		var was_camp := cabin.stage < 0
+		cabin.set_house_style(style_id)
+		cabin.set_stage(2)
+		cabin.visible = true
+		if festival:
+			festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage, cabin_yaw)
+		time_weather.set_roof_collider_pos(cabin.global_position, cabin_yaw)
+		if was_camp:
+			player.reset_pose(cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.08, 0.45), 0.0, -0.05)
+		active_house_style_wish = ""
+		audio.play_build()
+		_sync_hud_journey_mode()
+		_persist_state()
+		_refresh_quest_and_inventory()
+		hud.finish_wish_submission()
+		hud.show_toast("已建成「%s」" % s_name)
 		return
 	active_house_style_wish = style_id
 	active_expansion_id = ""
@@ -1324,13 +1358,22 @@ func _on_house_style_selected(style_id: String) -> void:
 	_persist_state()
 	_refresh_quest_and_inventory()
 	hud.finish_wish_submission()
-	var s_name := str(JourneyProfile.HOUSE_STYLE_DEFS[style_id]["name"])
-	hud.show_toast("已选定房屋蓝图：「%s」，收集材料后回工作台一键建造" % s_name)
+	hud.show_toast("已选定房屋蓝图「%s」，收集材料后回工作台一键建造" % s_name)
 
 
 func _on_catalog_item_selected(item_id: String) -> void:
 	var bp := CraftCatalog.get_by_id(item_id)
 	if bp.is_empty():
+		return
+	if game_mode == "free_build":
+		active_house_style_wish = ""
+		active_expansion_id = ""
+		active_wish = {}
+		hud.finish_wish_submission()
+		_pending_placement_bp = bp.duplicate(true)
+		audio.play_pickup()
+		hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")))
+		placement.start_placement(_pending_placement_bp)
 		return
 	active_house_style_wish = ""
 	active_expansion_id = ""
@@ -1338,10 +1381,20 @@ func _on_catalog_item_selected(item_id: String) -> void:
 	_persist_state()
 	_refresh_quest_and_inventory()
 	hud.finish_wish_submission()
-	hud.show_toast("已选定图鉴蓝图：「%s」，收集材料后回工作台打造摆放" % str(bp.get("name", "家具")))
+	hud.show_toast("已选定「%s」，收集材料后回工作台打造摆放" % str(bp.get("name", "家具")))
 
 
 func _on_blueprint_generated(blueprint: Dictionary, source: String) -> void:
+	if game_mode == "free_build":
+		active_house_style_wish = ""
+		active_expansion_id = ""
+		active_wish = {}
+		hud.finish_wish_submission()
+		_pending_placement_bp = blueprint.duplicate(true)
+		audio.play_pickup()
+		hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")))
+		placement.start_placement(_pending_placement_bp)
+		return
 	active_house_style_wish = ""
 	active_expansion_id = ""
 	active_wish = blueprint
@@ -1349,7 +1402,7 @@ func _on_blueprint_generated(blueprint: Dictionary, source: String) -> void:
 	_refresh_quest_and_inventory()
 	hud.finish_wish_submission()
 	var mode_tag := "AI 灵感蓝图" if source == "llm" else "精选图鉴蓝图"
-	hud.show_toast("已生成%s：「%s」，快去收集材料吧" % [mode_tag, blueprint.get("name", "家具")])
+	hud.show_toast("已生成%s「%s」，快去收集材料吧" % [mode_tag, blueprint.get("name", "家具")])
 
 
 func _on_rest_state_changed(resting: bool, label: String) -> void:
@@ -1605,27 +1658,27 @@ func _refresh_quest_and_inventory() -> void:
 	elif game_mode == "free_build":
 		if cabin.stage < 0:
 			view = {
-				"label": "自由建造模式 · 荒野营地",
-				"title": "在「%s」白手起家" % current_biome["name"],
-				"flavor": "工作台已立于身旁！按 [Tab] 打开自由模式专属【全能建造图鉴】，从 3 款不同风格房屋中挑一套亲手建造，或先打造露营家具。",
+				"label": "装修模式",
+				"title": "在%s自由搭建" % current_biome["name"],
+				"flavor": "按 Tab 打开装修图鉴，不用收集材料，直接挑一套喜欢的房子建成，或者先在空地上自由摆放家具。",
 				"requirements": [],
-				"footerNote": "按 [Tab] 打开全能建造图鉴（房屋设计 / 外观套件 / 家具）",
+				"footerNote": "按 Tab 打开图鉴，按 F 调整家具位置，按 X 移除",
 			}
 		else:
 			view = {
-				"label": "自由建造模式 · %s" % JourneyProfile.generate_cabin_title(journey_profile),
-				"title": "随心筑梦与装修",
-				"flavor": "房屋已落成！按 [Tab] 打开全能建造图鉴，随时改造房屋风格、添加外观套件、摆放精选家具或用 AI 自由许愿。",
+				"label": "装修模式",
+				"title": "随心装修你的家",
+				"flavor": "按 Tab 打开装修图鉴，所有房屋、庭院套件和家具都免材料直接建造摆放，也能用 AI 许愿生成新物件。",
 				"requirements": [],
-				"footerNote": "已摆放物件：%d 件 · 按 [Tab] 打开全能图鉴" % placed_items.size(),
+				"footerNote": "已摆放 %d 件家具，按 Tab 打开图鉴继续装修" % placed_items.size(),
 			}
 	else:
 		view = {
-			"label": "主线圆满 · %s" % JourneyProfile.generate_cabin_title(journey_profile),
-			"title": "静享你的%s小屋" % current_biome["name"],
-			"flavor": "全部 5 章主线探索已圆满完成！现已解锁「AI 灵感许愿」，按 [Tab] 随时许愿打造新家具，或在窗前烤火听雨。",
+			"label": "主线已完成",
+			"title": "慢慢享受你在%s的家" % current_biome["name"],
+			"flavor": "全部 5 步主线已经完成，所有图鉴和 AI 许愿都已解锁，随时可以按 Tab 添置新家具，或者在菜单里重新开始。",
 			"requirements": [],
-			"footerNote": "已摆放物件：%d 件 · 按 [Tab] 阅手记 / AI 许愿" % placed_items.size(),
+			"footerNote": "已摆放 %d 件家具，按 Tab 打开图鉴或 AI 许愿" % placed_items.size(),
 		}
 
 	hud.update_quest(view)
@@ -1863,8 +1916,14 @@ func _on_onboarding_preview_biome(biome_id: String) -> void:
 	_apply_biome(biome_id, true)
 
 
+func _on_onboarding_preview_weather(weather: String) -> void:
+	if BiomeConfig.is_valid_weather(weather):
+		time_weather.set_weather(weather)
+		hud.highlight_weather(weather)
+
+
 func _on_onboarding_preview_festival(festival_id: String) -> void:
-	_apply_festival(festival_id, true)
+	_apply_festival(festival_id, festival_id == "christmas")
 
 
 func _on_onboarding_completed(profile: Dictionary) -> void:
@@ -1878,8 +1937,18 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 	camp_center = Vector2(0.0, 0.5)
 	terrain.set_camp_center(camp_center)
 	_apply_biome(current_biome_id, true)
-	var chosen_fest := str(journey_profile.get("festival", "none"))
+
+	var season_mode := str(journey_profile.get("season_mode", "normal"))
+	var chosen_fest := str(journey_profile.get("festival", "none")) if season_mode == "festival" else "none"
+	if season_mode == "festival" and chosen_fest == "none":
+		chosen_fest = "christmas"
+		journey_profile["festival"] = "christmas"
 	_apply_festival(chosen_fest, chosen_fest == "christmas")
+	if season_mode != "festival":
+		var chosen_weather := str(journey_profile.get("weather", current_biome.get("default_weather", "clear")))
+		if BiomeConfig.is_valid_weather(chosen_weather):
+			time_weather.set_weather(chosen_weather)
+			hud.highlight_weather(chosen_weather)
 
 	var title := JourneyProfile.generate_cabin_title(journey_profile)
 	if game_mode == "story":
@@ -1888,7 +1957,9 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 		var ground_y := terrain.get_height_at(camp_center.x, camp_center.y)
 		cabin.global_position = Vector3(camp_center.x, ground_y, camp_center.y)
 		cabin.visible = true
-		cabin.set_house_style(JourneyProfile.get_recommended_house_style(journey_profile))
+		var chosen_style := JourneyProfile.get_recommended_house_style(journey_profile)
+		journey_profile["house_style"] = chosen_style
+		cabin.set_house_style(chosen_style)
 		cabin.set_stage(0)
 		if festival:
 			festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage)
@@ -1902,13 +1973,13 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 		_persist_state()
 		_refresh_quest_and_inventory()
 		var open_note := (
-			"圣诞冬夜已点亮！按 [Tab] 切至「圣诞限定」装扮小屋，夜晚抬头留意圣诞老人雪橇~"
+			"圣诞氛围已开启，按 Tab 可以随时查看圣诞限定装饰，夜里抬头还能遇见圣诞老人的雪橇。"
 			if chosen_fest == "christmas"
-			else JourneyProfile.get_origin_opening_line(journey_profile)
+			else "跟着右上角的提示一步步把房子搭起来吧，按 R 可以随时切换天气。"
 		)
-		hud.show_chapter_banner("旅途启程 · %s" % title, open_note)
+		hud.show_chapter_banner("欢迎来到%s" % title, open_note)
 	else:
-		# Free Build Mode: hide house completely and let player pick their own birth/camp site!
+		# Decoration Mode: pick camp site, then build any house & furniture with zero materials!
 		camp_placed = false
 		cabin.set_stage(-1)
 		cabin.visible = false
@@ -2025,7 +2096,7 @@ func _confirm_camp_site(world_pos: Vector3) -> void:
 	_persist_state()
 	_refresh_quest_and_inventory()
 	var title := JourneyProfile.generate_cabin_title(journey_profile)
-	hud.show_chapter_banner("营地已扎下 · %s" % title, "工作台已立于身旁！按 [Tab] 打开自由建造专属全能图鉴，选择心仪房屋与家具。")
+	hud.show_chapter_banner("营地已扎好：%s" % title, "按 Tab 打开装修图鉴，不用收集材料，直接挑一套房子和喜欢的家具开始布置吧。")
 
 
 func _advance_story_if_matching(completed_kind: String, target_id: String = "") -> bool:
@@ -2042,7 +2113,7 @@ func _advance_story_if_matching(completed_kind: String, target_id: String = "") 
 	if completed_kind == "build_expansion" and str(ch.get("expansionId", "")) != target_id:
 		return false
 
-	hud.show_chapter_banner(str(ch.get("completeTitle", "章节达成")), str(ch.get("completeNote", "")))
+	hud.show_chapter_banner(str(ch.get("completeTitle", "进度完成")), str(ch.get("completeNote", "")))
 	story_chapter += 1
 
 	# Auto-dispatch next story chapter target!
@@ -2055,8 +2126,38 @@ func _advance_story_if_matching(completed_kind: String, target_id: String = "") 
 				active_wish = bp
 		elif next_kind == "build_expansion":
 			active_expansion_id = str(next_ch.get("expansionId", ""))
+	else:
+		# All story chapters completed -> ask player if they want to switch to Decoration Mode!
+		var style_def: Dictionary = JourneyProfile.HOUSE_STYLE_DEFS.get(cabin.house_style, {})
+		var house_name := str(style_def.get("name", JourneyProfile.generate_cabin_title(journey_profile)))
+		player.movement_enabled = false
+		player.set_pointer_locked(false)
+		hud.open_story_complete_prompt(house_name)
 	_sync_hud_journey_mode()
 	return true
+
+
+func _on_story_switch_to_decorate() -> void:
+	game_mode = "free_build"
+	journey_profile["mode"] = "free_build"
+	active_wish = {}
+	active_expansion_id = ""
+	active_house_style_wish = ""
+	player.movement_enabled = true
+	player.set_pointer_locked(true)
+	_sync_hud_journey_mode()
+	_persist_state()
+	_refresh_quest_and_inventory()
+	hud.show_toast("已切换到装修模式！按 Tab 可以免材料自由建造和摆放任意房型与家具")
+
+
+func _on_story_keep_playing() -> void:
+	player.movement_enabled = true
+	player.set_pointer_locked(true)
+	_sync_hud_journey_mode()
+	_persist_state()
+	_refresh_quest_and_inventory()
+	hud.show_toast("已解锁全部图鉴和 AI 许愿，祝你在这里住得开心")
 
 
 func _on_update_action_clicked() -> void:

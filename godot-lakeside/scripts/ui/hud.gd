@@ -14,8 +14,11 @@ signal expansion_wished(exp_id: String)
 signal catalog_item_selected(item_id: String)
 signal house_style_selected(style_id: String)
 signal onboarding_preview_biome(biome_id: String)
+signal onboarding_preview_weather(weather: String)
 signal onboarding_preview_festival(festival_id: String)
 signal onboarding_completed(profile: Dictionary)
+signal story_switch_to_decorate_clicked()
+signal story_keep_playing_clicked()
 signal site_anchor_selected(index: int)
 signal site_confirm_aerial_clicked()
 signal site_switch_walk_clicked()
@@ -36,6 +39,7 @@ const TEXT_DARK := Color(0.08, 0.06, 0.03)
 
 var is_wish_open: bool = false
 var is_onboarding_open: bool = false
+var is_story_complete_open: bool = false
 var _is_touch_ui: bool = false
 var game_mode: String = "story"
 var story_completed: bool = false
@@ -121,11 +125,21 @@ var _onb_step_lbl: Label
 var _onb_question_lbl: Label
 var _onb_subtitle_lbl: Label
 var _onb_options_grid: GridContainer
+var _onb_sub_section: VBoxContainer
+var _onb_sub_title_lbl: Label
+var _onb_sub_grid: GridContainer
+var _onb_sub_hint_lbl: Label
 var _onb_back_btn: Button
 var _onb_next_btn: Button
 var _onb_questions: Array[Dictionary] = []
 var _onb_step: int = 0
 var _onb_answers: Dictionary = {}
+var _onb_weather_touched: bool = false
+
+var _story_complete_overlay: ColorRect
+var _story_complete_card: PanelContainer
+var _story_complete_title_lbl: Label
+var _story_complete_desc_lbl: Label
 
 var _site_aerial_dock: PanelContainer
 var _site_buttons_row: HBoxContainer
@@ -154,6 +168,7 @@ func _ready() -> void:
 	_build_start_overlay()
 	_build_wish_modal()
 	_build_onboarding_overlay()
+	_build_story_complete_overlay()
 	get_viewport().size_changed.connect(_update_responsive_layout)
 	_update_responsive_layout()
 
@@ -569,7 +584,7 @@ func _build_site_select_ui() -> void:
 	_site_aerial_dock.add_child(v)
 
 	var hdr := Label.new()
-	hdr.text = "自由建造模式 · 选择你的营地出生点（无预设房屋，扎营后仅立起工作台）"
+	hdr.text = "装修模式：选一个喜欢的地点扎营，扎营后按 Tab 就能直接免费建造任意房屋与家具"
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hdr.add_theme_font_size_override("font_size", 14)
 	hdr.add_theme_color_override("font_color", Color(0.99, 0.92, 0.76))
@@ -983,7 +998,7 @@ func _build_wish_modal() -> void:
 	vbox.add_child(header)
 
 	_wish_title_lbl = Label.new()
-	_wish_title_lbl.text = "全能建造图鉴 · 自由建造模式专属"
+	_wish_title_lbl.text = "建造与装修图鉴"
 	_wish_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_wish_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_wish_title_lbl.add_theme_font_size_override("font_size", 21)
@@ -1064,7 +1079,7 @@ func _build_wish_modal() -> void:
 	_wish_ai_box.add_child(ai_v)
 
 	_wish_ai_locked_lbl = Label.new()
-	_wish_ai_locked_lbl.text = "主线探索模式进行中：完成全部 5 章旅人手记任务后，将解锁「AI 灵感许愿」与自由漫游。"
+	_wish_ai_locked_lbl.text = "主线模式进行中：完成全部 5 步装修主线后，将解锁全部图鉴和 AI 许愿，也可以一键切换到装修模式。"
 	_wish_ai_locked_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_wish_ai_locked_lbl.add_theme_font_size_override("font_size", 13)
 	_wish_ai_locked_lbl.add_theme_color_override("font_color", TEXT_GOLD)
@@ -1168,12 +1183,39 @@ func _build_onboarding_overlay() -> void:
 	_onb_options_grid.add_theme_constant_override("v_separation", 12)
 	v.add_child(_onb_options_grid)
 
+	_onb_sub_section = VBoxContainer.new()
+	_onb_sub_section.add_theme_constant_override("separation", 8)
+	_onb_sub_section.visible = false
+	v.add_child(_onb_sub_section)
+
+	var sub_sep := HSeparator.new()
+	_onb_sub_section.add_child(sub_sep)
+
+	_onb_sub_title_lbl = Label.new()
+	_onb_sub_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_onb_sub_title_lbl.add_theme_font_size_override("font_size", 15)
+	_onb_sub_title_lbl.add_theme_color_override("font_color", TEXT_GOLD)
+	_onb_sub_section.add_child(_onb_sub_title_lbl)
+
+	_onb_sub_grid = GridContainer.new()
+	_onb_sub_grid.columns = 2
+	_onb_sub_grid.add_theme_constant_override("h_separation", 10)
+	_onb_sub_grid.add_theme_constant_override("v_separation", 10)
+	_onb_sub_section.add_child(_onb_sub_grid)
+
+	_onb_sub_hint_lbl = Label.new()
+	_onb_sub_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_onb_sub_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_onb_sub_hint_lbl.add_theme_font_size_override("font_size", 13)
+	_onb_sub_hint_lbl.add_theme_color_override("font_color", TEXT_MINT)
+	_onb_sub_section.add_child(_onb_sub_hint_lbl)
+
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 12)
 	v.add_child(nav)
 
 	_onb_back_btn = Button.new()
-	_onb_back_btn.text = "← 上一题"
+	_onb_back_btn.text = "← 上一步"
 	_onb_back_btn.custom_minimum_size = Vector2(130, 44)
 	_onb_back_btn.add_theme_font_size_override("font_size", 14)
 	_onb_back_btn.pressed.connect(func() -> void:
@@ -1194,6 +1236,7 @@ func _build_onboarding_overlay() -> void:
 	)
 	_onb_next_btn.add_theme_color_override("font_color", Color(0.10, 0.07, 0.03))
 	_onb_next_btn.pressed.connect(func() -> void:
+		_onb_questions = JourneyProfile.get_quiz_steps(_onb_answers)
 		if _onb_step < _onb_questions.size() - 1:
 			_onb_step += 1
 			_render_onboarding_step()
@@ -1204,11 +1247,107 @@ func _build_onboarding_overlay() -> void:
 	nav.add_child(_onb_next_btn)
 
 
+func _build_story_complete_overlay() -> void:
+	_story_complete_overlay = ColorRect.new()
+	_story_complete_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_story_complete_overlay.color = Color(0.03, 0.05, 0.09, 0.60)
+	_story_complete_overlay.visible = false
+	add_child(_story_complete_overlay)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_story_complete_overlay.add_child(center)
+
+	_story_complete_card = PanelContainer.new()
+	_story_complete_card.custom_minimum_size = Vector2(560, 0)
+	_story_complete_card.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.07, 0.10, 0.16, 0.96), Color(1.0, 0.84, 0.50, 0.62), 20, 26, 22)
+	)
+	center.add_child(_story_complete_card)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	_story_complete_card.add_child(v)
+
+	var badge := Label.new()
+	badge.text = "主线装修全部完成"
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	badge.add_theme_font_size_override("font_size", 14)
+	badge.add_theme_color_override("font_color", TEXT_GOLD)
+	v.add_child(badge)
+
+	_story_complete_title_lbl = Label.new()
+	_story_complete_title_lbl.text = "你的家已经落成了！"
+	_story_complete_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_story_complete_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_story_complete_title_lbl.add_theme_font_size_override("font_size", 23)
+	_story_complete_title_lbl.add_theme_color_override("font_color", TEXT_WHITE)
+	v.add_child(_story_complete_title_lbl)
+
+	_story_complete_desc_lbl = Label.new()
+	_story_complete_desc_lbl.text = "接下来想要切换到装修模式吗？切换到装修模式后，已建好的房子和家具都会完整保留，你可以直接在 Tab 图鉴里免材料随意建造和摆放任何家具与房型。"
+	_story_complete_desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_story_complete_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_story_complete_desc_lbl.add_theme_font_size_override("font_size", 14)
+	_story_complete_desc_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
+	v.add_child(_story_complete_desc_lbl)
+
+	var btn_row := VBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 10)
+	v.add_child(btn_row)
+
+	var switch_btn := Button.new()
+	switch_btn.text = "切换到装修模式（免材料自由建造与摆放）"
+	switch_btn.custom_minimum_size = Vector2(0, 46)
+	switch_btn.add_theme_font_size_override("font_size", 15)
+	_style_action_button(switch_btn, Color(0.86, 0.62, 0.30, 0.95), Color(1.0, 0.88, 0.62, 0.85), TEXT_DARK, 10, 16, 10)
+	switch_btn.pressed.connect(func() -> void:
+		close_story_complete_prompt()
+		story_switch_to_decorate_clicked.emit()
+	)
+	btn_row.add_child(switch_btn)
+
+	var stay_btn := Button.new()
+	stay_btn.text = "先留在当前模式（继续慢慢收集与生活）"
+	stay_btn.custom_minimum_size = Vector2(0, 42)
+	stay_btn.add_theme_font_size_override("font_size", 14)
+	_style_action_button(stay_btn, Color(0.16, 0.21, 0.30, 0.94), Color(1.0, 1.0, 1.0, 0.28), TEXT_WHITE, 10, 16, 8)
+	stay_btn.pressed.connect(func() -> void:
+		close_story_complete_prompt()
+		story_keep_playing_clicked.emit()
+	)
+	btn_row.add_child(stay_btn)
+
+
+func open_story_complete_prompt(house_name: String) -> void:
+	is_story_complete_open = true
+	_story_complete_title_lbl.text = "恭喜，「%s」已经圆满落成！" % house_name
+	_story_complete_overlay.visible = true
+	_start_overlay.visible = false
+	_crosshair.visible = false
+
+
+func close_story_complete_prompt() -> void:
+	is_story_complete_open = false
+	_story_complete_overlay.visible = false
+	if not is_onboarding_open and not is_wish_open:
+		_crosshair.visible = true
+
+
 func open_onboarding(initial_profile: Dictionary = {}) -> void:
-	_onb_questions = JourneyProfile.get_quiz_questions()
 	_onb_answers = JourneyProfile.create_default_profile()
 	for k in initial_profile:
 		_onb_answers[k] = initial_profile[k]
+	if not _onb_answers.has("season_mode"):
+		_onb_answers["season_mode"] = "festival" if str(_onb_answers.get("festival", "none")) != "none" else "normal"
+	if not _onb_answers.has("weather"):
+		var b := BiomeConfig.get_biome(str(_onb_answers.get("biome", "snowy_mountain")))
+		_onb_answers["weather"] = str(b.get("default_weather", "clear"))
+	if not JourneyProfile.HOUSE_STYLE_DEFS.has(str(_onb_answers.get("house_style", ""))):
+		_onb_answers["house_style"] = "classic_log"
+	_onb_weather_touched = false
+	_onb_questions = JourneyProfile.get_quiz_steps(_onb_answers)
 	_onb_step = 0
 	is_onboarding_open = true
 	_onboarding_overlay.visible = true
@@ -1228,13 +1367,15 @@ func close_onboarding() -> void:
 
 
 func _render_onboarding_step() -> void:
+	_onb_questions = JourneyProfile.get_quiz_steps(_onb_answers)
 	if _onb_questions.is_empty():
 		return
+	_onb_step = clampi(_onb_step, 0, _onb_questions.size() - 1)
 	var q: Dictionary = _onb_questions[_onb_step]
 	var q_key := str(q["key"])
 	var current_choice := str(_onb_answers.get(q_key, ""))
 
-	_onb_step_lbl.text = str(q["stepLabel"])
+	_onb_step_lbl.text = "第 %d 步 / 共 %d 步" % [_onb_step + 1, _onb_questions.size()]
 	_onb_question_lbl.text = str(q["question"])
 	_onb_subtitle_lbl.text = str(q["subtitle"])
 
@@ -1250,29 +1391,107 @@ func _render_onboarding_step() -> void:
 		var selected := opt_id == current_choice
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 74 if opts.size() <= 2 else 76)
+		btn.custom_minimum_size = Vector2(0, 78 if opts.size() <= 2 else 82)
 		var mark := "✓  " if selected else ""
 		var sel_tag := "  [已选]" if selected else ""
-		btn.text = "%s%s · %s%s\n%s" % [mark, opt["title"], opt["badge"], sel_tag, opt["desc"]]
+		btn.text = "%s%s%s\n%s" % [mark, opt["title"], sel_tag, opt["desc"]]
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		btn.add_theme_font_size_override("font_size", 14)
 		_apply_choice_button_style(btn, selected, 16, 12)
 		btn.pressed.connect(func() -> void:
 			_onb_answers[q_key] = opt_id
 			if q_key == "biome":
+				if not _onb_weather_touched:
+					var bdef := BiomeConfig.get_biome(opt_id)
+					_onb_answers["weather"] = str(bdef.get("default_weather", "clear"))
 				onboarding_preview_biome.emit(opt_id)
-			elif q_key == "festival":
-				onboarding_preview_festival.emit(opt_id)
+			elif q_key == "season_mode":
+				if opt_id == "festival":
+					_onb_answers["festival"] = "christmas"
+					onboarding_preview_festival.emit("christmas")
+				else:
+					_onb_answers["festival"] = "none"
+					onboarding_preview_festival.emit("none")
+					onboarding_preview_weather.emit(str(_onb_answers.get("weather", "clear")))
 			_render_onboarding_step()
 		)
 		_onb_options_grid.add_child(btn)
 
+	_render_onboarding_sub_section(q_key, vp_w)
+
 	_onb_back_btn.visible = _onb_step > 0
-	if _onb_step == _onb_questions.size() - 1:
+	var is_last := _onb_step == _onb_questions.size() - 1
+	if is_last:
 		var chosen_mode := str(_onb_answers.get("mode", "story"))
-		_onb_next_btn.text = "进入选址地图 →" if chosen_mode == "free_build" else "开始游玩 →"
+		_onb_next_btn.text = "去选址并开始装修 →" if chosen_mode == "free_build" else "开始游戏 →"
 	else:
 		_onb_next_btn.text = "下一步 →"
+
+
+func _render_onboarding_sub_section(q_key: String, vp_w: float) -> void:
+	for child in _onb_sub_grid.get_children():
+		child.queue_free()
+
+	if q_key != "season_mode":
+		_onb_sub_section.visible = false
+		return
+
+	_onb_sub_section.visible = true
+	var season_mode := str(_onb_answers.get("season_mode", "normal"))
+	if season_mode == "normal":
+		_onb_sub_title_lbl.text = "选择初始天气"
+		_onb_sub_hint_lbl.text = "进游戏后随时可以按 R 键，或者在暂停菜单里自己切换天气"
+		_onb_sub_grid.columns = 1 if vp_w < 580.0 else 2
+		var cur_weather := str(_onb_answers.get("weather", "clear"))
+		for w_opt: Dictionary in JourneyProfile.WEATHER_OPTIONS:
+			var wid := str(w_opt["id"])
+			var selected := wid == cur_weather
+			var wbtn := Button.new()
+			wbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			wbtn.custom_minimum_size = Vector2(0, 62)
+			var mark := "✓  " if selected else ""
+			var sel_tag := "  [已选]" if selected else ""
+			wbtn.text = "%s%s%s\n%s" % [mark, w_opt["title"], sel_tag, w_opt["desc"]]
+			wbtn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			wbtn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			wbtn.add_theme_font_size_override("font_size", 13)
+			_apply_choice_button_style(wbtn, selected, 14, 10)
+			wbtn.pressed.connect(func() -> void:
+				_onb_weather_touched = true
+				_onb_answers["weather"] = wid
+				_onb_answers["festival"] = "none"
+				onboarding_preview_weather.emit(wid)
+				_render_onboarding_step()
+			)
+			_onb_sub_grid.add_child(wbtn)
+	else:
+		_onb_sub_title_lbl.text = "选择要体验的节日"
+		_onb_sub_hint_lbl.text = "目前已完成圣诞节主题，后续还会陆续推出更多节日"
+		_onb_sub_grid.columns = 1
+		var cur_fest := str(_onb_answers.get("festival", "christmas"))
+		if cur_fest == "none":
+			cur_fest = "christmas"
+			_onb_answers["festival"] = "christmas"
+		for f_opt: Dictionary in JourneyProfile.FESTIVAL_OPTIONS:
+			var fid := str(f_opt["id"])
+			var selected := fid == cur_fest
+			var fbtn := Button.new()
+			fbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			fbtn.custom_minimum_size = Vector2(0, 74)
+			var mark := "✓  " if selected else ""
+			var sel_tag := "  [已选]" if selected else ""
+			fbtn.text = "%s%s%s\n%s" % [mark, f_opt["title"], sel_tag, f_opt["desc"]]
+			fbtn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			fbtn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			fbtn.add_theme_font_size_override("font_size", 14)
+			_apply_choice_button_style(fbtn, selected, 14, 10)
+			fbtn.pressed.connect(func() -> void:
+				_onb_answers["festival"] = fid
+				onboarding_preview_festival.emit(fid)
+				_render_onboarding_step()
+			)
+			_onb_sub_grid.add_child(fbtn)
 
 
 func _select_catalog_tab(tab_id: String) -> void:
@@ -1309,7 +1528,7 @@ func _rebuild_catalog_grid() -> void:
 			else:
 				req_str = _format_reqs_short(ch.get("requirements", []))
 			_add_catalog_card(
-				"%s · %s" % [str(ch.get("label", "")), str(ch.get("title", ""))],
+				"%s  %s" % [str(ch.get("label", "")), str(ch.get("title", ""))],
 				[state_tag],
 				str(ch.get("flavor", "")),
 				req_str,
@@ -1323,18 +1542,24 @@ func _rebuild_catalog_grid() -> void:
 		_render_cozy_journal_tab()
 		return
 
+	var is_decorate := game_mode == "free_build"
 	_catalog_grid.columns = 1 if get_viewport().get_visible_rect().size.x < 680.0 else 2
 
 	if _active_catalog_tab == "houses":
 		for style_id: String in JourneyProfile.HOUSE_STYLE_ORDER:
 			var sdef: Dictionary = JourneyProfile.HOUSE_STYLE_DEFS[style_id]
 			var is_built_same := _cached_cabin_stage >= 2 and current_house_style == style_id
-			var btn_text := "✓ 当前已建" if is_built_same else ("改造此风格" if _cached_cabin_stage >= 2 else "选定建造房屋")
+			var btn_text := "✓ 当前已建" if is_built_same else (
+				("直接切换" if _cached_cabin_stage >= 2 else "立即建造")
+				if is_decorate
+				else ("改造此风格" if _cached_cabin_stage >= 2 else "选定建造房屋")
+			)
+			var req_txt := "装修模式免材料，点击直接建成" if is_decorate else _format_reqs_short(sdef.get("requirements", []))
 			_add_catalog_card(
 				str(sdef["name"]),
 				sdef.get("tags", []),
 				str(sdef["description"]),
-				_format_reqs_short(sdef.get("requirements", [])),
+				req_txt,
 				btn_text,
 				is_built_same,
 				func() -> void: house_style_selected.emit(style_id)
@@ -1347,8 +1572,8 @@ func _rebuild_catalog_grid() -> void:
 			var built := bool(_cached_expansions.get(exp_id, false))
 			var locked := _cached_cabin_stage < 2
 			var reqs: Array = def.get("requirements", [])
-			var req_str := _format_reqs_short(reqs)
-			var btn_text := "✓ 已建成" if built else ("需先建房屋" if locked else "选定外观套件")
+			var req_str := "装修模式免材料，点击直接建成" if is_decorate else _format_reqs_short(reqs)
+			var btn_text := "✓ 已建成" if built else ("需先建房屋" if locked else ("立即建成" if is_decorate else "选定外观套件"))
 			_add_catalog_card(
 				str(def["name"]),
 				["外观与庭院套件"],
@@ -1367,12 +1592,13 @@ func _rebuild_catalog_grid() -> void:
 		var tags: Array = item.get("tags", [])
 		var flavor := str(item.get("quest", {}).get("flavorText", ""))
 		var reqs: Array = item.get("quest", {}).get("requirements", [])
+		var req_str := "装修模式免材料，点击直接摆放" if is_decorate else _format_reqs_short(reqs)
 		_add_catalog_card(
 			item_name,
 			tags,
 			flavor,
-			_format_reqs_short(reqs),
-			"选定建造",
+			req_str,
+			"立即摆放" if is_decorate else "选定建造",
 			false,
 			func() -> void: catalog_item_selected.emit(item_id)
 		)
@@ -1499,7 +1725,7 @@ func open_wish() -> void:
 		else:
 			btn.visible = (tab_id == "houses" or tab_id == "journal")
 			if tab_id == "houses":
-				btn.text = "旅人手记"
+				btn.text = "主线进度"
 	if full_catalog and _catalog_tab_buttons.has("houses"):
 		(_catalog_tab_buttons["houses"] as Button).text = "房屋"
 	if _catalog_tab_buttons.has("all"):
@@ -1509,16 +1735,19 @@ func open_wish() -> void:
 		_active_catalog_tab = "houses"
 	_wish_ai_box.visible = full_catalog
 	_wish_ai_locked_lbl.visible = not full_catalog
-	var fest_suffix := " · %s" % str(fest_def.get("name", "")) if has_festival else ""
-	if full_catalog:
-		_wish_title_lbl.text = "全能建造图鉴与隐居日志 · %s%s" % [cabin_title, fest_suffix]
-		_wish_desc_lbl.text = "内置 6 款建筑房型（含现代别墅、纽约云端摩天公寓、复古小洋房）、车库/花园/恒温泳池套件与现代豪宅家具%s，随心装修理想豪宅。" % ("（含 12 款圣诞限定造物）" if has_festival else "")
+	var fest_suffix := "（%s）" % str(fest_def.get("name", "")) if has_festival else ""
+	if game_mode == "free_build":
+		_wish_title_lbl.text = "装修图鉴：%s%s" % [cabin_title, fest_suffix]
+		_wish_desc_lbl.text = "当前为装修模式，所有房屋、庭院套件和家具都免材料，选好就能直接建造或摆放%s。" % ("（已包含圣诞限定装饰）" if has_festival else "")
+	elif full_catalog:
+		_wish_title_lbl.text = "建造图鉴与生活日志：%s%s" % [cabin_title, fest_suffix]
+		_wish_desc_lbl.text = "主线已全部完成，现在可以自由挑选任意房型、庭院套件和家具%s，也可以用下方 AI 许愿定制新物件。" % ("（含圣诞限定装饰）" if has_festival else "")
 	else:
-		_wish_title_lbl.text = "旅人手记与隐居日志 · %s%s" % [cabin_title, fest_suffix]
+		_wish_title_lbl.text = "主线进度与生活日志：%s%s" % [cabin_title, fest_suffix]
 		_wish_desc_lbl.text = (
-			"当前已开启「圣诞限定」专属图鉴！可随时切至「%s」打造圣诞树、圣诞袜与彩灯，无需等待主线通关。" % fest_tab_label
+			"当前已开启「圣诞限定」图鉴，随时可以切过去打造圣诞树和节日装饰，不用等主线通关。"
 			if has_festival
-			else "完成 5 章专属旅程后将解锁全部图鉴与 AI 许愿；随时可切至「隐居日志」查看渔获与里程碑！"
+			else "完成当前房屋的 5 步主线后，将解锁全部图鉴和 AI 许愿，也可以选择切换到装修模式。"
 		)
 	_rebuild_catalog_grid()
 
@@ -1528,14 +1757,16 @@ func set_journey_mode(mode: String, title_text: String, style_id: String, comple
 	cabin_title = title_text
 	current_house_style = style_id
 	story_completed = completed
-	var mode_tag := "自由建造模式" if mode == "free_build" else "主线探索模式"
+	if _inventory_box:
+		_inventory_box.visible = (mode != "free_build")
+	var mode_tag := "装修模式" if mode == "free_build" else "主线模式"
 	if _start_title_lbl:
-		_start_title_lbl.text = "%s · %s" % [cabin_title, mode_tag]
+		_start_title_lbl.text = "%s（%s）" % [cabin_title, mode_tag]
 	if _start_desc_lbl:
 		_start_desc_lbl.text = (
-			"按 [Tab] 打开全能建造图鉴，自由选房型、外观与家具"
+			"按 Tab 打开装修图鉴，免材料直接建造任意房屋、庭院和家具"
 			if mode == "free_build"
-			else "跟随右上角章节指引搭建小屋，按 [Tab] 查看进度"
+			else "跟着右上角的提示一步步把家搭起来，按 Tab 可查看进度"
 		)
 
 
@@ -1861,9 +2092,12 @@ func _update_responsive_layout() -> void:
 		_wish_scroll.custom_minimum_size = Vector2(0, maxf(120.0, minf(300.0, vp.y - 250.0)))
 
 	if _onb_card:
-		var ow := minf(760.0, maxf(300.0, vp.x - 24.0))
-		var oh := minf(560.0, maxf(260.0, vp.y - 24.0))
+		var ow := minf(780.0, maxf(300.0, vp.x - 24.0))
+		var oh := minf(620.0, maxf(260.0, vp.y - 24.0))
 		_onb_card.custom_minimum_size = Vector2(ow, oh)
+	if _story_complete_card:
+		var scw := minf(560.0, maxf(300.0, vp.x - 28.0))
+		_story_complete_card.custom_minimum_size = Vector2(scw, 0)
 
 	if _site_aerial_dock:
 		var dock_half := minf(400.0, maxf(150.0, vp.x * 0.47))
