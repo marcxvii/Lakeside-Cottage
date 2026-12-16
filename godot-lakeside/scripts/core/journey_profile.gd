@@ -46,7 +46,7 @@ static func get_quiz_questions() -> Array[Dictionary]:
 	return [
 		{
 			"key": "biome",
-			"stepLabel": "1 / 3 · 选景",
+			"stepLabel": "1 / 4 · 选景",
 			"question": "想住在哪片风景里？",
 			"subtitle": "点击卡片，身后 3D 世界会实时切换",
 			"options": [
@@ -90,7 +90,7 @@ static func get_quiz_questions() -> Array[Dictionary]:
 		},
 		{
 			"key": "vibe",
-			"stepLabel": "2 / 3 · 定调",
+			"stepLabel": "2 / 4 · 定调",
 			"question": "夜晚关上门，偏爱哪种氛围？",
 			"subtitle": "决定你的小屋称号与主线定制家具",
 			"options": [
@@ -121,8 +121,28 @@ static func get_quiz_questions() -> Array[Dictionary]:
 			],
 		},
 		{
+			"key": "festival",
+			"stepLabel": "3 / 4 · 时节",
+			"question": "此刻窗外，正值什么时节？",
+			"subtitle": "节日氛围可叠加在任意游玩模式中，随时可在 [ESC] 菜单切换",
+			"options": [
+				{
+					"id": "none",
+					"title": "平日四季",
+					"desc": "纯粹的自然四季与静谧隐居时光",
+					"badge": "日常",
+				},
+				{
+					"id": "christmas",
+					"title": "圣诞冬夜",
+					"desc": "屋檐彩灯花环 · 12 款圣诞专属造物 · 圣诞老人夜空送礼彩蛋",
+					"badge": "节日装扮",
+				},
+			],
+		},
+		{
 			"key": "mode",
-			"stepLabel": "3 / 3 · 开局",
+			"stepLabel": "4 / 4 · 开局",
 			"question": "选择游玩模式",
 			"subtitle": "随时可在菜单切换模式重开",
 			"options": [
@@ -148,6 +168,7 @@ static func create_default_profile() -> Dictionary:
 		"origin": "escape_city",
 		"biome": "snowy_mountain",
 		"vibe": "cozy_hearth",
+		"festival": "none",
 		"mode": "story",
 	}
 

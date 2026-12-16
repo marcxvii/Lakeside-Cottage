@@ -509,6 +509,86 @@ func play_camera_shutter() -> void:
 	_play_pcm_wav(data)
 
 
+func play_sleigh_bells() -> void:
+	var duration := 1.45
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+
+	var freqs: Array[float] = [2637.0, 3136.0, 3520.0, 4186.0, 5274.0]
+	var shake_times: Array[float] = [0.0, 0.22, 0.44, 0.72, 0.94, 1.16]
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var val := 0.0
+		for st: float in shake_times:
+			if t >= st and t < st + 0.24:
+				var dt := t - st
+				var env := minf(1.0, dt / 0.008) * exp(-dt * 15.0)
+				var jingle := 0.0
+				for f: float in freqs:
+					jingle += sin(dt * TAU * f)
+				var shimmer := _rng.randf_range(-0.18, 0.18)
+				val += (jingle * 0.045 + shimmer * 0.08) * env
+		var overall := sin(clampf(t / duration, 0.0, 1.0) * PI)
+		var s16 := int(clampf(val * (0.45 + 0.55 * overall), -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	_play_pcm_wav(data)
+
+
+func play_christmas_chime() -> void:
+	# Gentle music-box phrase ("Jingle Bells" opening motif: E5 E5 E5 | E5 G5 C5 D5 E5)
+	var duration := 2.15
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+
+	var notes: Array[float] = [659.25, 659.25, 659.25, 659.25, 783.99, 523.25, 587.33, 659.25]
+	var times: Array[float] = [0.0, 0.20, 0.40, 0.76, 0.96, 1.16, 1.38, 1.56]
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var val := 0.0
+		for idx in range(notes.size()):
+			var st: float = times[idx]
+			if t >= st:
+				var nt := t - st
+				if nt < 0.75:
+					var f: float = notes[idx]
+					var env := minf(1.0, nt / 0.006) * exp(-nt * 4.8)
+					val += (sin(nt * TAU * f) + 0.35 * sin(nt * TAU * f * 2.0) + 0.12 * sin(nt * TAU * f * 3.0)) * env * 0.11
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	_play_pcm_wav(data)
+
+
+func play_gift_open() -> void:
+	# Sparkly ascending holiday harp arpeggio (C5 - E5 - G5 - B5 - C6 - E6)
+	var duration := 0.95
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+
+	var notes: Array[float] = [523.25, 659.25, 783.99, 987.77, 1046.50, 1318.51]
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var val := 0.0
+		for idx in range(notes.size()):
+			var st := float(idx) * 0.075
+			if t >= st:
+				var nt := t - st
+				var f: float = notes[idx]
+				var env := minf(1.0, nt / 0.006) * exp(-nt * 4.4)
+				val += (sin(nt * TAU * f) + 0.30 * sin(nt * TAU * f * 2.0)) * env * 0.105
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	_play_pcm_wav(data)
+
+
 func _play_pcm_wav(pcm_data: PackedByteArray) -> void:
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS

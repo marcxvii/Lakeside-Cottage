@@ -3,6 +3,7 @@ extends RefCounted
 
 const CATEGORY_ORDER: Array[String] = [
 	"all",
+	"festival",
 	"lighting",
 	"seating",
 	"living",
@@ -13,6 +14,7 @@ const CATEGORY_ORDER: Array[String] = [
 
 const CATEGORY_LABELS: Dictionary = {
 	"all": "全部精选",
+	"festival": "节日限定",
 	"lighting": "暖光灯饰",
 	"seating": "休憩坐卧",
 	"living": "居家器物",
@@ -1522,6 +1524,406 @@ static func get_all_items() -> Array[Dictionary]:
 				{"shape": "box", "args": [0.24, 0.05, 0.02], "position": [0.0, -0.12, 0.05], "color": "#c9a054", "roughness": 0.34, "metalness": 0.82},
 			],
 		},
+
+		# ===================== 7. 圣诞节日限定 (festival: christmas) =====================
+		{
+			"id": "cat_xmas_tree",
+			"name": "璀璨星顶圣诞树",
+			"catalogCategory": "festival",
+			"festival": "christmas",
+			"tags": ["圣诞限定", "八音盒/彩灯", "吸引圣诞老人"],
+			"category": "lighting",
+			"placement": "floor",
+			"boundingSize": [1.32, 2.35, 1.32],
+			"quest": {
+				"title": "点亮冬夜圣诞树",
+				"flavorText": "把挂满彩球与金色顶星的苍翠云杉搬进屋里，按 [E] 开关树灯并奏响圣诞八音盒。",
+				"requirements": [
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
+					{"materialId": "copper_wire", "count": 1, "locationHint": "废弃发电机棚"},
+					{"materialId": "salvaged_glass", "count": 1, "locationHint": "废弃船屋 / 溪畔木棚"},
+				],
+			},
+			"lightSource": {
+				"enabled": true,
+				"color": "#ffd27a",
+				"intensity": 3.1,
+				"distance": 10.5,
+				"position": [0.0, 1.45, 0.0],
+			},
+			"parts": [
+				{"shape": "cylinder", "args": [0.24, 0.28, 0.28, 12], "position": [0.0, 0.14, 0.0], "color": "#7a4d2c", "roughness": 0.84, "tex": "wood_planks"},
+				{"shape": "cylinder", "args": [0.08, 0.10, 0.42, 10], "position": [0.0, 0.42, 0.0], "color": "#543520", "roughness": 0.9, "tex": "bark"},
+				{"shape": "cone", "args": [0.66, 0.88, 14], "position": [0.0, 0.86, 0.0], "color": "#1c5430", "roughness": 0.86},
+				{"shape": "cone", "args": [0.52, 0.78, 14], "position": [0.0, 1.34, 0.0], "color": "#226338", "roughness": 0.85},
+				{"shape": "cone", "args": [0.36, 0.66, 14], "position": [0.0, 1.78, 0.0], "color": "#287240", "roughness": 0.84},
+				{"shape": "sphere", "args": [0.11], "position": [0.0, 2.18, 0.0], "color": "#ffe066", "roughness": 0.2, "metalness": 0.65, "emissive": "#ffcc33"},
+				{"shape": "sphere", "args": [0.06], "position": [0.46, 0.68, 0.18], "color": "#e62e36", "roughness": 0.25, "emissive": "#d9262e"},
+				{"shape": "sphere", "args": [0.06], "position": [-0.44, 0.72, 0.22], "color": "#ffd24d", "roughness": 0.25, "emissive": "#f2b824"},
+				{"shape": "sphere", "args": [0.06], "position": [0.18, 0.70, -0.46], "color": "#5cc2ff", "roughness": 0.25, "emissive": "#3da6f5"},
+				{"shape": "sphere", "args": [0.055], "position": [-0.36, 1.18, -0.18], "color": "#e62e36", "roughness": 0.25, "emissive": "#d9262e"},
+				{"shape": "sphere", "args": [0.055], "position": [0.34, 1.22, -0.16], "color": "#ffd24d", "roughness": 0.25, "emissive": "#f2b824"},
+				{"shape": "sphere", "args": [0.055], "position": [0.04, 1.20, 0.38], "color": "#fff2bd", "roughness": 0.22, "emissive": "#ffdf78"},
+				{"shape": "sphere", "args": [0.05], "position": [-0.20, 1.64, 0.18], "color": "#e62e36", "roughness": 0.25, "emissive": "#d9262e"},
+				{"shape": "sphere", "args": [0.05], "position": [0.22, 1.66, 0.14], "color": "#ffd24d", "roughness": 0.25, "emissive": "#f2b824"},
+				{"shape": "sphere", "args": [0.05], "position": [0.0, 1.68, -0.24], "color": "#5cc2ff", "roughness": 0.25, "emissive": "#3da6f5"},
+			],
+		},
+		{
+			"id": "cat_xmas_stocking",
+			"name": "壁炉红绒圣诞袜",
+			"catalogCategory": "festival",
+			"festival": "christmas",
+			"tags": ["圣诞限定", "墙面挂饰", "可收惊喜"],
+			"category": "decor",
+			"placement": "wall",
+			"boundingSize": [0.34, 0.56, 0.18],
+			"quest": {
+				"title": "挂起红绒圣诞袜",
+				"flavorText": "挂在壁炉或窗边的经典红绒圣诞袜，圣诞老人飞过夜空后会悄悄往里面塞进小礼物！",
+				"requirements": [
+					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
+				],
+			},
+			"parts": [
+				{"shape": "box", "args": [0.20, 0.10, 0.12], "position": [0.0, 0.22, 0.07], "color": "#f6f2eb", "roughness": 0.92},
+				{"shape": "box", "args": [0.16, 0.28, 0.10], "position": [0.0, 0.04, 0.06], "color": "#cc242b", "roughness": 0.85},
+				{"shape": "box", "args": [0.24, 0.13, 0.10], "position": [0.05, -0.13, 0.06], "color": "#cc242b", "roughness": 0.85},
+				{"shape": "sphere", "args": [0.068], "position": [0.16, -0.13, 0.06], "color": "#f4efe6", "roughness": 0.9},
+				{"shape": "sphere", "args": [0.032], "position": [-0.06, 0.18, 0.13], "color": "#f5c84c", "roughness": 0.28, "metalness": 0.8, "emissive": "#d9a226"},
+				{"shape": "cylinder", "args": [0.018, 0.018, 0.16, 8], "position": [-0.04, 0.29, 0.07], "rotation": [0.0, 0.0, 0.28], "color": "#f5f5f5", "roughness": 0.45},
+				{"shape": "sphere", "args": [0.024], "position": [-0.07, 0.36, 0.07], "color": "#d9262e", "roughness": 0.45},
+			],
+		},
+		{
+			"id": "cat_xmas_wreath",
+			"name": "冬青松枝圣诞花环",
+			"catalogCategory": "festival",
+			"festival": "christmas",
+			"tags": ["圣诞限定", "暖光开关", "墙面挂饰"],
+			"category": "lighting",
+			"placement": "wall",
+			"boundingSize": [0.64, 0.64, 0.16],
+			"quest": {
+				"title": "常青圣诞花环",
+				"flavorText": "用新鲜松枝、红浆果与暖金微光灯丝编织的节日花环，挂在室内墙面温馨又喜庆。",
+				"requirements": [
+					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
+					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
+				],
+			},
+			"lightSource": {
+				"enabled": true,
+				"color": "#ffcb70",
+				"intensity": 1.3,
+				"distance": 4.8,
+				"position": [0.0, 0.0, 0.18],
+			},
+			"parts": [
+				{"shape": "torus", "args": [0.24, 0.065, 18], "position": [0.0, 0.0, 0.06], "rotation": [PI * 0.5, 0.0, 0.0], "color": "#1f5a32", "roughness": 0.86},
+				{"shape": "box", "args": [0.16, 0.07, 0.04], "position": [-0.07, -0.24, 0.10], "rotation": [0.0, 0.0, 0.35], "color": "#d4242c", "roughness": 0.5},
+				{"shape": "box", "args": [0.16, 0.07, 0.04], "position": [0.07, -0.24, 0.10], "rotation": [0.0, 0.0, -0.35], "color": "#d4242c", "roughness": 0.5},
+				{"shape": "sphere", "args": [0.032], "position": [0.0, 0.24, 0.11], "color": "#ffd254", "roughness": 0.25, "emissive": "#f2b824"},
+				{"shape": "sphere", "args": [0.032], "position": [0.22, 0.08, 0.11], "color": "#e62e36", "roughness": 0.3, "emissive": "#b81d24"},
+				{"shape": "sphere", "args": [0.032], "position": [-0.22, 0.08, 0.11], "color": "#e62e36", "roughness": 0.3, "emissive": "#b81d24"},
+				{"shape": "sphere", "args": [0.028], "position": [0.16, -0.15, 0.11], "color": "#fff0b3", "roughness": 0.2, "emissive": "#ffd066"},
+				{"shape": "sphere", "args": [0.028], "position": [-0.16, -0.15, 0.11], "color": "#fff0b3", "roughness": 0.2, "emissive": "#ffd066"},
+			],
+		},
+		{
+			"id": "cat_xmas_gift_pile",
+			"name": "红金丝带圣诞礼物堆",
+			"catalogCategory": "festival",
+			"festival": "christmas",
+			"tags": ["圣诞限定", "树下装饰"],
+			"category": "decor",
+			"placement": "floor",
+			"boundingSize": [0.84, 0.56, 0.72],
+			"quest": {
+				"title": "满载心意的礼盒堆",
+				"flavorText": "红绿金三色包装、系着缎面蝴蝶结的圣诞礼盒组，摆在圣诞树下仪式感满满。",
+				"requirements": [
+					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
+					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
+				],
+			},
+			"parts": [
+				{"shape": "box", "args": [0.40, 0.34, 0.38], "position": [-0.16, 0.17, 0.02], "color": "#cc242b", "roughness": 0.52},
+				{"shape": "box", "args": [0.42, 0.36, 0.07], "position": [-0.16, 0.18, 0.02], "color": "#f5c84c", "roughness": 0.3, "metalness": 0.55},
+				{"shape": "box", "args": [0.07, 0.36, 0.40], "position": [-0.16, 0.18, 0.02], "color": "#f5c84c", "roughness": 0.3, "metalness": 0.55},
+				{"shape": "box", "args": [0.30, 0.26, 0.30], "position": [0.22, 0.13, 0.08], "rotation": [0.0, 0.25, 0.0], "color": "#1e6e3e", "roughness": 0.52},
+				{"shape": "box", "args": [0.32, 0.28, 0.06], "position": [0.22, 0.14, 0.08], "rotation": [0.0, 0.25, 0.0], "color": "#e63940", "roughness": 0.35},
+				{"shape": "box", "args": [0.22, 0.20, 0.22], "position": [-0.12, 0.44, -0.02], "rotation": [0.0, -0.3, 0.0], "color": "#e8c054", "roughness": 0.38, "metalness": 0.45},
+				{"shape": "box", "args": [0.24, 0.22, 0.05], "position": [-0.12, 0.45, -0.02], "rotation": [0.0, -0.3, 0.0], "color": "#cc242b", "roughness": 0.4},
+			],
+		},
+		{
+			"id": "cat_xmas_snowman_lamp",
+			"name": "暖光小雪人庭院灯",
+			"catalogCategory": "festival",
+			"festival": "christmas",
+			"tags": ["圣诞限定", "暖光开关", "室内/院落"],
+			"category": "lighting",
+			"placement": "floor",
+			"boundingSize": [0.68, 1.28, 0.68],
+			"quest": {
+				"title": "提灯雪人伙伴",
+				"flavorText": "戴着红围巾与礼帽的圆滚滚小雪人，手中提着一盏暖黄小灯笼，守护你的门廊与窗台。",
+				"requirements": [
+					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷"},
+					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
+					{"materialId": "copper_wire", "count": 1, "locationHint": "废弃发电机棚"},
+				],
+			},
+			"lightSource": {
+				"enabled": true,
+				"color": "#ffca78",
+				"intensity": 2.0,
+				"distance": 7.0,
+				"position": [0.28, 0.72, 0.18],
+			},
+			"parts": [
+				{"shape": "sphere", "args": [0.28], "position": [0.0, 0.26, 0.0], "color": "#f4f7fc", "roughness": 0.8},
+				{"shape": "sphere", "args": [0.21], "position": [0.0, 0.66, 0.0], "color": "#f6f9ff", "roughness": 0.8},
+				{"shape": "sphere", "args": [0.15], "position": [0.0, 0.96, 0.0], "color": "#f8fbff", "roughness": 0.8},
+				{"shape": "torus", "args": [0.14, 0.04, 14], "position": [0.0, 0.83, 0.0], "color": "#d4242c", "roughness": 0.85},
+				{"shape": "cone", "args": [0.025, 0.12, 8], "position": [0.0, 0.96, 0.18], "rotation": [PI * 0.5, 0.0, 0.0], "color": "#f57c20", "roughness": 0.6},
+				{"shape": "cylinder", "args": [0.19, 0.19, 0.03, 14], "position": [0.0, 1.09, 0.0], "color": "#1e2024", "roughness": 0.75},
+				{"shape": "cylinder", "args": [0.12, 0.12, 0.18, 12], "position": [0.0, 1.19, 0.0], "color": "#1e2024", "roughness": 0.75},
+				{"shape": "cylinder", "args": [0.06, 0.06, 0.14, 10], "position": [0.28, 0.68, 0.14], "color": "#ffe8a3", "roughness": 0.2, "emissive": "#ffb84d"},
+			],
+		},
+		{
+			"id": "cat_xmas_gingerbread",
+			"name": "姜饼屋与热红酒点心桌",
+			"catalogCategory": "festival",
+			"festival": "christmas",
+			"tags": ["圣诞限定", "热饮煮茶", "吸引圣诞老人"],
+			"category": "living",
+			"placement": "surface",
+			"boundingSize": [0.66, 0.42, 0.46],
+			"quest": {
+				"title": "肉桂姜饼与热红酒",
+				"flavorText": "洒满糖霜的甜蜜姜饼小屋配两杯肉桂热红酒！按 [E] 享用热饮，香气还能吸引圣诞老人更快来访。",
+				"requirements": [
+					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
+					{"materialId": "salvaged_glass", "count": 1, "locationHint": "废弃船屋 / 溪畔木棚"},
+				],
+			},
+			"lightSource": {
+				"enabled": true,
+				"color": "#ffbc66",
+				"intensity": 1.1,
+				"distance": 4.2,
+				"position": [-0.10, 0.18, 0.0],
+			},
+			"parts": [
+				{"shape": "box", "args": [0.62, 0.035, 0.42], "position": [0.0, 0.018, 0.0], "color": "#6e4a2e", "roughness": 0.8, "tex": "wood_planks"},
+				{"shape": "box", "args": [0.26, 0.18, 0.22], "position": [-0.11, 0.125, 0.0], "color": "#a86632", "roughness": 0.82},
+				{"shape": "prism", "args": [0.30, 0.15, 0.26], "position": [-0.11, 0.28, 0.0], "color": "#f7f3eb", "roughness": 0.72},
+				{"shape": "box", "args": [0.06, 0.07, 0.02], "position": [-0.11, 0.11, 0.115], "color": "#ffdc8a", "roughness": 0.2, "emissive": "#ffae42"},
+				{"shape": "cylinder", "args": [0.048, 0.042, 0.11, 12], "position": [0.16, 0.09, 0.06], "color": "#8f1d2c", "roughness": 0.28},
+				{"shape": "cylinder", "args": [0.048, 0.042, 0.11, 12], "position": [0.22, 0.09, -0.07], "color": "#8f1d2c", "roughness": 0.28},
+				{"shape": "sphere", "args": [0.026], "position": [0.08, 0.055, -0.10], "color": "#d48844", "roughness": 0.75},
+				{"shape": "sphere", "args": [0.026], "position": [0.13, 0.055, -0.12], "color": "#d48844", "roughness": 0.75},
+			],
+		},
+		{
+			"id": "cat_xmas_candy_cane",
+			"name": "发光糖果拐杖路灯",
+			"catalogCategory": "festival",
+			"festival": "christmas",
+			"tags": ["圣诞限定", "暖光开关", "庭院路灯"],
+			"category": "lighting",
+			"placement": "floor",
+			"boundingSize": [0.42, 1.48, 0.42],
+			"quest": {
+				"title": "甜蜜糖果路灯",
+				"flavorText": "红白条纹的巨型糖果拐杖造型路灯，立在雪地门廊两侧，像走进了童话故事。",
+				"requirements": [
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "废弃船屋 / 发电机棚"},
+					{"materialId": "copper_wire", "count": 1, "locationHint": "废弃发电机棚"},
+				],
+			},
+			"lightSource": {
+				"enabled": true,
+				"color": "#ffd28a",
+				"intensity": 1.8,
+				"distance": 6.5,
+				"position": [0.08, 1.26, 0.0],
+			},
+			"parts": [
+				{"shape": "cylinder", "args": [0.18, 0.22, 0.12, 12], "position": [0.0, 0.06, 0.0], "color": "#edf2fa", "roughness": 0.85},
+				{"shape": "cylinder", "args": [0.042, 0.045, 0.34, 10], "position": [0.0, 0.28, 0.0], "color": "#f5f5f5", "roughness": 0.38, "emissive": "#ffeedb"},
+				{"shape": "cylinder", "args": [0.042, 0.042, 0.30, 10], "position": [0.0, 0.60, 0.0], "color": "#d9262e", "roughness": 0.38, "emissive": "#b81d24"},
+				{"shape": "cylinder", "args": [0.042, 0.042, 0.30, 10], "position": [0.0, 0.90, 0.0], "color": "#f5f5f5", "roughness": 0.38, "emissive": "#ffeedb"},
+				{"shape": "cylinder", "args": [0.042, 0.042, 0.22, 10], "position": [0.0, 1.16, 0.0], "color": "#d9262e", "roughness": 0.38, "emissive": "#b81d24"},
+				{"shape": "torus", "args": [0.12, 0.042, 14], "position": [0.12, 1.28, 0.0], "rotation": [PI * 0.5, 0.0, 0.0], "color": "#f5f5f5", "roughness": 0.35, "emissive": "#ffe8c2"},
+			],
+		},
+		{
+			"id": "cat_xmas_snowglobe",
+			"name": "水晶雪花音乐球",
+			"catalogCategory": "festival",
+			"festival": "christmas",
+			"tags": ["圣诞限定", "八音盒旋律", "桌面摆件"],
+			"category": "lighting",
+			"placement": "surface",
+			"boundingSize": [0.28, 0.34, 0.28],
+			"quest": {
+				"title": "掌心雪国八音盒",
+				"flavorText": "透明水晶球里藏着一栋微缩红顶雪屋与小云杉，按 [E] 转动发条奏响清澈的圣诞八音盒。",
+				"requirements": [
+					{"materialId": "salvaged_glass", "count": 1, "locationHint": "废弃船屋 / 溪畔木棚"},
+					{"materialId": "copper_wire", "count": 1, "locationHint": "废弃发电机棚"},
+				],
+			},
+			"lightSource": {
+				"enabled": true,
+				"color": "#a8dcff",
+				"intensity": 1.1,
+				"distance": 4.2,
+				"position": [0.0, 0.20, 0.0],
+			},
+			"parts": [
+				{"shape": "cylinder", "args": [0.10, 0.12, 0.09, 16], "position": [0.0, 0.045, 0.0], "color": "#5c3b22", "roughness": 0.72, "tex": "wood_planks"},
+				{"shape": "cylinder", "args": [0.095, 0.095, 0.02, 16], "position": [0.0, 0.095, 0.0], "color": "#e0b85c", "roughness": 0.3, "metalness": 0.8},
+				{"shape": "sphere", "args": [0.115], "position": [0.0, 0.205, 0.0], "color": "#d8f0ff", "roughness": 0.08, "opacity": 0.38},
+				{"shape": "cone", "args": [0.042, 0.10, 8], "position": [-0.03, 0.17, 0.0], "color": "#1e6638", "roughness": 0.8},
+				{"shape": "box", "args": [0.055, 0.045, 0.05], "position": [0.035, 0.145, 0.01], "color": "#f0e6d2", "roughness": 0.75},
+				{"shape": "prism", "args": [0.065, 0.04, 0.06], "position": [0.035, 0.185, 0.01], "color": "#cc242b", "roughness": 0.6},
+				{"shape": "sphere", "args": [0.018], "position": [0.0, 0.26, 0.0], "color": "#fff4cc", "roughness": 0.2, "emissive": "#ffdf80"},
+			],
+		},
+		{
+			"id": "cat_xmas_reindeer_statue",
+			"name": "鎏金驯鹿暖灯摆件",
+			"catalogCategory": "festival",
+			"festival": "christmas",
+			"tags": ["圣诞限定", "暖光开关", "室内/院落"],
+			"category": "lighting",
+			"placement": "floor",
+			"boundingSize": [0.58, 1.18, 0.92],
+			"quest": {
+				"title": "星光驯鹿",
+				"flavorText": "流光溢彩的金色线雕驯鹿与红鼻子鲁道夫，摆在院前雪地或落地窗旁梦幻无比。",
+				"requirements": [
+					{"materialId": "copper_wire", "count": 2, "locationHint": "废弃发电机棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "废弃船屋 / 发电机棚"},
+				],
+			},
+			"lightSource": {
+				"enabled": true,
+				"color": "#ffd278",
+				"intensity": 2.2,
+				"distance": 7.8,
+				"position": [0.0, 0.85, 0.18],
+			},
+			"parts": [
+				{"shape": "cylinder", "args": [0.028, 0.025, 0.44, 8], "position": [-0.12, 0.22, 0.20], "color": "#e0b44c", "roughness": 0.3, "metalness": 0.75, "emissive": "#b88624"},
+				{"shape": "cylinder", "args": [0.028, 0.025, 0.44, 8], "position": [0.12, 0.22, 0.20], "color": "#e0b44c", "roughness": 0.3, "metalness": 0.75, "emissive": "#b88624"},
+				{"shape": "cylinder", "args": [0.028, 0.025, 0.44, 8], "position": [-0.12, 0.22, -0.22], "color": "#e0b44c", "roughness": 0.3, "metalness": 0.75, "emissive": "#b88624"},
+				{"shape": "cylinder", "args": [0.028, 0.025, 0.44, 8], "position": [0.12, 0.22, -0.22], "color": "#e0b44c", "roughness": 0.3, "metalness": 0.75, "emissive": "#b88624"},
+				{"shape": "box", "args": [0.30, 0.28, 0.64], "position": [0.0, 0.54, 0.0], "color": "#f0c860", "roughness": 0.32, "metalness": 0.72, "emissive": "#c9962c"},
+				{"shape": "cylinder", "args": [0.08, 0.11, 0.32, 10], "position": [0.0, 0.78, 0.24], "rotation": [0.22, 0.0, 0.0], "color": "#f0c860", "roughness": 0.32, "metalness": 0.72, "emissive": "#c9962c"},
+				{"shape": "box", "args": [0.18, 0.18, 0.28], "position": [0.0, 0.94, 0.34], "color": "#f2cf6b", "roughness": 0.3, "metalness": 0.7, "emissive": "#c9962c"},
+				{"shape": "sphere", "args": [0.042], "position": [0.0, 0.94, 0.50], "color": "#ff2e2e", "roughness": 0.2, "emissive": "#ff2424"},
+				{"shape": "box", "args": [0.03, 0.26, 0.03], "position": [-0.08, 1.12, 0.30], "rotation": [0.0, 0.0, 0.28], "color": "#ffe082", "roughness": 0.25, "emissive": "#ffca42"},
+				{"shape": "box", "args": [0.03, 0.26, 0.03], "position": [0.08, 1.12, 0.30], "rotation": [0.0, 0.0, -0.28], "color": "#ffe082", "roughness": 0.25, "emissive": "#ffca42"},
+			],
+		},
+		{
+			"id": "cat_xmas_nutcracker",
+			"name": "复古木偶胡桃夹子",
+			"catalogCategory": "festival",
+			"festival": "christmas",
+			"tags": ["圣诞限定", "经典摆件"],
+			"category": "decor",
+			"placement": "floor",
+			"boundingSize": [0.34, 1.12, 0.34],
+			"quest": {
+				"title": "冬夜守卫胡桃夹子",
+				"flavorText": "身穿红衣金扣、头戴高帽的古典木偶胡桃夹子，站在木屋门廊或壁炉旁守护圣诞夜。",
+				"requirements": [
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
+					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
+				],
+			},
+			"parts": [
+				{"shape": "box", "args": [0.28, 0.06, 0.28], "position": [0.0, 0.03, 0.0], "color": "#5c3d24", "roughness": 0.8},
+				{"shape": "cylinder", "args": [0.045, 0.05, 0.30, 10], "position": [-0.06, 0.21, 0.0], "color": "#1c2a48", "roughness": 0.72},
+				{"shape": "cylinder", "args": [0.045, 0.05, 0.30, 10], "position": [0.06, 0.21, 0.0], "color": "#1c2a48", "roughness": 0.72},
+				{"shape": "cylinder", "args": [0.11, 0.11, 0.34, 12], "position": [0.0, 0.52, 0.0], "color": "#cc222a", "roughness": 0.65},
+				{"shape": "box", "args": [0.24, 0.04, 0.24], "position": [0.0, 0.42, 0.0], "color": "#f0c248", "roughness": 0.32, "metalness": 0.75},
+				{"shape": "sphere", "args": [0.10], "position": [0.0, 0.78, 0.0], "color": "#f5d6b8", "roughness": 0.72},
+				{"shape": "box", "args": [0.14, 0.08, 0.06], "position": [0.0, 0.73, 0.08], "color": "#f5f5f5", "roughness": 0.85},
+				{"shape": "cylinder", "args": [0.11, 0.10, 0.24, 12], "position": [0.0, 0.98, 0.0], "color": "#1e2026", "roughness": 0.65},
+				{"shape": "box", "args": [0.16, 0.04, 0.04], "position": [0.0, 0.90, 0.09], "color": "#f0c248", "roughness": 0.3, "metalness": 0.8},
+			],
+		},
+		{
+			"id": "cat_xmas_garland",
+			"name": "壁挂松枝彩灯花串",
+			"catalogCategory": "festival",
+			"festival": "christmas",
+			"tags": ["圣诞限定", "暖光开关", "墙面横幅"],
+			"category": "lighting",
+			"placement": "wall",
+			"boundingSize": [1.56, 0.32, 0.18],
+			"quest": {
+				"title": "窗楣彩灯花串",
+				"flavorText": "横挂在落地窗上方或壁炉台上的常青松枝彩灯串，让整个房间瞬间染上节日暖意。",
+				"requirements": [
+					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
+					{"materialId": "copper_wire", "count": 1, "locationHint": "废弃发电机棚"},
+				],
+			},
+			"lightSource": {
+				"enabled": true,
+				"color": "#ffd078",
+				"intensity": 1.6,
+				"distance": 6.0,
+				"position": [0.0, 0.0, 0.22],
+			},
+			"parts": [
+				{"shape": "cylinder", "args": [0.06, 0.06, 1.48, 10], "position": [0.0, 0.02, 0.06], "rotation": [0.0, 0.0, PI * 0.5], "color": "#1e5932", "roughness": 0.86},
+				{"shape": "sphere", "args": [0.04], "position": [-0.58, -0.02, 0.11], "color": "#e62e36", "roughness": 0.25, "emissive": "#d42028"},
+				{"shape": "sphere", "args": [0.04], "position": [-0.28, -0.04, 0.11], "color": "#ffd24d", "roughness": 0.25, "emissive": "#f2b824"},
+				{"shape": "sphere", "args": [0.04], "position": [0.0, -0.05, 0.11], "color": "#fff2bd", "roughness": 0.22, "emissive": "#ffdf78"},
+				{"shape": "sphere", "args": [0.04], "position": [0.28, -0.04, 0.11], "color": "#e62e36", "roughness": 0.25, "emissive": "#d42028"},
+				{"shape": "sphere", "args": [0.04], "position": [0.58, -0.02, 0.11], "color": "#ffd24d", "roughness": 0.25, "emissive": "#f2b824"},
+			],
+		},
+		{
+			"id": "cat_xmas_sleigh_bench",
+			"name": "圣诞雪橇双人长椅",
+			"catalogCategory": "festival",
+			"festival": "christmas",
+			"tags": ["圣诞限定", "可坐下观景", "室内/院落"],
+			"category": "seating",
+			"placement": "floor",
+			"boundingSize": [1.46, 0.92, 0.78],
+			"quest": {
+				"title": "雪橇观景长椅",
+				"flavorText": "红漆金边的复古圣诞雪橇造型长椅，铺着暖绒坐垫，按 [E] 坐下看雪夜与烟火。",
+				"requirements": [
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
+					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "废弃船屋 / 发电机棚"},
+				],
+			},
+			"parts": [
+				{"shape": "box", "args": [1.42, 0.06, 0.06], "position": [0.0, 0.03, 0.30], "color": "#e0b44c", "roughness": 0.32, "metalness": 0.78},
+				{"shape": "box", "args": [1.42, 0.06, 0.06], "position": [0.0, 0.03, -0.30], "color": "#e0b44c", "roughness": 0.32, "metalness": 0.78},
+				{"shape": "box", "args": [0.08, 0.32, 0.62], "position": [-0.46, 0.20, 0.0], "color": "#d4a442", "roughness": 0.35, "metalness": 0.75},
+				{"shape": "box", "args": [0.08, 0.32, 0.62], "position": [0.46, 0.20, 0.0], "color": "#d4a442", "roughness": 0.35, "metalness": 0.75},
+				{"shape": "box", "args": [1.26, 0.14, 0.66], "position": [0.0, 0.40, 0.0], "color": "#b82028", "roughness": 0.55},
+				{"shape": "box", "args": [1.18, 0.10, 0.56], "position": [0.0, 0.51, 0.02], "color": "#f4ead8", "roughness": 0.9},
+				{"shape": "box", "args": [1.26, 0.44, 0.10], "position": [0.0, 0.68, -0.28], "rotation": [-0.14, 0.0, 0.0], "color": "#b82028", "roughness": 0.55},
+				{"shape": "box", "args": [0.10, 0.28, 0.66], "position": [-0.60, 0.58, 0.0], "color": "#c9242c", "roughness": 0.55},
+				{"shape": "box", "args": [0.10, 0.28, 0.66], "position": [0.60, 0.58, 0.0], "color": "#c9242c", "roughness": 0.55},
+			],
+		},
 	]
 
 
@@ -1534,10 +1936,23 @@ static func get_by_id(item_id: String) -> Dictionary:
 	return {}
 
 
-static func get_by_category(cat: String) -> Array[Dictionary]:
+static func get_by_category(cat: String, festival_id: String = "none") -> Array[Dictionary]:
 	var all := get_all_items()
+	if cat == "festival":
+		var fout: Array[Dictionary] = []
+		for item: Dictionary in all:
+			if str(item.get("catalogCategory", "")) == "festival":
+				var item_fest := str(item.get("festival", ""))
+				if festival_id == "none" or item_fest.is_empty() or item_fest == festival_id:
+					fout.append(item)
+		return fout
 	if cat == "all" or cat.is_empty():
-		return all
+		var aout: Array[Dictionary] = []
+		for item: Dictionary in all:
+			var item_fest := str(item.get("festival", ""))
+			if item_fest.is_empty() or item_fest == festival_id:
+				aout.append(item)
+		return aout
 	var out: Array[Dictionary] = []
 	for item: Dictionary in all:
 		if str(item.get("catalogCategory", "")) == cat:

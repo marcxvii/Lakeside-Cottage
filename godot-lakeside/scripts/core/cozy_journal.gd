@@ -45,6 +45,8 @@ const MILESTONES: Array[Dictionary] = [
 	{"id": "ms_all_biomes", "title": "山海与旧城行者", "desc": "踏遍全部 6 处自然与都市隐居风景", "rewardMat": "copper_wire", "rewardCount": 3},
 	{"id": "ms_first_photo", "title": "定格温柔瞬间", "desc": "按 [P] 进入拍照模式并拍下 1 张纪念照", "rewardMat": "salvaged_glass", "rewardCount": 2},
 	{"id": "ms_cozy_master", "title": "世外桃源", "desc": "小屋温馨度达到 200 点以上", "rewardMat": "copper_wire", "rewardCount": 4},
+	{"id": "ms_xmas_decor", "title": "冬夜圣诞装扮师", "desc": "在圣诞节氛围中摆放至少 3 件圣诞限定装饰", "rewardMat": "copper_wire", "rewardCount": 2},
+	{"id": "ms_santa_gift", "title": "圣诞老人的访客", "desc": "在圣诞冬夜拆开 1 份圣诞老人空投的礼物盒", "rewardMat": "salvaged_glass", "rewardCount": 3},
 ]
 
 const COZY_CHALLENGES: Array[Dictionary] = [
@@ -56,6 +58,7 @@ const COZY_CHALLENGES: Array[Dictionary] = [
 	{"id": "ch_warm_bath", "title": "雪夜温汤与小厨", "desc": "打造桧木泡澡桶或原木暖厨台，感受人间烟火", "hint": "在「休憩坐卧」或「居家器物」中挑选", "type": "any_id", "ids": ["cat_wood_bathtub", "cat_kitchen_hearth"]},
 	{"id": "ch_urban_neon", "title": "点亮旧城霓虹夜", "desc": "前往「雨夜老城」并挂上一块复古暖色霓虹灯牌", "hint": "在「暖光灯饰」中找到复古暖色霓虹壁挂牌", "type": "any_id", "ids": ["cat_neon_sign", "cat_cafe_bar_stool"]},
 	{"id": "ch_world_traveler", "title": "走遍山海与旧城", "desc": "按 [B] 或在暂停菜单体验全部 6 处不同风景", "hint": "湖畔、雪山、枫谷、海崖灯塔、雾竹山谷、雨夜老城", "type": "biomes_gte", "target": 6},
+	{"id": "ch_xmas_eve", "title": "点亮圣诞奇迹夜", "desc": "开启「圣诞冬夜」并摆放圣诞树或拆开圣诞老人礼物", "hint": "在开局问卷或 [ESC] 菜单开启圣诞冬夜，按 [Tab] 打造圣诞树", "type": "any_id", "ids": ["cat_xmas_tree", "cat_xmas_stocking", "cat_xmas_gingerbread"]},
 ]
 
 
@@ -67,6 +70,7 @@ static func create_default_stats() -> Dictionary:
 		"totalCatches": 0,
 		"bloomsGrown": 0,
 		"photosTaken": 0,
+		"santaGiftsOpened": 0,
 		"visitedBiomes": [],
 		"caughtFish": [],
 		"unlockedMilestones": [],
@@ -203,6 +207,16 @@ static func evaluate_milestones(
 				achieved = int(stats.get("photosTaken", 0)) >= 1
 			"ms_cozy_master":
 				achieved = int(summary["score"]) >= 200
+			"ms_xmas_decor":
+				var xcnt := 0
+				for item in placed_items:
+					if item is Dictionary:
+						var bp: Dictionary = item.get("blueprint", {})
+						if str(bp.get("festival", "")) == "christmas" or str(bp.get("id", "")).begins_with("cat_xmas_"):
+							xcnt += 1
+				achieved = xcnt >= 3
+			"ms_santa_gift":
+				achieved = int(stats.get("santaGiftsOpened", 0)) >= 1
 
 		if achieved:
 			unlocked.append(ms_id)

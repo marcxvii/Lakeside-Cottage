@@ -17,6 +17,7 @@ var cabin: Cabin
 var scavenge: ScavengePoints
 var footprints: SnowFootprints
 var fishing: FishingSystem
+var festival: FestivalSystem
 var player: PlayerController
 var placement: PlacementSystem
 var audio: AmbientAudio
@@ -27,6 +28,7 @@ var touch_controls: TouchControls
 
 var current_biome_id: String = "snowy_mountain"
 var current_biome: Dictionary = {}
+var current_festival_id: String = "none"
 var inventory: Dictionary = {}
 var active_wish: Dictionary = {}
 var active_expansion_id: String = ""
@@ -102,6 +104,8 @@ func _ready() -> void:
 	var camp_y := terrain.get_height_at(camp_center.x, camp_center.y)
 	cabin.global_position = Vector3(camp_center.x, camp_y, camp_center.y)
 	cabin.set_roof_snow(bool(current_biome.get("has_roof_snow", false)))
+	if festival:
+		festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage)
 	time_weather.set_roof_collider_pos(cabin.global_position)
 
 	scavenge = ScavengePoints.new()
@@ -116,6 +120,13 @@ func _ready() -> void:
 	fishing.fish_bite_started.connect(_on_fish_bite_started)
 	fishing.fish_caught.connect(_on_fish_caught)
 	fishing.fishing_cancelled.connect(_on_fishing_cancelled)
+
+	festival = FestivalSystem.new()
+	add_child(festival)
+	festival.santa_flyby_started.connect(_on_santa_flyby_started)
+	festival.santa_gift_dropped.connect(_on_santa_gift_dropped)
+	festival.gift_opened.connect(_on_santa_gift_opened)
+	festival.snowman_interacted.connect(_on_snowman_interacted)
 
 	player = PlayerController.new()
 	add_child(player)
@@ -157,12 +168,14 @@ func _ready() -> void:
 	)
 	hud.biome_selected.connect(_on_select_biome)
 	hud.weather_selected.connect(_on_select_weather)
+	hud.festival_selected.connect(_on_select_festival)
 	hud.wish_submitted.connect(_on_wish_submitted)
 	hud.wish_closed.connect(_on_wish_closed)
 	hud.expansion_wished.connect(_on_expansion_wished)
 	hud.catalog_item_selected.connect(_on_catalog_item_selected)
 	hud.house_style_selected.connect(_on_house_style_selected)
 	hud.onboarding_preview_biome.connect(_on_onboarding_preview_biome)
+	hud.onboarding_preview_festival.connect(_on_onboarding_preview_festival)
 	hud.onboarding_completed.connect(_on_onboarding_completed)
 	hud.site_anchor_selected.connect(_on_site_anchor_selected)
 	hud.site_confirm_aerial_clicked.connect(_on_site_confirm_aerial)
@@ -296,11 +309,15 @@ func _ready() -> void:
 		if BiomeConfig.is_valid_weather(saved_weather):
 			time_weather.set_weather(saved_weather)
 
+		var saved_fest := str(saved.get("festivalId", journey_profile.get("festival", "none")))
+		_apply_festival(saved_fest, false)
+
 		if cabin.stage < 0:
 			player.reset_pose(cabin.global_position + Vector3(0.0, 0.12, 0.4), 0.0, -0.05)
 
 		hud.highlight_biome(current_biome_id)
 		hud.highlight_weather(time_weather.weather)
+		hud.highlight_festival(current_festival_id)
 		_sync_hud_journey_mode()
 		_refresh_quest_and_inventory()
 
@@ -313,6 +330,7 @@ func _ready() -> void:
 		# Brand new journey -> launch atmospheric 4-question onboarding quiz!
 		hud.highlight_biome(current_biome_id)
 		hud.highlight_weather(time_weather.weather)
+		hud.highlight_festival(current_festival_id)
 		_enter_onboarding()
 
 
@@ -344,6 +362,8 @@ func _process(delta: float) -> void:
 	scavenge.update_points(dt, _elapsed)
 	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor)
 	placement.update_placed_animations(dt, audio.is_vinyl_playing)
+	if festival:
+		festival.update_festival(dt, _elapsed, night_factor, cabin.global_position, cabin.visible, cabin.stage, terrain, placed_items, audio)
 	if fishing and fishing.is_fishing:
 		fishing.update_fishing(dt, player.global_position, player.camera.global_position, -player.camera.global_basis.z)
 
@@ -599,6 +619,15 @@ func _get_current_interact_target() -> Dictionary:
 	if not node.is_empty():
 		return {"kind": "scavenge", "node": node}
 
+	if festival and current_festival_id != "none":
+		var gift := festival.get_nearest_gift(p)
+		if not gift.is_empty():
+			return {"kind": "santa_gift", "gift": gift}
+		if festival.is_snowman_available(cabin.visible, cabin.stage):
+			var sm_pos := festival.get_snowman_world_pos()
+			if Vector2(p.x - sm_pos.x, p.z - sm_pos.z).length() < 1.95:
+				return {"kind": "snowman"}
+
 	var aimed_id := placement.get_aimed_placed_item_id()
 	if not aimed_id.is_empty():
 		var found := _find_placed_item(aimed_id)
@@ -635,6 +664,10 @@ func _update_interaction_prompt() -> void:
 				var s_reqs: Array = sdef.get("requirements", [])
 				var s_name := str(sdef.get("name", "小屋"))
 				hud.set_prompt("E", "一键建造「%s」" % s_name if _has_requirements(s_reqs) else "工作台（「%s」材料未齐）" % s_name)
+			elif not active_wish.is_empty() and not str(active_wish.get("festival", "")).is_empty():
+				var freq: Array = active_wish.get("quest", {}).get("requirements", [])
+				var fbp_name := str(active_wish.get("name", "节日装饰"))
+				hud.set_prompt("E", "合成并摆放「%s」" % fbp_name if _has_requirements(freq) else "工作台（「%s」材料未齐）" % fbp_name)
 			elif game_mode == "story" and cabin.stage == 0:
 				hud.set_prompt("E", "建造外墙与斜坡屋顶" if _has_requirements(MAIN_QUEST_1_REQS) else "工作台（需 4 浮木建造外墙）")
 			elif game_mode == "story" and cabin.stage == 1:
@@ -680,12 +713,27 @@ func _update_interaction_prompt() -> void:
 					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [g_act, f_name])
 				"brew":
 					hud.set_prompt("E / F / X", "生火煮茶/烹饪「%s」 · [F] 重摆 · [X] 拆解" % f_name)
+				"xmas_tree":
+					var lit_t := bool(f_item.get("isLit", true))
+					var t_act := "关闭树灯并听八音盒" if lit_t else "点亮圣诞树并听八音盒"
+					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [t_act, f_name])
+				"xmas_stocking":
+					var s_act := "取出圣诞老人藏在袜子里的礼物！" if (festival and festival.stocking_gift_ready) else "往圣诞袜里塞一张圣诞心愿纸条"
+					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [s_act, f_name])
+				"xmas_musicbox":
+					hud.set_prompt("E / F / X", "转动发条奏响圣诞八音盒「%s」 · [F] 重摆 · [X] 拆解" % f_name)
+				"xmas_feast":
+					hud.set_prompt("E / F / X", "品尝热红酒与姜饼（吸引圣诞老人）「%s」 · [F] 重摆 · [X] 拆解" % f_name)
 				"light":
 					var lit := bool(f_item.get("isLit", true))
 					var l_act := "关闭" if lit else "点亮"
 					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [l_act, f_name])
 				_:
 					hud.set_prompt("F / X", "重摆「%s」 · [X] 拆解退料" % f_name)
+		"santa_gift":
+			hud.set_prompt("E", "拆开圣诞老人的空投礼物盒！")
+		"snowman":
+			hud.set_prompt("E", "轻拍门前小雪人（打招呼 / 拍去礼帽浮雪）")
 		"scavenge":
 			var node: Dictionary = target["node"]
 			var drop_names: PackedStringArray = []
@@ -794,6 +842,45 @@ func _handle_interact() -> void:
 					journal_stats["brewCount"] = int(journal_stats.get("brewCount", 0)) + 1
 					_evaluate_and_sync_journal()
 					hud.show_toast("热气腾腾的茶饮与暖汤已备好，满屋飘散着温暖香气")
+				"xmas_tree":
+					var new_t_lit := not bool(f_item.get("isLit", true))
+					f_item["isLit"] = new_t_lit
+					placement.set_placed_light(inst_id, new_t_lit)
+					audio.play_christmas_chime()
+					journal_stats["musicPlayed"] = int(journal_stats.get("musicPlayed", 0)) + 1
+					if festival and current_festival_id == "christmas" and new_t_lit:
+						festival.hasten_santa_visit(8.0)
+					_persist_state()
+					_evaluate_and_sync_journal()
+					hud.show_toast("璀璨圣诞树彩灯点亮！八音盒响起，或许能吸引圣诞老人路过哦~" if new_t_lit else "圣诞树彩灯已暂歇，八音盒余音袅袅")
+				"xmas_stocking":
+					if festival and festival.stocking_gift_ready:
+						festival.stocking_gift_ready = false
+						var bonus_mats: Array[String] = ["copper_wire", "salvaged_glass", "rough_fabric", "driftwood"]
+						var pick: String = bonus_mats[randi() % bonus_mats.size()]
+						inventory[pick] = int(inventory.get(pick, 0)) + 2
+						audio.play_gift_open()
+						_persist_state()
+						_refresh_quest_and_inventory()
+						hud.show_toast("从红绒圣诞袜里摸出了圣诞老人留下的惊喜：%s ×2！" % CraftApi.get_material_name(pick))
+					else:
+						audio.play_pickup()
+						if festival and current_festival_id == "christmas":
+							festival.hasten_santa_visit(10.0)
+						hud.show_toast("往红绒圣诞袜里塞进了一张温暖心愿纸条，等圣诞老人飞过夜空吧~")
+				"xmas_musicbox":
+					audio.play_christmas_chime()
+					journal_stats["musicPlayed"] = int(journal_stats.get("musicPlayed", 0)) + 1
+					_evaluate_and_sync_journal()
+					hud.show_toast("水晶球里的雪花轻轻飞舞，清澈的圣诞八音盒旋律在屋内流淌")
+				"xmas_feast":
+					placement.trigger_placed_steam(inst_id)
+					audio.play_pickup()
+					journal_stats["brewCount"] = int(journal_stats.get("brewCount", 0)) + 1
+					if festival and current_festival_id == "christmas":
+						festival.hasten_santa_visit(5.0)
+					_evaluate_and_sync_journal()
+					hud.show_toast("肉桂热红酒与姜饼的甜香飘向雪夜，圣诞老人很快就会闻香而来！")
 				"light":
 					var new_lit := not bool(f_item.get("isLit", true))
 					f_item["isLit"] = new_lit
@@ -801,6 +888,12 @@ func _handle_interact() -> void:
 					audio.play_switch_click(new_lit)
 					_persist_state()
 					hud.show_toast("已点亮「%s」" % f_name if new_lit else "已关闭「%s」" % f_name)
+		"santa_gift":
+			if festival:
+				festival.open_gift(target["gift"])
+		"snowman":
+			if festival:
+				festival.interact_snowman()
 		"scavenge":
 			var drop := scavenge.scavenge(target["node"])
 			if not drop.is_empty():
@@ -825,6 +918,8 @@ func _handle_workbench_interact() -> void:
 		var was_camp_only := cabin.stage < 0
 		cabin.set_house_style(active_house_style_wish)
 		cabin.set_stage(2)
+		if festival:
+			festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage)
 		active_house_style_wish = ""
 		if was_camp_only:
 			# Lift player safely onto the newly built cabin floor so they never clip into the foundation
@@ -834,6 +929,18 @@ func _handle_workbench_interact() -> void:
 		_persist_state()
 		_refresh_quest_and_inventory()
 		hud.show_chapter_banner("「%s」落成！" % s_name, "关上木门感受室内暖光与隔音，按 [Tab] 继续挑选外观套件与家具！")
+		return
+
+	# Allow crafting active festival decor anytime, even during Story Mode chapters!
+	if not active_wish.is_empty() and not str(active_wish.get("festival", "")).is_empty():
+		var f_reqs: Array = active_wish.get("quest", {}).get("requirements", [])
+		if not _has_requirements(f_reqs):
+			hud.show_toast("当前节日造物材料尚未集齐，请查看右上角清单")
+			return
+		_pending_placement_bp = active_wish.duplicate(true)
+		audio.play_pickup()
+		hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "节日装饰")))
+		placement.start_placement(_pending_placement_bp)
 		return
 
 	if game_mode == "story" and cabin.stage == 0:
@@ -1012,6 +1119,66 @@ func _on_select_weather(weather: String) -> void:
 	hud.show_toast("天气已切换为：%s" % BiomeConfig.get_weather_label(weather))
 
 
+func _on_select_festival(festival_id: String) -> void:
+	_apply_festival(festival_id, true)
+	if festival_id == "christmas":
+		hud.show_toast("圣诞冬夜已开启！按 [Tab] 打造圣诞树/圣诞袜，夜晚抬头留意圣诞老人雪橇~")
+	else:
+		hud.show_toast("已切回平日四季，回归宁静自然时光")
+
+
+func _apply_festival(festival_id: String, apply_preferred_weather: bool = false) -> void:
+	current_festival_id = festival_id if FestivalSystem.is_valid_festival(festival_id) else "none"
+	journey_profile["festival"] = current_festival_id
+	if festival:
+		festival.set_festival(current_festival_id)
+		festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage)
+	if hud:
+		hud.highlight_festival(current_festival_id)
+	if apply_preferred_weather and current_festival_id == "christmas":
+		time_weather.set_weather("snow")
+		if hud:
+			hud.highlight_weather("snow")
+	if app_phase == "playing":
+		_persist_state()
+
+
+func _on_santa_flyby_started() -> void:
+	hud.show_chapter_banner("叮当当~ 圣诞老人来了！", "抬头望向夜空！驯鹿鲁道夫正拉着发光雪橇飞过小屋上空...")
+
+
+func _on_santa_gift_dropped(gift_count: int) -> void:
+	hud.show_toast("圣诞老人在门前空投了 %d 份发光礼物盒，还偷偷往圣诞袜里塞了惊喜！" % gift_count)
+
+
+func _on_santa_gift_opened(reward: Dictionary) -> void:
+	audio.play_gift_open()
+	var mats: Array = reward.get("materials", [])
+	var parts: PackedStringArray = []
+	for m in mats:
+		if m is Dictionary:
+			var mid := str(m.get("materialId", "driftwood"))
+			var cnt := int(m.get("count", 1))
+			inventory[mid] = int(inventory.get(mid, 0)) + cnt
+			parts.append("%s×%d" % [CraftApi.get_material_name(mid), cnt])
+	journal_stats["santaGiftsOpened"] = int(journal_stats.get("santaGiftsOpened", 0)) + 1
+	_persist_state()
+	_refresh_quest_and_inventory()
+	var msg := str(reward.get("message", "圣诞快乐！"))
+	hud.show_chapter_banner("拆开了圣诞老人的礼物！（%s）" % " + ".join(parts), msg)
+
+
+func _on_snowman_interacted(message: String, bonus_mat: String) -> void:
+	audio.play_christmas_chime()
+	if not bonus_mat.is_empty():
+		inventory[bonus_mat] = int(inventory.get(bonus_mat, 0)) + 1
+		_persist_state()
+		_refresh_quest_and_inventory()
+		hud.show_toast("%s（获得 %s +1）" % [message, CraftApi.get_material_name(bonus_mat)])
+	else:
+		hud.show_toast(message)
+
+
 func _on_wish_submitted(wish_text: String) -> void:
 	# Support natural-language expansion wishes directly from the wish input!
 	if cabin.stage >= 2:
@@ -1097,6 +1264,14 @@ func _get_furniture_action_kind(f_item: Dictionary) -> String:
 	var bp: Dictionary = f_item.get("blueprint", {})
 	var f_name := str(bp.get("name", ""))
 	var lower := (f_name + " " + str(bp.get("id", ""))).to_lower()
+	if lower.contains("xmas_tree") or lower.contains("圣诞树"):
+		return "xmas_tree"
+	if lower.contains("xmas_stocking") or lower.contains("圣诞袜"):
+		return "xmas_stocking"
+	if lower.contains("xmas_snowglobe") or lower.contains("音乐球"):
+		return "xmas_musicbox"
+	if lower.contains("xmas_gingerbread") or lower.contains("姜饼"):
+		return "xmas_feast"
 	if bool(bp.get("growable", false)) or lower.contains("planter") or lower.contains("herb_box") or lower.contains("种植"):
 		return "grow"
 	if lower.contains("泡澡") or lower.contains("bathtub"):
@@ -1139,12 +1314,17 @@ func _apply_biome(biome_id: String, reset_weather_to_default: bool = true) -> vo
 	var camp_y := terrain.get_height_at(camp_center.x, camp_center.y)
 	cabin.global_position = Vector3(camp_center.x, camp_y, camp_center.y)
 	cabin.set_roof_snow(bool(current_biome.get("has_roof_snow", false)))
+	if festival:
+		festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage)
 	time_weather.set_roof_collider_pos(cabin.global_position)
 	scavenge.rebuild(terrain, current_biome)
 	if footprints:
 		footprints.clear_all()
 	if fishing:
 		fishing.cancel()
+	if festival:
+		festival.clear_gifts()
+		festival.stocking_gift_ready = false
 	time_weather.set_biome(current_biome, reset_weather_to_default)
 	hud.highlight_biome(biome_id)
 	hud.highlight_weather(time_weather.weather)
@@ -1200,6 +1380,25 @@ func _refresh_quest_and_inventory() -> void:
 			"flavor": str(sdef.get("description", "")),
 			"requirements": req_list,
 			"footerNote": "材料已齐备！回工作台按 [E] 一键建成房屋" if ready else "按 [Tab] 可在全能图鉴中切换其他房型",
+		}
+	elif not active_wish.is_empty() and not str(active_wish.get("festival", "")).is_empty():
+		var fquest: Dictionary = active_wish.get("quest", {})
+		var freqs: Array = fquest.get("requirements", [])
+		var fready := _has_requirements(freqs)
+		var freq_list: Array = []
+		for r in freqs:
+			freq_list.append({
+				"materialId": r["materialId"],
+				"required": int(r["count"]),
+				"current": int(inventory.get(r["materialId"], 0)),
+				"hint": str(r.get("locationHint", "")),
+			})
+		view = {
+			"label": "圣诞限定装扮任务",
+			"title": "%s · %s" % [fquest.get("title", "节日造物"), active_wish.get("name", "节日装饰")],
+			"flavor": str(fquest.get("flavorText", "")),
+			"requirements": freq_list,
+			"footerNote": "材料已齐备！回工作台按 [E] 合成并进入摆放模式" if fready else "按 [Tab] 可随时切换其他圣诞限定造物",
 		}
 	elif game_mode == "story" and story_chapter < chapters.size():
 		var ch: Dictionary = chapters[story_chapter]
@@ -1426,6 +1625,7 @@ func _persist_state() -> void:
 		"houseStyle": cabin.house_style,
 		"activeHouseStyleWish": active_house_style_wish,
 		"biomeId": current_biome_id,
+		"festivalId": current_festival_id,
 		"weather": time_weather.weather,
 		"cabinStage": cabin.stage,
 		"doorOpen": cabin.door_open,
@@ -1489,6 +1689,9 @@ func _clear_world_progress() -> void:
 		footprints.clear_all()
 	if fishing:
 		fishing.cancel()
+	if festival:
+		festival.clear_gifts()
+		festival.stocking_gift_ready = false
 	if photo_mode:
 		_set_photo_mode(false)
 	placement.cancel(false)
@@ -1552,6 +1755,10 @@ func _on_onboarding_preview_biome(biome_id: String) -> void:
 	_apply_biome(biome_id, true)
 
 
+func _on_onboarding_preview_festival(festival_id: String) -> void:
+	_apply_festival(festival_id, true)
+
+
 func _on_onboarding_completed(profile: Dictionary) -> void:
 	_clear_world_progress()
 	journey_profile = profile.duplicate(true)
@@ -1563,6 +1770,8 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 	camp_center = Vector2(0.0, 0.5)
 	terrain.set_camp_center(camp_center)
 	_apply_biome(current_biome_id, true)
+	var chosen_fest := str(journey_profile.get("festival", "none"))
+	_apply_festival(chosen_fest, chosen_fest == "christmas")
 
 	var title := JourneyProfile.generate_cabin_title(journey_profile)
 	if game_mode == "story":
@@ -1573,6 +1782,8 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 		cabin.visible = true
 		cabin.set_house_style(JourneyProfile.get_recommended_house_style(journey_profile))
 		cabin.set_stage(0)
+		if festival:
+			festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage)
 		time_weather.set_roof_collider_pos(cabin.global_position)
 		player.reset_pose(cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35), 0.0, -0.05)
 		player.camera.current = true
@@ -1582,12 +1793,19 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 		_sync_hud_journey_mode()
 		_persist_state()
 		_refresh_quest_and_inventory()
-		hud.show_chapter_banner("旅途启程 · %s" % title, JourneyProfile.get_origin_opening_line(journey_profile))
+		var open_note := (
+			"圣诞冬夜已点亮！按 [Tab] 切至「圣诞限定」装扮小屋，夜晚抬头留意圣诞老人雪橇~"
+			if chosen_fest == "christmas"
+			else JourneyProfile.get_origin_opening_line(journey_profile)
+		)
+		hud.show_chapter_banner("旅途启程 · %s" % title, open_note)
 	else:
 		# Free Build Mode: hide house completely and let player pick their own birth/camp site!
 		camp_placed = false
 		cabin.set_stage(-1)
 		cabin.visible = false
+		if festival:
+			festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage)
 		_sync_hud_journey_mode()
 		_enter_site_aerial()
 
@@ -1683,6 +1901,8 @@ func _confirm_camp_site(world_pos: Vector3) -> void:
 	cabin.global_position = Vector3(camp_center.x, ground_y, camp_center.y)
 	cabin.visible = true
 	cabin.set_stage(-1) # Camp-Only Mode: ONLY workbench + brass camp lantern, no house frame!
+	if festival:
+		festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage)
 	time_weather.set_roof_collider_pos(cabin.global_position)
 
 	_site_marker.visible = false

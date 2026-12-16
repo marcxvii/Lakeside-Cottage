@@ -6,12 +6,14 @@ signal quit_clicked()
 signal new_journey_clicked()
 signal biome_selected(biome_id: String)
 signal weather_selected(weather: String)
+signal festival_selected(festival_id: String)
 signal wish_submitted(wish_text: String)
 signal wish_closed()
 signal expansion_wished(exp_id: String)
 signal catalog_item_selected(item_id: String)
 signal house_style_selected(style_id: String)
 signal onboarding_preview_biome(biome_id: String)
+signal onboarding_preview_festival(festival_id: String)
 signal onboarding_completed(profile: Dictionary)
 signal site_anchor_selected(index: int)
 signal site_confirm_aerial_clicked()
@@ -26,6 +28,7 @@ var game_mode: String = "story"
 var story_completed: bool = false
 var cabin_title: String = ""
 var current_house_style: String = "classic_log"
+var current_festival: String = "none"
 
 var _crosshair: ColorRect
 var _prompt_panel: PanelContainer
@@ -73,6 +76,7 @@ var _update_status_lbl: Label
 var _update_action_btn: Button
 var _biome_buttons: Dictionary = {}
 var _weather_buttons: Dictionary = {}
+var _festival_buttons: Dictionary = {}
 
 var _wish_overlay: ColorRect
 var _wish_title_lbl: Label
@@ -665,6 +669,30 @@ func _build_start_overlay() -> void:
 		weather_row.add_child(wbtn)
 		_weather_buttons[w] = wbtn
 
+	var fest_lbl := Label.new()
+	fest_lbl.text = "节日氛围（随时切换 · 可在任意模式沉浸装扮）"
+	fest_lbl.add_theme_font_size_override("font_size", 13)
+	fest_lbl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
+	vbox.add_child(fest_lbl)
+
+	var fest_row := HBoxContainer.new()
+	fest_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(fest_row)
+
+	for f_def: Dictionary in FestivalSystem.get_festival_list():
+		var fid := str(f_def["id"])
+		var fbtn := Button.new()
+		fbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fbtn.custom_minimum_size = Vector2(0, 40)
+		fbtn.text = "%s · %s" % [str(f_def["name"]), str(f_def["badge"])]
+		fbtn.add_theme_font_size_override("font_size", 13)
+		fbtn.pressed.connect(func() -> void:
+			highlight_festival(fid)
+			festival_selected.emit(fid)
+		)
+		fest_row.add_child(fbtn)
+		_festival_buttons[fid] = fbtn
+
 	var action_row := HBoxContainer.new()
 	action_row.add_theme_constant_override("separation", 10)
 	vbox.add_child(action_row)
@@ -1022,6 +1050,8 @@ func _render_onboarding_step() -> void:
 			_onb_answers[q_key] = opt_id
 			if q_key == "biome":
 				onboarding_preview_biome.emit(opt_id)
+			elif q_key == "festival":
+				onboarding_preview_festival.emit(opt_id)
 			_render_onboarding_step()
 		)
 		_onb_options_grid.add_child(btn)
@@ -1056,7 +1086,7 @@ func _rebuild_catalog_grid() -> void:
 	for child in _catalog_grid.get_children():
 		child.queue_free()
 
-	if game_mode == "story" and not story_completed and _active_catalog_tab != "journal":
+	if game_mode == "story" and not story_completed and _active_catalog_tab != "journal" and _active_catalog_tab != "festival":
 		_catalog_grid.columns = 1
 		for ch_v in _cached_story_chapters:
 			var ch: Dictionary = ch_v
@@ -1123,7 +1153,7 @@ func _rebuild_catalog_grid() -> void:
 			)
 		return
 
-	var items := CraftCatalog.get_by_category(_active_catalog_tab)
+	var items := CraftCatalog.get_by_category(_active_catalog_tab, current_festival)
 	for item: Dictionary in items:
 		var item_id := str(item.get("id", ""))
 		var item_name := str(item.get("name", "家具"))
@@ -1243,10 +1273,16 @@ func open_wish() -> void:
 	_wish_status_label.text = ""
 	_wish_submit_btn.disabled = false
 	var full_catalog := game_mode == "free_build" or story_completed
+	var has_festival := current_festival != "none"
+	var fest_def := FestivalSystem.get_festival_def(current_festival)
+	var fest_tab_label := str(fest_def.get("catalogTab", "节日限定"))
 	_wish_tab_row.visible = true
 	for tab_id in _catalog_tab_buttons:
 		var btn: Button = _catalog_tab_buttons[tab_id]
-		if full_catalog:
+		if tab_id == "festival":
+			btn.visible = has_festival
+			btn.text = fest_tab_label if not fest_tab_label.is_empty() else "节日限定"
+		elif full_catalog:
 			btn.visible = true
 		else:
 			btn.visible = (tab_id == "houses" or tab_id == "journal")
@@ -1254,14 +1290,24 @@ func open_wish() -> void:
 				btn.text = "旅人手记"
 	if full_catalog and _catalog_tab_buttons.has("houses"):
 		(_catalog_tab_buttons["houses"] as Button).text = "房屋"
+	if _catalog_tab_buttons.has("all"):
+		var all_cnt := CraftCatalog.get_by_category("all", current_festival).size()
+		(_catalog_tab_buttons["all"] as Button).text = "全部(%d)" % all_cnt
+	if not has_festival and _active_catalog_tab == "festival":
+		_active_catalog_tab = "houses"
 	_wish_ai_box.visible = full_catalog
 	_wish_ai_locked_lbl.visible = not full_catalog
+	var fest_suffix := " · %s" % str(fest_def.get("name", "")) if has_festival else ""
 	if full_catalog:
-		_wish_title_lbl.text = "全能建造图鉴与隐居日志 · %s" % cabin_title
-		_wish_desc_lbl.text = "内置 52 套手作家具、3 款房型、外观套件与隐居成就/渔获图鉴，随心打造理想避风港。"
+		_wish_title_lbl.text = "全能建造图鉴与隐居日志 · %s%s" % [cabin_title, fest_suffix]
+		_wish_desc_lbl.text = "内置手作家具、3 款房型、外观套件与隐居成就/渔获图鉴%s，随心打造理想避风港。" % ("（含 12 款圣诞限定造物）" if has_festival else "")
 	else:
-		_wish_title_lbl.text = "旅人手记与隐居日志 · %s" % cabin_title
-		_wish_desc_lbl.text = "完成 5 章专属旅程后将解锁全部 52 套图鉴与 AI 许愿；随时可切至「隐居日志」查看渔获与里程碑！"
+		_wish_title_lbl.text = "旅人手记与隐居日志 · %s%s" % [cabin_title, fest_suffix]
+		_wish_desc_lbl.text = (
+			"当前已开启「圣诞限定」专属图鉴！可随时切至「%s」打造圣诞树、圣诞袜与彩灯，无需等待主线通关。" % fest_tab_label
+			if has_festival
+			else "完成 5 章专属旅程后将解锁全部图鉴与 AI 许愿；随时可切至「隐居日志」查看渔获与里程碑！"
+		)
 	_rebuild_catalog_grid()
 
 
@@ -1387,6 +1433,16 @@ func highlight_weather(weather: String) -> void:
 		var label := BiomeConfig.get_weather_label(w)
 		btn.text = "✓ %s" % label if selected else label
 		_apply_choice_button_style(btn, selected, 10, 6)
+
+
+func highlight_festival(festival_id: String) -> void:
+	current_festival = festival_id
+	for fid: String in _festival_buttons:
+		var btn: Button = _festival_buttons[fid]
+		var f_def := FestivalSystem.get_festival_def(fid)
+		var selected: bool = fid == festival_id
+		btn.text = "%s%s · %s" % ["✓ " if selected else "", str(f_def["name"]), str(f_def["badge"])]
+		_apply_choice_button_style(btn, selected, 12, 6)
 
 
 func set_prompt(key_label: String, text: String = "") -> void:

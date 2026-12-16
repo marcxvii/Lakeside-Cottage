@@ -1,10 +1,10 @@
 {
-  "version": "0.6.0",
-  "buildNumber": 2,
+  "version": "0.7.0",
+  "buildNumber": 3,
   "commit": "local",
   "date": "2026-12-16",
   "engine": "4.8",
-  "notes": "新增雾竹山谷与雨夜老城两大生态 · 52套手作造物图鉴 · 水畔垂钓与渔获图鉴 · 3段浇水种植 · 吉他弹奏与温汤泡澡 · 温馨度与18项隐居里程碑 · P键纯净摄影模式",
+  "notes": "新增沉浸式「节日氛围」系统（接入开局问卷与暂停菜单，零门槛切换）· 首个节日支持「圣诞冬夜」：屋檐闪烁彩灯、门楣冬青花环、可互动门前雪人 · 12款圣诞限定造物（星顶圣诞树/红绒圣诞袜/姜饼热红酒/糖果路灯/水晶雪花音乐球/鎏金驯鹿/胡桃夹子/雪橇长椅等）· 圣诞老人夜空驾雪橇空投礼物盒与八音盒银铃彩蛋",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"
