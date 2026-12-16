@@ -527,36 +527,6 @@ func _make_tool_box(size: Vector3, mat: Material, pos: Vector3, rot: Vector3) ->
 	return mi
 
 
-func _make_tool_cap(radius: float, height: float, mat: Material, pos: Vector3, rot: Vector3) -> MeshInstance3D:
-	var cm := CapsuleMesh.new()
-	cm.radius = radius
-	cm.height = height
-	cm.radial_segments = 12
-	cm.rings = 5
-	var mi := MeshInstance3D.new()
-	mi.mesh = cm
-	mi.material_override = mat
-	mi.position = pos
-	mi.rotation = rot
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return mi
-
-
-func _make_tool_sphere(radius: float, sc: Vector3, mat: Material, pos: Vector3) -> MeshInstance3D:
-	var sm := SphereMesh.new()
-	sm.radius = radius
-	sm.height = radius * 2.0
-	sm.radial_segments = 12
-	sm.rings = 6
-	var mi := MeshInstance3D.new()
-	mi.mesh = sm
-	mi.material_override = mat
-	mi.position = pos
-	mi.scale = sc
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return mi
-
-
 func _make_tool_cyl(top_r: float, bot_r: float, h: float, mat: Material, pos: Vector3, rot: Vector3) -> MeshInstance3D:
 	var cm := CylinderMesh.new()
 	cm.top_radius = top_r
