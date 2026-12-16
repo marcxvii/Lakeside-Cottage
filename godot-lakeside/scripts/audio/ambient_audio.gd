@@ -378,6 +378,47 @@ func play_switch_click(on: bool) -> void:
 	_play_pcm_wav(data)
 
 
+func play_jump() -> void:
+	var duration := 0.13
+	var samples := int(MIX_RATE * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+
+	for i in range(samples):
+		var t := float(i) / MIX_RATE
+		var u := t / duration
+		var freq := lerpf(135.0, 290.0, u)
+		var env := sin(u * PI) * exp(-t * 10.0)
+		var air := (_rng.randf() * 2.0 - 1.0) * 0.035 * env
+		var val := (sin(t * TAU * freq) * 0.11 + air) * env
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	_play_pcm_wav(data)
+
+
+func play_land(impact: float = 0.6) -> void:
+	var duration := 0.14
+	var samples := int(MIX_RATE * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var gain := clampf(impact, 0.25, 1.0) * 0.18
+
+	for i in range(samples):
+		var t := float(i) / MIX_RATE
+		var u := t / duration
+		var freq := lerpf(118.0, 52.0, u)
+		var env := exp(-t * 28.0)
+		var grit := (_rng.randf() * 2.0 - 1.0) * 0.04 * exp(-t * 36.0)
+		var val := (sin(t * TAU * freq) * gain + grit) * env
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	_play_pcm_wav(data)
+
+
 func _play_pcm_wav(pcm_data: PackedByteArray) -> void:
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS

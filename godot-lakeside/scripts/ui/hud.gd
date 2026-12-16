@@ -142,6 +142,56 @@ func _make_glass_style(bg: Color, border: Color = Color(1.0, 1.0, 1.0, 0.16), ra
 	return sb
 
 
+func _apply_choice_button_style(btn: Button, selected: bool, pad_h: int = 14, pad_v: int = 10) -> void:
+	var normal_sb := StyleBoxFlat.new()
+	var hover_sb := StyleBoxFlat.new()
+	var pressed_sb := StyleBoxFlat.new()
+	var focus_sb := StyleBoxFlat.new()
+
+	if selected:
+		normal_sb.bg_color = Color(0.24, 0.30, 0.40, 0.96)
+		normal_sb.border_color = Color(0.98, 0.78, 0.40, 1.0)
+		normal_sb.set_border_width_all(2)
+		normal_sb.border_width_left = 5
+		hover_sb.bg_color = Color(0.28, 0.35, 0.46, 0.98)
+		hover_sb.border_color = Color(1.0, 0.85, 0.50, 1.0)
+		hover_sb.set_border_width_all(2)
+		hover_sb.border_width_left = 5
+		pressed_sb.bg_color = Color(0.21, 0.27, 0.36, 0.98)
+		pressed_sb.border_color = Color(1.0, 0.85, 0.50, 1.0)
+		pressed_sb.set_border_width_all(2)
+		pressed_sb.border_width_left = 5
+		btn.add_theme_color_override("font_color", Color(1.0, 0.96, 0.86))
+		btn.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.90))
+		btn.add_theme_color_override("font_focus_color", Color(1.0, 0.96, 0.86))
+	else:
+		normal_sb.bg_color = Color(0.10, 0.14, 0.20, 0.82)
+		normal_sb.border_color = Color(1.0, 1.0, 1.0, 0.14)
+		normal_sb.set_border_width_all(1)
+		hover_sb.bg_color = Color(0.15, 0.20, 0.28, 0.92)
+		hover_sb.border_color = Color(0.96, 0.80, 0.50, 0.55)
+		hover_sb.set_border_width_all(1)
+		pressed_sb.bg_color = Color(0.18, 0.24, 0.33, 0.96)
+		pressed_sb.border_color = Color(0.98, 0.80, 0.45, 0.85)
+		pressed_sb.set_border_width_all(1)
+		btn.add_theme_color_override("font_color", Color(0.84, 0.88, 0.93))
+		btn.add_theme_color_override("font_hover_color", Color(0.98, 0.96, 0.92))
+		btn.add_theme_color_override("font_focus_color", Color(0.90, 0.93, 0.96))
+
+	for sb: StyleBoxFlat in [normal_sb, hover_sb, pressed_sb]:
+		sb.set_corner_radius_all(11)
+		sb.content_margin_left = pad_h
+		sb.content_margin_right = pad_h
+		sb.content_margin_top = pad_v
+		sb.content_margin_bottom = pad_v
+
+	focus_sb = normal_sb.duplicate()
+	btn.add_theme_stylebox_override("normal", normal_sb)
+	btn.add_theme_stylebox_override("hover", hover_sb)
+	btn.add_theme_stylebox_override("pressed", pressed_sb)
+	btn.add_theme_stylebox_override("focus", focus_sb)
+
+
 func _build_crosshair() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -293,7 +343,7 @@ func _build_controls_hint() -> void:
 	add_child(_controls_panel)
 
 	var lbl := Label.new()
-	lbl.text = "[WASD] 移动 · [Shift] 疾走 · [E] 交互/坐下观景/风铃/篝火\n[T] 晴昼/星夜 · [R] 天气(晴/雨/雪/雾) · [B] 地形包 · [F2] 窗口置顶\n[Tab] 手作造物图鉴 / AI许愿 · [F] 重摆家具 · [X] 拆解退料 · [Shift+Backspace] 重置"
+	lbl.text = "[WASD] 移动 · [Space] 跳跃 · [Shift] 疾走 · [E] 交互 / 坐下 / 篝火\n[T] 昼夜 · [R] 天气 · [B] 地形 · [F2] 窗口置顶 · [Tab] 图鉴 / 手记\n[F] 重摆家具 · [X] 拆解退料 · [ESC] 菜单与热更新"
 	lbl.add_theme_font_size_override("font_size", 12)
 	lbl.add_theme_color_override("font_color", Color(0.86, 0.90, 0.94))
 	_controls_panel.add_child(lbl)
@@ -515,7 +565,7 @@ func _build_start_overlay() -> void:
 	vbox.add_child(_start_desc_lbl)
 
 	var biome_lbl := Label.new()
-	biome_lbl.text = "选择初始地形包（实时预览背景）"
+	biome_lbl.text = "切换地形（实时生效）"
 	biome_lbl.add_theme_font_size_override("font_size", 13)
 	biome_lbl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
 	vbox.add_child(biome_lbl)
@@ -530,11 +580,10 @@ func _build_start_overlay() -> void:
 		var bid: String = b["id"]
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 82)
-		btn.text = "%s [%s]\n%s\n%s" % [b["name"], b["badge"], b["subtitle"], b["description"]]
-		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn.custom_minimum_size = Vector2(0, 68)
+		btn.text = "%s  ·  %s\n%s" % [b["name"], b["badge"], b["subtitle"]]
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.add_theme_font_size_override("font_size", 12)
+		btn.add_theme_font_size_override("font_size", 13)
 		btn.pressed.connect(func() -> void:
 			highlight_biome(bid)
 			biome_selected.emit(bid)
@@ -543,7 +592,7 @@ func _build_start_overlay() -> void:
 		_biome_buttons[bid] = btn
 
 	var weather_lbl := Label.new()
-	weather_lbl.text = "搭配天气氛围"
+	weather_lbl.text = "切换天气"
 	weather_lbl.add_theme_font_size_override("font_size", 13)
 	weather_lbl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
 	vbox.add_child(weather_lbl)
@@ -555,7 +604,7 @@ func _build_start_overlay() -> void:
 	for w in BiomeConfig.WEATHER_ORDER:
 		var wbtn := Button.new()
 		wbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		wbtn.custom_minimum_size = Vector2(0, 38)
+		wbtn.custom_minimum_size = Vector2(0, 40)
 		wbtn.text = BiomeConfig.get_weather_label(w)
 		wbtn.add_theme_font_size_override("font_size", 14)
 		wbtn.pressed.connect(func() -> void:
@@ -908,19 +957,13 @@ func _render_onboarding_step() -> void:
 		var selected := opt_id == current_choice
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 92 if opts.size() <= 2 else 98)
-		btn.text = "【%s】 %s\n%s" % [opt["badge"], opt["title"], opt["desc"]]
-		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn.custom_minimum_size = Vector2(0, 74 if opts.size() <= 2 else 76)
+		var mark := "✓  " if selected else ""
+		var sel_tag := "  [已选]" if selected else ""
+		btn.text = "%s%s · %s%s\n%s" % [mark, opt["title"], opt["badge"], sel_tag, opt["desc"]]
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.add_theme_font_size_override("font_size", 13)
-		btn.add_theme_stylebox_override(
-			"normal",
-			_make_glass_style(
-				Color(0.24, 0.34, 0.46, 0.94) if selected else Color(0.11, 0.15, 0.21, 0.80),
-				Color(0.98, 0.78, 0.44, 0.98) if selected else Color(1.0, 1.0, 1.0, 0.16),
-				12, 16, 12
-			)
-		)
+		btn.add_theme_font_size_override("font_size", 14)
+		_apply_choice_button_style(btn, selected, 16, 12)
 		btn.pressed.connect(func() -> void:
 			_onb_answers[q_key] = opt_id
 			if q_key == "biome":
@@ -932,7 +975,7 @@ func _render_onboarding_step() -> void:
 	_onb_back_btn.visible = _onb_step > 0
 	if _onb_step == _onb_questions.size() - 1:
 		var chosen_mode := str(_onb_answers.get("mode", "story"))
-		_onb_next_btn.text = "启程 · 进入自由选址地图" if chosen_mode == "free_build" else "启程 · 踏入主线隐居小屋"
+		_onb_next_btn.text = "进入选址地图 →" if chosen_mode == "free_build" else "开始游玩 →"
 	else:
 		_onb_next_btn.text = "下一步 →"
 
@@ -1159,14 +1202,14 @@ func set_journey_mode(mode: String, title_text: String, style_id: String, comple
 	cabin_title = title_text
 	current_house_style = style_id
 	story_completed = completed
-	var mode_tag := "自由建造模式 · 荒野筑梦" if mode == "free_build" else "主线探索模式 · 循迹而居"
+	var mode_tag := "自由建造模式" if mode == "free_build" else "主线探索模式"
 	if _start_title_lbl:
 		_start_title_lbl.text = "%s · %s" % [cabin_title, mode_tag]
 	if _start_desc_lbl:
 		_start_desc_lbl.text = (
-			"当前为自由建造模式：按 [Tab] 打开专属全能图鉴挑选房屋设计、外观套件与家具。"
+			"按 [Tab] 打开全能建造图鉴，自由选房型、外观与家具"
 			if mode == "free_build"
-			else "当前为主线探索模式：跟随右上角个性化任务推进 5 章旅人手记，一步步点亮你的隐居小屋。"
+			else "跟随右上角章节指引搭建小屋，按 [Tab] 查看进度"
 		)
 
 
@@ -1200,18 +1243,12 @@ func set_site_select_ui(phase: String, sites: Array = [], active_idx: int = 0, w
 			var selected := i == active_idx
 			var btn := Button.new()
 			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			btn.custom_minimum_size = Vector2(0, 56)
-			btn.text = "%s\n%s" % [str(s["name"]), str(s["subtitle"])]
+			btn.custom_minimum_size = Vector2(0, 62)
+			var prefix := "✓ " if selected else ""
+			btn.text = "%s%s\n%s" % [prefix, str(s["name"]), str(s["subtitle"])]
 			btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			btn.add_theme_font_size_override("font_size", 11)
-			btn.add_theme_stylebox_override(
-				"normal",
-				_make_glass_style(
-					Color(0.24, 0.34, 0.46, 0.94) if selected else Color(0.11, 0.15, 0.21, 0.80),
-					Color(0.98, 0.78, 0.44, 0.98) if selected else Color(1.0, 1.0, 1.0, 0.16),
-					10, 8, 6
-				)
-			)
+			btn.add_theme_font_size_override("font_size", 12)
+			_apply_choice_button_style(btn, selected, 10, 8)
 			var idx := i
 			btn.pressed.connect(func() -> void: site_anchor_selected.emit(idx))
 			_site_buttons_row.add_child(btn)
@@ -1263,31 +1300,25 @@ func set_start_overlay_visible(visible_state: bool) -> void:
 
 
 func highlight_biome(biome_id: String) -> void:
-	for bid in _biome_buttons:
+	for b in BiomeConfig.get_biome_list():
+		var bid: String = b["id"]
+		if not _biome_buttons.has(bid):
+			continue
 		var btn: Button = _biome_buttons[bid]
 		var selected: bool = bid == biome_id
-		btn.add_theme_stylebox_override(
-			"normal",
-			_make_glass_style(
-				Color(0.24, 0.34, 0.46, 0.92) if selected else Color(0.11, 0.15, 0.21, 0.78),
-				Color(0.96, 0.76, 0.42, 0.95) if selected else Color(1.0, 1.0, 1.0, 0.16),
-				10, 12, 10
-			)
-		)
+		var prefix := "✓  " if selected else ""
+		var suffix := "  [已选]" if selected else ""
+		btn.text = "%s%s · %s%s\n%s" % [prefix, b["name"], b["badge"], suffix, b["subtitle"]]
+		_apply_choice_button_style(btn, selected, 14, 10)
 
 
 func highlight_weather(weather: String) -> void:
 	for w in _weather_buttons:
 		var btn: Button = _weather_buttons[w]
 		var selected: bool = w == weather
-		btn.add_theme_stylebox_override(
-			"normal",
-			_make_glass_style(
-				Color(0.24, 0.34, 0.46, 0.92) if selected else Color(0.11, 0.15, 0.21, 0.78),
-				Color(0.96, 0.76, 0.42, 0.95) if selected else Color(1.0, 1.0, 1.0, 0.16),
-				10, 12, 6
-			)
-		)
+		var label := BiomeConfig.get_weather_label(w)
+		btn.text = "✓ %s" % label if selected else label
+		_apply_choice_button_style(btn, selected, 10, 6)
 
 
 func set_prompt(key_label: String, text: String = "") -> void:

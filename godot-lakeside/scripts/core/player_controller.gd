@@ -3,12 +3,17 @@ extends CharacterBody3D
 
 signal pointer_lock_changed(locked: bool)
 signal rest_state_changed(resting: bool, label: String)
+signal jumped()
+signal landed(impact_speed: float)
 
 const EYE_HEIGHT := 1.66
-const WALK_SPEED := 4.6
-const SPRINT_SPEED := 6.8
-const JUMP_VELOCITY := 5.6
-const GRAVITY := 22.0
+const WALK_SPEED := 4.8
+const SPRINT_SPEED := 7.0
+const JUMP_VELOCITY := 6.85
+const GRAVITY := 20.5
+const COYOTE_TIME := 0.13
+const JUMP_BUFFER_TIME := 0.15
+const AIR_CONTROL := 2.8
 const MOUSE_SENSITIVITY := 0.0021
 const WORLD_LIMIT := 52.0
 
@@ -26,6 +31,13 @@ var _collider: CollisionShape3D
 var _pitch: float = -0.05
 var _bob_phase: float = 0.0
 var _bob_amount: float = 0.0
+var _coyote_timer: float = 0.0
+var _jump_buffer_timer: float = 0.0
+var _jump_lockout: float = 0.0
+var _was_on_floor: bool = true
+var _last_air_vy: float = 0.0
+var _land_dip: float = 0.0
+var _land_dip_vel: float = 0.0
 
 var _rest_pose_type: String = "sit"
 var _rest_target_pos: Vector3 = Vector3.ZERO
@@ -119,10 +131,16 @@ func exit_rest(restore_pos: bool = true) -> void:
 	velocity = Vector3.ZERO
 	if _collider:
 		_collider.disabled = false
+	_jump_lockout = 0.24
+	_jump_buffer_timer = 0.0
 	rest_state_changed.emit(false, "")
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var k := event as InputEventKey
+		if k.keycode == KEY_SPACE and is_pointer_locked and movement_enabled and not is_resting and _jump_lockout <= 0.0:
+			_jump_buffer_timer = JUMP_BUFFER_TIME
 	if event is InputEventMouseMotion and is_pointer_locked and movement_enabled:
 		var mm := event as InputEventMouseMotion
 		if is_resting:
@@ -155,13 +173,34 @@ func _physics_process(delta: float) -> void:
 		head.rotation.x = lerpf(head.rotation.x, _pitch + rock_pitch, minf(1.0, dt * 10.0))
 		return
 
-	if not is_on_floor():
-		velocity.y -= GRAVITY * dt
-	else:
-		if is_pointer_locked and movement_enabled and Input.is_key_pressed(KEY_SPACE):
-			velocity.y = JUMP_VELOCITY
-		else:
+	if _jump_lockout > 0.0:
+		_jump_lockout = maxf(0.0, _jump_lockout - dt)
+	if _jump_buffer_timer > 0.0:
+		_jump_buffer_timer = maxf(0.0, _jump_buffer_timer - dt)
+
+	var on_floor_now := is_on_floor()
+	if on_floor_now:
+		_coyote_timer = COYOTE_TIME
+		if not _was_on_floor and _last_air_vy < -2.2:
+			var impact := clampf(absf(_last_air_vy) / 11.0, 0.25, 1.0)
+			_land_dip_vel = -impact * 1.65
+			landed.emit(impact)
+		if velocity.y < 0.0:
 			velocity.y = 0.0
+	else:
+		_coyote_timer = maxf(0.0, _coyote_timer - dt)
+		velocity.y -= GRAVITY * dt
+		_last_air_vy = velocity.y
+
+	# WoW-style snappy jump: supports jump buffer, coyote time, and holding Space to bunny-hop!
+	var want_jump := _jump_buffer_timer > 0.0 or (on_floor_now and is_pointer_locked and movement_enabled and _jump_lockout <= 0.0 and Input.is_key_pressed(KEY_SPACE))
+	if want_jump and _coyote_timer > 0.0 and is_pointer_locked and movement_enabled and _jump_lockout <= 0.0:
+		velocity.y = JUMP_VELOCITY
+		_coyote_timer = 0.0
+		_jump_buffer_timer = 0.0
+		_land_dip_vel = 0.72
+		on_floor_now = false
+		jumped.emit()
 
 	var move_dir := Vector3.ZERO
 	if is_pointer_locked and movement_enabled:
@@ -174,35 +213,42 @@ func _physics_process(delta: float) -> void:
 	var speed := SPRINT_SPEED if Input.is_action_pressed("sprint") else WALK_SPEED
 	var is_moving := move_dir.length_squared() > 0.001
 
-	if is_moving:
-		var candidate_x := clampf(global_position.x + move_dir.x * speed * dt, -WORLD_LIMIT, WORLD_LIMIT)
-		var candidate_z := clampf(global_position.z + move_dir.z * speed * dt, -WORLD_LIMIT, WORLD_LIMIT)
-
-		var vx := move_dir.x * speed
-		var vz := move_dir.z * speed
-		if water_blocker_callable.is_valid():
-			if water_blocker_callable.call(candidate_x, global_position.z):
-				vx = 0.0
-			if water_blocker_callable.call(global_position.x, candidate_z):
-				vz = 0.0
-
-		velocity.x = vx
-		velocity.z = vz
-
-		_bob_phase += dt * (11.5 if speed > 5.5 else 8.5)
-		_bob_amount = lerpf(_bob_amount, 1.0, minf(1.0, dt * 10.0))
+	if on_floor_now:
+		if is_moving:
+			velocity.x = move_dir.x * speed
+			velocity.z = move_dir.z * speed
+			_bob_phase += dt * (11.5 if speed > 5.5 else 8.5)
+			_bob_amount = lerpf(_bob_amount, 1.0, minf(1.0, dt * 10.0))
+		else:
+			velocity.x = move_toward(velocity.x, 0.0, speed * 12.0 * dt)
+			velocity.z = move_toward(velocity.z, 0.0, speed * 12.0 * dt)
+			_bob_amount = lerpf(_bob_amount, 0.0, minf(1.0, dt * 8.0))
 	else:
-		velocity.x = move_toward(velocity.x, 0.0, speed * 12.0 * dt)
-		velocity.z = move_toward(velocity.z, 0.0, speed * 12.0 * dt)
-		_bob_amount = lerpf(_bob_amount, 0.0, minf(1.0, dt * 8.0))
+		# Preserve horizontal WoW-style momentum in mid-air with gentle steering
+		if is_moving:
+			velocity.x = lerpf(velocity.x, move_dir.x * speed, minf(1.0, dt * AIR_CONTROL))
+			velocity.z = lerpf(velocity.z, move_dir.z * speed, minf(1.0, dt * AIR_CONTROL))
+		_bob_amount = lerpf(_bob_amount, 0.0, minf(1.0, dt * 10.0))
 
+	# Keep water boundary safe both on ground and mid-air
+	if water_blocker_callable.is_valid():
+		var candidate_x := clampf(global_position.x + velocity.x * dt, -WORLD_LIMIT, WORLD_LIMIT)
+		var candidate_z := clampf(global_position.z + velocity.z * dt, -WORLD_LIMIT, WORLD_LIMIT)
+		if water_blocker_callable.call(candidate_x, global_position.z):
+			velocity.x = 0.0
+		if water_blocker_callable.call(global_position.x, candidate_z):
+			velocity.z = 0.0
+
+	_was_on_floor = on_floor_now
 	move_and_slide()
 
 	# Keep player within world bounds
 	global_position.x = clampf(global_position.x, -WORLD_LIMIT, WORLD_LIMIT)
 	global_position.z = clampf(global_position.z, -WORLD_LIMIT, WORLD_LIMIT)
 
-	# Head bobbing
+	# Springy landing / takeoff camera offset + head bobbing
+	_land_dip_vel += (-_land_dip * 115.0 - _land_dip_vel * 16.0) * dt
+	_land_dip = clampf(_land_dip + _land_dip_vel * dt, -0.14, 0.09)
 	var bob_y := sin(_bob_phase) * 0.042 * _bob_amount
 	var bob_x := cos(_bob_phase * 0.5) * 0.018 * _bob_amount
-	head.position = Vector3(bob_x, EYE_HEIGHT + bob_y, 0.0)
+	head.position = Vector3(bob_x, EYE_HEIGHT + bob_y + _land_dip, 0.0)

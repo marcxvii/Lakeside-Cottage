@@ -104,6 +104,8 @@ func _ready() -> void:
 	add_child(player)
 	player.water_blocker_callable = Callable(self, "_is_water_blocked_for_player")
 	player.rest_state_changed.connect(_on_rest_state_changed)
+	player.jumped.connect(func() -> void: audio.play_jump())
+	player.landed.connect(func(impact: float) -> void: audio.play_land(impact))
 	player.reset_pose(cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35), 0.0, -0.05)
 
 	_build_preview_camera_and_marker()
