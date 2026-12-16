@@ -16,3 +16,8 @@ godot-lakeside/build/
 # IDE
 .idea/
 .vscode/
+
+# Python cache
+__pycache__/
+**/__pycache__/
+*.pyc
