@@ -2014,11 +2014,11 @@ func _update_mobile_viewport_scale() -> void:
 	if OS.has_feature("web") and (is_touch or minf(win_size.x, win_size.y) < 760.0):
 		if is_portrait:
 			# Portrait phone with stretch=expand scales width to 1280px by default (making buttons tiny).
-			# Raise content_scale_factor so logical width stays ~560-600px with thumb-friendly buttons.
-			target_scale = 2.15
+			# Raise content_scale_factor so logical width stays ~560px with large thumb-friendly buttons.
+			target_scale = 2.25
 		else:
-			# Landscape phone: lift UI scale so touch controls and Chinese labels are crisp and easy to tap.
-			target_scale = 1.38
+			# Landscape phone: lift UI scale so touch controls and Chinese labels are large, crisp and easy to tap.
+			target_scale = 1.52
 	if absf(win.content_scale_factor - target_scale) > 0.03:
 		win.content_scale_factor = target_scale
 	if player and player.camera:

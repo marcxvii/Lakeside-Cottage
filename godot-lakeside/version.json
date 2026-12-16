@@ -1,10 +1,10 @@
 {
-  "version": "0.7.1",
-  "buildNumber": 4,
+  "version": "0.7.2",
+  "buildNumber": 5,
   "commit": "local",
   "date": "2026-12-16",
   "engine": "4.8",
-  "notes": "全面升级游戏内中文 UI 字体与手机网页版体验：将内嵌字体从极细体 (Thin 100) 重建为清晰饱满的思源黑体 Medium (500) 并提升全界面纯白高对比度 · 手机网页版新增横屏全屏一键引导、自适应大号触控按键与弹窗排版，并彻底修复手机触屏视角旋转过快问题",
+  "notes": "彻底修复手机端双手同时操作（左手摇杆 + 右手转视角）时视野抽搐乱转的 Web 多点触控 Bug · 进一步放大手机端 UI 缩放比例与摇杆/按键热区 · 增强 PWA Service Worker 自动刷新检测，避免手机停留在旧缓存版本",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

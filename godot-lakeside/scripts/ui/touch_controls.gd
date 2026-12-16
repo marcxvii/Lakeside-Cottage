@@ -19,9 +19,9 @@ signal place_rotate_right_pressed()
 signal place_confirm_pressed()
 signal place_cancel_pressed()
 
-const JOY_DIAMETER := 156.0
-const JOY_KNOB_SIZE := 60.0
-const JOY_RADIUS := 68.0
+const JOY_DIAMETER := 172.0
+const JOY_KNOB_SIZE := 68.0
+const JOY_RADIUS := 74.0
 
 var is_touch_device: bool = false
 var gameplay_active: bool = false
@@ -32,6 +32,8 @@ var _joy_knob: Panel
 var _joy_touch_idx: int = -1
 var _joy_origin: Vector2 = Vector2.ZERO
 var _look_touch_idx: int = -1
+var _look_last_pos: Vector2 = Vector2.ZERO
+var _look_has_last: bool = false
 
 var _btn_interact: Button
 var _btn_jump: Button
@@ -65,6 +67,7 @@ func set_gameplay_active(active: bool) -> void:
 	if not active:
 		_joy_touch_idx = -1
 		_look_touch_idx = -1
+		_look_has_last = false
 		_reset_joystick()
 	_sync_visibility()
 
@@ -83,10 +86,10 @@ func set_interact_highlighted(active: bool, label_text: String = "交互") -> vo
 		return
 	_btn_interact.text = label_text
 	if active:
-		_btn_interact.add_theme_stylebox_override("normal", _make_circle_style(Color(0.95, 0.72, 0.34, 0.94), Color(1.0, 0.94, 0.74, 0.98), 44))
+		_btn_interact.add_theme_stylebox_override("normal", _make_circle_style(Color(0.95, 0.72, 0.34, 0.94), Color(1.0, 0.94, 0.74, 0.98), 48))
 		_btn_interact.add_theme_color_override("font_color", Color(0.08, 0.06, 0.03))
 	else:
-		_btn_interact.add_theme_stylebox_override("normal", _make_circle_style(Color(0.08, 0.12, 0.18, 0.76), Color(1.0, 1.0, 1.0, 0.34), 44))
+		_btn_interact.add_theme_stylebox_override("normal", _make_circle_style(Color(0.08, 0.12, 0.18, 0.78), Color(1.0, 1.0, 1.0, 0.36), 48))
 		_btn_interact.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
 
 
@@ -129,14 +132,14 @@ func _build_ui() -> void:
 	_joy_knob.add_theme_stylebox_override("panel", _make_circle_style(Color(0.98, 0.80, 0.46, 0.88), Color(1.0, 0.95, 0.78, 0.96), int(JOY_KNOB_SIZE * 0.5)))
 	_joy_base.add_child(_joy_knob)
 
-	# Bottom-right primary action buttons (Interact, Jump, Catalog) - thumb-friendly sizes
-	_btn_interact = _make_round_btn("交互", 88, 18, Vector2(-114, -214), func() -> void: interact_pressed.emit())
+	# Bottom-right primary action buttons (Interact, Jump, Catalog) - large thumb-friendly sizes
+	_btn_interact = _make_round_btn("交互", 96, 20, Vector2(-120, -228), func() -> void: interact_pressed.emit())
 	_root.add_child(_btn_interact)
 
-	_btn_jump = _make_round_btn("跳跃", 74, 16, Vector2(-206, -118), func() -> void: jump_pressed.emit())
+	_btn_jump = _make_round_btn("跳跃", 82, 17, Vector2(-224, -124), func() -> void: jump_pressed.emit())
 	_root.add_child(_btn_jump)
 
-	_btn_catalog = _make_round_btn("图鉴", 72, 16, Vector2(-108, -108), func() -> void: catalog_pressed.emit())
+	_btn_catalog = _make_round_btn("图鉴", 80, 17, Vector2(-114, -114), func() -> void: catalog_pressed.emit())
 	_root.add_child(_btn_catalog)
 
 	# Top-center compact quick bar (Time / Weather / Biome / Menu)
@@ -205,14 +208,14 @@ func _make_round_btn(label: String, diameter: int, font_sz: int, offset_br: Vect
 func _make_pill_btn(label: String, on_press: Callable) -> Button:
 	var btn := Button.new()
 	btn.text = label
-	btn.custom_minimum_size = Vector2(74, 38)
+	btn.custom_minimum_size = Vector2(84, 42)
 	btn.focus_mode = Control.FOCUS_NONE
-	btn.add_theme_font_size_override("font_size", 14)
+	btn.add_theme_font_size_override("font_size", 15)
 	btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
 	btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
 	btn.add_theme_color_override("font_pressed_color", Color(0.08, 0.06, 0.03))
-	btn.add_theme_stylebox_override("normal", _make_circle_style(Color(0.07, 0.11, 0.17, 0.84), Color(1.0, 1.0, 1.0, 0.32), 16))
-	btn.add_theme_stylebox_override("pressed", _make_circle_style(Color(0.96, 0.76, 0.40, 0.94), Color(1.0, 0.94, 0.74, 0.98), 16))
+	btn.add_theme_stylebox_override("normal", _make_circle_style(Color(0.07, 0.11, 0.17, 0.86), Color(1.0, 1.0, 1.0, 0.34), 18))
+	btn.add_theme_stylebox_override("pressed", _make_circle_style(Color(0.96, 0.76, 0.40, 0.94), Color(1.0, 0.94, 0.74, 0.98), 18))
 	btn.pressed.connect(on_press)
 	return btn
 
@@ -225,30 +228,52 @@ func _input(event: InputEvent) -> void:
 		var te := event as InputEventScreenTouch
 		var vp_size := get_viewport().get_visible_rect().size
 		if te.pressed:
+			# Never assign an already-tracked finger index to another role
+			if te.index == _joy_touch_idx or te.index == _look_touch_idx:
+				return
 			# Left-bottom quadrant -> virtual joystick
-			if _joy_touch_idx == -1 and te.position.x < vp_size.x * 0.42 and te.position.y > vp_size.y * 0.35:
+			if _joy_touch_idx == -1 and te.position.x < vp_size.x * 0.44 and te.position.y > vp_size.y * 0.32:
 				_joy_touch_idx = te.index
 				_joy_origin = _joy_base.get_global_rect().get_center()
 				_update_joystick(te.position)
-			# Right side open area -> camera look drag
-			elif _look_touch_idx == -1 and te.position.x >= vp_size.x * 0.40 and te.position.y > 58.0:
+				get_viewport().set_input_as_handled()
+			# Right side open area -> camera look drag (independent finger position tracking)
+			elif _look_touch_idx == -1 and te.position.x >= vp_size.x * 0.38 and te.position.y > 54.0:
 				if not _is_over_action_button(te.position):
 					_look_touch_idx = te.index
+					_look_last_pos = te.position
+					_look_has_last = true
+					get_viewport().set_input_as_handled()
 		else:
 			if te.index == _joy_touch_idx:
 				_joy_touch_idx = -1
 				_reset_joystick()
+				get_viewport().set_input_as_handled()
 			elif te.index == _look_touch_idx:
 				_look_touch_idx = -1
+				_look_has_last = false
+				get_viewport().set_input_as_handled()
 
 	elif event is InputEventScreenDrag and gameplay_active:
 		var de := event as InputEventScreenDrag
 		if de.index == _joy_touch_idx:
 			_update_joystick(de.position)
+			get_viewport().set_input_as_handled()
 		elif de.index == _look_touch_idx:
+			# Compute delta solely from this finger's own position history (immune to Web multi-touch relative glitches)
+			if not _look_has_last:
+				_look_last_pos = de.position
+				_look_has_last = true
+				get_viewport().set_input_as_handled()
+				return
+			var delta := de.position - _look_last_pos
+			_look_last_pos = de.position
 			var vp_size := get_viewport().get_visible_rect().size
 			var ref_span := maxf(320.0, minf(vp_size.x, vp_size.y))
-			look_delta.emit(de.relative / ref_span)
+			# Discard impossible single-frame teleports caused by browser touch index glitches
+			if delta.length() <= ref_span * 0.18:
+				look_delta.emit(delta / ref_span)
+			get_viewport().set_input_as_handled()
 
 
 func _is_over_action_button(pos: Vector2) -> bool:
