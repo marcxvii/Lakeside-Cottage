@@ -245,6 +245,20 @@ body {
   color: var(--gold);
 }
 
+.browser-tip-row {
+  margin-bottom: 6px;
+}
+
+.mobile-tips-list {
+  margin: 0;
+  padding-left: 18px;
+  color: #cdd8e6;
+}
+
+.mobile-tips-list li {
+  margin-top: 4px;
+}
+
 .dl-card:hover {
   transform: translateY(-2px);
 }
