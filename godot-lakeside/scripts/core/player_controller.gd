@@ -15,6 +15,8 @@ const COYOTE_TIME := 0.13
 const JUMP_BUFFER_TIME := 0.15
 const AIR_CONTROL := 2.8
 const MOUSE_SENSITIVITY := 0.0021
+const TOUCH_YAW_RAD_PER_SPAN := 1.95
+const TOUCH_PITCH_RAD_PER_SPAN := 1.20
 const WORLD_LIMIT := 52.0
 
 var movement_enabled: bool = true
@@ -96,16 +98,17 @@ func set_pointer_locked(locked: bool) -> void:
 	pointer_lock_changed.emit(locked)
 
 
-func apply_touch_look(delta: Vector2) -> void:
+func apply_touch_look(norm_delta: Vector2) -> void:
 	if not is_pointer_locked or not movement_enabled:
 		return
-	var sens := MOUSE_SENSITIVITY * 1.45
+	var dx := clampf(norm_delta.x, -0.14, 0.14)
+	var dy := clampf(norm_delta.y, -0.14, 0.14)
 	if is_resting:
-		_rest_yaw_offset = clampf(_rest_yaw_offset - delta.x * sens, -1.65, 1.65)
-		_pitch = clampf(_pitch - delta.y * sens, -0.78, 0.88)
+		_rest_yaw_offset = clampf(_rest_yaw_offset - dx * TOUCH_YAW_RAD_PER_SPAN, -1.65, 1.65)
+		_pitch = clampf(_pitch - dy * TOUCH_PITCH_RAD_PER_SPAN, -0.78, 0.88)
 	else:
-		rotate_y(-delta.x * sens)
-		_pitch = clampf(_pitch - delta.y * sens, -PI * 0.47, PI * 0.47)
+		rotate_y(-dx * TOUCH_YAW_RAD_PER_SPAN)
+		_pitch = clampf(_pitch - dy * TOUCH_PITCH_RAD_PER_SPAN, -PI * 0.47, PI * 0.47)
 		head.rotation.x = _pitch
 
 
@@ -169,6 +172,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if k.keycode == KEY_SPACE and is_pointer_locked and movement_enabled and not is_resting and _jump_lockout <= 0.0:
 			_jump_buffer_timer = JUMP_BUFFER_TIME
 	if event is InputEventMouseMotion and is_pointer_locked and movement_enabled:
+		if touch_mode or event.device == InputEvent.DEVICE_ID_EMULATION:
+			return
 		var mm := event as InputEventMouseMotion
 		if is_resting:
 			_rest_yaw_offset = clampf(_rest_yaw_offset - mm.relative.x * MOUSE_SENSITIVITY, -1.65, 1.65)

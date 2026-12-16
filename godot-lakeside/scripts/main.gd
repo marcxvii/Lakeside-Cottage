@@ -188,6 +188,7 @@ func _ready() -> void:
 	touch_controls.touch_mode_activated.connect(func() -> void:
 		player.touch_mode = true
 		hud.set_touch_ui_mode(true)
+		_update_mobile_viewport_scale()
 		if OS.has_feature("web"):
 			get_viewport().scaling_3d_scale = 0.62
 			Engine.max_fps = 30
@@ -256,6 +257,9 @@ func _ready() -> void:
 	if touch_controls.is_touch_device:
 		player.touch_mode = true
 		hud.set_touch_ui_mode(true)
+
+	get_viewport().size_changed.connect(_update_mobile_viewport_scale)
+	_update_mobile_viewport_scale()
 
 	if OS.has_feature("web"):
 		hud.set_update_ui("网页 / 手机全屏版 %s · 自动保持最新" % updater.get_version_label(), "已为最新", true, true)
@@ -1995,3 +1999,27 @@ func _on_update_ready(r_info: Dictionary) -> void:
 func _on_update_failed(reason: String) -> void:
 	hud.set_update_ui("更新失败：%s" % reason, "重试更新", false, false)
 	hud.show_toast("更新失败：%s" % reason)
+
+
+func _update_mobile_viewport_scale() -> void:
+	var win := get_window()
+	if win == null:
+		return
+	var win_size := Vector2(DisplayServer.window_get_size())
+	if win_size.x <= 1.0 or win_size.y <= 1.0:
+		return
+	var is_touch := (touch_controls != null and touch_controls.is_touch_device) or DisplayServer.is_touchscreen_available()
+	var is_portrait := win_size.y > win_size.x
+	var target_scale := 1.0
+	if OS.has_feature("web") and (is_touch or minf(win_size.x, win_size.y) < 760.0):
+		if is_portrait:
+			# Portrait phone with stretch=expand scales width to 1280px by default (making buttons tiny).
+			# Raise content_scale_factor so logical width stays ~560-600px with thumb-friendly buttons.
+			target_scale = 2.15
+		else:
+			# Landscape phone: lift UI scale so touch controls and Chinese labels are crisp and easy to tap.
+			target_scale = 1.38
+	if absf(win.content_scale_factor - target_scale) > 0.03:
+		win.content_scale_factor = target_scale
+	if player and player.camera:
+		player.camera.fov = 78.0 if (is_portrait and is_touch) else 70.0

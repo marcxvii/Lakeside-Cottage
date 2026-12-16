@@ -22,8 +22,15 @@ signal site_switch_aerial_clicked()
 signal update_action_clicked()
 signal open_website_clicked()
 
+const TEXT_WHITE := Color(1.0, 1.0, 1.0)
+const TEXT_BRIGHT := Color(0.95, 0.97, 1.0)
+const TEXT_GOLD := Color(1.0, 0.87, 0.54)
+const TEXT_MINT := Color(0.74, 0.98, 0.80)
+const TEXT_DARK := Color(0.08, 0.06, 0.03)
+
 var is_wish_open: bool = false
 var is_onboarding_open: bool = false
+var _is_touch_ui: bool = false
 var game_mode: String = "story"
 var story_completed: bool = false
 var cabin_title: String = ""
@@ -36,8 +43,10 @@ var _prompt_key_label: Label
 var _prompt_text_label: Label
 
 var _status_root: VBoxContainer
+var _status_top_row: HFlowContainer
 var _status_dot: ColorRect
 var _status_label: Label
+var _cozy_pill: PanelContainer
 var _cozy_badge_label: Label
 var _inventory_box: HFlowContainer
 
@@ -70,6 +79,8 @@ var _chapter_note_lbl: Label
 var _chapter_timer: float = 0.0
 
 var _start_overlay: ColorRect
+var _start_card: PanelContainer
+var _biome_grid: GridContainer
 var _start_title_lbl: Label
 var _start_desc_lbl: Label
 var _update_status_lbl: Label
@@ -79,9 +90,11 @@ var _weather_buttons: Dictionary = {}
 var _festival_buttons: Dictionary = {}
 
 var _wish_overlay: ColorRect
+var _wish_panel: PanelContainer
+var _wish_scroll: ScrollContainer
 var _wish_title_lbl: Label
 var _wish_desc_lbl: Label
-var _wish_tab_row: HBoxContainer
+var _wish_tab_row: HFlowContainer
 var _wish_ai_box: PanelContainer
 var _wish_ai_locked_lbl: Label
 var _wish_input: LineEdit
@@ -96,6 +109,7 @@ var _cached_story_chapters: Array = []
 var _cached_story_chapter_idx: int = 0
 
 var _onboarding_overlay: ColorRect
+var _onb_card: PanelContainer
 var _onb_step_lbl: Label
 var _onb_question_lbl: Label
 var _onb_subtitle_lbl: Label
@@ -129,6 +143,25 @@ func _ready() -> void:
 	_build_start_overlay()
 	_build_wish_modal()
 	_build_onboarding_overlay()
+	get_viewport().size_changed.connect(_update_responsive_layout)
+	_update_responsive_layout()
+
+
+func _style_action_button(btn: Button, bg: Color, border: Color, text_col: Color = TEXT_WHITE, radius: int = 9, pad_h: int = 12, pad_v: int = 6) -> void:
+	var normal_sb := _make_glass_style(bg, border, radius, pad_h, pad_v)
+	var hover_sb := _make_glass_style(bg.lightened(0.08), border.lightened(0.15), radius, pad_h, pad_v)
+	var pressed_sb := _make_glass_style(bg.darkened(0.08), border, radius, pad_h, pad_v)
+	var disabled_sb := _make_glass_style(Color(0.10, 0.13, 0.18, 0.65), Color(1.0, 1.0, 1.0, 0.12), radius, pad_h, pad_v)
+	btn.add_theme_stylebox_override("normal", normal_sb)
+	btn.add_theme_stylebox_override("hover", hover_sb)
+	btn.add_theme_stylebox_override("pressed", pressed_sb)
+	btn.add_theme_stylebox_override("focus", normal_sb.duplicate())
+	btn.add_theme_stylebox_override("disabled", disabled_sb)
+	btn.add_theme_color_override("font_color", text_col)
+	btn.add_theme_color_override("font_hover_color", text_col)
+	btn.add_theme_color_override("font_pressed_color", text_col)
+	btn.add_theme_color_override("font_focus_color", text_col)
+	btn.add_theme_color_override("font_disabled_color", Color(0.76, 0.80, 0.86))
 
 
 func _process(delta: float) -> void:
@@ -174,22 +207,24 @@ func _apply_choice_button_style(btn: Button, selected: bool, pad_h: int = 14, pa
 		pressed_sb.border_color = Color(1.0, 0.85, 0.50, 1.0)
 		pressed_sb.set_border_width_all(2)
 		pressed_sb.border_width_left = 5
-		btn.add_theme_color_override("font_color", Color(1.0, 0.96, 0.86))
-		btn.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.90))
-		btn.add_theme_color_override("font_focus_color", Color(1.0, 0.96, 0.86))
+		btn.add_theme_color_override("font_color", TEXT_WHITE)
+		btn.add_theme_color_override("font_hover_color", TEXT_WHITE)
+		btn.add_theme_color_override("font_pressed_color", TEXT_WHITE)
+		btn.add_theme_color_override("font_focus_color", TEXT_WHITE)
 	else:
-		normal_sb.bg_color = Color(0.10, 0.14, 0.20, 0.82)
-		normal_sb.border_color = Color(1.0, 1.0, 1.0, 0.14)
+		normal_sb.bg_color = Color(0.11, 0.15, 0.22, 0.88)
+		normal_sb.border_color = Color(1.0, 1.0, 1.0, 0.22)
 		normal_sb.set_border_width_all(1)
-		hover_sb.bg_color = Color(0.15, 0.20, 0.28, 0.92)
-		hover_sb.border_color = Color(0.96, 0.80, 0.50, 0.55)
+		hover_sb.bg_color = Color(0.16, 0.22, 0.31, 0.95)
+		hover_sb.border_color = Color(0.98, 0.82, 0.52, 0.68)
 		hover_sb.set_border_width_all(1)
-		pressed_sb.bg_color = Color(0.18, 0.24, 0.33, 0.96)
-		pressed_sb.border_color = Color(0.98, 0.80, 0.45, 0.85)
+		pressed_sb.bg_color = Color(0.20, 0.26, 0.36, 0.98)
+		pressed_sb.border_color = Color(0.98, 0.82, 0.48, 0.90)
 		pressed_sb.set_border_width_all(1)
-		btn.add_theme_color_override("font_color", Color(0.84, 0.88, 0.93))
-		btn.add_theme_color_override("font_hover_color", Color(0.98, 0.96, 0.92))
-		btn.add_theme_color_override("font_focus_color", Color(0.90, 0.93, 0.96))
+		btn.add_theme_color_override("font_color", TEXT_BRIGHT)
+		btn.add_theme_color_override("font_hover_color", TEXT_WHITE)
+		btn.add_theme_color_override("font_pressed_color", TEXT_WHITE)
+		btn.add_theme_color_override("font_focus_color", TEXT_WHITE)
 
 	for sb: StyleBoxFlat in [normal_sb, hover_sb, pressed_sb]:
 		sb.set_corner_radius_all(11)
@@ -251,8 +286,8 @@ func _build_prompt() -> void:
 	hbox.add_child(badge)
 
 	_prompt_text_label = Label.new()
-	_prompt_text_label.add_theme_color_override("font_color", Color(0.96, 0.96, 0.94))
-	_prompt_text_label.add_theme_font_size_override("font_size", 14)
+	_prompt_text_label.add_theme_color_override("font_color", TEXT_WHITE)
+	_prompt_text_label.add_theme_font_size_override("font_size", 15)
 	hbox.add_child(_prompt_text_label)
 
 
@@ -264,18 +299,19 @@ func _build_status_and_inventory() -> void:
 	_status_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_status_root)
 
-	var top_row := HBoxContainer.new()
-	top_row.add_theme_constant_override("separation", 8)
-	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_status_root.add_child(top_row)
+	_status_top_row = HFlowContainer.new()
+	_status_top_row.add_theme_constant_override("h_separation", 8)
+	_status_top_row.add_theme_constant_override("v_separation", 6)
+	_status_top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status_root.add_child(_status_top_row)
 
 	var pill := PanelContainer.new()
 	pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	pill.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.08, 0.11, 0.16, 0.68), Color(1.0, 1.0, 1.0, 0.16), 18, 14, 7)
+		_make_glass_style(Color(0.06, 0.09, 0.14, 0.82), Color(1.0, 1.0, 1.0, 0.22), 18, 14, 7)
 	)
-	top_row.add_child(pill)
+	_status_top_row.add_child(pill)
 
 	var hbox := HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 8)
@@ -289,23 +325,23 @@ func _build_status_and_inventory() -> void:
 
 	_status_label = Label.new()
 	_status_label.text = "雪山溪畔 · 晴昼 10:30 · 飘雪 · 户外微风"
-	_status_label.add_theme_font_size_override("font_size", 13)
-	_status_label.add_theme_color_override("font_color", Color(0.95, 0.96, 0.98))
+	_status_label.add_theme_font_size_override("font_size", 14)
+	_status_label.add_theme_color_override("font_color", TEXT_WHITE)
 	hbox.add_child(_status_label)
 
-	var cozy_pill := PanelContainer.new()
-	cozy_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	cozy_pill.add_theme_stylebox_override(
+	_cozy_pill = PanelContainer.new()
+	_cozy_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_cozy_pill.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.14, 0.12, 0.08, 0.72), Color(0.98, 0.80, 0.44, 0.34), 18, 12, 7)
+		_make_glass_style(Color(0.14, 0.12, 0.08, 0.84), Color(0.98, 0.82, 0.48, 0.44), 18, 12, 7)
 	)
-	top_row.add_child(cozy_pill)
+	_status_top_row.add_child(_cozy_pill)
 
 	_cozy_badge_label = Label.new()
 	_cozy_badge_label.text = "Lv.1 初临山野 · 温馨度 0"
-	_cozy_badge_label.add_theme_font_size_override("font_size", 12)
-	_cozy_badge_label.add_theme_color_override("font_color", Color(0.99, 0.88, 0.62))
-	cozy_pill.add_child(_cozy_badge_label)
+	_cozy_badge_label.add_theme_font_size_override("font_size", 13)
+	_cozy_badge_label.add_theme_color_override("font_color", TEXT_GOLD)
+	_cozy_pill.add_child(_cozy_badge_label)
 
 	_inventory_box = HFlowContainer.new()
 	_inventory_box.custom_minimum_size = Vector2(520, 0)
@@ -323,7 +359,7 @@ func _build_quest_card() -> void:
 	_quest_panel.offset_bottom = 260
 	_quest_panel.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.08, 0.11, 0.16, 0.72), Color(1.0, 0.86, 0.62, 0.24), 14, 16, 14)
+		_make_glass_style(Color(0.06, 0.09, 0.14, 0.84), Color(1.0, 0.86, 0.62, 0.34), 14, 16, 14)
 	)
 	_quest_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_quest_panel)
@@ -333,19 +369,19 @@ func _build_quest_card() -> void:
 	_quest_panel.add_child(vbox)
 
 	_quest_label = Label.new()
-	_quest_label.add_theme_font_size_override("font_size", 11)
-	_quest_label.add_theme_color_override("font_color", Color(0.95, 0.76, 0.45))
+	_quest_label.add_theme_font_size_override("font_size", 12)
+	_quest_label.add_theme_color_override("font_color", TEXT_GOLD)
 	vbox.add_child(_quest_label)
 
 	_quest_title = Label.new()
-	_quest_title.add_theme_font_size_override("font_size", 17)
-	_quest_title.add_theme_color_override("font_color", Color(0.98, 0.97, 0.95))
+	_quest_title.add_theme_font_size_override("font_size", 18)
+	_quest_title.add_theme_color_override("font_color", TEXT_WHITE)
 	_quest_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(_quest_title)
 
 	_quest_flavor = Label.new()
-	_quest_flavor.add_theme_font_size_override("font_size", 12)
-	_quest_flavor.add_theme_color_override("font_color", Color(0.82, 0.86, 0.90))
+	_quest_flavor.add_theme_font_size_override("font_size", 13)
+	_quest_flavor.add_theme_color_override("font_color", TEXT_BRIGHT)
 	_quest_flavor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(_quest_flavor)
 
@@ -354,8 +390,8 @@ func _build_quest_card() -> void:
 	vbox.add_child(_quest_reqs_box)
 
 	_quest_footer = Label.new()
-	_quest_footer.add_theme_font_size_override("font_size", 12)
-	_quest_footer.add_theme_color_override("font_color", Color(0.94, 0.75, 0.45))
+	_quest_footer.add_theme_font_size_override("font_size", 13)
+	_quest_footer.add_theme_color_override("font_color", TEXT_GOLD)
 	_quest_footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(_quest_footer)
 
@@ -364,20 +400,20 @@ func _build_controls_hint() -> void:
 	_controls_panel = PanelContainer.new()
 	_controls_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_controls_panel.offset_left = 20
-	_controls_panel.offset_right = 490
-	_controls_panel.offset_top = -96
+	_controls_panel.offset_right = 520
+	_controls_panel.offset_top = -100
 	_controls_panel.offset_bottom = -18
 	_controls_panel.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.07, 0.10, 0.14, 0.62), Color(1.0, 1.0, 1.0, 0.12), 12, 14, 10)
+		_make_glass_style(Color(0.06, 0.09, 0.14, 0.78), Color(1.0, 1.0, 1.0, 0.20), 12, 14, 10)
 	)
 	_controls_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_controls_panel)
 
 	var lbl := Label.new()
 	lbl.text = "[WASD] 移动 · [Space] 跳跃 · [Shift] 疾走 · [E] 交互 / 垂钓 / 浇水 / 弹琴\n[T] 昼夜 · [R] 天气 · [B] 地形 · [P] 拍照模式 · [F2] 置顶 · [Tab] 图鉴与日志\n[F] 重摆家具 · [X] 拆解退料 · [ESC] 菜单与热更新"
-	lbl.add_theme_font_size_override("font_size", 12)
-	lbl.add_theme_color_override("font_color", Color(0.86, 0.90, 0.94))
+	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_color_override("font_color", TEXT_WHITE)
 	_controls_panel.add_child(lbl)
 
 
@@ -593,22 +629,31 @@ func _build_start_overlay() -> void:
 	_start_overlay.add_child(center)
 
 	var card := PanelContainer.new()
+	_start_card = card
 	card.custom_minimum_size = Vector2(740, 0)
 	card.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.08, 0.11, 0.16, 0.88), Color(1.0, 0.88, 0.68, 0.28), 18, 28, 24)
+		_make_glass_style(Color(0.07, 0.10, 0.15, 0.94), Color(1.0, 0.88, 0.68, 0.36), 18, 24, 20)
 	)
 	center.add_child(card)
 
+	var card_scroll := ScrollContainer.new()
+	card_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	card_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	card.add_child(card_scroll)
+
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 14)
-	card.add_child(vbox)
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 12)
+	card_scroll.add_child(vbox)
 
 	_start_title_lbl = Label.new()
 	_start_title_lbl.text = "Lakeside Cottage · Godot 4"
 	_start_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_start_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_start_title_lbl.add_theme_font_size_override("font_size", 26)
-	_start_title_lbl.add_theme_color_override("font_color", Color(0.99, 0.95, 0.88))
+	_start_title_lbl.add_theme_color_override("font_color", TEXT_WHITE)
 	vbox.add_child(_start_title_lbl)
 
 	_start_desc_lbl = Label.new()
@@ -616,16 +661,17 @@ func _build_start_overlay() -> void:
 	_start_desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_start_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_start_desc_lbl.add_theme_font_size_override("font_size", 14)
-	_start_desc_lbl.add_theme_color_override("font_color", Color(0.84, 0.88, 0.92))
+	_start_desc_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
 	vbox.add_child(_start_desc_lbl)
 
 	var biome_lbl := Label.new()
 	biome_lbl.text = "切换地形（实时生效）"
-	biome_lbl.add_theme_font_size_override("font_size", 13)
-	biome_lbl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
+	biome_lbl.add_theme_font_size_override("font_size", 14)
+	biome_lbl.add_theme_color_override("font_color", TEXT_GOLD)
 	vbox.add_child(biome_lbl)
 
 	var biome_row := GridContainer.new()
+	_biome_grid = biome_row
 	biome_row.columns = 2
 	biome_row.add_theme_constant_override("h_separation", 10)
 	biome_row.add_theme_constant_override("v_separation", 10)
@@ -749,21 +795,24 @@ func _build_start_overlay() -> void:
 	_update_status_lbl = Label.new()
 	_update_status_lbl.text = "当前版本 v0.3.0 · 点击右侧可检查游戏内热更新"
 	_update_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_update_status_lbl.add_theme_font_size_override("font_size", 12)
-	_update_status_lbl.add_theme_color_override("font_color", Color(0.82, 0.88, 0.94))
+	_update_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_update_status_lbl.add_theme_font_size_override("font_size", 13)
+	_update_status_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
 	upd_row.add_child(_update_status_lbl)
 
 	_update_action_btn = Button.new()
 	_update_action_btn.text = "检查更新"
-	_update_action_btn.custom_minimum_size = Vector2(120, 30)
-	_update_action_btn.add_theme_font_size_override("font_size", 12)
+	_update_action_btn.custom_minimum_size = Vector2(116, 32)
+	_update_action_btn.add_theme_font_size_override("font_size", 13)
+	_style_action_button(_update_action_btn, Color(0.16, 0.23, 0.34, 0.94), Color(0.70, 0.86, 1.0, 0.42), TEXT_WHITE, 8, 10, 4)
 	_update_action_btn.pressed.connect(func() -> void: update_action_clicked.emit())
 	upd_row.add_child(_update_action_btn)
 
 	var web_btn := Button.new()
 	web_btn.text = "官网"
-	web_btn.custom_minimum_size = Vector2(58, 30)
-	web_btn.add_theme_font_size_override("font_size", 12)
+	web_btn.custom_minimum_size = Vector2(60, 32)
+	web_btn.add_theme_font_size_override("font_size", 13)
+	_style_action_button(web_btn, Color(0.14, 0.19, 0.28, 0.94), Color(1.0, 1.0, 1.0, 0.28), TEXT_WHITE, 8, 10, 4)
 	web_btn.pressed.connect(func() -> void: open_website_clicked.emit())
 	upd_row.add_child(web_btn)
 
@@ -771,7 +820,7 @@ func _build_start_overlay() -> void:
 func _build_wish_modal() -> void:
 	_wish_overlay = ColorRect.new()
 	_wish_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_wish_overlay.color = Color(0.04, 0.06, 0.10, 0.68)
+	_wish_overlay.color = Color(0.03, 0.05, 0.09, 0.72)
 	_wish_overlay.visible = false
 	add_child(_wish_overlay)
 
@@ -780,10 +829,11 @@ func _build_wish_modal() -> void:
 	_wish_overlay.add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(780, 520)
+	_wish_panel = panel
+	panel.custom_minimum_size = Vector2(820, 540)
 	panel.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.08, 0.11, 0.16, 0.94), Color(1.0, 0.84, 0.56, 0.36), 16, 22, 18)
+		_make_glass_style(Color(0.07, 0.10, 0.15, 0.97), Color(1.0, 0.86, 0.58, 0.44), 16, 20, 16)
 	)
 	center.add_child(panel)
 
@@ -792,30 +842,36 @@ func _build_wish_modal() -> void:
 	panel.add_child(vbox)
 
 	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 10)
 	vbox.add_child(header)
 
 	_wish_title_lbl = Label.new()
 	_wish_title_lbl.text = "全能建造图鉴 · 自由建造模式专属"
 	_wish_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_wish_title_lbl.add_theme_font_size_override("font_size", 20)
-	_wish_title_lbl.add_theme_color_override("font_color", Color(0.99, 0.94, 0.84))
+	_wish_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_wish_title_lbl.add_theme_font_size_override("font_size", 21)
+	_wish_title_lbl.add_theme_color_override("font_color", TEXT_WHITE)
 	header.add_child(_wish_title_lbl)
 
 	var close_btn := Button.new()
-	close_btn.text = "ESC / Tab 关闭"
+	close_btn.text = "关闭 (ESC)"
+	close_btn.custom_minimum_size = Vector2(96, 34)
+	close_btn.add_theme_font_size_override("font_size", 13)
+	_style_action_button(close_btn, Color(0.18, 0.23, 0.32, 0.96), Color(1.0, 1.0, 1.0, 0.32), TEXT_WHITE, 8, 12, 5)
 	close_btn.pressed.connect(func() -> void: close_wish())
 	header.add_child(close_btn)
 
 	_wish_desc_lbl = Label.new()
 	_wish_desc_lbl.text = "挑选不同设计的房屋、外观套件或精选家具，点击即可接取材料收集任务，回工作台一键建造摆放。"
 	_wish_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_wish_desc_lbl.add_theme_font_size_override("font_size", 12)
-	_wish_desc_lbl.add_theme_color_override("font_color", Color(0.82, 0.87, 0.91))
+	_wish_desc_lbl.add_theme_font_size_override("font_size", 13)
+	_wish_desc_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
 	vbox.add_child(_wish_desc_lbl)
 
-	# Category filter tabs (Exclusive to Free Build Mode: Houses / Exterior Kits / Furniture Categories)
-	_wish_tab_row = HBoxContainer.new()
-	_wish_tab_row.add_theme_constant_override("separation", 5)
+	# Category filter tabs (HFlowContainer wraps cleanly on narrow mobile screens)
+	_wish_tab_row = HFlowContainer.new()
+	_wish_tab_row.add_theme_constant_override("h_separation", 6)
+	_wish_tab_row.add_theme_constant_override("v_separation", 6)
 	vbox.add_child(_wish_tab_row)
 
 	var all_tabs: Array[String] = ["houses", "expansions"]
@@ -825,8 +881,7 @@ func _build_wish_modal() -> void:
 
 	for tab_id: String in all_tabs:
 		var tbtn := Button.new()
-		tbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tbtn.custom_minimum_size = Vector2(0, 32)
+		tbtn.custom_minimum_size = Vector2(58, 34)
 		if tab_id == "houses":
 			tbtn.text = "房屋"
 		elif tab_id == "expansions":
@@ -837,7 +892,7 @@ func _build_wish_modal() -> void:
 			tbtn.text = "隐居日志"
 		else:
 			tbtn.text = str(CraftCatalog.CATEGORY_LABELS.get(tab_id, tab_id))
-		tbtn.add_theme_font_size_override("font_size", 12)
+		tbtn.add_theme_font_size_override("font_size", 13)
 		tbtn.pressed.connect(func() -> void:
 			_select_catalog_tab(tab_id)
 		)
@@ -846,7 +901,8 @@ func _build_wish_modal() -> void:
 
 	# Scrollable catalog grid
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 305)
+	_wish_scroll = scroll
+	scroll.custom_minimum_size = Vector2(0, 290)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vbox.add_child(scroll)
@@ -862,7 +918,7 @@ func _build_wish_modal() -> void:
 	_wish_ai_box = PanelContainer.new()
 	_wish_ai_box.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.06, 0.09, 0.13, 0.82), Color(1.0, 1.0, 1.0, 0.14), 10, 12, 8)
+		_make_glass_style(Color(0.06, 0.09, 0.14, 0.90), Color(1.0, 1.0, 1.0, 0.22), 10, 12, 8)
 	)
 	vbox.add_child(_wish_ai_box)
 
@@ -873,15 +929,16 @@ func _build_wish_modal() -> void:
 	_wish_ai_locked_lbl = Label.new()
 	_wish_ai_locked_lbl.text = "主线探索模式进行中：完成全部 5 章旅人手记任务后，将解锁「AI 灵感许愿」与自由漫游。"
 	_wish_ai_locked_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_wish_ai_locked_lbl.add_theme_font_size_override("font_size", 12)
-	_wish_ai_locked_lbl.add_theme_color_override("font_color", Color(0.95, 0.80, 0.50))
+	_wish_ai_locked_lbl.add_theme_font_size_override("font_size", 13)
+	_wish_ai_locked_lbl.add_theme_color_override("font_color", TEXT_GOLD)
 	_wish_ai_locked_lbl.visible = false
 	vbox.add_child(_wish_ai_locked_lbl)
 
 	var ai_lbl := Label.new()
 	ai_lbl.text = "AI 灵感许愿（辅助功能 · 想造图鉴之外的任意自定义物件时使用）"
-	ai_lbl.add_theme_font_size_override("font_size", 12)
-	ai_lbl.add_theme_color_override("font_color", Color(0.80, 0.86, 0.92))
+	ai_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ai_lbl.add_theme_font_size_override("font_size", 13)
+	ai_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
 	ai_v.add_child(ai_lbl)
 
 	var form := HBoxContainer.new()
@@ -890,20 +947,28 @@ func _build_wish_modal() -> void:
 
 	_wish_input = LineEdit.new()
 	_wish_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_wish_input.custom_minimum_size = Vector2(0, 36)
 	_wish_input.max_length = 40
 	_wish_input.placeholder_text = "输入自定义奇思妙想，如：复古望远镜、猫咪木窝、星空吊灯..."
+	_wish_input.add_theme_font_size_override("font_size", 14)
+	_wish_input.add_theme_color_override("font_color", TEXT_WHITE)
+	_wish_input.add_theme_color_override("font_placeholder_color", Color(0.76, 0.82, 0.90))
+	_wish_input.add_theme_stylebox_override("normal", _make_glass_style(Color(0.05, 0.08, 0.12, 0.95), Color(1.0, 1.0, 1.0, 0.28), 8, 10, 6))
+	_wish_input.add_theme_stylebox_override("focus", _make_glass_style(Color(0.07, 0.11, 0.17, 0.98), Color(0.98, 0.80, 0.46, 0.85), 8, 10, 6))
 	_wish_input.text_submitted.connect(func(_t: String) -> void: _on_submit_wish())
 	form.add_child(_wish_input)
 
 	_wish_submit_btn = Button.new()
 	_wish_submit_btn.text = "AI 生成蓝图"
-	_wish_submit_btn.custom_minimum_size = Vector2(110, 34)
+	_wish_submit_btn.custom_minimum_size = Vector2(116, 36)
+	_wish_submit_btn.add_theme_font_size_override("font_size", 13)
+	_style_action_button(_wish_submit_btn, Color(0.20, 0.30, 0.44, 0.96), Color(0.72, 0.88, 1.0, 0.55), TEXT_WHITE, 8, 12, 6)
 	_wish_submit_btn.pressed.connect(func() -> void: _on_submit_wish())
 	form.add_child(_wish_submit_btn)
 
 	_wish_status_label = Label.new()
-	_wish_status_label.add_theme_font_size_override("font_size", 12)
-	_wish_status_label.add_theme_color_override("font_color", Color(0.96, 0.80, 0.48))
+	_wish_status_label.add_theme_font_size_override("font_size", 13)
+	_wish_status_label.add_theme_color_override("font_color", TEXT_GOLD)
 	ai_v.add_child(_wish_status_label)
 
 	_select_catalog_tab("houses")
@@ -912,7 +977,7 @@ func _build_wish_modal() -> void:
 func _build_onboarding_overlay() -> void:
 	_onboarding_overlay = ColorRect.new()
 	_onboarding_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_onboarding_overlay.color = Color(0.03, 0.05, 0.09, 0.36)
+	_onboarding_overlay.color = Color(0.03, 0.05, 0.09, 0.44)
 	_onboarding_overlay.visible = false
 	add_child(_onboarding_overlay)
 
@@ -921,35 +986,43 @@ func _build_onboarding_overlay() -> void:
 	_onboarding_overlay.add_child(center)
 
 	var card := PanelContainer.new()
+	_onb_card = card
 	card.custom_minimum_size = Vector2(760, 0)
 	card.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.07, 0.10, 0.15, 0.88), Color(1.0, 0.86, 0.58, 0.38), 20, 28, 24)
+		_make_glass_style(Color(0.06, 0.09, 0.14, 0.94), Color(1.0, 0.86, 0.58, 0.44), 20, 24, 20)
 	)
 	center.add_child(card)
 
+	var onb_scroll := ScrollContainer.new()
+	onb_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	onb_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	onb_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	card.add_child(onb_scroll)
+
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 14)
-	card.add_child(v)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 12)
+	onb_scroll.add_child(v)
 
 	_onb_step_lbl = Label.new()
 	_onb_step_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_onb_step_lbl.add_theme_font_size_override("font_size", 12)
-	_onb_step_lbl.add_theme_color_override("font_color", Color(0.96, 0.78, 0.46))
+	_onb_step_lbl.add_theme_font_size_override("font_size", 13)
+	_onb_step_lbl.add_theme_color_override("font_color", TEXT_GOLD)
 	v.add_child(_onb_step_lbl)
 
 	_onb_question_lbl = Label.new()
 	_onb_question_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_onb_question_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_onb_question_lbl.add_theme_font_size_override("font_size", 23)
-	_onb_question_lbl.add_theme_color_override("font_color", Color(0.99, 0.96, 0.90))
+	_onb_question_lbl.add_theme_color_override("font_color", TEXT_WHITE)
 	v.add_child(_onb_question_lbl)
 
 	_onb_subtitle_lbl = Label.new()
 	_onb_subtitle_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_onb_subtitle_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_onb_subtitle_lbl.add_theme_font_size_override("font_size", 13)
-	_onb_subtitle_lbl.add_theme_color_override("font_color", Color(0.78, 0.84, 0.90))
+	_onb_subtitle_lbl.add_theme_font_size_override("font_size", 14)
+	_onb_subtitle_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
 	v.add_child(_onb_subtitle_lbl)
 
 	_onb_options_grid = GridContainer.new()
@@ -1032,7 +1105,8 @@ func _render_onboarding_step() -> void:
 		child.queue_free()
 
 	var opts: Array = q["options"]
-	_onb_options_grid.columns = 1 if opts.size() <= 2 else 2
+	var vp_w := get_viewport().get_visible_rect().size.x
+	_onb_options_grid.columns = 1 if (opts.size() <= 2 or vp_w < 640.0) else 2
 	for opt_v in opts:
 		var opt: Dictionary = opt_v
 		var opt_id := str(opt["id"])
@@ -1069,14 +1143,10 @@ func _select_catalog_tab(tab_id: String) -> void:
 	for tid: String in _catalog_tab_buttons:
 		var btn: Button = _catalog_tab_buttons[tid]
 		var selected := tid == tab_id
-		btn.add_theme_stylebox_override(
-			"normal",
-			_make_glass_style(
-				Color(0.28, 0.38, 0.50, 0.94) if selected else Color(0.11, 0.15, 0.21, 0.78),
-				Color(0.96, 0.76, 0.42, 0.95) if selected else Color(1.0, 1.0, 1.0, 0.14),
-				8, 8, 4
-			)
-		)
+		if selected:
+			_style_action_button(btn, Color(0.28, 0.40, 0.56, 0.98), Color(1.0, 0.82, 0.46, 0.98), TEXT_WHITE, 8, 10, 5)
+		else:
+			_style_action_button(btn, Color(0.11, 0.15, 0.22, 0.88), Color(1.0, 1.0, 1.0, 0.22), TEXT_BRIGHT, 8, 10, 5)
 	_rebuild_catalog_grid()
 
 
@@ -1116,7 +1186,7 @@ func _rebuild_catalog_grid() -> void:
 		_render_cozy_journal_tab()
 		return
 
-	_catalog_grid.columns = 2
+	_catalog_grid.columns = 1 if get_viewport().get_visible_rect().size.x < 680.0 else 2
 
 	if _active_catalog_tab == "houses":
 		for style_id: String in JourneyProfile.HOUSE_STYLE_ORDER:
@@ -1194,12 +1264,12 @@ func _add_catalog_card(
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.11, 0.15, 0.21, 0.84), Color(1.0, 0.90, 0.72, 0.18), 10, 12, 10)
+		_make_glass_style(Color(0.10, 0.14, 0.21, 0.92), Color(1.0, 0.90, 0.72, 0.26), 10, 14, 12)
 	)
 	_catalog_grid.add_child(card)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 5)
+	v.add_theme_constant_override("separation", 6)
 	card.add_child(v)
 
 	var top := HBoxContainer.new()
@@ -1209,8 +1279,8 @@ func _add_catalog_card(
 	var name_lbl := Label.new()
 	name_lbl.text = title_text
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_lbl.add_theme_font_size_override("font_size", 14)
-	name_lbl.add_theme_color_override("font_color", Color(0.99, 0.95, 0.88))
+	name_lbl.add_theme_font_size_override("font_size", 15)
+	name_lbl.add_theme_color_override("font_color", TEXT_WHITE)
 	top.add_child(name_lbl)
 
 	if not tags.is_empty():
@@ -1219,15 +1289,15 @@ func _add_catalog_card(
 			tag_parts.append(str(t))
 		var tag_lbl := Label.new()
 		tag_lbl.text = " · ".join(tag_parts)
-		tag_lbl.add_theme_font_size_override("font_size", 11)
-		tag_lbl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
+		tag_lbl.add_theme_font_size_override("font_size", 12)
+		tag_lbl.add_theme_color_override("font_color", TEXT_GOLD)
 		top.add_child(tag_lbl)
 
 	var desc_lbl := Label.new()
 	desc_lbl.text = flavor_text
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc_lbl.add_theme_font_size_override("font_size", 11)
-	desc_lbl.add_theme_color_override("font_color", Color(0.78, 0.84, 0.89))
+	desc_lbl.add_theme_font_size_override("font_size", 13)
+	desc_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
 	v.add_child(desc_lbl)
 
 	var bottom := HBoxContainer.new()
@@ -1237,15 +1307,20 @@ func _add_catalog_card(
 	var req_lbl := Label.new()
 	req_lbl.text = reqs_text
 	req_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	req_lbl.add_theme_font_size_override("font_size", 11)
-	req_lbl.add_theme_color_override("font_color", Color(0.68, 0.90, 0.74))
+	req_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	req_lbl.add_theme_font_size_override("font_size", 12)
+	req_lbl.add_theme_color_override("font_color", TEXT_MINT)
 	bottom.add_child(req_lbl)
 
 	var btn := Button.new()
 	btn.text = button_text
 	btn.disabled = disabled
-	btn.custom_minimum_size = Vector2(88, 28)
-	btn.add_theme_font_size_override("font_size", 12)
+	btn.custom_minimum_size = Vector2(98, 32)
+	btn.add_theme_font_size_override("font_size", 13)
+	if disabled:
+		_style_action_button(btn, Color(0.13, 0.17, 0.23, 0.72), Color(1.0, 1.0, 1.0, 0.16), Color(0.80, 0.85, 0.90), 8, 10, 5)
+	else:
+		_style_action_button(btn, Color(0.20, 0.30, 0.44, 0.96), Color(0.98, 0.82, 0.50, 0.65), TEXT_WHITE, 8, 10, 5)
 	btn.pressed.connect(on_click)
 	bottom.add_child(btn)
 
@@ -1506,12 +1581,12 @@ func _add_inv_chip(text: String) -> void:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.08, 0.11, 0.16, 0.66), Color(1.0, 1.0, 1.0, 0.14), 10, 10, 4)
+		_make_glass_style(Color(0.06, 0.09, 0.14, 0.82), Color(1.0, 1.0, 1.0, 0.22), 10, 10, 4)
 	)
 	var lbl := Label.new()
 	lbl.text = text
-	lbl.add_theme_font_size_override("font_size", 12)
-	lbl.add_theme_color_override("font_color", Color(0.92, 0.94, 0.96))
+	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_color_override("font_color", TEXT_WHITE)
 	p.add_child(lbl)
 	_inventory_box.add_child(p)
 
@@ -1536,14 +1611,14 @@ func update_quest(view: Dictionary) -> void:
 		var left := Label.new()
 		left.text = "%s (%s)" % [mat_name, hint]
 		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		left.add_theme_font_size_override("font_size", 12)
-		left.add_theme_color_override("font_color", Color(0.55, 0.92, 0.65) if done else Color(0.92, 0.93, 0.95))
+		left.add_theme_font_size_override("font_size", 13)
+		left.add_theme_color_override("font_color", TEXT_MINT if done else TEXT_WHITE)
 		row.add_child(left)
 
 		var right := Label.new()
 		right.text = "%d / %d" % [mini(cur, req), req]
-		right.add_theme_font_size_override("font_size", 12)
-		right.add_theme_color_override("font_color", Color(0.55, 0.92, 0.65) if done else Color(0.98, 0.84, 0.55))
+		right.add_theme_font_size_override("font_size", 13)
+		right.add_theme_color_override("font_color", TEXT_MINT if done else TEXT_GOLD)
 		row.add_child(right)
 		_quest_reqs_box.add_child(row)
 
@@ -1584,8 +1659,70 @@ func set_photo_banner_hidden_for_capture(hidden: bool) -> void:
 
 
 func set_touch_ui_mode(enabled: bool) -> void:
+	_is_touch_ui = enabled
 	if _controls_panel:
 		_controls_panel.visible = not enabled and not is_photo_mode
+	_update_responsive_layout()
+
+
+func _update_responsive_layout() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	if vp.x <= 1.0 or vp.y <= 1.0:
+		return
+	var is_compact := vp.x < 780.0 or _is_touch_ui
+	var is_portrait := vp.y > vp.x
+
+	# Adapt top-left status & inventory width
+	if _status_root:
+		var status_w := clampf(vp.x * (0.92 if is_portrait else 0.44), 260.0, 540.0)
+		_status_root.position = Vector2(12, 10) if is_compact else Vector2(20, 18)
+		_status_root.custom_minimum_size = Vector2(status_w, 0)
+	if _inventory_box:
+		var inv_w := clampf(vp.x * (0.52 if is_portrait else 0.44), 200.0, 520.0)
+		_inventory_box.custom_minimum_size = Vector2(inv_w, 0)
+	if _cozy_pill:
+		_cozy_pill.visible = not (is_compact and is_portrait)
+
+	# Adapt top-right quest panel so it never collides with touch quick bar or status bar
+	if _quest_panel:
+		var q_w := clampf(vp.x * 0.44, 210.0, 316.0) if is_compact else 316.0
+		var q_top := 112.0 if (is_compact and is_portrait) else (62.0 if _is_touch_ui else 18.0)
+		_quest_panel.offset_left = -(q_w + (12.0 if is_compact else 20.0))
+		_quest_panel.offset_right = -(12.0 if is_compact else 20.0)
+		_quest_panel.offset_top = q_top
+		_quest_panel.offset_bottom = q_top + 220.0
+	if _quest_flavor:
+		_quest_flavor.visible = not (is_compact and is_portrait)
+
+	# Adapt modal cards to fit safely inside mobile / narrow viewports
+	if _start_card:
+		var sw := minf(740.0, maxf(300.0, vp.x - 24.0))
+		var sh := minf(640.0, maxf(260.0, vp.y - 24.0))
+		_start_card.custom_minimum_size = Vector2(sw, sh)
+	if _biome_grid:
+		_biome_grid.columns = 1 if vp.x < 560.0 else 2
+
+	if _wish_panel:
+		var ww := minf(820.0, maxf(300.0, vp.x - 24.0))
+		var wh := minf(560.0, maxf(280.0, vp.y - 24.0))
+		_wish_panel.custom_minimum_size = Vector2(ww, wh)
+	if _wish_scroll:
+		_wish_scroll.custom_minimum_size = Vector2(0, maxf(120.0, minf(300.0, vp.y - 250.0)))
+
+	if _onb_card:
+		var ow := minf(760.0, maxf(300.0, vp.x - 24.0))
+		var oh := minf(560.0, maxf(260.0, vp.y - 24.0))
+		_onb_card.custom_minimum_size = Vector2(ow, oh)
+
+	if _site_aerial_dock:
+		var dock_half := minf(400.0, maxf(150.0, vp.x * 0.47))
+		_site_aerial_dock.offset_left = -dock_half
+		_site_aerial_dock.offset_right = dock_half
+
+	if is_wish_open:
+		_rebuild_catalog_grid()
+	if is_onboarding_open:
+		_render_onboarding_step()
 
 
 func _render_cozy_journal_tab() -> void:

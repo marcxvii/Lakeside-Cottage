@@ -1,10 +1,10 @@
 {
-  "version": "0.7.0",
-  "buildNumber": 3,
+  "version": "0.7.1",
+  "buildNumber": 4,
   "commit": "local",
   "date": "2026-12-16",
   "engine": "4.8",
-  "notes": "新增沉浸式「节日氛围」系统（接入开局问卷与暂停菜单，零门槛切换）· 首个节日支持「圣诞冬夜」：屋檐闪烁彩灯、门楣冬青花环、可互动门前雪人 · 12款圣诞限定造物（星顶圣诞树/红绒圣诞袜/姜饼热红酒/糖果路灯/水晶雪花音乐球/鎏金驯鹿/胡桃夹子/雪橇长椅等）· 圣诞老人夜空驾雪橇空投礼物盒与八音盒银铃彩蛋",
+  "notes": "全面升级游戏内中文 UI 字体与手机网页版体验：将内嵌字体从极细体 (Thin 100) 重建为清晰饱满的思源黑体 Medium (500) 并提升全界面纯白高对比度 · 手机网页版新增横屏全屏一键引导、自适应大号触控按键与弹窗排版，并彻底修复手机触屏视角旋转过快问题",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

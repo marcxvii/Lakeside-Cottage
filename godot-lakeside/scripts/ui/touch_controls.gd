@@ -19,7 +19,9 @@ signal place_rotate_right_pressed()
 signal place_confirm_pressed()
 signal place_cancel_pressed()
 
-const JOY_RADIUS := 64.0
+const JOY_DIAMETER := 156.0
+const JOY_KNOB_SIZE := 60.0
+const JOY_RADIUS := 68.0
 
 var is_touch_device: bool = false
 var gameplay_active: bool = false
@@ -42,6 +44,8 @@ func _ready() -> void:
 	name = "TouchControls"
 	layer = 12
 	_build_ui()
+	get_viewport().size_changed.connect(_update_layout)
+	_update_layout()
 	if DisplayServer.is_touchscreen_available():
 		_activate_touch_mode()
 	else:
@@ -79,11 +83,11 @@ func set_interact_highlighted(active: bool, label_text: String = "交互") -> vo
 		return
 	_btn_interact.text = label_text
 	if active:
-		_btn_interact.add_theme_stylebox_override("normal", _make_circle_style(Color(0.95, 0.72, 0.34, 0.90), Color(1.0, 0.92, 0.70, 0.95), 38))
-		_btn_interact.add_theme_color_override("font_color", Color(0.10, 0.07, 0.03))
+		_btn_interact.add_theme_stylebox_override("normal", _make_circle_style(Color(0.95, 0.72, 0.34, 0.94), Color(1.0, 0.94, 0.74, 0.98), 44))
+		_btn_interact.add_theme_color_override("font_color", Color(0.08, 0.06, 0.03))
 	else:
-		_btn_interact.add_theme_stylebox_override("normal", _make_circle_style(Color(0.10, 0.14, 0.20, 0.66), Color(1.0, 1.0, 1.0, 0.24), 38))
-		_btn_interact.add_theme_color_override("font_color", Color(0.92, 0.95, 0.98))
+		_btn_interact.add_theme_stylebox_override("normal", _make_circle_style(Color(0.08, 0.12, 0.18, 0.76), Color(1.0, 1.0, 1.0, 0.34), 44))
+		_btn_interact.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
 
 
 func _sync_visibility() -> void:
@@ -109,36 +113,37 @@ func _build_ui() -> void:
 	# Bottom-left virtual joystick
 	_joy_base = Panel.new()
 	_joy_base.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_joy_base.offset_left = 34
-	_joy_base.offset_top = -176
-	_joy_base.offset_right = 174
-	_joy_base.offset_bottom = -36
+	_joy_base.offset_left = 26
+	_joy_base.offset_top = -(26 + JOY_DIAMETER)
+	_joy_base.offset_right = 26 + JOY_DIAMETER
+	_joy_base.offset_bottom = -26
 	_joy_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_joy_base.add_theme_stylebox_override("panel", _make_circle_style(Color(0.08, 0.12, 0.18, 0.44), Color(1.0, 1.0, 1.0, 0.22), 70))
+	_joy_base.add_theme_stylebox_override("panel", _make_circle_style(Color(0.06, 0.10, 0.16, 0.56), Color(1.0, 1.0, 1.0, 0.32), int(JOY_DIAMETER * 0.5)))
 	_root.add_child(_joy_base)
 
+	var knob_rest := (JOY_DIAMETER - JOY_KNOB_SIZE) * 0.5
 	_joy_knob = Panel.new()
-	_joy_knob.size = Vector2(54, 54)
-	_joy_knob.position = Vector2(43, 43)
+	_joy_knob.size = Vector2(JOY_KNOB_SIZE, JOY_KNOB_SIZE)
+	_joy_knob.position = Vector2(knob_rest, knob_rest)
 	_joy_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_joy_knob.add_theme_stylebox_override("panel", _make_circle_style(Color(0.96, 0.78, 0.46, 0.78), Color(1.0, 0.92, 0.72, 0.9), 27))
+	_joy_knob.add_theme_stylebox_override("panel", _make_circle_style(Color(0.98, 0.80, 0.46, 0.88), Color(1.0, 0.95, 0.78, 0.96), int(JOY_KNOB_SIZE * 0.5)))
 	_joy_base.add_child(_joy_knob)
 
-	# Bottom-right primary action buttons (Interact, Jump, Catalog)
-	_btn_interact = _make_round_btn("交互", 76, Vector2(-118, -194), func() -> void: interact_pressed.emit())
+	# Bottom-right primary action buttons (Interact, Jump, Catalog) - thumb-friendly sizes
+	_btn_interact = _make_round_btn("交互", 88, 18, Vector2(-114, -214), func() -> void: interact_pressed.emit())
 	_root.add_child(_btn_interact)
 
-	_btn_jump = _make_round_btn("跳跃", 64, Vector2(-194, -112), func() -> void: jump_pressed.emit())
+	_btn_jump = _make_round_btn("跳跃", 74, 16, Vector2(-206, -118), func() -> void: jump_pressed.emit())
 	_root.add_child(_btn_jump)
 
-	_btn_catalog = _make_round_btn("图鉴", 62, Vector2(-104, -104), func() -> void: catalog_pressed.emit())
+	_btn_catalog = _make_round_btn("图鉴", 72, 16, Vector2(-108, -108), func() -> void: catalog_pressed.emit())
 	_root.add_child(_btn_catalog)
 
 	# Top-center compact quick bar (Time / Weather / Biome / Menu)
 	_quick_bar = HBoxContainer.new()
 	_quick_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_quick_bar.offset_top = 12
-	_quick_bar.offset_bottom = 48
+	_quick_bar.offset_bottom = 52
 	_quick_bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	_quick_bar.add_theme_constant_override("separation", 8)
 	_quick_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -152,10 +157,10 @@ func _build_ui() -> void:
 	# Placement mode touch controls bar
 	_place_bar = HBoxContainer.new()
 	_place_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_place_bar.offset_left = -220
-	_place_bar.offset_right = 220
-	_place_bar.offset_top = -132
-	_place_bar.offset_bottom = -84
+	_place_bar.offset_left = -240
+	_place_bar.offset_right = 240
+	_place_bar.offset_top = -140
+	_place_bar.offset_bottom = -90
 	_place_bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	_place_bar.add_theme_constant_override("separation", 10)
 	_place_bar.visible = false
@@ -164,12 +169,21 @@ func _build_ui() -> void:
 	_place_bar.add_child(_make_pill_btn("↺ 左转", func() -> void: place_rotate_left_pressed.emit()))
 	_place_bar.add_child(_make_pill_btn("↻ 右转", func() -> void: place_rotate_right_pressed.emit()))
 	var ok_btn := _make_pill_btn("✓ 确认摆放", func() -> void: place_confirm_pressed.emit())
-	ok_btn.add_theme_stylebox_override("normal", _make_circle_style(Color(0.24, 0.62, 0.36, 0.92), Color(0.65, 0.96, 0.72, 0.9), 14))
+	ok_btn.add_theme_stylebox_override("normal", _make_circle_style(Color(0.24, 0.62, 0.36, 0.94), Color(0.68, 0.98, 0.75, 0.95), 16))
 	_place_bar.add_child(ok_btn)
 	_place_bar.add_child(_make_pill_btn("✕ 取消", func() -> void: place_cancel_pressed.emit()))
 
 
-func _make_round_btn(label: String, diameter: int, offset_br: Vector2, on_press: Callable) -> Button:
+func _update_layout() -> void:
+	if _quick_bar == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var is_portrait := vp.y > vp.x
+	_quick_bar.offset_top = 56 if is_portrait else 10
+	_quick_bar.offset_bottom = 96 if is_portrait else 50
+
+
+func _make_round_btn(label: String, diameter: int, font_sz: int, offset_br: Vector2, on_press: Callable) -> Button:
 	var btn := Button.new()
 	btn.text = label
 	btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -178,10 +192,12 @@ func _make_round_btn(label: String, diameter: int, offset_br: Vector2, on_press:
 	btn.offset_right = offset_br.x + diameter
 	btn.offset_bottom = offset_br.y + diameter
 	btn.focus_mode = Control.FOCUS_NONE
-	btn.add_theme_font_size_override("font_size", 14)
-	btn.add_theme_color_override("font_color", Color(0.95, 0.96, 0.98))
-	btn.add_theme_stylebox_override("normal", _make_circle_style(Color(0.10, 0.14, 0.20, 0.66), Color(1.0, 1.0, 1.0, 0.24), diameter / 2))
-	btn.add_theme_stylebox_override("pressed", _make_circle_style(Color(0.95, 0.74, 0.38, 0.88), Color(1.0, 0.92, 0.70, 0.95), diameter / 2))
+	btn.add_theme_font_size_override("font_size", font_sz)
+	btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+	btn.add_theme_color_override("font_pressed_color", Color(0.08, 0.06, 0.03))
+	btn.add_theme_stylebox_override("normal", _make_circle_style(Color(0.08, 0.12, 0.18, 0.76), Color(1.0, 1.0, 1.0, 0.34), diameter / 2))
+	btn.add_theme_stylebox_override("pressed", _make_circle_style(Color(0.96, 0.76, 0.40, 0.94), Color(1.0, 0.94, 0.74, 0.98), diameter / 2))
 	btn.pressed.connect(on_press)
 	return btn
 
@@ -189,12 +205,14 @@ func _make_round_btn(label: String, diameter: int, offset_br: Vector2, on_press:
 func _make_pill_btn(label: String, on_press: Callable) -> Button:
 	var btn := Button.new()
 	btn.text = label
-	btn.custom_minimum_size = Vector2(68, 34)
+	btn.custom_minimum_size = Vector2(74, 38)
 	btn.focus_mode = Control.FOCUS_NONE
-	btn.add_theme_font_size_override("font_size", 13)
-	btn.add_theme_color_override("font_color", Color(0.95, 0.96, 0.98))
-	btn.add_theme_stylebox_override("normal", _make_circle_style(Color(0.08, 0.12, 0.18, 0.72), Color(1.0, 1.0, 1.0, 0.22), 14))
-	btn.add_theme_stylebox_override("pressed", _make_circle_style(Color(0.95, 0.74, 0.38, 0.88), Color(1.0, 0.92, 0.70, 0.95), 14))
+	btn.add_theme_font_size_override("font_size", 14)
+	btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+	btn.add_theme_color_override("font_pressed_color", Color(0.08, 0.06, 0.03))
+	btn.add_theme_stylebox_override("normal", _make_circle_style(Color(0.07, 0.11, 0.17, 0.84), Color(1.0, 1.0, 1.0, 0.32), 16))
+	btn.add_theme_stylebox_override("pressed", _make_circle_style(Color(0.96, 0.76, 0.40, 0.94), Color(1.0, 0.94, 0.74, 0.98), 16))
 	btn.pressed.connect(on_press)
 	return btn
 
@@ -228,14 +246,18 @@ func _input(event: InputEvent) -> void:
 		if de.index == _joy_touch_idx:
 			_update_joystick(de.position)
 		elif de.index == _look_touch_idx:
-			look_delta.emit(de.relative)
+			var vp_size := get_viewport().get_visible_rect().size
+			var ref_span := maxf(320.0, minf(vp_size.x, vp_size.y))
+			look_delta.emit(de.relative / ref_span)
 
 
 func _is_over_action_button(pos: Vector2) -> bool:
 	for b in [_btn_interact, _btn_jump, _btn_catalog]:
-		if b and b.visible and b.get_global_rect().grow(8.0).has_point(pos):
+		if b and b.visible and b.get_global_rect().grow(10.0).has_point(pos):
 			return true
-	if _place_bar and _place_bar.visible and _place_bar.get_global_rect().grow(8.0).has_point(pos):
+	if _place_bar and _place_bar.visible and _place_bar.get_global_rect().grow(10.0).has_point(pos):
+		return true
+	if _quick_bar and _quick_bar.visible and _quick_bar.get_global_rect().grow(6.0).has_point(pos):
 		return true
 	return false
 
@@ -244,8 +266,8 @@ func _update_joystick(finger_pos: Vector2) -> void:
 	var offset := finger_pos - _joy_origin
 	var dist := offset.length()
 	var clamped := offset if dist <= JOY_RADIUS else offset.normalized() * JOY_RADIUS
-	var center := Vector2(70.0, 70.0) - Vector2(27.0, 27.0)
-	_joy_knob.position = center + clamped
+	var center_val := (JOY_DIAMETER - JOY_KNOB_SIZE) * 0.5
+	_joy_knob.position = Vector2(center_val, center_val) + clamped
 	var norm := clamped / JOY_RADIUS
 	# Convert screen Y-down to forward Y-up
 	move_changed.emit(Vector2(norm.x, -norm.y), norm.length() > 0.86)
@@ -253,5 +275,6 @@ func _update_joystick(finger_pos: Vector2) -> void:
 
 func _reset_joystick() -> void:
 	if _joy_knob:
-		_joy_knob.position = Vector2(43.0, 43.0)
+		var center_val := (JOY_DIAMETER - JOY_KNOB_SIZE) * 0.5
+		_joy_knob.position = Vector2(center_val, center_val)
 	move_changed.emit(Vector2.ZERO, false)
