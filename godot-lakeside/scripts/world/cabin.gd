@@ -1250,8 +1250,8 @@ func _build_style_nyc_penthouse() -> void:
 	_penthouse_suite_group.add_child(_make_box(ph_floor_size, ph_floor_mat, Vector3(0.0, -0.11, 0.0)))
 	_penthouse_suite_group.add_child(_make_collider(ph_floor_size, Vector3(0.0, -0.11, 0.0), LAYER_WORLD | LAYER_FLOOR))
 
-	# Marble foyer inlay near the private elevator
-	_penthouse_suite_group.add_child(_make_box(Vector3(3.4, 0.02, 2.2), ph_marble_mat, Vector3(0.0, 0.01, PH_HALF_D - 1.15)))
+	# Marble foyer inlay near the private elevator (offset cleanly above floor to prevent z-fighting)
+	_penthouse_suite_group.add_child(_make_box(Vector3(3.4, 0.02, 2.2), ph_marble_mat, Vector3(0.0, 0.014, PH_HALF_D - 1.15)))
 
 	# Structural ceiling slab + warm wood ceiling inlay + dramatic black steel I-beams + ceiling collider
 	var ph_ceil_size := Vector3(PH_HALF_W * 2.0 + 0.6, 0.28, PH_HALF_D * 2.0 + 0.6)
@@ -1270,15 +1270,16 @@ func _build_style_nyc_penthouse() -> void:
 	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0, PH_WALL_H, 0.24), ph_plaster_mat, Vector3(0.0, PH_WALL_H * 0.5, PH_HALF_D)))
 	_penthouse_suite_group.add_child(_make_collider(Vector3(PH_HALF_W * 2.0, PH_WALL_H, 0.28), Vector3(0.0, PH_WALL_H * 0.5, PH_HALF_D), LAYER_WORLD | LAYER_WALL))
 
-	# Private Brushed-Brass Elevator Doors on South Wall (interact to go back downstairs!)
-	_penthouse_suite_group.add_child(_make_box(Vector3(2.2, 2.65, 0.16), ph_marble_mat, Vector3(0.0, 1.325, PH_HALF_D - 0.14)))
-	_penthouse_suite_group.add_child(_make_box(Vector3(0.76, 2.32, 0.08), brass_mat, Vector3(-0.40, 1.16, PH_HALF_D - 0.18)))
-	_penthouse_suite_group.add_child(_make_box(Vector3(0.76, 2.32, 0.08), brass_mat, Vector3(0.40, 1.16, PH_HALF_D - 0.18)))
-	_penthouse_suite_group.add_child(_make_box(Vector3(0.04, 2.34, 0.10), black_steel, Vector3(0.0, 1.17, PH_HALF_D - 0.19)))
+	# Private Brushed-Brass Elevator Doors on South Wall (clean Z-offsets, zero Z-fighting)
+	# South wall inner face is at PH_HALF_D - 0.12
+	_penthouse_suite_group.add_child(_make_box(Vector3(2.2, 2.68, 0.10), ph_marble_mat, Vector3(0.0, 1.34, PH_HALF_D - 0.16)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.76, 2.32, 0.05), brass_mat, Vector3(-0.40, 1.16, PH_HALF_D - 0.235)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.76, 2.32, 0.05), brass_mat, Vector3(0.40, 1.16, PH_HALF_D - 0.235)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.04, 2.34, 0.04), black_steel, Vector3(0.0, 1.17, PH_HALF_D - 0.255)))
 	# Glowing 68F floor indicator & call button
-	_penthouse_suite_group.add_child(_make_box(Vector3(0.42, 0.12, 0.04), marquee_glow, Vector3(0.0, 2.48, PH_HALF_D - 0.22)))
-	_penthouse_suite_group.add_child(_make_box(Vector3(0.14, 0.28, 0.04), brass_mat, Vector3(1.24, 1.25, PH_HALF_D - 0.16)))
-	_penthouse_suite_group.add_child(_make_box(Vector3(0.05, 0.05, 0.05), marquee_glow, Vector3(1.24, 1.28, PH_HALF_D - 0.17)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.44, 0.12, 0.04), marquee_glow, Vector3(0.0, 2.50, PH_HALF_D - 0.235)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.14, 0.28, 0.04), brass_mat, Vector3(1.24, 1.25, PH_HALF_D - 0.15)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.05, 0.05, 0.03), marquee_glow, Vector3(1.24, 1.28, PH_HALF_D - 0.18)))
 
 	# 270° Floor-to-Ceiling Frameless Panoramic Glass Walls (North, West, East)
 	# North panoramic glass (-Z)
