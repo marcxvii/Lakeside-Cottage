@@ -156,6 +156,7 @@ func _process(delta: float) -> void:
 	cabin.update_cabin(dt, _elapsed, night_factor, is_sheltered, time_weather.weather)
 	scavenge.update_points(dt, _elapsed)
 	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor)
+	placement.update_placed_animations(dt, audio.is_vinyl_playing)
 
 	# Snow footprints in snowy biome or snowfall
 	var is_snowy := current_biome_id == "snowy_mountain" or time_weather.weather == "snow"
@@ -385,12 +386,23 @@ func _update_interaction_prompt() -> void:
 		"furniture":
 			var f_item: Dictionary = target["item"]
 			var f_name := str(f_item.get("blueprint", {}).get("name", "家具"))
-			var pose := _get_furniture_rest_pose(f_name)
-			if not pose.is_empty():
-				var act := "躺下休息" if pose == "lie" else "坐下观景"
-				hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [act, f_name])
-			else:
-				hud.set_prompt("F / X", "重摆「%s」 · [X] 拆解退料" % f_name)
+			var action_kind := _get_furniture_action_kind(f_item)
+			match action_kind:
+				"rest":
+					var pose := _get_furniture_rest_pose(f_name)
+					var act := "躺下休息" if pose == "lie" else "坐下观景"
+					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [act, f_name])
+				"vinyl":
+					var v_act := "暂停黑胶唱片" if audio.is_vinyl_playing else "播放黑胶唱片"
+					hud.set_prompt("E / F / X", "%s · [F] 重摆 · [X] 拆解" % v_act)
+				"brew":
+					hud.set_prompt("E / F / X", "冲泡热饮「%s」 · [F] 重摆 · [X] 拆解" % f_name)
+				"light":
+					var lit := bool(f_item.get("isLit", true))
+					var l_act := "关闭" if lit else "点亮"
+					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [l_act, f_name])
+				_:
+					hud.set_prompt("F / X", "重摆「%s」 · [X] 拆解退料" % f_name)
 		"scavenge":
 			var node: Dictionary = target["node"]
 			var drop_names: PackedStringArray = []
@@ -423,24 +435,46 @@ func _handle_interact() -> void:
 			player.enter_rest(Cabin.CAMPFIRE_SEAT_POS + Vector3(0.0, 0.15, 0.0), look_yaw, "sit", "篝火木桩")
 		"campfire":
 			var lit := cabin.toggle_campfire()
-			audio.play_pickup()
+			if str(bp.get("id", "")).find("vinyl") != -1:
+		audio.set_vinyl_playing(false)
+	audio.play_pickup()
 			_persist_state()
 			hud.show_toast("院前篝火已点燃，火星在微风中轻轻跃动" if lit else "院前篝火已熄灭")
 		"furniture":
 			var f_item: Dictionary = target["item"]
 			var f_name := str(f_item.get("blueprint", {}).get("name", "家具"))
-			var pose := _get_furniture_rest_pose(f_name)
-			if not pose.is_empty():
-				var pos_arr: Array = f_item.get("position", [0.0, Cabin.FLOOR_Y, 0.0])
-				var seat_pos := Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
-				var yaw := float(f_item.get("rotationY", 0.0))
-				player.enter_rest(seat_pos, yaw, pose, f_name)
+			var inst_id := str(f_item.get("instanceId", ""))
+			var action_kind := _get_furniture_action_kind(f_item)
+			match action_kind:
+				"rest":
+					var pose := _get_furniture_rest_pose(f_name)
+					var pos_arr: Array = f_item.get("position", [0.0, Cabin.FLOOR_Y, 0.0])
+					var seat_pos := Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
+					var yaw := float(f_item.get("rotationY", 0.0))
+					player.enter_rest(seat_pos, yaw, pose, f_name)
+				"vinyl":
+					var playing := audio.toggle_vinyl()
+					audio.play_switch_click(playing)
+					hud.show_toast("黑胶唱片缓缓转动，温暖的旋律在木屋里流淌" if playing else "黑胶唱片已暂停")
+				"brew":
+					placement.trigger_placed_steam(inst_id)
+					audio.play_pickup()
+					hud.show_toast("热气腾腾的饮品已泡好，满屋飘散着温暖香气")
+				"light":
+					var new_lit := not bool(f_item.get("isLit", true))
+					f_item["isLit"] = new_lit
+					placement.set_placed_light(inst_id, new_lit)
+					audio.play_switch_click(new_lit)
+					_persist_state()
+					hud.show_toast("已点亮「%s」" % f_name if new_lit else "已关闭「%s」" % f_name)
 		"scavenge":
 			var drop := scavenge.scavenge(target["node"])
 			if not drop.is_empty():
 				var mat_id: String = drop["materialId"]
 				inventory[mat_id] = int(inventory.get(mat_id, 0)) + 1
-				audio.play_pickup()
+				if str(bp.get("id", "")).find("vinyl") != -1:
+		audio.set_vinyl_playing(false)
+	audio.play_pickup()
 				_persist_state()
 				_refresh_quest_and_inventory()
 				hud.show_toast("获得 %s +1" % drop["label"])
@@ -497,6 +531,8 @@ func _handle_workbench_interact() -> void:
 		return
 
 	_pending_placement_bp = active_wish.duplicate(true)
+	if str(bp.get("id", "")).find("vinyl") != -1:
+		audio.set_vinyl_playing(false)
 	audio.play_pickup()
 	hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")))
 	placement.start_placement(_pending_placement_bp)
@@ -570,6 +606,8 @@ func _handle_relocate_furniture() -> void:
 	placement.remove_placed_item(aimed_id)
 	_relocating_item = removed
 	_pending_placement_bp = removed.get("blueprint", {}).duplicate(true)
+	if str(bp.get("id", "")).find("vinyl") != -1:
+		audio.set_vinyl_playing(false)
 	audio.play_pickup()
 	hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")))
 	placement.start_placement(_pending_placement_bp)
@@ -590,6 +628,8 @@ func _handle_dismantle_furniture() -> void:
 		var cnt := int(r.get("count", 0))
 		if CraftApi.MATERIAL_IDS.has(mat_id) and cnt > 0:
 			inventory[mat_id] = int(inventory.get(mat_id, 0)) + cnt
+	if str(bp.get("id", "")).find("vinyl") != -1:
+		audio.set_vinyl_playing(false)
 	audio.play_pickup()
 	_persist_state()
 	_refresh_quest_and_inventory()
@@ -677,13 +717,29 @@ func _is_water_blocked_for_player(x: float, z: float) -> bool:
 	return terrain.is_water_blocked(x, z)
 
 
+func _get_furniture_action_kind(f_item: Dictionary) -> String:
+	var bp: Dictionary = f_item.get("blueprint", {})
+	var f_name := str(bp.get("name", ""))
+	if not _get_furniture_rest_pose(f_name).is_empty():
+		return "rest"
+	var lower := (f_name + " " + str(bp.get("id", ""))).to_lower()
+	if lower.contains("唱片") or lower.contains("黑胶") or lower.contains("vinyl"):
+		return "vinyl"
+	if lower.contains("咖啡") or lower.contains("暖茶") or lower.contains("coffee") or lower.contains("tea"):
+		return "brew"
+	var ls: Variant = bp.get("lightSource", null)
+	if ls is Dictionary and bool((ls as Dictionary).get("enabled", false)):
+		return "light"
+	return ""
+
+
 func _get_furniture_rest_pose(item_name: String) -> String:
 	var n := item_name.to_lower()
 	if n.contains("摇椅") or n.contains("rocking"):
 		return "rock"
 	if n.contains("躺椅") or n.contains("lounger") or n.contains("床") or n.contains("bed") or n.contains("地毯") or n.contains("rug"):
 		return "lie"
-	if n.contains("椅") or n.contains("凳") or n.contains("沙发") or n.contains("蒲团") or n.contains("chair") or n.contains("sofa") or n.contains("stool"):
+	if n.contains("椅") or n.contains("凳") or n.contains("沙发") or n.contains("蒲团") or n.contains("野餐") or n.contains("chair") or n.contains("sofa") or n.contains("stool") or n.contains("bench"):
 		return "sit"
 	return ""
 
@@ -871,6 +927,7 @@ func _reset_save() -> void:
 		footprints.clear_all()
 	placement.cancel(false)
 	placement.clear_all_placed()
+	audio.set_vinyl_playing(false)
 	_apply_biome(current_biome_id, true)
 	player.reset_pose(Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35), 0.0, -0.05)
 	hud.set_placement_mode(false)

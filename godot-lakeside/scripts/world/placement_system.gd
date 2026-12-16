@@ -84,9 +84,105 @@ func spawn_placed_item(saved: Dictionary) -> Node3D:
 	var pos_arr: Array = saved.get("position", [0.0, Cabin.FLOOR_Y, 0.0])
 	node.position = Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
 	node.rotation.y = float(saved.get("rotationY", 0.0))
-	node.set_meta("instance_id", str(saved.get("instanceId", "")))
+	var inst_id := str(saved.get("instanceId", ""))
+	node.set_meta("instance_id", inst_id)
 	placed_group.add_child(node)
+	if saved.has("isLit") and not bool(saved["isLit"]):
+		set_placed_light(inst_id, false)
 	return node
+
+
+func get_placed_node(instance_id: String) -> Node3D:
+	for child in placed_group.get_children():
+		if child is Node3D and str(child.get_meta("instance_id", "")) == instance_id:
+			return child as Node3D
+	return null
+
+
+func set_placed_light(instance_id: String, lit: bool) -> void:
+	var node := get_placed_node(instance_id)
+	if node == null:
+		return
+	var light_node := node.get_node_or_null("BlueprintLight")
+	if light_node is OmniLight3D:
+		(light_node as OmniLight3D).visible = lit
+	_set_emissive_recursive(node, 1.5 if lit else 0.0)
+
+
+func trigger_placed_steam(instance_id: String) -> void:
+	var node := get_placed_node(instance_id)
+	if node == null:
+		return
+	var existing := node.get_node_or_null("HotDrinkSteam")
+	if existing is GPUParticles3D:
+		var gp := existing as GPUParticles3D
+		gp.emitting = true
+		gp.set_meta("steam_timer", 14.0)
+		return
+
+	var proc := ParticleProcessMaterial.new()
+	proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	proc.emission_sphere_radius = 0.06
+	proc.direction = Vector3(0.0, 1.0, 0.0)
+	proc.spread = 16.0
+	proc.initial_velocity_min = 0.22
+	proc.initial_velocity_max = 0.42
+	proc.gravity = Vector3(0.04, 0.08, 0.02)
+	proc.scale_min = 0.4
+	proc.scale_max = 1.1
+
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.18, 0.18)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.albedo_texture = ProceduralTextures.create_soft_circle_texture(24)
+	mat.albedo_color = Color(0.98, 0.96, 0.94, 0.34)
+	quad.material = mat
+
+	var steam := GPUParticles3D.new()
+	steam.name = "HotDrinkSteam"
+	steam.position = Vector3(0.0, 0.98, 0.0)
+	steam.amount = 18
+	steam.lifetime = 2.4
+	steam.process_material = proc
+	steam.draw_pass_1 = quad
+	steam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	steam.emitting = true
+	steam.set_meta("steam_timer", 14.0)
+	node.add_child(steam)
+
+
+func update_placed_animations(dt: float, vinyl_playing: bool) -> void:
+	for child in placed_group.get_children():
+		if not (child is Node3D):
+			continue
+		var steam := child.get_node_or_null("HotDrinkSteam")
+		if steam is GPUParticles3D:
+			var gp := steam as GPUParticles3D
+			if gp.emitting:
+				var rem := float(gp.get_meta("steam_timer", 0.0)) - dt
+				gp.set_meta("steam_timer", rem)
+				if rem <= 0.0:
+					gp.emitting = false
+		if vinyl_playing and child.name.find("vinyl") != -1:
+			var content := child.get_node_or_null("Content")
+			if content and content.get_child_count() > 2:
+				var disc := content.get_child(2)
+				if disc is Node3D:
+					(disc as Node3D).rotation.y += dt * 1.8
+
+
+func _set_emissive_recursive(node: Node, energy: float) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.material_override is StandardMaterial3D:
+			var sm := mi.material_override as StandardMaterial3D
+			if sm.emission_enabled:
+				sm.emission_energy_multiplier = energy
+	for c in node.get_children():
+		_set_emissive_recursive(c, energy)
 
 
 func clear_all_placed() -> void:
@@ -161,6 +257,10 @@ func update_preview() -> void:
 			var snapped_x := roundf(hit_pos.x / step) * step
 			var snapped_z := roundf(hit_pos.z / step) * step
 			var y := snappedf(hit_pos.y, 0.01)
+			if placement_type == "ceiling":
+				var bs: Array = _current_blueprint.get("boundingSize", [0.8, 0.6, 0.8])
+				var h := float(bs[1]) if bs.size() > 1 else 0.6
+				y = snappedf(hit_pos.y - h, 0.01)
 
 			_preview_pos = Vector3(snapped_x, y, snapped_z)
 			_preview_node.position = _preview_pos

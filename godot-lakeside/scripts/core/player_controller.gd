@@ -7,6 +7,7 @@ signal rest_state_changed(resting: bool, label: String)
 const EYE_HEIGHT := 1.66
 const WALK_SPEED := 4.6
 const SPRINT_SPEED := 6.8
+const JUMP_VELOCITY := 5.6
 const GRAVITY := 22.0
 const MOUSE_SENSITIVITY := 0.0021
 const WORLD_LIMIT := 52.0
@@ -37,8 +38,8 @@ var _rest_phase: float = 0.0
 
 func _ready() -> void:
 	name = "Player"
-	floor_max_angle = deg_to_rad(52.0)
-	floor_snap_length = 0.25
+	floor_max_angle = deg_to_rad(56.0)
+	floor_snap_length = 0.30
 
 	var shape := CapsuleShape3D.new()
 	shape.radius = 0.34
@@ -157,7 +158,10 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= GRAVITY * dt
 	else:
-		velocity.y = 0.0
+		if is_pointer_locked and movement_enabled and Input.is_key_pressed(KEY_SPACE):
+			velocity.y = JUMP_VELOCITY
+		else:
+			velocity.y = 0.0
 
 	var move_dir := Vector3.ZERO
 	if is_pointer_locked and movement_enabled:

@@ -5,8 +5,14 @@ const MIX_RATE := 22050.0
 
 var _ambient_player: AudioStreamPlayer
 var _ambient_playback: AudioStreamGeneratorPlayback
+var _vinyl_player: AudioStreamPlayer
+var _vinyl_playback: AudioStreamGeneratorPlayback
 var _sfx_player: AudioStreamPlayer
 var _sfx_player_2: AudioStreamPlayer
+
+var is_vinyl_playing: bool = false
+var _vinyl_time: float = 0.0
+var _vinyl_gain: float = 0.0
 
 var _ambient_bus_idx: int = -1
 var _lowpass_effect: AudioEffectLowPassFilter
@@ -69,6 +75,18 @@ func _ready() -> void:
 	_sfx_player_2.bus = "Master"
 	add_child(_sfx_player_2)
 
+	var v_gen := AudioStreamGenerator.new()
+	v_gen.mix_rate = MIX_RATE
+	v_gen.buffer_length = 0.25
+	_vinyl_player = AudioStreamPlayer.new()
+	_vinyl_player.name = "VinylMusicPlayer"
+	_vinyl_player.stream = v_gen
+	_vinyl_player.bus = "Master"
+	_vinyl_player.volume_db = -8.5
+	add_child(_vinyl_player)
+	_vinyl_player.play()
+	_vinyl_playback = _vinyl_player.get_stream_playback() as AudioStreamGeneratorPlayback
+
 
 func update_acoustics(
 	dt: float,
@@ -102,6 +120,67 @@ func update_acoustics(
 		_lowpass_effect.cutoff_hz = _current_cutoff
 
 	_fill_ambient_buffer()
+	_vinyl_gain = lerpf(_vinyl_gain, 1.0 if is_vinyl_playing else 0.0, minf(1.0, dt * 3.0))
+	_fill_vinyl_buffer()
+
+
+func set_vinyl_playing(playing: bool) -> void:
+	is_vinyl_playing = playing
+
+
+func toggle_vinyl() -> bool:
+	is_vinyl_playing = not is_vinyl_playing
+	return is_vinyl_playing
+
+
+func _fill_vinyl_buffer() -> void:
+	if _vinyl_playback == null:
+		return
+	var frames := _vinyl_playback.get_frames_available()
+	if frames <= 0:
+		return
+	if _vinyl_gain < 0.002 and not is_vinyl_playing:
+		for _i in range(frames):
+			_vinyl_playback.push_frame(Vector2.ZERO)
+		return
+
+	# Warm cozy 4-chord lo-fi progression (Dmaj7 -> Bm7 -> Gmaj7 -> A6)
+	var chords: Array[Array] = [
+		[293.66, 369.99, 440.00, 554.37],
+		[246.94, 293.66, 369.99, 440.00],
+		[196.00, 293.66, 369.99, 493.88],
+		[220.00, 277.18, 329.63, 440.00],
+	]
+	var melody: Array[float] = [587.33, 659.25, 739.99, 554.37, 493.88, 587.33, 440.00, 493.88]
+	var inv_rate := 1.0 / MIX_RATE
+	var bar_len := 2.6
+
+	for _i in range(frames):
+		_vinyl_time += inv_rate
+		var chord_idx := int(floor(_vinyl_time / bar_len)) % chords.size()
+		var bar_t := fmod(_vinyl_time, bar_len)
+		var chord_env := minf(1.0, bar_t / 0.08) * exp(-bar_t * 0.72)
+
+		var sample := 0.0
+		var c: Array = chords[chord_idx]
+		for f_var in c:
+			var f: float = float(f_var)
+			sample += (sin(_vinyl_time * TAU * f) + 0.18 * sin(_vinyl_time * TAU * f * 2.0)) * chord_env * 0.055
+
+		# Gentle Rhodes/music-box melody note every half-bar
+		var step_len := bar_len * 0.5
+		var note_idx := int(floor(_vinyl_time / step_len)) % melody.size()
+		var nt := fmod(_vinyl_time, step_len)
+		var mel_env := minf(1.0, nt / 0.025) * exp(-nt * 2.2)
+		var mf: float = melody[note_idx]
+		sample += sin(_vinyl_time * TAU * mf) * mel_env * 0.075
+
+		# Subtle warm vinyl crackle
+		if _rng.randf() < 0.0018:
+			sample += _rng.randf_range(-0.04, 0.04)
+
+		sample = clampf(sample * _vinyl_gain, -0.85, 0.85)
+		_vinyl_playback.push_frame(Vector2(sample, sample))
 
 
 func _fill_ambient_buffer() -> void:
@@ -274,6 +353,24 @@ func play_sit_down(sitting: bool) -> void:
 		var freq := lerpf(160.0, 95.0, t / duration) if sitting else lerpf(110.0, 185.0, t / duration)
 		var env := sin(clampf(t / duration, 0.0, 1.0) * PI) * exp(-t * 8.0)
 		var val := sin(t * TAU * freq) * env * 0.12
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	_play_pcm_wav(data)
+
+
+func play_switch_click(on: bool) -> void:
+	var duration := 0.11
+	var samples := int(MIX_RATE * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+
+	var f0 := 680.0 if on else 460.0
+	for i in range(samples):
+		var t := float(i) / MIX_RATE
+		var env := exp(-t * 48.0)
+		var val := sin(t * TAU * f0) * env * 0.18
 		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
 		data[i * 2] = s16 & 0xFF
 		data[i * 2 + 1] = (s16 >> 8) & 0xFF

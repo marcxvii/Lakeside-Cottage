@@ -262,11 +262,17 @@ func _build_stage0_skeleton() -> void:
 	add_child(_make_box(floor_size, floor_mat, floor_pos))
 	add_child(_make_collider(floor_size, floor_pos, LAYER_WORLD | LAYER_FLOOR))
 
-	# Front wooden entry step + walkable collider
-	var step_size := Vector3(1.8, 0.18, 0.58)
-	var step_pos := Vector3(0.0, 0.09, HALF_D + 0.34)
-	add_child(_make_box(step_size, floor_mat, step_pos))
-	add_child(_make_collider(step_size, step_pos, LAYER_WORLD))
+	# Front wooden entry steps (2 visual tiers + smooth invisible ramp collider so walking inside never snags)
+	var step_low_size := Vector3(1.9, 0.16, 0.72)
+	var step_low_pos := Vector3(0.0, 0.08, HALF_D + 0.56)
+	add_child(_make_box(step_low_size, floor_mat, step_low_pos))
+
+	var step_high_size := Vector3(1.8, 0.28, 0.42)
+	var step_high_pos := Vector3(0.0, 0.14, HALF_D + 0.22)
+	add_child(_make_box(step_high_size, floor_mat, step_high_pos))
+
+	# Smooth walkable ramp from outdoor ground (z = HALF_D + 1.05, y = -0.04) up to cabin floor (z = HALF_D - 0.12, y = FLOOR_Y)
+	add_child(_make_ramp_collider(1.85, 1.25, -0.04, FLOOR_Y, Vector3(0.0, 0.0, HALF_D + 0.46), 0.0))
 
 	# Corner & mid timber pillars
 	var pillars := [
@@ -719,11 +725,11 @@ func _build_expansion_lakeside_deck() -> void:
 	grp.add_child(_make_box(Vector3(0.12, 0.08, 2.45), plank_mat, Vector3(3.12, FLOOR_Y + 0.90, -HALF_D - 1.22)))
 	grp.add_child(_make_box(Vector3(0.08, 0.06, 2.45), post_mat, Vector3(3.12, FLOOR_Y + 0.48, -HALF_D - 1.22)))
 
-	# West side access steps down to ground
-	var step1 := Vector3(0.62, 0.18, 1.65)
-	var step1_pos := Vector3(-HALF_W - 0.30, 0.09, -HALF_D - 1.15)
+	# West side access steps down to ground + smooth ramp collider
+	var step1 := Vector3(0.68, 0.18, 1.65)
+	var step1_pos := Vector3(-HALF_W - 0.34, 0.09, -HALF_D - 1.15)
 	grp.add_child(_make_box(step1, plank_mat, step1_pos))
-	grp.add_child(_make_collider(step1, step1_pos, LAYER_WORLD))
+	grp.add_child(_make_ramp_collider(1.65, 1.25, -0.04, FLOOR_Y, Vector3(-HALF_W - 0.46, 0.0, -HALF_D - 1.15), -PI * 0.5))
 
 	# Cozy deck corner lantern
 	grp.add_child(_make_box(Vector3(0.14, 0.20, 0.14), lantern_mat, Vector3(3.10, FLOOR_Y + 1.04, -HALF_D - 2.42)))
@@ -768,11 +774,11 @@ func _build_expansion_sunroom() -> void:
 	)
 	grp.add_child(_make_box(Vector3(sr_w + 0.16, FLOOR_Y, sr_d + 0.16), stone_mat, Vector3(sr_x, FLOOR_Y * 0.5 - 0.06, 0.0)))
 
-	# South entry step so player can walk in from front yard
-	var step_size := Vector3(1.5, 0.18, 0.55)
-	var step_pos := Vector3(sr_x, 0.09, sr_d * 0.5 + 0.28)
+	# South entry step so player can walk in smoothly from front yard
+	var step_size := Vector3(1.55, 0.18, 0.64)
+	var step_pos := Vector3(sr_x, 0.09, sr_d * 0.5 + 0.32)
 	grp.add_child(_make_box(step_size, floor_mat, step_pos))
-	grp.add_child(_make_collider(step_size, step_pos, LAYER_WORLD))
+	grp.add_child(_make_ramp_collider(1.55, 1.25, -0.04, FLOOR_Y, Vector3(sr_x, 0.0, sr_d * 0.5 + 0.46), 0.0))
 
 	# Outer corner timber posts
 	for pz: float in [-2.0, 0.0, 2.0]:
@@ -1018,5 +1024,27 @@ func _make_collider(size: Vector3, pos: Vector3, layers: int) -> StaticBody3D:
 	var shape := BoxShape3D.new()
 	shape.size = size
 	col.shape = shape
+	body.add_child(col)
+	return body
+
+
+## Creates a gentle sloped ramp collider ascending along local -Z from y_low to y_high.
+func _make_ramp_collider(width: float, length: float, y_low: float, y_high: float, center_xz: Vector3, rot_y: float) -> StaticBody3D:
+	var dy := y_high - y_low
+	var slope_len := sqrt(length * length + dy * dy)
+	var pitch := atan2(dy, length)
+	var thickness := 0.14
+
+	var body := StaticBody3D.new()
+	body.collision_layer = LAYER_WORLD
+	body.position = Vector3(center_xz.x, (y_low + y_high) * 0.5 - thickness * 0.5, center_xz.z)
+	body.rotation.y = rot_y
+
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(width, thickness, slope_len)
+	col.shape = shape
+	# Local -Z rises upward: positive rotation around X tilts -Z up and +Z down
+	col.rotation.x = pitch
 	body.add_child(col)
 	return body
