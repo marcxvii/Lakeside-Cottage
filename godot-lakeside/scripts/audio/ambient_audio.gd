@@ -589,6 +589,55 @@ func play_gift_open() -> void:
 	_play_pcm_wav(data)
 
 
+func play_tool_hit(tool_id: String) -> void:
+	var duration := 0.22
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var val := 0.0
+		if tool_id == "axe":
+			# Crisp woody chop thud + splinter crack
+			var thud := sin(t * TAU * (135.0 - t * 240.0)) * exp(-t * 24.0) * 0.42
+			var crack := randf_range(-1.0, 1.0) * exp(-t * 42.0) * 0.28
+			val = thud + crack
+		elif tool_id == "pickaxe":
+			# Bright metallic clink + stone chip
+			var clink := (sin(t * TAU * 1480.0) * 0.24 + sin(t * TAU * 2310.0) * 0.16) * exp(-t * 18.0)
+			var chip := randf_range(-1.0, 1.0) * exp(-t * 36.0) * 0.20
+			val = clink + chip
+		else:
+			# Crowbar metallic pry crunch
+			var clang := (sin(t * TAU * 620.0) * 0.22 + sin(t * TAU * 990.0) * 0.18) * exp(-t * 20.0)
+			var scrape := randf_range(-1.0, 1.0) * exp(-t * 28.0) * 0.22
+			val = clang + scrape
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	_play_pcm_wav(data)
+
+
+func play_storm_alert() -> void:
+	var duration := 0.34
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var f := 760.0 if t < 0.14 else 560.0
+		var env := minf(1.0, t / 0.01) * exp(-fmod(t, 0.16) * 14.0)
+		var val := sin(t * TAU * f) * env * 0.20
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	_play_pcm_wav(data)
+
+
 func _play_pcm_wav(pcm_data: PackedByteArray) -> void:
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS

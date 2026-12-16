@@ -15,6 +15,7 @@ var time_weather: TimeWeather
 var terrain: TerrainLake
 var cabin: Cabin
 var scavenge: ScavengePoints
+var mailbox: MailboxSystem
 var footprints: SnowFootprints
 var fishing: FishingSystem
 var festival: FestivalSystem
@@ -37,6 +38,9 @@ var active_house_style_wish: String = ""
 var placed_items: Array = []
 var journal_stats: Dictionary = {}
 var photo_mode: bool = false
+var equipped_tool: String = "axe"
+var storm_haul_active: bool = false
+var _patrol_deter_toast_cd: float = 0.0
 
 # Dual-mode journey & onboarding state
 var app_phase: String = "playing" # "onboarding" | "site_aerial" | "site_walking" | "cabin_edit" | "playing"
@@ -117,11 +121,18 @@ func _ready() -> void:
 	cabin.set_roof_snow(bool(current_biome.get("has_roof_snow", false)))
 	if festival:
 		festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage, cabin_yaw)
+	if mailbox:
+		mailbox.sync_to_cabin(cabin.global_position, cabin.visible, cabin_yaw, terrain)
 	time_weather.set_roof_collider_pos(cabin.global_position, cabin_yaw)
 
 	scavenge = ScavengePoints.new()
 	add_child(scavenge)
 	scavenge.rebuild(terrain, current_biome)
+	scavenge.storm_patrol_nudged.connect(_on_storm_patrol_nudged)
+
+	mailbox = MailboxSystem.new()
+	add_child(mailbox)
+	mailbox.sync_to_cabin(cabin.global_position, cabin.visible, cabin_yaw, terrain)
 
 	footprints = SnowFootprints.new()
 	add_child(footprints)
@@ -192,6 +203,10 @@ func _ready() -> void:
 	hud.onboarding_completed.connect(_on_onboarding_completed)
 	hud.story_switch_to_decorate_clicked.connect(_on_story_switch_to_decorate)
 	hud.story_keep_playing_clicked.connect(_on_story_keep_playing)
+	hud.tool_selected.connect(_on_select_tool)
+	hud.backpack_closed.connect(_on_modal_closed)
+	hud.mailbox_claim_clicked.connect(_on_mailbox_claim)
+	hud.mailbox_closed.connect(_on_modal_closed)
 	hud.site_anchor_selected.connect(_on_site_anchor_selected)
 	hud.site_confirm_aerial_clicked.connect(_on_site_confirm_aerial)
 	hud.site_switch_walk_clicked.connect(_enter_site_walking)
@@ -291,13 +306,19 @@ func _ready() -> void:
 		)
 
 	player.pointer_lock_changed.connect(func(locked: bool) -> void:
-		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open:
+		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open and not hud.is_backpack_open and not hud.is_mailbox_open:
 			hud.set_start_overlay_visible(not locked)
 	)
 
 	# Initialize game state & restore save if available
 	inventory = CraftApi.create_empty_inventory()
 	journal_stats = CozyJournal.create_default_stats()
+	equipped_tool = "axe"
+	storm_haul_active = false
+	if mailbox:
+		mailbox.reset_for_new_journey(journal_stats)
+	hud.highlight_tool(equipped_tool)
+	hud.update_backpack_relics([])
 	if not saved.is_empty():
 		var saved_js: Variant = saved.get("journalStats", null)
 		if saved_js is Dictionary:
@@ -342,6 +363,17 @@ func _ready() -> void:
 		if cabin.stage < 0:
 			player.reset_pose(cabin.global_position + Vector3(0.0, 0.12, 0.4), 0.0, -0.05)
 
+		var saved_tool := str(saved.get("equippedTool", "axe"))
+		if BackpackData.TOOL_DEFS.has(saved_tool):
+			equipped_tool = saved_tool
+		hud.highlight_tool(equipped_tool)
+		var saved_mb: Variant = saved.get("mailbox", {})
+		if saved_mb is Dictionary:
+			mailbox.deserialize(saved_mb, journal_stats)
+		else:
+			mailbox.reset_for_new_journey(journal_stats)
+		hud.update_backpack_relics(journal_stats.get("relics", []))
+
 		hud.highlight_biome(current_biome_id)
 		hud.highlight_weather(time_weather.weather)
 		hud.highlight_festival(current_festival_id)
@@ -357,6 +389,17 @@ func _ready() -> void:
 	else:
 		# Brand new journey -> launch atmospheric 4-question onboarding quiz!
 		_apply_graphics_quality("balanced", false)
+		var saved_tool := str(saved.get("equippedTool", "axe"))
+		if BackpackData.TOOL_DEFS.has(saved_tool):
+			equipped_tool = saved_tool
+		hud.highlight_tool(equipped_tool)
+		var saved_mb: Variant = saved.get("mailbox", {})
+		if saved_mb is Dictionary:
+			mailbox.deserialize(saved_mb, journal_stats)
+		else:
+			mailbox.reset_for_new_journey(journal_stats)
+		hud.update_backpack_relics(journal_stats.get("relics", []))
+
 		hud.highlight_biome(current_biome_id)
 		hud.highlight_weather(time_weather.weather)
 		hud.highlight_festival(current_festival_id)
@@ -392,7 +435,32 @@ func _process(delta: float) -> void:
 
 	var night_factor := time_weather.get_night_factor()
 	cabin.update_cabin(dt, _elapsed, night_factor, is_sheltered, time_weather.weather)
-	scavenge.update_points(dt, _elapsed)
+	var active_tool := equipped_tool if (game_mode == "story" and app_phase == "playing" and not photo_mode and not placement.is_active) else "none"
+	player.set_equipped_tool(active_tool)
+	scavenge.update_points(
+		dt,
+		_elapsed,
+		time_weather.weather,
+		night_factor,
+		player.global_position,
+		-player.camera.global_basis.z,
+		player.is_flashlight_active()
+	)
+	if _patrol_deter_toast_cd > 0.0:
+		_patrol_deter_toast_cd = maxf(0.0, _patrol_deter_toast_cd - dt)
+	if scavenge.is_patrol_deterred() and _patrol_deter_toast_cd <= 0.0:
+		_patrol_deter_toast_cd = 6.0
+		hud.show_toast("手电筒强光照散了巡逻迷雾，趁现在快撬开风暴补给箱！")
+	if mailbox:
+		mailbox.update_mailbox(dt, _elapsed, journal_stats)
+	if storm_haul_active and is_sheltered:
+		storm_haul_active = false
+		inventory["copper_wire"] = int(inventory.get("copper_wire", 0)) + 1
+		inventory["salvaged_glass"] = int(inventory.get("salvaged_glass", 0)) + 1
+		audio.play_gift_open()
+		_persist_state()
+		_refresh_quest_and_inventory()
+		hud.show_toast("安全归巢！关上木门隔绝屋外风雨，额外整理出 旧铜线+1、完整旧玻璃+1")
 	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor, time_weather.get_rain_intensity())
 	placement.update_placed_animations(dt, audio.is_vinyl_playing)
 	if festival:
@@ -512,7 +580,27 @@ func _input(event: InputEvent) -> void:
 		# Tab: toggle AI Wish modal
 		if hud.is_story_complete_open:
 			return
+		if key.keycode == KEY_I and not hud.is_wish_open and not hud.is_mailbox_open:
+			get_viewport().set_input_as_handled()
+			if player.is_resting:
+				player.exit_rest(true)
+			if placement.is_active:
+				placement.cancel(true)
+			if hud.is_backpack_open:
+				hud.close_backpack()
+			else:
+				player.movement_enabled = false
+				player.set_pointer_locked(false)
+				hud.set_start_overlay_visible(false)
+				hud.update_inventory(inventory)
+				hud.update_backpack_relics(journal_stats.get("relics", []))
+				hud.open_backpack()
+			return
 		if key.keycode == KEY_TAB:
+			if hud.is_backpack_open:
+				hud.close_backpack()
+			if hud.is_mailbox_open:
+				hud.close_mailbox()
 			get_viewport().set_input_as_handled()
 			if player.is_resting:
 				player.exit_rest(true)
@@ -535,6 +623,10 @@ func _input(event: InputEvent) -> void:
 				_set_photo_mode(false)
 			elif fishing and fishing.is_fishing:
 				fishing.cancel("已收起鱼竿")
+			elif hud.is_backpack_open:
+				hud.close_backpack()
+			elif hud.is_mailbox_open:
+				hud.close_mailbox()
 			elif hud.is_wish_open:
 				hud.close_wish()
 			elif placement.is_active:
@@ -545,8 +637,23 @@ func _input(event: InputEvent) -> void:
 				player.set_pointer_locked(true)
 			return
 
-		if hud.is_wish_open or not player.is_pointer_locked:
+		if hud.is_wish_open or hud.is_backpack_open or hud.is_mailbox_open or not player.is_pointer_locked:
 			return
+
+		# 1-4: switch starter gathering tools in Story Mode
+		if game_mode == "story" and not photo_mode and not placement.is_active:
+			if key.keycode == KEY_1:
+				_on_select_tool("axe")
+				return
+			if key.keycode == KEY_2:
+				_on_select_tool("pickaxe")
+				return
+			if key.keycode == KEY_3:
+				_on_select_tool("crowbar")
+				return
+			if key.keycode == KEY_4:
+				_on_select_tool("flashlight")
+				return
 
 		# P: toggle clean Photo Mode
 		if key.keycode == KEY_P:
@@ -656,13 +763,28 @@ func _input(event: InputEvent) -> void:
 
 	if event is InputEventMouseButton and event.pressed:
 		var mb := event as InputEventMouseButton
-		if not player.is_pointer_locked or hud.is_wish_open:
+		if not player.is_pointer_locked or hud.is_wish_open or hud.is_backpack_open or hud.is_mailbox_open or hud.is_story_complete_open:
 			return
 		if placement.is_active:
 			if mb.button_index == MOUSE_BUTTON_LEFT:
 				placement.confirm()
 			elif mb.button_index == MOUSE_BUTTON_RIGHT:
 				placement.cancel(true)
+			return
+		if game_mode == "story" and not photo_mode and not player.is_resting:
+			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				_cycle_tool(-1)
+				return
+			if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				_cycle_tool(1)
+				return
+			if mb.button_index == MOUSE_BUTTON_LEFT:
+				var near_node := scavenge.get_nearest_interactable(player.global_position)
+				if not near_node.is_empty():
+					_handle_scavenge_hit(near_node)
+				elif equipped_tool != "none" and equipped_tool != "flashlight":
+					player.trigger_tool_swing()
+					audio.play_tool_hit(equipped_tool)
 
 
 func _get_current_interact_target() -> Dictionary:
@@ -701,6 +823,9 @@ func _get_current_interact_target() -> Dictionary:
 		var fire_dist := Vector2(p.x - fire_pos.x, p.z - fire_pos.z).length()
 		if fire_dist < 2.25:
 			return {"kind": "campfire"}
+
+	if mailbox and mailbox.is_player_near(p) and not in_penthouse:
+		return {"kind": "mailbox"}
 
 	var node := scavenge.get_nearest_interactable(p)
 	if not node.is_empty():
@@ -826,12 +951,19 @@ func _update_interaction_prompt() -> void:
 			hud.set_prompt("E", "拆开圣诞老人的空投礼物盒！")
 		"snowman":
 			hud.set_prompt("E", "轻拍门前小雪人（打招呼 / 拍去礼帽浮雪）")
+		"mailbox":
+			var mstatus := mailbox.get_order_status(journal_stats)
+			var mready := bool(mstatus.get("ready", false))
+			hud.set_prompt("E", "打开门前旧木信箱（旅人回礼已就绪！）" if mready else "查看门前旧木信箱（旅人来信委托）")
 		"scavenge":
 			var node: Dictionary = target["node"]
-			var drop_names: PackedStringArray = []
-			for mat_id in node["drops"]:
-				drop_names.append(CraftApi.get_material_name(str(mat_id)))
-			hud.set_prompt("E", "搜寻 %s（%s）" % [node["name"], " / ".join(drop_names)])
+			var req_tool := str(node.get("required_tool", "crowbar"))
+			var tool_name := BackpackData.get_tool_name(req_tool)
+			var verb := str(node.get("action_verb", "采集"))
+			var hits_done := int(node.get("hits_done", 0))
+			var hits_needed := int(node.get("hits_needed", 2))
+			var prog_txt := "（进度 %d/%d）" % [hits_done, hits_needed] if hits_done > 0 else ""
+			hud.set_prompt("左键 / E", "用%s%s %s%s" % [tool_name, verb, node["name"], prog_txt])
 
 
 func _handle_interact() -> void:
@@ -997,15 +1129,15 @@ func _handle_interact() -> void:
 		"snowman":
 			if festival:
 				festival.interact_snowman()
+		"mailbox":
+			if mailbox:
+				var mstatus := mailbox.get_order_status(journal_stats)
+				player.movement_enabled = false
+				player.set_pointer_locked(false)
+				hud.set_start_overlay_visible(false)
+				hud.open_mailbox(mstatus)
 		"scavenge":
-			var drop := scavenge.scavenge(target["node"])
-			if not drop.is_empty():
-				var mat_id: String = drop["materialId"]
-				inventory[mat_id] = int(inventory.get(mat_id, 0)) + 1
-				audio.play_pickup()
-				_persist_state()
-				_refresh_quest_and_inventory()
-				hud.show_toast("获得 %s +1" % drop["label"])
+			_handle_scavenge_hit(target["node"])
 
 
 func _handle_workbench_interact() -> void:
@@ -1475,6 +1607,8 @@ func _apply_biome(biome_id: String, reset_weather_to_default: bool = true) -> vo
 	cabin.set_roof_snow(bool(current_biome.get("has_roof_snow", false)))
 	if festival:
 		festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage, cabin_yaw)
+	if mailbox:
+		mailbox.sync_to_cabin(cabin.global_position, cabin.visible, cabin_yaw, terrain)
 	time_weather.set_roof_collider_pos(cabin.global_position, cabin_yaw)
 	scavenge.rebuild(terrain, current_biome)
 	if footprints:
@@ -1689,6 +1823,12 @@ func _refresh_quest_and_inventory() -> void:
 func _evaluate_and_sync_journal() -> void:
 	if journal_stats.is_empty():
 		journal_stats = CozyJournal.create_default_stats()
+	equipped_tool = "axe"
+	storm_haul_active = false
+	if mailbox:
+		mailbox.reset_for_new_journey(journal_stats)
+	hud.highlight_tool(equipped_tool)
+	hud.update_backpack_relics([])
 	var visited: Array = journal_stats.get("visitedBiomes", [])
 	if app_phase == "playing" and not visited.has(current_biome_id):
 		visited.append(current_biome_id)
@@ -1797,6 +1937,8 @@ func _persist_state() -> void:
 		"activeWish": active_wish if not active_wish.is_empty() else null,
 		"placedItems": placed_items,
 		"journalStats": journal_stats,
+		"equippedTool": equipped_tool,
+		"mailbox": mailbox.serialize() if mailbox else {},
 		"timeOfDay": time_weather.time_of_day,
 		"isRaining": time_weather.weather == "rain",
 	}
@@ -1844,6 +1986,12 @@ func _clear_world_progress() -> void:
 	active_house_style_wish = ""
 	placed_items = []
 	journal_stats = CozyJournal.create_default_stats()
+	equipped_tool = "axe"
+	storm_haul_active = false
+	if mailbox:
+		mailbox.reset_for_new_journey(journal_stats)
+	hud.highlight_tool(equipped_tool)
+	hud.update_backpack_relics([])
 	_relocating_item = {}
 	story_chapter = 0
 	if footprints:
@@ -1963,6 +2111,8 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 		cabin.set_stage(0)
 		if festival:
 			festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage)
+		if mailbox:
+			mailbox.sync_to_cabin(cabin.global_position, cabin.visible, cabin_yaw, terrain)
 		time_weather.set_roof_collider_pos(cabin.global_position)
 		player.reset_pose(cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35), 0.0, -0.05)
 		player.camera.current = true
@@ -2371,6 +2521,8 @@ func _confirm_cabin_edit() -> void:
 
 	if festival:
 		festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage, cabin_yaw)
+	if mailbox:
+		mailbox.sync_to_cabin(cabin.global_position, cabin.visible, cabin_yaw, terrain)
 	time_weather.set_roof_collider_pos(cabin.global_position, cabin_yaw)
 
 	_edit_dragging = false
@@ -2454,3 +2606,116 @@ func _apply_graphics_quality(preset_id: String, show_feedback: bool = false) -> 
 		hud.highlight_quality(preset_id)
 		if show_feedback:
 			hud.show_toast("画质预设已切换：%s" % label)
+
+
+func _on_select_tool(tool_id: String) -> void:
+	if not BackpackData.TOOL_DEFS.has(tool_id):
+		return
+	equipped_tool = tool_id
+	hud.highlight_tool(tool_id)
+	audio.play_switch_click(tool_id == "flashlight")
+	if not hud.is_backpack_open:
+		var tname := BackpackData.get_tool_name(tool_id)
+		hud.show_toast("已手持：%s" % tname)
+
+
+func _cycle_tool(step: int) -> void:
+	var order := BackpackData.TOOL_ORDER
+	var idx := order.find(equipped_tool)
+	if idx < 0:
+		idx = 0
+	var next_idx := (idx + step + order.size()) % order.size()
+	_on_select_tool(order[next_idx])
+
+
+func _handle_scavenge_hit(node: Dictionary) -> void:
+	var req_tool := str(node.get("required_tool", "crowbar"))
+	if game_mode == "story" and equipped_tool != req_tool:
+		equipped_tool = req_tool
+		hud.highlight_tool(equipped_tool)
+		player.set_equipped_tool(equipped_tool)
+
+	player.trigger_tool_swing()
+	audio.play_tool_hit(req_tool)
+
+	var res := scavenge.hit_node(node, req_tool)
+	if res.is_empty():
+		return
+
+	if not bool(res.get("completed", false)):
+		var verb := str(node.get("action_verb", "采集"))
+		hud.show_toast("%s中（%d / %d），再挥一下即可收获" % [verb, int(res["hitsDone"]), int(res["hitsNeeded"])])
+		return
+
+	var awarded: Array = res.get("awarded", [])
+	var parts: PackedStringArray = []
+	for item_v in awarded:
+		if item_v is Dictionary:
+			var mat_id := str(item_v["materialId"])
+			var cnt := int(item_v.get("count", 1))
+			inventory[mat_id] = int(inventory.get(mat_id, 0)) + cnt
+			parts.append("%s+%d" % [str(item_v["label"]), cnt])
+
+	var relic_id := str(res.get("relicId", ""))
+	if not relic_id.is_empty() and BackpackData.RELIC_DEFS.has(relic_id):
+		var relics: Array = journal_stats.get("relics", [])
+		if not relics.has(relic_id):
+			relics.append(relic_id)
+			journal_stats["relics"] = relics
+			hud.update_backpack_relics(relics)
+			parts.append("奇物「%s」" % str(BackpackData.RELIC_DEFS[relic_id]["name"]))
+
+	journal_stats["gatherCompletions"] = int(journal_stats.get("gatherCompletions", 0)) + 1
+	var kind := str(res.get("kind", "basic"))
+	if kind == "expedition":
+		journal_stats["expeditionsCleared"] = int(journal_stats.get("expeditionsCleared", 0)) + 1
+		audio.play_gift_open()
+	elif kind == "weather_crate" or kind == "storm_crate":
+		journal_stats["stormCratesOpened"] = int(journal_stats.get("stormCratesOpened", 0)) + 1
+		audio.play_gift_open()
+		if kind == "storm_crate":
+			storm_haul_active = true
+	else:
+		audio.play_pickup()
+
+	_persist_state()
+	_refresh_quest_and_inventory()
+
+	if kind == "storm_crate":
+		hud.show_toast("风暴抢收成功！已存入背包：%s。快跑回小屋关上门隔绝风雨！" % "、".join(parts))
+	else:
+		hud.show_toast("已存入背包 [I]：%s" % "、".join(parts))
+
+
+func _on_storm_patrol_nudged(push_dir: Vector3) -> void:
+	audio.play_storm_alert()
+	var target_pos := player.global_position + push_dir * 2.4
+	if not _is_water_blocked_for_player(target_pos.x, target_pos.z):
+		player.global_position.x = clampf(target_pos.x, -PlayerController.WORLD_LIMIT, PlayerController.WORLD_LIMIT)
+		player.global_position.z = clampf(target_pos.z, -PlayerController.WORLD_LIMIT, PlayerController.WORLD_LIMIT)
+	hud.show_toast("被迷雾巡逻扫到啦！切出 4 号手电筒照向它就能干扰驱散")
+
+
+func _on_mailbox_claim() -> void:
+	if mailbox == null:
+		return
+	var rewards := mailbox.claim_current_order(journal_stats)
+	if rewards.is_empty():
+		return
+	var parts: PackedStringArray = []
+	for r: Dictionary in rewards:
+		var mat_id := str(r["materialId"])
+		var cnt := int(r.get("count", 1))
+		inventory[mat_id] = int(inventory.get(mat_id, 0)) + cnt
+		parts.append("%s+%d" % [CraftApi.get_material_name(mat_id), cnt])
+	audio.play_gift_open()
+	_persist_state()
+	_refresh_quest_and_inventory()
+	hud.close_mailbox()
+	hud.show_toast("已收下旅人回礼并存入背包：%s" % "、".join(parts))
+
+
+func _on_modal_closed() -> void:
+	player.movement_enabled = true
+	hud.set_start_overlay_visible(false)
+	player.set_pointer_locked(true)

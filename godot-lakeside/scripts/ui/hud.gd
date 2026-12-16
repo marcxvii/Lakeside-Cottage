@@ -19,6 +19,10 @@ signal onboarding_preview_festival(festival_id: String)
 signal onboarding_completed(profile: Dictionary)
 signal story_switch_to_decorate_clicked()
 signal story_keep_playing_clicked()
+signal tool_selected(tool_id: String)
+signal backpack_closed()
+signal mailbox_claim_clicked()
+signal mailbox_closed()
 signal site_anchor_selected(index: int)
 signal site_confirm_aerial_clicked()
 signal site_switch_walk_clicked()
@@ -40,6 +44,9 @@ const TEXT_DARK := Color(0.08, 0.06, 0.03)
 var is_wish_open: bool = false
 var is_onboarding_open: bool = false
 var is_story_complete_open: bool = false
+var is_backpack_open: bool = false
+var is_mailbox_open: bool = false
+var current_tool_id: String = "axe"
 var _is_touch_ui: bool = false
 var game_mode: String = "story"
 var story_completed: bool = false
@@ -141,6 +148,27 @@ var _story_complete_card: PanelContainer
 var _story_complete_title_lbl: Label
 var _story_complete_desc_lbl: Label
 
+var _hotbar_panel: PanelContainer
+var _hotbar_buttons: Dictionary = {}
+var _hotbar_bag_btn: Button
+
+var _backpack_overlay: ColorRect
+var _backpack_card: PanelContainer
+var _backpack_tools_row: HFlowContainer
+var _backpack_mats_grid: GridContainer
+var _backpack_relics_box: VBoxContainer
+var _cached_inventory: Dictionary = {}
+var _cached_relics: Array = []
+
+var _mailbox_overlay: ColorRect
+var _mailbox_card: PanelContainer
+var _mailbox_sender_lbl: Label
+var _mailbox_title_lbl: Label
+var _mailbox_body_lbl: Label
+var _mailbox_goal_lbl: Label
+var _mailbox_reward_lbl: Label
+var _mailbox_claim_btn: Button
+
 var _site_aerial_dock: PanelContainer
 var _site_buttons_row: HBoxContainer
 var _site_walk_banner: PanelContainer
@@ -169,6 +197,9 @@ func _ready() -> void:
 	_build_wish_modal()
 	_build_onboarding_overlay()
 	_build_story_complete_overlay()
+	_build_tool_hotbar()
+	_build_backpack_modal()
+	_build_mailbox_modal()
 	get_viewport().size_changed.connect(_update_responsive_layout)
 	_update_responsive_layout()
 
@@ -1331,8 +1362,378 @@ func open_story_complete_prompt(house_name: String) -> void:
 func close_story_complete_prompt() -> void:
 	is_story_complete_open = false
 	_story_complete_overlay.visible = false
-	if not is_onboarding_open and not is_wish_open:
+	if not is_onboarding_open and not is_wish_open and not is_backpack_open and not is_mailbox_open:
 		_crosshair.visible = true
+
+
+func _build_tool_hotbar() -> void:
+	_hotbar_panel = PanelContainer.new()
+	_hotbar_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_hotbar_panel.offset_left = -270
+	_hotbar_panel.offset_right = 270
+	_hotbar_panel.offset_top = -104
+	_hotbar_panel.offset_bottom = -56
+	_hotbar_panel.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.06, 0.09, 0.14, 0.86), Color(1.0, 0.88, 0.62, 0.36), 14, 10, 6)
+	)
+	add_child(_hotbar_panel)
+
+	var hbox := HBoxContainer.new()
+	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	hbox.add_theme_constant_override("separation", 6)
+	_hotbar_panel.add_child(hbox)
+
+	for tid: String in BackpackData.TOOL_ORDER:
+		var tdef := BackpackData.get_tool_def(tid)
+		var btn := Button.new()
+		btn.text = "%d %s" % [int(tdef["slot"]), str(tdef["shortName"])]
+		btn.custom_minimum_size = Vector2(88, 34)
+		btn.add_theme_font_size_override("font_size", 13)
+		btn.pressed.connect(func() -> void: tool_selected.emit(tid))
+		hbox.add_child(btn)
+		_hotbar_buttons[tid] = btn
+
+	_hotbar_bag_btn = Button.new()
+	_hotbar_bag_btn.text = "[I] 背包"
+	_hotbar_bag_btn.custom_minimum_size = Vector2(96, 34)
+	_hotbar_bag_btn.add_theme_font_size_override("font_size", 13)
+	_style_action_button(_hotbar_bag_btn, Color(0.16, 0.24, 0.34, 0.94), Color(0.74, 0.96, 0.80, 0.52), TEXT_MINT, 8, 10, 5)
+	_hotbar_bag_btn.pressed.connect(func() -> void:
+		if is_backpack_open:
+			close_backpack()
+		else:
+			open_backpack()
+	)
+	hbox.add_child(_hotbar_bag_btn)
+	highlight_tool("axe")
+
+
+func highlight_tool(tool_id: String) -> void:
+	current_tool_id = tool_id
+	for tid: String in _hotbar_buttons:
+		var btn: Button = _hotbar_buttons[tid]
+		var selected := tid == tool_id
+		if selected:
+			_style_action_button(btn, Color(0.84, 0.60, 0.28, 0.96), Color(1.0, 0.90, 0.62, 0.92), TEXT_DARK, 8, 10, 5)
+		else:
+			_style_action_button(btn, Color(0.12, 0.16, 0.23, 0.90), Color(1.0, 1.0, 1.0, 0.20), TEXT_BRIGHT, 8, 10, 5)
+
+
+func _build_backpack_modal() -> void:
+	_backpack_overlay = ColorRect.new()
+	_backpack_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_backpack_overlay.color = Color(0.03, 0.05, 0.09, 0.56)
+	_backpack_overlay.visible = false
+	add_child(_backpack_overlay)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_backpack_overlay.add_child(center)
+
+	_backpack_card = PanelContainer.new()
+	_backpack_card.custom_minimum_size = Vector2(760, 520)
+	_backpack_card.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.06, 0.09, 0.14, 0.96), Color(0.76, 0.94, 0.82, 0.44), 18, 22, 18)
+	)
+	center.add_child(_backpack_card)
+
+	var root_v := VBoxContainer.new()
+	root_v.add_theme_constant_override("separation", 12)
+	_backpack_card.add_child(root_v)
+
+	var hdr := HBoxContainer.new()
+	root_v.add_child(hdr)
+
+	var title := Label.new()
+	title.text = "随身背包与采集工具"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 21)
+	title.add_theme_color_override("font_color", TEXT_WHITE)
+	hdr.add_child(title)
+
+	var close_btn := Button.new()
+	close_btn.text = "关闭 (I / ESC)"
+	close_btn.custom_minimum_size = Vector2(118, 34)
+	close_btn.add_theme_font_size_override("font_size", 13)
+	_style_action_button(close_btn, Color(0.18, 0.23, 0.32, 0.96), Color(1.0, 1.0, 1.0, 0.32), TEXT_WHITE, 8, 12, 5)
+	close_btn.pressed.connect(func() -> void: close_backpack())
+	hdr.add_child(close_btn)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root_v.add_child(scroll)
+
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 12)
+	scroll.add_child(content)
+
+	var tools_hdr := Label.new()
+	tools_hdr.text = "采集工具（按数字键 1-4 或点击下方切换，采集时也会自动顺手切换对应工具）"
+	tools_hdr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tools_hdr.add_theme_font_size_override("font_size", 13)
+	tools_hdr.add_theme_color_override("font_color", TEXT_GOLD)
+	content.add_child(tools_hdr)
+
+	_backpack_tools_row = HFlowContainer.new()
+	_backpack_tools_row.add_theme_constant_override("h_separation", 8)
+	_backpack_tools_row.add_theme_constant_override("v_separation", 8)
+	content.add_child(_backpack_tools_row)
+
+	var mats_hdr := Label.new()
+	mats_hdr.text = "已采集材料（自动存入背包，用于建造房屋与装修家具）"
+	mats_hdr.add_theme_font_size_override("font_size", 13)
+	mats_hdr.add_theme_color_override("font_color", TEXT_MINT)
+	content.add_child(mats_hdr)
+
+	_backpack_mats_grid = GridContainer.new()
+	_backpack_mats_grid.columns = 2
+	_backpack_mats_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_backpack_mats_grid.add_theme_constant_override("h_separation", 10)
+	_backpack_mats_grid.add_theme_constant_override("v_separation", 10)
+	content.add_child(_backpack_mats_grid)
+
+	var relic_hdr := Label.new()
+	relic_hdr.text = "远足奇物与旅人纪念品"
+	relic_hdr.add_theme_font_size_override("font_size", 13)
+	relic_hdr.add_theme_color_override("font_color", TEXT_GOLD)
+	content.add_child(relic_hdr)
+
+	_backpack_relics_box = VBoxContainer.new()
+	_backpack_relics_box.add_theme_constant_override("separation", 6)
+	content.add_child(_backpack_relics_box)
+
+
+func open_backpack() -> void:
+	is_backpack_open = true
+	_backpack_overlay.visible = true
+	_crosshair.visible = false
+	_rebuild_backpack_contents()
+
+
+func close_backpack() -> void:
+	if not is_backpack_open:
+		return
+	is_backpack_open = false
+	_backpack_overlay.visible = false
+	if not is_onboarding_open and not is_wish_open and not is_story_complete_open and not is_mailbox_open:
+		_crosshair.visible = true
+	backpack_closed.emit()
+
+
+func update_backpack_relics(relics: Array) -> void:
+	_cached_relics = relics.duplicate()
+	if is_backpack_open:
+		_rebuild_backpack_contents()
+
+
+func _rebuild_backpack_contents() -> void:
+	if _backpack_tools_row == null:
+		return
+	for c in _backpack_tools_row.get_children():
+		c.queue_free()
+	for c in _backpack_mats_grid.get_children():
+		c.queue_free()
+	for c in _backpack_relics_box.get_children():
+		c.queue_free()
+
+	for tid: String in BackpackData.TOOL_ORDER:
+		var tdef := BackpackData.get_tool_def(tid)
+		var equipped := tid == current_tool_id
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(335, 58)
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn.add_theme_font_size_override("font_size", 13)
+		var tag := "  [手持中]" if equipped else ""
+		btn.text = "[%d] %s%s\n%s" % [int(tdef["slot"]), str(tdef["name"]), tag, str(tdef["desc"])]
+		_apply_choice_button_style(btn, equipped, 12, 8)
+		btn.pressed.connect(func() -> void:
+			tool_selected.emit(tid)
+			_rebuild_backpack_contents()
+		)
+		_backpack_tools_row.add_child(btn)
+
+	_backpack_mats_grid.columns = 1 if get_viewport().get_visible_rect().size.x < 680.0 else 2
+	for mat_id: String in CraftApi.MATERIAL_IDS:
+		var meta: Dictionary = BackpackData.MATERIAL_BACKPACK_META.get(mat_id, {})
+		var cnt := int(_cached_inventory.get(mat_id, 0))
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var accent: Color = meta.get("color", Color(0.8, 0.8, 0.8))
+		card.add_theme_stylebox_override(
+			"panel",
+			_make_glass_style(Color(0.10, 0.14, 0.21, 0.92), Color(accent.r, accent.g, accent.b, 0.55 if cnt > 0 else 0.22), 10, 12, 10)
+		)
+		_backpack_mats_grid.add_child(card)
+
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 4)
+		card.add_child(v)
+
+		var top := HBoxContainer.new()
+		v.add_child(top)
+		var name_l := Label.new()
+		name_l.text = str(meta.get("name", CraftApi.get_material_name(mat_id)))
+		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_l.add_theme_font_size_override("font_size", 15)
+		name_l.add_theme_color_override("font_color", TEXT_WHITE)
+		top.add_child(name_l)
+
+		var cnt_l := Label.new()
+		cnt_l.text = "库存：%d" % cnt
+		cnt_l.add_theme_font_size_override("font_size", 14)
+		cnt_l.add_theme_color_override("font_color", TEXT_MINT if cnt > 0 else Color(0.68, 0.74, 0.80))
+		top.add_child(cnt_l)
+
+		var src_l := Label.new()
+		src_l.text = "推荐工具：%s    产地：%s" % [str(meta.get("tool", "撬棍")), str(meta.get("source", "周边"))]
+		src_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		src_l.add_theme_font_size_override("font_size", 12)
+		src_l.add_theme_color_override("font_color", TEXT_GOLD)
+		v.add_child(src_l)
+
+		var desc_l := Label.new()
+		desc_l.text = str(meta.get("desc", ""))
+		desc_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc_l.add_theme_font_size_override("font_size", 12)
+		desc_l.add_theme_color_override("font_color", TEXT_BRIGHT)
+		v.add_child(desc_l)
+
+	if _cached_relics.is_empty():
+		var empty_l := Label.new()
+		empty_l.text = "还没有收集到远足奇物。循着远处的微光信标去探险，或者在雨雪夜里开启奇遇补给箱就能找到它们。"
+		empty_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_l.add_theme_font_size_override("font_size", 13)
+		empty_l.add_theme_color_override("font_color", Color(0.76, 0.82, 0.88))
+		_backpack_relics_box.add_child(empty_l)
+	else:
+		for rid_v in _cached_relics:
+			var rid := str(rid_v)
+			var rdef: Dictionary = BackpackData.RELIC_DEFS.get(rid, {})
+			if rdef.is_empty():
+				continue
+			var rl := Label.new()
+			rl.text = "★ %s：%s" % [str(rdef["name"]), str(rdef["desc"])]
+			rl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			rl.add_theme_font_size_override("font_size", 13)
+			rl.add_theme_color_override("font_color", TEXT_WHITE)
+			_backpack_relics_box.add_child(rl)
+
+
+func _build_mailbox_modal() -> void:
+	_mailbox_overlay = ColorRect.new()
+	_mailbox_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_mailbox_overlay.color = Color(0.03, 0.05, 0.09, 0.56)
+	_mailbox_overlay.visible = false
+	add_child(_mailbox_overlay)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_mailbox_overlay.add_child(center)
+
+	_mailbox_card = PanelContainer.new()
+	_mailbox_card.custom_minimum_size = Vector2(540, 0)
+	_mailbox_card.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.08, 0.10, 0.15, 0.96), Color(1.0, 0.84, 0.50, 0.56), 18, 24, 20)
+	)
+	center.add_child(_mailbox_card)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	_mailbox_card.add_child(v)
+
+	var hdr := HBoxContainer.new()
+	v.add_child(hdr)
+
+	_mailbox_sender_lbl = Label.new()
+	_mailbox_sender_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mailbox_sender_lbl.add_theme_font_size_override("font_size", 13)
+	_mailbox_sender_lbl.add_theme_color_override("font_color", TEXT_GOLD)
+	hdr.add_child(_mailbox_sender_lbl)
+
+	var close_btn := Button.new()
+	close_btn.text = "收起信件 (ESC)"
+	close_btn.custom_minimum_size = Vector2(110, 32)
+	close_btn.add_theme_font_size_override("font_size", 13)
+	_style_action_button(close_btn, Color(0.18, 0.23, 0.32, 0.96), Color(1.0, 1.0, 1.0, 0.30), TEXT_WHITE, 8, 10, 4)
+	close_btn.pressed.connect(func() -> void: close_mailbox())
+	hdr.add_child(close_btn)
+
+	_mailbox_title_lbl = Label.new()
+	_mailbox_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mailbox_title_lbl.add_theme_font_size_override("font_size", 20)
+	_mailbox_title_lbl.add_theme_color_override("font_color", TEXT_WHITE)
+	v.add_child(_mailbox_title_lbl)
+
+	_mailbox_body_lbl = Label.new()
+	_mailbox_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mailbox_body_lbl.add_theme_font_size_override("font_size", 14)
+	_mailbox_body_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
+	v.add_child(_mailbox_body_lbl)
+
+	_mailbox_goal_lbl = Label.new()
+	_mailbox_goal_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mailbox_goal_lbl.add_theme_font_size_override("font_size", 14)
+	_mailbox_goal_lbl.add_theme_color_override("font_color", TEXT_MINT)
+	v.add_child(_mailbox_goal_lbl)
+
+	_mailbox_reward_lbl = Label.new()
+	_mailbox_reward_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mailbox_reward_lbl.add_theme_font_size_override("font_size", 13)
+	_mailbox_reward_lbl.add_theme_color_override("font_color", TEXT_GOLD)
+	v.add_child(_mailbox_reward_lbl)
+
+	_mailbox_claim_btn = Button.new()
+	_mailbox_claim_btn.custom_minimum_size = Vector2(0, 44)
+	_mailbox_claim_btn.add_theme_font_size_override("font_size", 15)
+	_mailbox_claim_btn.pressed.connect(func() -> void: mailbox_claim_clicked.emit())
+	v.add_child(_mailbox_claim_btn)
+
+
+func open_mailbox(status: Dictionary) -> void:
+	if status.is_empty():
+		return
+	var order: Dictionary = status["order"]
+	var prog := int(status.get("progress", 0))
+	var tgt := int(status.get("target", 1))
+	var ready := bool(status.get("ready", false))
+	_mailbox_sender_lbl.text = "门前旧木信箱  来信人：%s" % str(order.get("sender", "路过的旅人"))
+	_mailbox_title_lbl.text = str(order.get("title", "旅人来信"))
+	_mailbox_body_lbl.text = str(order.get("body", ""))
+	_mailbox_goal_lbl.text = "委托目标：%s（当前进度 %d / %d）" % [str(order.get("goalText", "")), prog, tgt]
+
+	var rew_parts: PackedStringArray = []
+	for r_v in order.get("rewards", []):
+		if r_v is Dictionary:
+			rew_parts.append("%s ×%d" % [CraftApi.get_material_name(str(r_v["materialId"])), int(r_v["count"])])
+	_mailbox_reward_lbl.text = "回礼材料：%s" % "、".join(rew_parts)
+
+	_mailbox_claim_btn.disabled = not ready
+	if ready:
+		_mailbox_claim_btn.text = "交付并把回礼材料收入背包"
+		_style_action_button(_mailbox_claim_btn, Color(0.86, 0.62, 0.30, 0.96), Color(1.0, 0.88, 0.62, 0.86), TEXT_DARK, 10, 14, 8)
+	else:
+		_mailbox_claim_btn.text = "尚未完成委托，完成后再来信箱领取吧"
+		_style_action_button(_mailbox_claim_btn, Color(0.14, 0.18, 0.25, 0.85), Color(1.0, 1.0, 1.0, 0.18), Color(0.75, 0.80, 0.86), 10, 14, 8)
+
+	is_mailbox_open = true
+	_mailbox_overlay.visible = true
+	_crosshair.visible = false
+
+
+func close_mailbox() -> void:
+	if not is_mailbox_open:
+		return
+	is_mailbox_open = false
+	_mailbox_overlay.visible = false
+	if not is_onboarding_open and not is_wish_open and not is_story_complete_open and not is_backpack_open:
+		_crosshair.visible = true
+	mailbox_closed.emit()
 
 
 func open_onboarding(initial_profile: Dictionary = {}) -> void:
@@ -1355,6 +1756,8 @@ func open_onboarding(initial_profile: Dictionary = {}) -> void:
 	_quest_panel.visible = false
 	_controls_panel.visible = false
 	_crosshair.visible = false
+	if _hotbar_panel:
+		_hotbar_panel.visible = false
 	_render_onboarding_step()
 
 
@@ -1364,6 +1767,8 @@ func close_onboarding() -> void:
 	_quest_panel.visible = true
 	_controls_panel.visible = true
 	_crosshair.visible = true
+	if _hotbar_panel:
+		_hotbar_panel.visible = (game_mode != "free_build")
 
 
 func _render_onboarding_step() -> void:
@@ -1759,6 +2164,8 @@ func set_journey_mode(mode: String, title_text: String, style_id: String, comple
 	story_completed = completed
 	if _inventory_box:
 		_inventory_box.visible = (mode != "free_build")
+	if _hotbar_panel:
+		_hotbar_panel.visible = (mode != "free_build" and not is_onboarding_open and not is_photo_mode)
 	var mode_tag := "装修模式" if mode == "free_build" else "主线模式"
 	if _start_title_lbl:
 		_start_title_lbl.text = "%s（%s）" % [cabin_title, mode_tag]
@@ -1945,18 +2352,21 @@ func update_status(time_weather_label: String, sheltered: bool) -> void:
 
 
 func update_inventory(inv: Dictionary) -> void:
+	_cached_inventory = inv.duplicate(true)
 	for child in _inventory_box.get_children():
 		child.queue_free()
 
-	var any := false
-	for id in CraftApi.MATERIAL_IDS:
-		var count := int(inv.get(id, 0))
-		if count > 0:
-			any = true
-			_add_inv_chip("%s ×%d" % [CraftApi.get_material_name(id), count])
+	var total := BackpackData.get_total_material_count(inv)
+	if _hotbar_bag_btn:
+		_hotbar_bag_btn.text = "[I] 背包 (%d)" % total
 
-	if not any:
-		_add_inv_chip("背包空空如也 · 去周边光圈拾荒")
+	if total > 0:
+		_add_inv_chip("背包 [I]  已收集 %d 份材料" % total)
+	else:
+		_add_inv_chip("背包 [I]  拿着工具出门采集吧")
+
+	if is_backpack_open:
+		_rebuild_backpack_contents()
 
 
 func _add_inv_chip(text: String) -> void:
@@ -2031,6 +2441,8 @@ func set_photo_mode(active: bool) -> void:
 	_quest_panel.visible = not active
 	_controls_panel.visible = not active
 	_crosshair.visible = not active
+	if _hotbar_panel:
+		_hotbar_panel.visible = (not active and game_mode != "free_build" and not is_onboarding_open)
 	if active:
 		_prompt_panel.visible = false
 

@@ -52,6 +52,13 @@ var _rest_yaw_offset: float = 0.0
 var _rest_eye_height: float = 0.94
 var _rest_phase: float = 0.0
 
+var equipped_tool: String = "none"
+var _tool_pivot: Node3D
+var _tool_models: Dictionary = {}
+var _flashlight_beam: SpotLight3D
+var _tool_swing_t: float = 0.0
+var _tool_equip_t: float = 0.0
+
 
 func _ready() -> void:
 	name = "Player"
@@ -86,6 +93,7 @@ func _ready() -> void:
 	interact_ray.enabled = true
 	camera.add_child(interact_ray)
 
+	_build_held_tools()
 	head.rotation.x = _pitch
 
 
@@ -284,3 +292,168 @@ func _physics_process(delta: float) -> void:
 	var bob_y := sin(_bob_phase) * 0.042 * _bob_amount
 	var bob_x := cos(_bob_phase * 0.5) * 0.018 * _bob_amount
 	head.position = Vector3(bob_x, EYE_HEIGHT + bob_y + _land_dip, 0.0)
+	_update_held_tool_anim(dt)
+
+
+func set_equipped_tool(tool_id: String) -> void:
+	var clean := tool_id if _tool_models.has(tool_id) else "none"
+	if clean != equipped_tool:
+		_tool_equip_t = 1.0
+	equipped_tool = clean
+	if _tool_pivot:
+		_tool_pivot.visible = (equipped_tool != "none" and not is_resting)
+	for tid: String in _tool_models:
+		var m: Node3D = _tool_models[tid]
+		m.visible = (tid == equipped_tool)
+	if _flashlight_beam:
+		_flashlight_beam.visible = (equipped_tool == "flashlight" and not is_resting)
+
+
+func is_flashlight_active() -> bool:
+	return equipped_tool == "flashlight" and _flashlight_beam != null and _flashlight_beam.visible
+
+
+func trigger_tool_swing() -> void:
+	if equipped_tool == "none":
+		return
+	_tool_swing_t = 1.0
+
+
+func _build_held_tools() -> void:
+	_tool_pivot = Node3D.new()
+	_tool_pivot.name = "HeldToolRig"
+	_tool_pivot.position = Vector3(0.32, -0.27, -0.46)
+	_tool_pivot.visible = false
+	camera.add_child(_tool_pivot)
+
+	var wood_mat := StandardMaterial3D.new()
+	wood_mat.albedo_color = Color(0.54, 0.34, 0.19)
+	wood_mat.roughness = 0.85
+
+	var steel_mat := StandardMaterial3D.new()
+	steel_mat.albedo_color = Color(0.70, 0.74, 0.79)
+	steel_mat.metallic = 0.75
+	steel_mat.roughness = 0.32
+
+	var red_iron_mat := StandardMaterial3D.new()
+	red_iron_mat.albedo_color = Color(0.74, 0.24, 0.20)
+	red_iron_mat.metallic = 0.55
+	red_iron_mat.roughness = 0.40
+
+	var brass_mat := StandardMaterial3D.new()
+	brass_mat.albedo_color = Color(0.24, 0.27, 0.31)
+	brass_mat.metallic = 0.65
+	brass_mat.roughness = 0.36
+
+	var lens_mat := StandardMaterial3D.new()
+	lens_mat.albedo_color = Color(1.0, 0.96, 0.82)
+	lens_mat.emission_enabled = true
+	lens_mat.emission = Color(1.0, 0.92, 0.68)
+	lens_mat.emission_energy_multiplier = 2.6
+
+	# 1. Axe
+	var axe := Node3D.new()
+	axe.add_child(_make_tool_cyl(0.022, 0.025, 0.44, wood_mat, Vector3(0.0, 0.0, 0.0), Vector3(0.18, 0.0, 0.0)))
+	axe.add_child(_make_tool_box(Vector3(0.024, 0.11, 0.14), steel_mat, Vector3(0.0, 0.17, -0.055), Vector3(0.18, 0.0, 0.0)))
+	axe.add_child(_make_tool_box(Vector3(0.012, 0.125, 0.045), steel_mat, Vector3(0.0, 0.17, -0.135), Vector3(0.18, 0.0, 0.0)))
+	axe.visible = false
+	_tool_pivot.add_child(axe)
+	_tool_models["axe"] = axe
+
+	# 2. Pickaxe
+	var pick := Node3D.new()
+	pick.add_child(_make_tool_cyl(0.020, 0.024, 0.46, wood_mat, Vector3(0.0, 0.0, 0.0), Vector3(0.16, 0.0, 0.0)))
+	pick.add_child(_make_tool_box(Vector3(0.036, 0.038, 0.28), steel_mat, Vector3(0.0, 0.19, -0.02), Vector3(0.16, 0.0, 0.0)))
+	pick.add_child(_make_tool_box(Vector3(0.024, 0.028, 0.09), steel_mat, Vector3(0.0, 0.165, -0.17), Vector3(0.52, 0.0, 0.0)))
+	pick.add_child(_make_tool_box(Vector3(0.024, 0.028, 0.09), steel_mat, Vector3(0.0, 0.165, 0.13), Vector3(-0.34, 0.0, 0.0)))
+	pick.visible = false
+	_tool_pivot.add_child(pick)
+	_tool_models["pickaxe"] = pick
+
+	# 3. Crowbar
+	var crow := Node3D.new()
+	crow.add_child(_make_tool_cyl(0.015, 0.015, 0.44, red_iron_mat, Vector3(0.0, 0.0, 0.0), Vector3(0.28, 0.0, 0.0)))
+	crow.add_child(_make_tool_box(Vector3(0.036, 0.014, 0.11), steel_mat, Vector3(0.0, 0.21, -0.085), Vector3(0.85, 0.0, 0.0)))
+	crow.visible = false
+	_tool_pivot.add_child(crow)
+	_tool_models["crowbar"] = crow
+
+	# 4. Flashlight + real SpotLight3D
+	var flash := Node3D.new()
+	flash.add_child(_make_tool_cyl(0.026, 0.028, 0.24, brass_mat, Vector3(0.0, 0.02, -0.02), Vector3(PI * 0.5, 0.0, 0.0)))
+	flash.add_child(_make_tool_cyl(0.038, 0.028, 0.06, brass_mat, Vector3(0.0, 0.02, -0.15), Vector3(PI * 0.5, 0.0, 0.0)))
+	flash.add_child(_make_tool_cyl(0.034, 0.034, 0.012, lens_mat, Vector3(0.0, 0.02, -0.182), Vector3(PI * 0.5, 0.0, 0.0)))
+	flash.visible = false
+	_tool_pivot.add_child(flash)
+	_tool_models["flashlight"] = flash
+
+	_flashlight_beam = SpotLight3D.new()
+	_flashlight_beam.name = "FlashlightBeam"
+	_flashlight_beam.position = Vector3(0.0, 0.02, -0.20)
+	_flashlight_beam.light_color = Color(1.0, 0.94, 0.80)
+	_flashlight_beam.light_energy = 4.2
+	_flashlight_beam.spot_range = 28.0
+	_flashlight_beam.spot_angle = 36.0
+	_flashlight_beam.spot_attenuation = 1.15
+	_flashlight_beam.shadow_enabled = false
+	_flashlight_beam.visible = false
+	_tool_pivot.add_child(_flashlight_beam)
+
+
+func _update_held_tool_anim(dt: float) -> void:
+	if _tool_pivot == null:
+		return
+	var show_tool := equipped_tool != "none" and not is_resting
+	_tool_pivot.visible = show_tool
+	if _flashlight_beam:
+		_flashlight_beam.visible = (show_tool and equipped_tool == "flashlight")
+	if not show_tool:
+		return
+
+	if _tool_swing_t > 0.0:
+		_tool_swing_t = maxf(0.0, _tool_swing_t - dt * 4.4)
+	if _tool_equip_t > 0.0:
+		_tool_equip_t = maxf(0.0, _tool_equip_t - dt * 5.0)
+
+	var swing_arc := sin(_tool_swing_t * PI)
+	var bob_x := cos(_bob_phase * 0.5) * 0.016 * _bob_amount
+	var bob_y := sin(_bob_phase) * 0.014 * _bob_amount
+	var equip_drop := _tool_equip_t * _tool_equip_t * 0.16
+
+	_tool_pivot.position = Vector3(
+		0.32 + bob_x - swing_arc * 0.08,
+		-0.27 + bob_y - equip_drop + swing_arc * 0.04,
+		-0.46 - swing_arc * 0.14
+	)
+	_tool_pivot.rotation = Vector3(
+		-swing_arc * 0.95 - _tool_equip_t * 0.45,
+		swing_arc * 0.22,
+		swing_arc * 0.18
+	)
+
+
+func _make_tool_box(size: Vector3, mat: Material, pos: Vector3, rot: Vector3) -> MeshInstance3D:
+	var bm := BoxMesh.new()
+	bm.size = size
+	var mi := MeshInstance3D.new()
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+func _make_tool_cyl(top_r: float, bot_r: float, h: float, mat: Material, pos: Vector3, rot: Vector3) -> MeshInstance3D:
+	var cm := CylinderMesh.new()
+	cm.top_radius = top_r
+	cm.bottom_radius = bot_r
+	cm.height = h
+	cm.radial_segments = 10
+	var mi := MeshInstance3D.new()
+	mi.mesh = cm
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
