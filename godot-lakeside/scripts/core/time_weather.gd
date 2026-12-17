@@ -49,10 +49,13 @@ const DAY_SUN_COLOR := Color(1.0, 0.957, 0.863, 1.0)
 const DUSK_SUN_COLOR := Color(1.0, 0.710, 0.471, 1.0)
 const MOON_COLOR := Color(0.651, 0.784, 0.961, 1.0)
 const CITY_SKYBOX_SHADER := preload("res://shaders/city_skybox.gdshader")
+const HARBOR_SKY_SHADER := preload("res://shaders/harbor_sky.gdshader")
 
 var _city_sky_mat: ShaderMaterial
+var _harbor_sky_mat: ShaderMaterial
 var _city_skybox_active: bool = false
-var _city_fog_suppressed: bool = false
+var _harbor_sky_active: bool = false
+var _city_mode: int = 0 # 0 = natural sky, 1 = outdoor city matte dome, 2 = indoor harbour sky
 
 
 func _ready() -> void:
@@ -173,34 +176,43 @@ func _build_environment() -> void:
 		_city_sky_mat.set_shader_parameter("u_yaw_offset", 0.0)
 		_city_sky_mat.set_shader_parameter("u_horizon_v_day", 0.833)
 		_city_sky_mat.set_shader_parameter("u_horizon_v_night", 0.777)
-		_city_sky_mat.set_shader_parameter("u_top_v_day", 0.44)
-		_city_sky_mat.set_shader_parameter("u_top_v_night", 0.46)
-		_city_sky_mat.set_shader_parameter("u_sky_span", 0.38)
+		# Top rows must be pure sky: the day photo's One WTC spire reaches ~v=.11,
+		# and the night photo's bridge lights begin around v=.42. Sampling a row
+		# that still contains a tower top would stretch it to the zenith as a
+		# ghost column once the dome is visible from ground level.
+		_city_sky_mat.set_shader_parameter("u_top_v_day", 0.075)
+		_city_sky_mat.set_shader_parameter("u_top_v_night", 0.40)
+		_city_sky_mat.set_shader_parameter("u_sky_span", 0.42)
+
+	_harbor_sky_mat = ShaderMaterial.new()
+	_harbor_sky_mat.shader = HARBOR_SKY_SHADER
+	_harbor_sky_mat.set_shader_parameter("u_night_factor", 0.75)
+	_harbor_sky_mat.set_shader_parameter("u_rain_intensity", 0.25)
+	_harbor_sky_mat.set_shader_parameter("u_cloud_cover", 0.58)
+	_harbor_sky_mat.set_shader_parameter("u_celestial_dir", Vector3(0.25, 0.45, 0.45))
 
 
-func set_city_skybox_mode(enabled: bool, suppress_fog: bool = false) -> void:
+func set_city_skybox_mode(enabled: bool, indoors: bool = false) -> void:
 	if env == null or env.sky == null or _city_sky_mat == null:
 		return
-	var fog_suppress := enabled and suppress_fog
-	if _city_skybox_active == enabled and _city_fog_suppressed == fog_suppress:
+	var mode := 2 if (enabled and indoors) else (1 if enabled else 0)
+	if _city_mode == mode:
 		return
-	var sky_changed := _city_skybox_active != enabled
+	_city_mode = mode
 	_city_skybox_active = enabled
-	_city_fog_suppressed = fog_suppress
-	if sky_changed:
-		if enabled:
-			env.sky.sky_material = _city_sky_mat
-		else:
-			env.sky.sky_material = pano_sky_mat if (_use_hdri and pano_sky_mat != null) else sky_mat
-	if enabled:
-		# Hero composition: while indoors the wide gable window centres the
-		# bridge/city join (+X). Outdoors the same dome is rotated to ENE so
-		# the default northern camp view stays away from its mirror axis.
-		_city_sky_mat.set_shader_parameter("u_center_azimuth", PI * 0.5 if fog_suppress else 1.0471976)
-	# The city dome is now used outdoors too. Keep the weather fog outdoors;
-	# only suppress fog inside the sealed high-rise suite.
-	env.fog_enabled = not _city_fog_suppressed
-	env.volumetric_fog_enabled = (not _city_fog_suppressed) and _quality_preset == "high" and not OS.has_feature("web")
+	_harbor_sky_active = mode == 2
+	if mode == 2 and _harbor_sky_mat != null:
+		env.sky.sky_material = _harbor_sky_mat
+	elif mode == 1:
+		env.sky.sky_material = _city_sky_mat
+	else:
+		env.sky.sky_material = pano_sky_mat if (_use_hdri and pano_sky_mat != null) else sky_mat
+	if mode == 1:
+		_city_sky_mat.set_shader_parameter("u_center_azimuth", 1.0471976)
+	# Indoors the harbour fog is a thin aerial-perspective haze (density set in
+	# update_weather), not the heavy landscape fog. Outdoors weather fog stays.
+	env.fog_enabled = true
+	env.volumetric_fog_enabled = (not _harbor_sky_active) and _quality_preset == "high" and not OS.has_feature("web")
 
 
 func apply_quality_preset(preset: String) -> void:
@@ -237,8 +249,8 @@ func apply_quality_preset(preset: String) -> void:
 			sun_light.shadow_enabled = not is_web
 			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 			sun_light.directional_shadow_max_distance = 85.0
-	if _city_fog_suppressed:
-		env.fog_enabled = false
+	if _harbor_sky_active:
+		env.fog_enabled = true
 		env.volumetric_fog_enabled = false
 
 
@@ -727,7 +739,12 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 		var tint := Color.hex(0x2d4261ff) if night_now else Color.hex(0xf4eadbff)
 		horizon_col = horizon_col.lerp(tint, 0.35)
 
-	if _city_skybox_active and _city_sky_mat != null:
+	if _harbor_sky_active and _harbor_sky_mat != null:
+		_harbor_sky_mat.set_shader_parameter("u_night_factor", night_factor)
+		_harbor_sky_mat.set_shader_parameter("u_rain_intensity", _rain_intensity)
+		_harbor_sky_mat.set_shader_parameter("u_celestial_dir", _sun_direction)
+		env.background_energy_multiplier = 1.0
+	elif _city_mode == 1 and _city_sky_mat != null:
 		_city_sky_mat.set_shader_parameter("u_night_factor", night_factor)
 		_city_sky_mat.set_shader_parameter("u_rain_intensity", _rain_intensity)
 		env.background_energy_multiplier = 1.0
@@ -754,6 +771,10 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 	var fog_col: Color = (pal["fog_day"] as Color).lerp(pal["fog_night"], night_factor).lerp(horizon_col, 0.45)
 	if night_now:
 		fog_col = fog_col.darkened(0.45)
+	if _harbor_sky_active:
+		fog_col = Color(0.52, 0.61, 0.72).lerp(Color(0.050, 0.056, 0.092), night_factor)
+		if weather == "rain" or weather == "heavy_rain" or weather == "mist":
+			fog_col = fog_col.lerp(Color(0.25, 0.30, 0.38).lerp(Color(0.032, 0.037, 0.058), night_factor), 0.35)
 	_current_fog_color = fog_col
 	env.fog_light_color = fog_col
 
@@ -773,8 +794,24 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 			base_fog = 0.0105
 			vol_fog = 0.012
 
-	env.fog_density = base_fog * lerpf(1.0, 1.15, night_factor)
-	env.volumetric_fog_density = vol_fog * lerpf(1.0, 1.2, night_factor)
+	if _harbor_sky_active:
+		# Aerial perspective for the 150–520 m vista, not the heavy landscape
+		# fog: the dense weather fog would white-out the whole skyline at 500 m.
+		var harbor_mist := 1.0
+		if weather == "mist":
+			harbor_mist = 1.55
+		elif weather == "rain":
+			harbor_mist = 1.28
+		elif weather == "heavy_rain":
+			harbor_mist = 1.62
+		elif weather == "snow":
+			harbor_mist = 1.22
+		env.fog_density = 0.00105 * harbor_mist * lerpf(1.0, 1.30, night_factor)
+		env.volumetric_fog_density = 0.0
+		env.volumetric_fog_enabled = false
+	else:
+		env.fog_density = base_fog * lerpf(1.0, 1.15, night_factor)
+		env.volumetric_fog_density = vol_fog * lerpf(1.0, 1.2, night_factor)
 	env.volumetric_fog_albedo = fog_col.lightened(0.05)
 	env.volumetric_fog_emission = fog_col * (0.02 if night_now else 0.12)
 

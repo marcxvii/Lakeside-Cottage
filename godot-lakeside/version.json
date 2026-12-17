@@ -1,10 +1,10 @@
 {
-  "version": "0.10.7",
-  "buildNumber": 25,
+  "version": "0.11.0",
+  "buildNumber": 26,
   "commit": "local",
   "date": "2026-12-17",
   "engine": "4.8",
-  "notes": "修复雨夜老城户外自由搭建时仍可见的全景接缝与黑底：上一版只替换了高层室内使用的无限远天空穹顶，户外仍由 terrain_lake 里的 152m 圆柱环幕绘制并平铺 3 次；本版彻底移除旧圆柱环幕与 skyline_panorama 着色器，让整个雨夜老城户外与天台统一使用 360° 无缝城市穹顶，并按观看方向重新调整城市构图高度与天际线比例。",
+  "notes": "高层雨夜窗景升级为分层 3D 海港：真实平面反射水面（菲涅尔/波纹/雨圈/动态尾迹反射）、悬挂灯串与车流的 3D 悬索桥、两艘缓慢航行的渡轮、昼夜/星月/云层/雨雾程序化海港天空，以及 840m 真实距离的弧形城市照片背景墙，移动视角有真实视差；重写雨窗为干净的透明叠加层并修正 smoothstep 非法边界，消除方块贴图 Bug。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

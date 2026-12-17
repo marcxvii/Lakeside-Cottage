@@ -1,0 +1,122 @@
+shader_type spatial;
+
+// Planar-reflection harbour water for the 3D city vista.
+// The reflection texture is rendered every frame by a mirrored camera (see
+// harbor_vista.gd). The surface itself is an opaque unshaded compositor:
+// Fresnel-weighted mirror + deep water + broken wave glints + horizon haze.
+render_mode unshaded, blend_mix, depth_draw_opaque, cull_back, shadows_disabled;
+
+uniform sampler2D u_reflection_tex : source_color, filter_linear, repeat_disable;
+uniform float u_night_factor : hint_range(0.0, 1.0) = 0.75;
+uniform float u_rain_intensity : hint_range(0.0, 1.0) = 0.35;
+uniform float u_reflection_strength : hint_range(0.0, 1.5) = 1.08;
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(127.1, 311.7));
+	p += dot(p, p + 34.53);
+	return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+vec2 wave_slope(vec2 p, float t, float rain) {
+	// Multi-scale analytic slopes. Units are approximately metres, so the
+	// same pattern has natural perspective when viewed along the plane.
+	vec2 s = vec2(0.0);
+	s += vec2(0.78, 0.48) * sin(dot(p, vec2(0.150, 0.086)) + t * 0.62);
+	s += vec2(-0.42, 0.86) * sin(dot(p, vec2(-0.125, 0.248)) - t * 0.88) * 0.62;
+	s += vec2(0.70, -0.55) * sin(dot(p, vec2(0.43, -0.35)) + t * 1.26) * 0.32;
+	s += vec2(-0.45, -0.64) * sin(dot(p, vec2(-0.89, -1.17)) - t * 1.85) * 0.18;
+	// A moving low-frequency noise layer breaks the regularity of pure sines.
+	float n0 = vnoise(p * 0.19 + vec2(t * 0.11, -t * 0.05));
+	float nx = vnoise(p * 0.19 + vec2(0.35, 0.0) + vec2(t * 0.11, -t * 0.05));
+	float nz = vnoise(p * 0.19 + vec2(0.0, 0.35) + vec2(t * 0.11, -t * 0.05));
+	s += vec2(nx - n0, nz - n0) * vec2(5.2, 4.6);
+	s *= 1.0 + rain * 0.34;
+	return s;
+}
+
+void fragment() {
+	vec3 world_pos = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec2 p = world_pos.xz;
+	float t = TIME;
+	float nf = clamp(u_night_factor, 0.0, 1.0);
+	float rain = clamp(u_rain_intensity, 0.0, 1.0);
+	float dist = length(world_pos - CAMERA_POSITION_WORLD);
+
+	vec2 slope = wave_slope(p, t, rain);
+	// Extra fine ripples, only useful in the nearer half of the lake.
+	float fine_fade = 1.0 - smoothstep(70.0, 420.0, dist);
+	vec2 fine_slope = vec2(
+		sin(p.x * 3.1 + p.y * 1.6 + t * 2.6) * sin(p.y * 2.4 - p.x * 0.8 - t * 1.1),
+		cos(p.y * 2.7 + p.x * 0.9 - t * 2.0) * sin(p.x * 1.9 - p.y * 0.7 + t * 1.6)
+	);
+	slope += fine_slope * 0.12 * fine_fade;
+
+	// Distortion shrinks with distance in screen space, like real ripples do
+	// when a 40 cm wavelet is only a couple of pixels across.
+	float amp = mix(0.020, 0.0055, smoothstep(16.0, 300.0, dist));
+	amp *= 0.74 + rain * 0.46;
+	vec2 off = vec2(slope.x * 0.62, slope.y) * amp;
+
+	// A three-tap, slope-shaped reflection blur simulates the horizontal
+	// smearing of light columns that makes real night water read as water
+	// rather than a perfect flipped photograph.
+	vec2 uv0 = clamp(SCREEN_UV + off, vec2(0.002), vec2(0.998));
+	vec2 uv1 = clamp(SCREEN_UV + off * 0.52 + vec2(0.0015, -0.0010), vec2(0.002), vec2(0.998));
+	vec2 uv2 = clamp(SCREEN_UV + off * 1.38 + vec2(-0.0022, 0.0014), vec2(0.002), vec2(0.998));
+	vec3 refl = texture(u_reflection_tex, uv0).rgb * 0.50
+		+ texture(u_reflection_tex, uv1).rgb * 0.30
+		+ texture(u_reflection_tex, uv2).rgb * 0.20;
+
+	// Physically motivated Fresnel: mirror-like near the horizon, transparent
+	// and deep when looking down at nearby water.
+	vec3 view_vec = normalize(CAMERA_POSITION_WORLD - world_pos);
+	float grazing = 1.0 - clamp(view_vec.y, 0.0, 1.0);
+	float fresnel = 0.035 + 0.965 * pow(grazing, 4.2);
+
+	vec3 deep_day = vec3(0.012, 0.040, 0.056);
+	vec3 deep_night = vec3(0.0035, 0.0080, 0.0180);
+	vec3 deep_col = mix(deep_day, deep_night, nf) * (1.0 - rain * 0.15);
+
+	// Slight ripple shading: crests catch more sky light.
+	float ripple_shade = 0.92 + 0.08 * clamp(slope.x * 0.45 + slope.y * 0.55, -1.0, 1.0);
+	vec3 refl_col = refl * mix(vec3(0.92, 0.94, 0.96), vec3(0.84, 0.88, 0.98), nf) * ripple_shade;
+
+	float mirror_mix = clamp(fresnel * u_reflection_strength + 0.028, 0.0, 0.965);
+	vec3 col = mix(deep_col, refl_col, mirror_mix);
+
+	// Broken glints: small moving crest highlights, not random noise sparkle.
+	float crest = pow(max(0.0, fine_slope.x * 0.55 + fine_slope.y * 0.65), 5.0);
+	crest *= smoothstep(0.38, 0.78, vnoise(p * 0.36 + vec2(t * 0.20, t * 0.09)));
+	crest *= exp(-dist * 0.0016) * (0.35 + 0.80 * nf) * (0.55 + rain * 0.35);
+	vec3 glint_col = mix(vec3(0.70, 0.84, 0.94), vec3(1.0, 0.79, 0.58), nf * 0.60);
+	col += glint_col * crest * 0.46;
+
+	// Rain rings: tiny expanding discs whose persistence is richer in heavier rain.
+	if (rain > 0.05) {
+		vec2 rp = p * 0.70;
+		vec2 rid = floor(rp);
+		vec2 rf = fract(rp) - 0.5;
+		float rnd = hash21(rid);
+		float ph = fract(t * (0.22 + rnd * 0.22) + rnd * 9.7);
+		float rr = length(rf - (vec2(hash21(rid + 3.1), hash21(rid + 7.3)) - 0.5) * 0.30);
+		float ring = (1.0 - smoothstep(0.0, 0.030, abs(rr - ph * 0.35))) * (1.0 - ph) * step(0.62, rnd);
+		ring *= exp(-dist * 0.010) * (1.0 - smoothstep(24.0, 120.0, dist));
+		col += vec3(0.62, 0.75, 0.84) * ring * rain * 0.16;
+	}
+
+	// Slowly fade the far water into the mist line so the plane dissolves into
+	// the skyline/horizon instead of ending in a visible hard edge.
+	vec3 haze_col = mix(vec3(0.50, 0.62, 0.72), vec3(0.042, 0.048, 0.080), nf);
+	col = mix(col, haze_col, smoothstep(170.0, 920.0, dist) * 0.76);
+
+	ALBEDO = col;
+	ALPHA = 1.0;
+}

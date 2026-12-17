@@ -20,6 +20,7 @@ var footprints: SnowFootprints
 var fishing: FishingSystem
 var festival: FestivalSystem
 var player: PlayerController
+var harbor_vista: HarborVista
 var placement: PlacementSystem
 var audio: AmbientAudio
 var craft_api: CraftApi
@@ -154,6 +155,13 @@ func _ready() -> void:
 	player.jumped.connect(func() -> void: audio.play_jump())
 	player.landed.connect(func(impact: float) -> void: audio.play_land(impact))
 	player.reset_pose(cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35), 0.0, -0.05)
+
+	harbor_vista = HarborVista.new()
+	harbor_vista.name = "HarborVista"
+	add_child(harbor_vista)
+	harbor_vista.attach_camera(player.camera)
+	harbor_vista.attach_environment(time_weather.env)
+	harbor_vista.set_vista_active(false)
 
 	_build_preview_camera_and_marker()
 
@@ -433,6 +441,19 @@ func _process(delta: float) -> void:
 	# foreground terrain meets an old cylindrical backdrop.
 	var city_sky := bool(current_biome.get("has_city_skyline", false)) or in_penthouse
 	time_weather.set_city_skybox_mode(city_sky, in_penthouse)
+	if harbor_vista:
+		# Hero view: sky_attic's wide gable faces +X; nyc_penthouse / sky_loft
+		# face north (-Z). Turn the diorama so its bridge/city vista is always
+		# outside the main window instead of behind a side wall.
+		var hero_yaw := 0.0 if cabin.house_style == "sky_attic" else PI * 0.5
+		harbor_vista.global_transform = Transform3D(
+			Basis(Vector3.UP, cabin.rotation.y + hero_yaw),
+			Vector3(cabin.global_position.x, cabin.global_position.y, cabin.global_position.z)
+		)
+		harbor_vista.set_vista_active(in_penthouse)
+		player.camera.far = HarborVista.HARBOR_FAR + 80.0 if in_penthouse else 260.0
+		if in_penthouse:
+			harbor_vista.sync_environment(time_weather.get_night_factor(), time_weather.get_rain_intensity())
 	if terrain:
 		terrain.visible = not in_penthouse
 	if scavenge:

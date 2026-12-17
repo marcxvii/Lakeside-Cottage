@@ -1,0 +1,608 @@
+class_name HarborVista
+extends Node3D
+
+## 3D harbour diorama seen from the high-rise penthouses.
+## Layers, back to front: procedural sky → curved skyline matte (520 m) →
+## merged 3D skyscraper cluster (shore at ~310–470 m) → 3D suspension bridge
+## (≈150 m) → planar-reflection water plane. Every layer sits at a real
+## distance, so moving behind the glass produces true parallax.
+
+const HARBOR_WATER_SHADER := preload("res://shaders/harbor_water.gdshader")
+const HARBOR_BACKDROP_SHADER := preload("res://shaders/harbor_backdrop.gdshader")
+
+const WATER_Y := -0.62
+const SHORE_Y := 0.38
+const BACKDROP_RADIUS := 840.0
+const BACKDROP_HALF_SPAN := 1.16
+const BACKDROP_HEIGHT := 246.0
+const HARBOR_FAR := 1380.0
+
+var _built: bool = false
+var _active: bool = false
+var _camera: Camera3D
+var _world_env: Environment
+
+var _reflection_viewport: SubViewport
+var _reflection_camera: Camera3D
+var _water_mat: ShaderMaterial
+var _backdrop_mat: ShaderMaterial
+var _emissive_base: Dictionary = {}
+
+var _night_factor: float = -1.0
+var _rain_intensity: float = -1.0
+var _anim_time: float = 0.0
+var _moving_cars: Array[Dictionary] = []
+var _moving_boats: Array[Dictionary] = []
+
+var _unit_box: BoxMesh
+var _unit_cyl: CylinderMesh
+var _unit_sphere: SphereMesh
+var _tools: Dictionary = {}
+var _materials: Dictionary = {}
+var _bridge_xform: Transform3D
+
+
+func _ready() -> void:
+	if not _built:
+		_build()
+	visible = false
+	set_process(false)
+	if not get_viewport().size_changed.is_connected(_on_viewport_resized):
+		get_viewport().size_changed.connect(_on_viewport_resized)
+
+
+func attach_camera(cam: Camera3D) -> void:
+	_camera = cam
+	if _reflection_camera != null and _camera != null:
+		_reflection_camera.fov = _camera.fov
+
+
+func attach_environment(environment: Environment) -> void:
+	_world_env = environment
+	if _reflection_camera != null:
+		_reflection_camera.environment = _world_env
+
+
+func set_vista_active(active: bool) -> void:
+	if _active == active:
+		return
+	_active = active
+	visible = active
+	set_process(active)
+	if _reflection_viewport != null:
+		_reflection_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+	if active:
+		_update_reflection_camera()
+
+
+func sync_environment(night_factor: float, rain_intensity: float) -> void:
+	if not _built:
+		return
+	if absf(night_factor - _night_factor) < 0.002 and absf(rain_intensity - _rain_intensity) < 0.002:
+		return
+	_night_factor = night_factor
+	_rain_intensity = rain_intensity
+	if _water_mat != null:
+		_water_mat.set_shader_parameter("u_night_factor", night_factor)
+		_water_mat.set_shader_parameter("u_rain_intensity", rain_intensity)
+	if _backdrop_mat != null:
+		_backdrop_mat.set_shader_parameter("u_night_factor", night_factor)
+		_backdrop_mat.set_shader_parameter("u_rain_intensity", rain_intensity)
+	var night_on := smoothstep(0.18, 0.82, night_factor)
+	for mat_v: Variant in _emissive_base.keys():
+		var mat := mat_v as StandardMaterial3D
+		if mat != null:
+			mat.emission_energy_multiplier = float(_emissive_base[mat_v]) * lerpf(0.18, 1.0, night_on)
+
+
+func _process(_delta: float) -> void:
+	if _active and _camera != null and _reflection_camera != null:
+		_anim_time += _delta
+		_update_dynamics(_delta)
+		_update_reflection_camera()
+
+
+func _update_reflection_camera() -> void:
+	if _camera == null or _reflection_camera == null:
+		return
+	var plane_y := global_position.y + WATER_Y
+	var cam_t := _camera.global_transform
+	var p := cam_t.origin
+	var n := Vector3.UP
+	var mirrored_basis := Basis(
+		cam_t.basis.x.bounce(n),
+		cam_t.basis.y.bounce(n),
+		cam_t.basis.z.bounce(n)
+	)
+	_reflection_camera.global_transform = Transform3D(mirrored_basis, Vector3(p.x, 2.0 * plane_y - p.y, p.z))
+	_reflection_camera.fov = _camera.fov
+	_reflection_camera.near = 0.12
+	_reflection_camera.far = HARBOR_FAR
+
+
+func _build() -> void:
+	_built = true
+	_unit_box = BoxMesh.new()
+	_unit_box.size = Vector3.ONE
+	_unit_cyl = CylinderMesh.new()
+	_unit_cyl.top_radius = 1.0
+	_unit_cyl.bottom_radius = 1.0
+	_unit_cyl.height = 1.0
+	_unit_cyl.radial_segments = 8
+	_unit_cyl.rings = 1
+	_unit_sphere = SphereMesh.new()
+	_unit_sphere.radius = 1.0
+	_unit_sphere.height = 2.0
+	_unit_sphere.radial_segments = 10
+	_unit_sphere.rings = 5
+	_bridge_xform = Transform3D(Basis(Vector3.UP, 0.19), Vector3(198.0, 0.0, -16.0))
+
+	_build_materials()
+	_build_harbor_shore()
+	_build_bridge()
+	_build_backdrop()
+	_commit_surfaces()
+	_build_dynamics()
+	_build_reflection_and_water()
+	_on_viewport_resized()
+
+
+func _build_materials() -> void:
+	var trim := StandardMaterial3D.new()
+	trim.albedo_color = Color(0.19, 0.21, 0.23)
+	trim.roughness = 0.86
+	_materials["trim"] = trim
+
+	var steel_dark := StandardMaterial3D.new()
+	steel_dark.albedo_color = Color(0.095, 0.105, 0.125)
+	steel_dark.metallic = 0.62
+	steel_dark.roughness = 0.38
+	steel_dark.emission_enabled = true
+	steel_dark.emission = Color(0.028, 0.036, 0.052)
+	steel_dark.emission_energy_multiplier = 0.55
+	_materials["steel_dark"] = steel_dark
+
+	var steel_red := StandardMaterial3D.new()
+	steel_red.albedo_color = Color(0.38, 0.14, 0.095)
+	steel_red.metallic = 0.38
+	steel_red.roughness = 0.50
+	steel_red.emission_enabled = true
+	steel_red.emission = Color(0.22, 0.075, 0.05)
+	steel_red.emission_energy_multiplier = 0.55
+	_materials["steel_red"] = steel_red
+
+	var road := StandardMaterial3D.new()
+	road.albedo_color = Color(0.055, 0.06, 0.072)
+	road.roughness = 0.72
+	road.metallic = 0.08
+	_materials["road"] = road
+
+	var stripe := StandardMaterial3D.new()
+	stripe.albedo_color = Color(0.62, 0.56, 0.39)
+	stripe.emission_enabled = true
+	stripe.emission = Color(0.62, 0.56, 0.39)
+	stripe.emission_energy_multiplier = 0.35
+	stripe.roughness = 0.7
+	_materials["stripe"] = stripe
+
+	_make_light_material("lights_cool", Color(0.66, 0.84, 1.0), 4.8)
+	_make_light_material("lights_warm", Color(1.0, 0.66, 0.32), 4.2)
+	_make_light_material("lights_red", Color(1.0, 0.13, 0.09), 5.0)
+	_make_light_material("neon_pink", Color(1.0, 0.22, 0.42), 3.2)
+	_make_light_material("neon_cyan", Color(0.22, 0.82, 0.96), 3.0)
+	_make_light_material("neon_amber", Color(1.0, 0.58, 0.22), 3.1)
+
+
+func _make_light_material(key: String, color: Color, energy: float) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color.darkened(0.35)
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = energy
+	mat.roughness = 0.25
+	_materials[key] = mat
+	_emissive_base[mat] = energy
+
+
+func _get_st(key: String) -> SurfaceTool:
+	if not _tools.has(key):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_tools[key] = st
+	return _tools[key] as SurfaceTool
+
+
+func _st_box(key: String, size: Vector3, pos: Vector3, yaw: float = 0.0) -> void:
+	var st := _get_st(key)
+	var basis := Basis(Vector3.UP, yaw) * Basis.from_scale(size)
+	st.append_from(_unit_box, 0, Transform3D(basis, pos))
+
+
+func _st_box_basis(key: String, pos: Vector3, basis: Basis) -> void:
+	(_get_st(key) as SurfaceTool).append_from(_unit_box, 0, Transform3D(basis, pos))
+
+
+func _st_sphere(key: String, pos: Vector3, radius: float) -> void:
+	(_get_st(key) as SurfaceTool).append_from(_unit_sphere, 0, Transform3D(Basis.from_scale(Vector3.ONE * radius), pos))
+
+
+func _st_cyl(key: String, a: Vector3, b: Vector3, radius: float) -> void:
+	var delta := b - a
+	var length := delta.length()
+	if length < 0.002:
+		return
+	var q := Quaternion(Vector3.UP, delta / length)
+	var basis := Basis(q) * Basis.from_scale(Vector3(radius, length, radius))
+	(_get_st(key) as SurfaceTool).append_from(_unit_cyl, 0, Transform3D(basis, (a + b) * 0.5))
+
+
+func _b_box(key: String, size: Vector3, pos: Vector3, rot_z: float = 0.0) -> void:
+	var basis := Basis(Vector3(0.0, 0.0, 1.0), rot_z) * Basis.from_scale(size)
+	_st_box_basis(key, _bridge_xform * pos, _bridge_xform.basis * basis)
+
+
+func _b_cyl(key: String, a: Vector3, b: Vector3, radius: float) -> void:
+	_st_cyl(key, _bridge_xform * a, _bridge_xform * b, radius)
+
+
+func _b_sphere(key: String, pos: Vector3, radius: float) -> void:
+	_st_sphere(key, _bridge_xform * pos, radius)
+
+
+func _build_harbor_shore() -> void:
+	# Narrow strip of land where the matte skyline meets the harbour, plus two
+	# low flanking piers that catch the foreground parallax at the window edges.
+	_st_box("trim", Vector3(282.0, 3.2, 880.0), Vector3(666.0, SHORE_Y - 1.6, 0.0))
+	_st_box("trim", Vector3(72.0, 2.8, 148.0), Vector3(452.0, SHORE_Y - 1.4, -334.0))
+	_st_box("trim", Vector3(72.0, 2.8, 148.0), Vector3(452.0, SHORE_Y - 1.4, 334.0))
+
+	# Shore-edge lamps along the far quay: a continuous necklace of warm light.
+	for zi in range(-34, 35):
+		var z := float(zi) * 13.0
+		_st_sphere("lights_warm", Vector3(524.6, 1.6, z), 0.72)
+	_st_box("trim", Vector3(1.3, 1.1, 900.0), Vector3(523.2, 0.9, 0.0))
+
+
+func _build_bridge() -> void:
+	var half_span := 78.0
+	var anchor_z := 305.0
+	var cable_top := 82.0
+	var cable_mid := 34.0
+	var deck_y := 19.0
+	var deck_half_len := 318.0
+	var tower_top := 86.0
+
+	# Piers and access plinths.
+	for zi: float in [-half_span, half_span]:
+		_b_box("trim", Vector3(22.0, 7.5, 8.6), Vector3(0.0, 1.2, zi))
+	# Two portal-frame towers with X-bracing.
+	for zi: float in [-half_span, half_span]:
+		for xi: float in [-6.5, 6.5]:
+			_b_box("steel_red", Vector3(2.5, tower_top, 3.7), Vector3(xi, tower_top * 0.5, zi))
+			# lighter outer flange for a crisp edge highlight
+			_b_box("steel_dark", Vector3(0.35, tower_top * 0.96, 3.85), Vector3(xi - 1.28, tower_top * 0.5, zi))
+		for by: float in [25.0, 42.0, 58.0, 72.5, 80.0]:
+			_b_box("steel_red", Vector3(15.2, 0.9, 1.0), Vector3(0.0, by, zi - 1.0))
+			_b_box("steel_red", Vector3(15.2, 0.9, 1.0), Vector3(0.0, by, zi + 1.0))
+		for span_i in range(3):
+			var y0 := 25.0 + float(span_i) * 16.0
+			var y1 := y0 + 16.0
+			_b_diag("steel_red", Vector3(-6.5, y0, zi - 0.2), Vector3(6.5, y1, zi - 0.2), 0.62, 0.55)
+			_b_diag("steel_red", Vector3(6.5, y0, zi - 0.2), Vector3(-6.5, y1, zi - 0.2), 0.62, 0.55)
+			_b_diag("steel_red", Vector3(-6.5, y0, zi + 0.2), Vector3(6.5, y1, zi + 0.2), 0.62, 0.55)
+			_b_diag("steel_red", Vector3(6.5, y0, zi + 0.2), Vector3(-6.5, y1, zi + 0.2), 0.62, 0.55)
+		_b_sphere("lights_red", Vector3(-6.5, tower_top + 1.1, zi), 0.9)
+		_b_sphere("lights_red", Vector3(6.5, tower_top + 1.1, zi), 0.9)
+
+	# Road deck, truss rails, lane dashes and light poles.
+	_b_box("road", Vector3(13.2, 1.25, deck_half_len * 2.0), Vector3(0.0, deck_y, 0.0))
+	_b_box("steel_dark", Vector3(14.6, 0.55, deck_half_len * 2.0), Vector3(0.0, deck_y - 0.8, 0.0))
+	for sx: float in [-6.7, 6.7]:
+		_b_box("steel_red", Vector3(0.40, 0.42, deck_half_len * 2.0), Vector3(sx, deck_y + 2.6, 0.0))
+		_b_box("steel_red", Vector3(0.30, 0.32, deck_half_len * 2.0), Vector3(sx, deck_y + 0.85, 0.0))
+		for pz_i in range(-22, 23):
+			var pz := float(pz_i) * 14.0
+			_b_box("steel_red", Vector3(0.26, 1.7, 0.26), Vector3(sx, deck_y + 1.65, pz))
+	# dashed centre line + edge lines
+	for dz_i in range(-34, 35):
+		var dz := float(dz_i) * 9.0
+		_b_box("stripe", Vector3(0.24, 0.035, 4.0), Vector3(0.0, deck_y + 0.66, dz))
+	for ex in [-1.4, 1.4]:
+		_b_box("stripe", Vector3(0.12, 0.03, deck_half_len * 1.9), Vector3(ex, deck_y + 0.65, 0.0))
+
+	# Double rows of warm road lamps + a few cool lamps up the towers.
+	for lz_i in range(-23, 24):
+		var lz := float(lz_i) * 12.8
+		for lx: float in [-5.6, 5.6]:
+			_b_box("steel_dark", Vector3(0.16, 3.1, 0.16), Vector3(lx, deck_y + 2.2, lz))
+			_b_box("steel_dark", Vector3(0.95, 0.14, 0.14), Vector3(lx - signf(lx) * 0.42, deck_y + 3.78, lz))
+			_b_sphere("lights_warm", Vector3(lx - signf(lx) * 0.85, deck_y + 3.62, lz), 0.45)
+
+	# Main suspension cables and vertical suspenders, both sides of the deck.
+	for sx: float in [-6.5, 6.5]:
+		var prev_pt := Vector3(sx, _cable_height(-anchor_z, half_span, anchor_z, cable_top, cable_mid), -anchor_z)
+		var seg_n := 80
+		for si in range(1, seg_n + 1):
+			var z0 := lerpf(-anchor_z, anchor_z, float(si) / float(seg_n))
+			var cur_pt := Vector3(sx, _cable_height(z0, half_span, anchor_z, cable_top, cable_mid), z0)
+			_b_cyl("steel_dark", prev_pt, cur_pt, 0.44)
+			prev_pt = cur_pt
+		# glowing bulbs strung along the main cable
+		for bi in range(-35, 36):
+			var bz := float(bi) * 8.4
+			if absf(bz) > anchor_z - 3.0:
+				continue
+			var by := _cable_height(bz, half_span, anchor_z, cable_top, cable_mid)
+			_b_sphere("lights_cool", Vector3(sx, by + 0.72, bz), 0.43)
+		# vertical suspenders down to the deck
+		for hi in range(-36, 37):
+			var hz := float(hi) * 8.0
+			if absf(hz) > anchor_z - 5.0:
+				continue
+			var hy := _cable_height(hz, half_span, anchor_z, cable_top, cable_mid)
+			if hy > deck_y + 2.4:
+				_b_cyl("steel_dark", Vector3(sx, deck_y + 0.7, hz), Vector3(sx, hy, hz), 0.095)
+
+	# Extra pier / waterfront lamps at the bridge feet.
+	for zi2: float in [-half_span, half_span]:
+		for xi2: float in [-9.6, 9.6]:
+			_b_sphere("lights_warm", Vector3(xi2, 6.8, zi2), 0.55)
+
+
+func _b_diag(key: String, a: Vector3, b: Vector3, width: float, depth: float) -> void:
+	var delta := b - a
+	var length := delta.length()
+	if length < 0.01:
+		return
+	# Unit box X axis follows the brace direction in the bridge's local XY plane.
+	var basis := Basis(Vector3(0.0, 0.0, 1.0), atan2(delta.y, delta.x)) * Basis.from_scale(Vector3(length, width, depth))
+	_st_box_basis(key, _bridge_xform * ((a + b) * 0.5), _bridge_xform.basis * basis)
+
+
+func _cable_height(z: float, half_span: float, anchor_z: float, top: float, mid: float) -> float:
+	var az := absf(z)
+	if az <= half_span:
+		var t := az / half_span
+		return mid + (top - mid) * t * t
+	var side_t := clampf((az - half_span) / (anchor_z - half_span), 0.0, 1.0)
+	return lerpf(top, 20.8, side_t) + sin(side_t * PI) * 1.4
+
+
+func _build_backdrop() -> void:
+	var day_tex: Texture2D = load("res://assets/textures/skyline/skyline_day.jpg") as Texture2D
+	var night_tex: Texture2D = load("res://assets/textures/skyline/skyline_night.jpg") as Texture2D
+	_backdrop_mat = ShaderMaterial.new()
+	_backdrop_mat.shader = HARBOR_BACKDROP_SHADER
+	_backdrop_mat.set_shader_parameter("u_day_pano", day_tex)
+	_backdrop_mat.set_shader_parameter("u_night_pano", night_tex)
+	_backdrop_mat.set_shader_parameter("u_night_factor", 0.75)
+	_backdrop_mat.set_shader_parameter("u_rain_intensity", 0.4)
+	# Day: full Manhattan panorama, top starts in pure sky (v=.075).
+	# Night: city-only right half (no duplicate Bay Bridge, because our bridge is 3D).
+	_backdrop_mat.set_shader_parameter("u_day_crop", Vector4(0.0, 0.075, 1.0, 0.833))
+	_backdrop_mat.set_shader_parameter("u_night_crop", Vector4(0.56, 0.40, 1.0, 0.777))
+	_backdrop_mat.set_shader_parameter("u_top_fade_end", 0.17)
+	_backdrop_mat.set_shader_parameter("u_haze_amount", 0.10)
+
+	var segs := 64
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(segs):
+		var t0 := float(i) / float(segs)
+		var t1 := float(i + 1) / float(segs)
+		var a0 := lerpf(-BACKDROP_HALF_SPAN, BACKDROP_HALF_SPAN, t0)
+		var a1 := lerpf(-BACKDROP_HALF_SPAN, BACKDROP_HALF_SPAN, t1)
+		var p0 := Vector3(cos(a0) * BACKDROP_RADIUS, 0.0, sin(a0) * BACKDROP_RADIUS)
+		var p1 := Vector3(cos(a1) * BACKDROP_RADIUS, 0.0, sin(a1) * BACKDROP_RADIUS)
+		var top_y := WATER_Y + BACKDROP_HEIGHT
+		# Two triangles per segment; UV.y=0 top, 1 bottom.
+		st.set_uv(Vector2(t0, 0.0)); st.add_vertex(Vector3(p0.x, top_y, p0.z))
+		st.set_uv(Vector2(t1, 0.0)); st.add_vertex(Vector3(p1.x, top_y, p1.z))
+		st.set_uv(Vector2(t1, 1.0)); st.add_vertex(Vector3(p1.x, WATER_Y, p1.z))
+		st.set_uv(Vector2(t0, 0.0)); st.add_vertex(Vector3(p0.x, top_y, p0.z))
+		st.set_uv(Vector2(t1, 1.0)); st.add_vertex(Vector3(p1.x, WATER_Y, p1.z))
+		st.set_uv(Vector2(t0, 1.0)); st.add_vertex(Vector3(p0.x, WATER_Y, p0.z))
+	var mesh: ArrayMesh = st.commit()
+	var mi := MeshInstance3D.new()
+	mi.name = "SkylineMatte520m"
+	mi.mesh = mesh
+	mi.material_override = _backdrop_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.layers = 1
+	add_child(mi)
+
+
+func _commit_surfaces() -> void:
+	for key_v: Variant in _tools.keys():
+		var key := str(key_v)
+		var st := _tools[key_v] as SurfaceTool
+		var mesh: ArrayMesh = st.commit()
+		if mesh == null:
+			continue
+		var mi := MeshInstance3D.new()
+		mi.name = "HV_" + key
+		mi.mesh = mesh
+		mi.material_override = _materials.get(key, _materials["trim"]) as Material
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.layers = 1
+		add_child(mi)
+
+
+func _mesh_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _unit_box
+	mi.scale = size
+	mi.position = pos
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
+
+
+func _build_dynamics() -> void:
+	# Small, cheap animated details give the vista unmistakable life: traffic
+	# crawls across the bridge in both directions and two harbour boats slide
+	# slowly across the water. Their colours & lights reflect in the water.
+	var body_mat: Material = _materials["steel_dark"] as Material
+	var head_mat: Material = _materials["lights_cool"] as Material
+	var tail_mat: Material = _materials["lights_red"] as Material
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 90917
+	var bridge_yaw := _bridge_xform.basis.get_euler().y
+	for i in range(10):
+		var dir := -1.0 if i % 2 == 0 else 1.0
+		var x := -2.8 if dir < 0.0 else 2.8
+		var car_root := Node3D.new()
+		car_root.name = "TrafficCar%d" % i
+		add_child(car_root)
+		car_root.rotation.y = bridge_yaw + (0.0 if dir < 0.0 else PI)
+		_mesh_box(car_root, Vector3(1.55, 0.55, 2.8), Vector3(0.0, 0.5, 0.0), body_mat)
+		for lx: float in [-0.52, 0.52]:
+			_mesh_box(car_root, Vector3(0.28, 0.16, 0.18), Vector3(lx, 0.52, -1.45), head_mat)
+			_mesh_box(car_root, Vector3(0.24, 0.13, 0.16), Vector3(lx, 0.52, 1.45), tail_mat)
+		var start_z := -205.0 + float(i) * 41.0 + rng.randf_range(-8.0, 8.0)
+		car_root.position = _bridge_xform * Vector3(x, 19.45, start_z)
+		_moving_cars.append({
+			"node": car_root,
+			"x": x,
+			"z": start_z,
+			"dir": dir,
+			"speed": rng.randf_range(12.0, 18.5),
+		})
+
+	var hull_mat := StandardMaterial3D.new()
+	hull_mat.albedo_color = Color(0.065, 0.085, 0.115)
+	hull_mat.roughness = 0.48
+	hull_mat.metallic = 0.28
+	var hull_upper_mat := StandardMaterial3D.new()
+	hull_upper_mat.albedo_color = Color(0.66, 0.70, 0.72)
+	hull_upper_mat.roughness = 0.55
+	var cabin_mat := StandardMaterial3D.new()
+	cabin_mat.albedo_color = Color(0.72, 0.74, 0.75)
+	cabin_mat.roughness = 0.62
+	var vessel_glass := StandardMaterial3D.new()
+	vessel_glass.albedo_color = Color(0.035, 0.06, 0.085)
+	vessel_glass.roughness = 0.15
+	vessel_glass.metallic = 0.35
+	var funnel_mat := StandardMaterial3D.new()
+	funnel_mat.albedo_color = Color(0.60, 0.24, 0.10)
+	funnel_mat.roughness = 0.58
+	var lifeboat_mat := StandardMaterial3D.new()
+	lifeboat_mat.albedo_color = Color(0.84, 0.45, 0.12)
+	lifeboat_mat.roughness = 0.55
+	var warm_mat: Material = _materials["lights_warm"] as Material
+	var boat_specs: Array[Vector4] = [
+		Vector4(252.0, 36.0, 0.82, 1.0),
+		Vector4(348.0, -108.0, -0.62, -1.0),
+	]
+	for bi in range(boat_specs.size()):
+		var bs: Vector4 = boat_specs[bi]
+		var boat := Node3D.new()
+		boat.name = "HarborBoat%d" % bi
+		add_child(boat)
+		var s := 1.0 if bi == 0 else 0.72
+		# Layered harbour ferry: dark lower hull, pale upper hull, glazed saloon,
+		# upper deck, wheelhouse, funnel, lifeboats and navigation lights.
+		_mesh_box(boat, Vector3(4.8, 1.35, 24.0) * s, Vector3(0.0, 0.65, 0.0) * s, hull_mat)
+		_mesh_box(boat, Vector3(5.1, 0.95, 22.4) * s, Vector3(0.0, 1.55, 0.4) * s, hull_upper_mat)
+		_mesh_box(boat, Vector3(3.4, 1.4, 4.0) * s, Vector3(0.0, 1.4, -12.2) * s, hull_upper_mat).rotation.y = PI * 0.25
+		_mesh_box(boat, Vector3(4.45, 2.25, 15.2) * s, Vector3(0.0, 3.05, 1.0) * s, cabin_mat)
+		_mesh_box(boat, Vector3(4.50, 0.62, 13.6) * s, Vector3(0.0, 3.26, 1.0) * s, vessel_glass)
+		_mesh_box(boat, Vector3(3.95, 0.30, 13.4) * s, Vector3(0.0, 4.28, 1.0) * s, hull_mat)
+		_mesh_box(boat, Vector3(2.85, 1.65, 4.4) * s, Vector3(0.0, 5.15, -2.4) * s, cabin_mat)
+		_mesh_box(boat, Vector3(2.90, 0.60, 4.2) * s, Vector3(0.0, 5.38, -2.4) * s, vessel_glass)
+		_mesh_box(boat, Vector3(3.2, 0.20, 4.8) * s, Vector3(0.0, 6.02, -2.4) * s, hull_mat)
+		_mesh_box(boat, Vector3(0.85, 1.55, 1.15) * s, Vector3(0.0, 5.25, 3.4) * s, funnel_mat)
+		_mesh_box(boat, Vector3(0.95, 0.22, 1.25) * s, Vector3(0.0, 6.08, 3.4) * s, hull_mat)
+		for lb_x: float in [-2.3, 2.3]:
+			_mesh_box(boat, Vector3(0.42, 0.40, 2.8) * s, Vector3(lb_x, 4.72, 4.8) * s, lifeboat_mat)
+		_mesh_box(boat, Vector3(0.28, 1.9, 0.28) * s, Vector3(0.0, 7.05, -2.4) * s, body_mat)
+		_mesh_box(boat, Vector3(0.30, 0.34, 0.30) * s, Vector3(0.0, 8.06, -2.4) * s, warm_mat)
+		_mesh_box(boat, Vector3(0.24, 0.24, 0.24) * s, Vector3(0.0, 2.15, -12.2) * s, head_mat)
+		for side_x: float in [-2.5, 2.5]:
+			_mesh_box(boat, Vector3(0.20, 0.20, 0.20) * s, Vector3(side_x, 4.9, -7.6) * s, head_mat)
+		_mesh_box(boat, Vector3(0.20, 0.20, 0.20) * s, Vector3(0.0, 4.95, 8.2) * s, tail_mat)
+		boat.position = Vector3(bs.x, WATER_Y + 0.02, bs.y)
+		_moving_boats.append({
+			"node": boat,
+			"x": bs.x,
+			"z": bs.y,
+			"speed": bs.z,
+			"dir": bs.w,
+		})
+
+
+func _update_dynamics(delta: float) -> void:
+	for cv: Dictionary in _moving_cars:
+		var z := float(cv["z"]) + float(cv["speed"]) * float(cv["dir"]) * delta
+		z = fposmod(z + 304.0, 608.0) - 304.0
+		cv["z"] = z
+		var car := cv["node"] as Node3D
+		car.position = _bridge_xform * Vector3(float(cv["x"]), 19.45, z)
+	for bv: Dictionary in _moving_boats:
+		var z2 := float(bv["z"]) + float(bv["speed"]) * float(bv["dir"]) * delta
+		if z2 > 185.0:
+			z2 = -185.0
+		elif z2 < -185.0:
+			z2 = 185.0
+		bv["z"] = z2
+		var boat := bv["node"] as Node3D
+		boat.position = Vector3(float(bv["x"]), WATER_Y + 0.02, z2)
+
+
+func _build_reflection_and_water() -> void:
+	_reflection_viewport = SubViewport.new()
+	_reflection_viewport.name = "HarborReflectionViewport"
+	_reflection_viewport.size = Vector2i(960, 600)
+	_reflection_viewport.own_world_3d = false
+	_reflection_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_reflection_viewport.transparent_bg = false
+	_reflection_viewport.handle_input_locally = false
+	_reflection_viewport.msaa_3d = Viewport.MSAA_DISABLED
+	add_child(_reflection_viewport)
+
+	_reflection_camera = Camera3D.new()
+	_reflection_camera.name = "MirroredHarborCamera"
+	_reflection_camera.cull_mask = 1
+	_reflection_camera.near = 0.12
+	_reflection_camera.far = HARBOR_FAR
+	_reflection_camera.current = true
+	if _camera != null:
+		_reflection_camera.fov = _camera.fov
+	if _world_env != null:
+		_reflection_camera.environment = _world_env
+	_reflection_viewport.add_child(_reflection_camera)
+
+	_water_mat = ShaderMaterial.new()
+	_water_mat.shader = HARBOR_WATER_SHADER
+	_water_mat.set_shader_parameter("u_reflection_tex", _reflection_viewport.get_texture())
+	_water_mat.set_shader_parameter("u_night_factor", 0.75)
+	_water_mat.set_shader_parameter("u_rain_intensity", 0.4)
+
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(3400.0, 3400.0)
+	var water := MeshInstance3D.new()
+	water.name = "HarborWaterPlane"
+	water.mesh = plane
+	water.material_override = _water_mat
+	water.position = Vector3(0.0, WATER_Y, 0.0)
+	water.layers = 2
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	water.custom_aabb = AABB(Vector3(-1700.0, -1.0, -1700.0), Vector3(3400.0, 2.0, 3400.0))
+	add_child(water)
+
+
+func _on_viewport_resized() -> void:
+	if not _built or _reflection_viewport == null:
+		return
+	var vp := get_viewport()
+	if vp == null:
+		return
+	var vs := vp.get_visible_rect().size
+	if vs.x <= 1.0 or vs.y <= 1.0:
+		return
+	# Half-resolution planar pass is plenty for a rippled water surface and
+	# keeps the extra draw inside the Mac / thin-laptop GPU budget.
+	var w := int(clampf(vs.x * 0.50, 400.0, 800.0))
+	var h := maxi(240, int(round(float(w) * vs.y / vs.x)))
+	_reflection_viewport.size = Vector2i(w, h)
