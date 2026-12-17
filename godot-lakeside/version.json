@@ -1,10 +1,10 @@
 {
-  "version": "0.10.2",
-  "buildNumber": 20,
+  "version": "0.10.3",
+  "buildNumber": 21,
   "commit": "local",
   "date": "2026-12-17",
   "engine": "4.8",
-  "notes": "修复纽约高层公寓与雨夜老城窗外 4K 实拍城市天际线环幕在落地窗玻璃后不可见的问题：将 skyline_panorama.gdshader 改为纯不透明渲染通道（兼容 window_rain.gdshader 的 screen_texture 折射），并修正 Godot 4 CylinderMesh 侧面 UV.y [0, 0.5] 映射范围与 3x 无缝环绕比例。",
+  "notes": "打造真正身临其境的大都会高空窗景纵深层次：\n1. 新增 city_ground_below.gdshader 都会街区与港湾地面：在 42m 脚下铺设灯火通明的曼哈顿十字大道、动态流动的金红车流灯带、滨海长廊路灯与反光海面，彻底消除窗外下方空洞断层；\n2. 补齐近景与中景 3D 城市立体纵深：在公寓下方 16~44m 布置 16 座带发光天窗的中低层建筑屋顶群，左右两侧 34m 处增设 4 座邻近玻璃幕墙高楼带来真实 3D 走动视差，同时将 4K 曼哈顿与旧金山跨海大桥环幕大幅拉近放大（半径 118m，2x 比例）并收窄北侧阳台边沿；\n3. 精细化落地窗雨滴着色器，雨珠更细腻通透不遮挡窗外璀璨夜景。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

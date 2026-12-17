@@ -5,9 +5,9 @@ render_mode blend_mix, depth_draw_never, cull_disabled, specular_schlick_ggx;
 uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 #endif
 
-uniform vec4 glass_tint : source_color = vec4(0.86, 0.94, 0.98, 0.055);
+uniform vec4 glass_tint : source_color = vec4(0.86, 0.94, 0.98, 0.035);
 uniform float rain_intensity : hint_range(0.0, 1.0) = 0.0;
-uniform float streak_scale : hint_range(1.0, 20.0) = 7.5;
+uniform float streak_scale : hint_range(1.0, 20.0) = 13.5;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -95,10 +95,10 @@ void fragment() {
 		behind = mix(behind, (behind + blur_a + blur_b) * 0.333, edge_mist * 2.4);
 	}
 	vec3 glass_refl = mix(glass_tint.rgb * 0.65, vec3(0.86, 0.94, 1.0), fresnel * 0.85);
-	vec3 drop_col = behind * 1.06 + vec3(0.92, 0.97, 1.0) * rim_spec * 0.42;
-	float wet_mask = clamp(drops + trails * 0.72, 0.0, 1.0);
-	ALBEDO = mix(mix(behind, glass_refl, clamp(fresnel * 0.28 + edge_mist * 0.9, 0.0, 0.55)), drop_col, wet_mask);
-	ALPHA = clamp(glass_tint.a + fresnel * 0.22 + edge_mist * 1.2 + wet_mask * 0.88, 0.04, 0.96);
+	vec3 drop_col = behind * 1.03 + vec3(0.92, 0.97, 1.0) * rim_spec * 0.22;
+	float wet_mask = clamp(drops * 0.68 + trails * 0.42, 0.0, 1.0);
+	ALBEDO = mix(mix(behind, glass_refl, clamp(fresnel * 0.20 + edge_mist * 0.65, 0.0, 0.42)), drop_col, wet_mask);
+	ALPHA = clamp(glass_tint.a + fresnel * 0.16 + edge_mist * 0.85 + wet_mask * 0.62, 0.03, 0.78);
 #else
 	vec3 base_col = mix(glass_tint.rgb * 0.65, vec3(0.88, 0.95, 1.0), fresnel * 0.85);
 	vec3 drop_highlight = vec3(0.96, 0.99, 1.0);
