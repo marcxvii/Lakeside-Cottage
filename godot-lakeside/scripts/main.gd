@@ -39,8 +39,6 @@ var placed_items: Array = []
 var journal_stats: Dictionary = {}
 var photo_mode: bool = false
 var equipped_tool: String = "axe"
-var storm_haul_active: bool = false
-var _patrol_deter_toast_cd: float = 0.0
 
 # Dual-mode journey & onboarding state
 var app_phase: String = "playing" # "onboarding" | "site_aerial" | "site_walking" | "cabin_edit" | "playing"
@@ -128,7 +126,6 @@ func _ready() -> void:
 	scavenge = ScavengePoints.new()
 	add_child(scavenge)
 	scavenge.rebuild(terrain, current_biome)
-	scavenge.storm_patrol_nudged.connect(_on_storm_patrol_nudged)
 
 	mailbox = MailboxSystem.new()
 	add_child(mailbox)
@@ -218,6 +215,7 @@ func _ready() -> void:
 	hud.cabin_edit_cancel.connect(_cancel_cabin_edit)
 	hud.update_action_clicked.connect(_on_update_action_clicked)
 	hud.open_website_clicked.connect(func() -> void: updater.open_download_website())
+	hud.help_closed.connect(_on_modal_closed)
 
 	touch_controls = TouchControls.new()
 	add_child(touch_controls)
@@ -307,7 +305,7 @@ func _ready() -> void:
 		)
 
 	player.pointer_lock_changed.connect(func(locked: bool) -> void:
-		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open and not hud.is_backpack_open and not hud.is_mailbox_open:
+		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open:
 			hud.set_start_overlay_visible(not locked)
 	)
 
@@ -315,7 +313,6 @@ func _ready() -> void:
 	inventory = CraftApi.create_empty_inventory()
 	journal_stats = CozyJournal.create_default_stats()
 	equipped_tool = "axe"
-	storm_haul_active = false
 	if mailbox:
 		mailbox.reset_for_new_journey(journal_stats)
 	hud.highlight_tool(equipped_tool)
@@ -452,21 +449,8 @@ func _process(delta: float) -> void:
 		-player.camera.global_basis.z,
 		player.is_flashlight_active()
 	)
-	if _patrol_deter_toast_cd > 0.0:
-		_patrol_deter_toast_cd = maxf(0.0, _patrol_deter_toast_cd - dt)
-	if scavenge.is_patrol_deterred() and _patrol_deter_toast_cd <= 0.0:
-		_patrol_deter_toast_cd = 6.0
-		hud.show_toast("手电筒强光照散了巡逻迷雾，趁现在快撬开风暴补给箱！")
 	if mailbox:
 		mailbox.update_mailbox(dt, _elapsed, journal_stats)
-	if storm_haul_active and is_sheltered:
-		storm_haul_active = false
-		inventory["copper_wire"] = int(inventory.get("copper_wire", 0)) + 1
-		inventory["salvaged_glass"] = int(inventory.get("salvaged_glass", 0)) + 1
-		audio.play_gift_open()
-		_persist_state()
-		_refresh_quest_and_inventory()
-		hud.show_toast("安全归巢！关上木门隔绝屋外风雨，额外整理出 旧铜线+1、完整旧玻璃+1")
 	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor, time_weather.get_rain_intensity())
 	terrain.update_harvestables(dt, _elapsed, player.global_position)
 	placement.update_placed_animations(dt, audio.is_vinyl_playing)
@@ -547,6 +531,29 @@ func _input(event: InputEvent) -> void:
 		if key.shift_pressed and key.keycode == KEY_BACKSPACE:
 			get_viewport().set_input_as_handled()
 			_reset_save()
+			return
+
+		# F1: field manual. The old always-on control block is gone; the full
+		# key sheet and gathering guide now appear only when requested.
+		if key.keycode == KEY_F1:
+			get_viewport().set_input_as_handled()
+			if app_phase == "playing" and not photo_mode:
+				if hud.is_help_open:
+					hud.close_help()
+				elif not hud.is_wish_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_story_complete_open and not hud.is_onboarding_open:
+					if player.is_resting:
+						player.exit_rest(true)
+					if placement.is_active:
+						placement.cancel(true)
+					hud.set_start_overlay_visible(false)
+					hud.open_help()
+					player.movement_enabled = false
+					player.set_pointer_locked(false)
+			return
+		if hud.is_help_open:
+			if key.keycode == KEY_ESCAPE:
+				get_viewport().set_input_as_handled()
+				hud.close_help()
 			return
 
 		# Ignore gameplay keys during onboarding or aerial site select
@@ -789,11 +796,12 @@ func _input(event: InputEvent) -> void:
 				_cycle_tool(1)
 				return
 			if mb.button_index == MOUSE_BUTTON_LEFT:
-				var near_node := scavenge.get_nearest_interactable(player.global_position)
+				var view_forward := -player.camera.global_basis.z
+				var near_node := scavenge.get_nearest_interactable(player.global_position, view_forward, true)
 				if not near_node.is_empty():
 					_handle_scavenge_hit(near_node)
 				else:
-					var wild := terrain.get_nearest_harvestable_resource(player.global_position, -player.camera.global_basis.z)
+					var wild := terrain.get_nearest_harvestable_resource(player.global_position, view_forward)
 					if not wild.is_empty():
 						_handle_wild_harvest_hit(wild)
 					elif equipped_tool != "none" and equipped_tool != "flashlight":
@@ -806,6 +814,7 @@ func _get_current_interact_target() -> Dictionary:
 		return {"kind": "fishing_active"}
 
 	var p := player.global_position
+	var cam_forward := -player.camera.global_basis.z
 	var in_penthouse := cabin.visible and cabin.is_in_penthouse(p)
 	if in_penthouse:
 		var elev_pos := cabin.get_penthouse_elevator_world_pos()
@@ -841,7 +850,7 @@ func _get_current_interact_target() -> Dictionary:
 	if mailbox and mailbox.is_player_near(p) and not in_penthouse:
 		return {"kind": "mailbox"}
 
-	var node := scavenge.get_nearest_interactable(p)
+	var node := scavenge.get_nearest_interactable(p, cam_forward)
 	if not node.is_empty():
 		return {"kind": "scavenge", "node": node}
 
@@ -861,12 +870,12 @@ func _get_current_interact_target() -> Dictionary:
 			return {"kind": "furniture", "item": found}
 
 	if not cabin.is_inside(p):
-		var wild := terrain.get_nearest_harvestable_resource(p, -player.camera.global_basis.z)
+		var wild := terrain.get_nearest_harvestable_resource(p, cam_forward)
 		if not wild.is_empty():
 			return {"kind": "wild_harvest", "entry": wild}
 
 	if fishing and not cabin.is_inside(p):
-		var cast_pos := fishing.find_cast_target(p, -player.camera.global_basis.z, terrain)
+		var cast_pos := fishing.find_cast_target(p, cam_forward, terrain)
 		if cast_pos != Vector3.INF:
 			return {"kind": "fishing_spot", "waterPos": cast_pos}
 
@@ -985,7 +994,10 @@ func _update_interaction_prompt() -> void:
 				hud.set_prompt("左键 / E", "用%s%s %s（耐久 %d/%d）" % [str(tdef["name"]), wverb, str(entry["name"]), int(entry["hp"]), int(entry["max_hp"])])
 		"scavenge":
 			var node: Dictionary = target["node"]
-			var req_tool := str(node.get("required_tool", "crowbar"))
+			var req_tool := str(node.get("required_tool", ""))
+			if req_tool.is_empty():
+				hud.set_prompt("E", "%s「%s」" % [str(node.get("action_verb", "拾取")), str(node["name"])])
+				return
 			var tdef := BackpackData.get_tool_def(req_tool)
 			var tool_name := str(tdef["name"])
 			var verb := str(node.get("action_verb", "采集"))
@@ -995,7 +1007,7 @@ func _update_interaction_prompt() -> void:
 			if game_mode == "story" and equipped_tool != req_tool:
 				hud.set_prompt(str(int(tdef["slot"])), "需按 %d 切换【%s】才能%s %s" % [int(tdef["slot"]), tool_name, verb, node["name"]])
 			else:
-				hud.set_prompt("左键 / E", "用%s%s %s%s" % [tool_name, verb, node["name"], prog_txt])
+				hud.set_prompt("左键 / E", "%s「%s」%s" % [verb, str(node["name"]), prog_txt])
 
 
 func _handle_interact() -> void:
@@ -1690,7 +1702,7 @@ func _refresh_quest_and_inventory() -> void:
 	hud.update_inventory(inventory)
 
 	var is_stream: bool = current_biome.get("water_mode", "lake") == "stream"
-	var glass_hint := "溪畔旧木棚" if is_stream else "湖边废弃船屋"
+	var glass_hint := "江畔旧渡栈 / 老巷旧窗料堆" if current_biome_id == "rainy_rooftop" else ("溪畔旧木棚" if is_stream else "湖边废弃船屋")
 	var chapters := JourneyProfile.get_story_chapters(journey_profile, current_biome)
 	hud.update_story_journal(chapters, story_chapter)
 
@@ -1863,12 +1875,6 @@ func _refresh_quest_and_inventory() -> void:
 func _evaluate_and_sync_journal() -> void:
 	if journal_stats.is_empty():
 		journal_stats = CozyJournal.create_default_stats()
-	equipped_tool = "axe"
-	storm_haul_active = false
-	if mailbox:
-		mailbox.reset_for_new_journey(journal_stats)
-	hud.highlight_tool(equipped_tool)
-	hud.update_backpack_relics([])
 	var visited: Array = journal_stats.get("visitedBiomes", [])
 	if app_phase == "playing" and not visited.has(current_biome_id):
 		visited.append(current_biome_id)
@@ -2027,7 +2033,6 @@ func _clear_world_progress() -> void:
 	placed_items = []
 	journal_stats = CozyJournal.create_default_stats()
 	equipped_tool = "axe"
-	storm_haul_active = false
 	if mailbox:
 		mailbox.reset_for_new_journey(journal_stats)
 	hud.highlight_tool(equipped_tool)
@@ -2685,23 +2690,25 @@ func _cycle_tool(step: int) -> void:
 
 
 func _handle_scavenge_hit(node: Dictionary) -> void:
-	var req_tool := str(node.get("required_tool", "crowbar"))
-	if game_mode == "story" and equipped_tool != req_tool:
+	var req_tool := str(node.get("required_tool", ""))
+	var verb := str(node.get("action_verb", "采集"))
+	var node_name := str(node.get("name", "此处旧物"))
+	if not req_tool.is_empty() and game_mode == "story" and equipped_tool != req_tool:
 		var tdef := BackpackData.get_tool_def(req_tool)
 		audio.play_switch_click(false)
-		hud.show_toast("请先按 %d 切换到【%s】才能%s「%s」" % [int(tdef["slot"]), str(tdef["name"]), str(node.get("action_verb", "采集")), str(node.get("name", "资源"))])
+		hud.show_toast("按 %d 切换【%s】才能%s「%s」" % [int(tdef["slot"]), str(tdef["name"]), verb, node_name])
 		return
 
-	player.trigger_tool_swing()
-	audio.play_tool_hit(req_tool)
+	if not req_tool.is_empty():
+		player.trigger_tool_swing()
+		audio.play_tool_hit(req_tool)
 
 	var res := scavenge.hit_node(node, req_tool)
 	if res.is_empty():
 		return
 
 	if not bool(res.get("completed", false)):
-		var verb := str(node.get("action_verb", "采集"))
-		hud.show_toast("%s中（%d / %d），再挥一下即可收获" % [verb, int(res["hitsDone"]), int(res["hitsNeeded"])])
+		hud.show_toast("%s「%s」 · %d / %d" % [verb, node_name, int(res["hitsDone"]), int(res["hitsNeeded"])])
 		return
 
 	var awarded: Array = res.get("awarded", [])
@@ -2723,25 +2730,22 @@ func _handle_scavenge_hit(node: Dictionary) -> void:
 			parts.append("奇物「%s」" % str(BackpackData.RELIC_DEFS[relic_id]["name"]))
 
 	journal_stats["gatherCompletions"] = int(journal_stats.get("gatherCompletions", 0)) + 1
-	var kind := str(res.get("kind", "basic"))
-	if kind == "expedition":
-		journal_stats["expeditionsCleared"] = int(journal_stats.get("expeditionsCleared", 0)) + 1
+	# Legacy stat keys are kept for save compatibility with older mailboxes.
+	var stat_key := str(res.get("journalStat", ""))
+	if not stat_key.is_empty():
+		journal_stats[stat_key] = int(journal_stats.get(stat_key, 0)) + 1
+	if not relic_id.is_empty():
 		audio.play_gift_open()
-	elif kind == "weather_crate" or kind == "storm_crate":
-		journal_stats["stormCratesOpened"] = int(journal_stats.get("stormCratesOpened", 0)) + 1
-		audio.play_gift_open()
-		if kind == "storm_crate":
-			storm_haul_active = true
 	else:
 		audio.play_pickup()
 
 	_persist_state()
 	_refresh_quest_and_inventory()
 
-	if kind == "storm_crate":
-		hud.show_toast("风暴抢收成功！已存入背包 [B]：%s。快跑回小屋关上门隔绝风雨！" % "、".join(parts))
+	if bool(res.get("handPickup", false)):
+		hud.show_toast("拾得水岸旧物 · %s" % "、".join(parts))
 	else:
-		hud.show_toast("已存入背包 [B]：%s" % "、".join(parts))
+		hud.show_toast("%s「%s」完成 · %s" % [verb, str(res.get("nodeName", node_name)), "、".join(parts)])
 
 
 func _handle_wild_harvest_hit(entry: Dictionary) -> void:
@@ -2776,15 +2780,6 @@ func _handle_wild_harvest_hit(entry: Dictionary) -> void:
 	_persist_state()
 	_refresh_quest_and_inventory()
 	hud.show_toast("砍倒「%s」！已存入背包 [B]：%s+%d" % [str(res["name"]), CraftApi.get_material_name(mat_id), cnt] if req_tool == "axe" else "敲碎「%s」！已存入背包 [B]：%s+%d" % [str(res["name"]), CraftApi.get_material_name(mat_id), cnt])
-
-
-func _on_storm_patrol_nudged(push_dir: Vector3) -> void:
-	audio.play_storm_alert()
-	var target_pos := player.global_position + push_dir * 2.4
-	if not _is_water_blocked_for_player(target_pos.x, target_pos.z):
-		player.global_position.x = clampf(target_pos.x, -PlayerController.WORLD_LIMIT, PlayerController.WORLD_LIMIT)
-		player.global_position.z = clampf(target_pos.z, -PlayerController.WORLD_LIMIT, PlayerController.WORLD_LIMIT)
-	hud.show_toast("被迷雾巡逻扫到啦！切出 4 号手电筒照向它就能干扰驱散")
 
 
 func _on_mailbox_claim() -> void:

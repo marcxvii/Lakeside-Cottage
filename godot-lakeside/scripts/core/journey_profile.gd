@@ -83,7 +83,7 @@ const HOUSE_STYLE_DEFS: Dictionary = {
 		"description": "122㎡ 精致温馨的现代高空跃层公寓，拥有 5.6 米双层挑高海景落地窗、可步行登上的悬浮原木楼梯与玻璃护栏二层睡眠区。",
 		"requirements": [
 			{"materialId": "salvaged_glass", "count": 4, "locationHint": "江畔旧渡栈或湖边船屋"},
-			{"materialId": "driftwood", "count": 4, "locationHint": "松林倒木堆或旧木箱堆"},
+			{"materialId": "driftwood", "count": 4, "locationHint": "松林倒木堆或旧屋窗框料堆"},
 			{"materialId": "scrap_metal", "count": 3, "locationHint": "发电机棚或废弃船屋"},
 		],
 	},
@@ -95,7 +95,7 @@ const HOUSE_STYLE_DEFS: Dictionary = {
 		"description": "144㎡ 坡顶白色三角顶楼阁楼，配有一扇宽阔的斜顶观景天窗与人字拼木地板。雨夜听雨滴敲打头顶斜窗、晴夜架起望远镜观星赏湾。",
 		"requirements": [
 			{"materialId": "salvaged_glass", "count": 4, "locationHint": "江畔旧渡栈或湖边船屋"},
-			{"materialId": "driftwood", "count": 4, "locationHint": "松林倒木堆或旧木箱堆"},
+			{"materialId": "driftwood", "count": 4, "locationHint": "松林倒木堆或旧屋窗框料堆"},
 			{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷或露台旧货棚"},
 		],
 	},
@@ -107,7 +107,7 @@ const HOUSE_STYLE_DEFS: Dictionary = {
 		"description": "红砖石材立面配法式格栅落地窗、锻铁护栏与人字拼木地板。主线会带你添置银号角留声机和法式玄关斗柜，再修整出前院景观花园。",
 		"requirements": [
 			{"materialId": "weathered_stone", "count": 4, "locationHint": "岸边旧帐篷或露台旧货棚"},
-			{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆或旧木箱堆"},
+			{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆或旧屋窗框料堆"},
 			{"materialId": "salvaged_glass", "count": 3, "locationHint": "湖边船屋或江畔旧渡栈"},
 		],
 	},

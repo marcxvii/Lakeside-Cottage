@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode blend_mix, depth_draw_never, cull_disabled, specular_schlick_ggx;
+render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
 
 #if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear_mipmap;
@@ -88,10 +88,13 @@ void fragment() {
 	vec2 refr_offset = drop_grad * 0.028;
 	vec2 refr_uv = clamp(SCREEN_UV + refr_offset, vec2(0.002), vec2(0.998));
 	// Subtle frosted blur on condensed window edges
-	vec3 behind = texture(screen_texture, refr_uv).rgb;
+	// Explicit LOD 0: the screen copy is refreshed every frame at varying 3D
+	// resolution; implicit mip selection can dump whole quads into a coarse
+	// mip and produce visible mosaic blocks across bright skies.
+	vec3 behind = textureLod(screen_texture, refr_uv, 0.0).rgb;
 	if (edge_mist > 0.01) {
-		vec3 blur_a = texture(screen_texture, clamp(SCREEN_UV + vec2(0.004, 0.003), vec2(0.002), vec2(0.998))).rgb;
-		vec3 blur_b = texture(screen_texture, clamp(SCREEN_UV - vec2(0.004, 0.003), vec2(0.002), vec2(0.998))).rgb;
+		vec3 blur_a = textureLod(screen_texture, clamp(SCREEN_UV + vec2(0.004, 0.003), vec2(0.002), vec2(0.998)), 0.0).rgb;
+		vec3 blur_b = textureLod(screen_texture, clamp(SCREEN_UV - vec2(0.004, 0.003), vec2(0.002), vec2(0.998)), 0.0).rgb;
 		behind = mix(behind, (behind + blur_a + blur_b) * 0.333, edge_mist * 2.4);
 	}
 	vec3 glass_refl = mix(glass_tint.rgb * 0.65, vec3(0.86, 0.94, 1.0), fresnel * 0.85);
@@ -106,8 +109,12 @@ void fragment() {
 	ALPHA = clamp(glass_tint.a + fresnel * 0.20 + edge_mist + trails * 0.15 + drops * 0.38, 0.04, 0.72);
 #endif
 
-	ROUGHNESS = clamp(mix(0.02, 0.22, edge_mist * 2.4) * (1.0 - drops * 0.82), 0.015, 0.32);
-	METALLIC = 0.08;
-	SPECULAR = clamp(0.90 + fresnel * 0.10, 0.0, 1.0);
-	EMISSION = vec3(0.76, 0.88, 0.98) * (rim_spec * 0.18 + fresnel * 0.025);
+	// The pane is manually composited through the screen texture. Disable the
+	// engine PBR reflection here: the low-resolution environment radiance map
+	// otherwise shows as large square tiles across bright skies beyond the glass.
+	// Glass sheen / Fresnel are already baked into ALBEDO above.
+	ROUGHNESS = 1.0;
+	METALLIC = 0.0;
+	SPECULAR = 0.0;
+	EMISSION = vec3(0.76, 0.88, 0.98) * (rim_spec * 0.24 + fresnel * 0.03);
 }

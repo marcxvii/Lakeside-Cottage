@@ -105,7 +105,7 @@ const EXPANSION_DEFS: Dictionary = {
 		"description": "在前院东侧铺设青石汀步、修剪整齐的几何树篱、镜面水景池与夜色暖光草坪地灯。",
 		"requirements": [
 			{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
-			{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧木箱堆"},
+			{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
 			{"materialId": "copper_wire", "count": 1, "locationHint": "发电机棚"},
 		],
 	},

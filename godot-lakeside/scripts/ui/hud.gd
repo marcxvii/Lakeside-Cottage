@@ -34,18 +34,22 @@ signal cabin_edit_confirm()
 signal cabin_edit_cancel()
 signal update_action_clicked()
 signal open_website_clicked()
+signal help_closed()
 
-const TEXT_WHITE := Color(1.0, 1.0, 1.0)
-const TEXT_BRIGHT := Color(0.95, 0.97, 1.0)
-const TEXT_GOLD := Color(1.0, 0.87, 0.54)
-const TEXT_MINT := Color(0.74, 0.98, 0.80)
-const TEXT_DARK := Color(0.08, 0.06, 0.03)
+const TEXT_WHITE := Color(0.957, 0.945, 0.902)
+const TEXT_BRIGHT := Color(0.80, 0.835, 0.84)
+const TEXT_GOLD := Color(0.94, 0.77, 0.52)
+const TEXT_MINT := Color(0.66, 0.82, 0.74)
+const TEXT_DARK := Color(0.045, 0.05, 0.05)
+const HUD_MIST := Color(0.66, 0.71, 0.73)
+const HUD_LINE := Color(1.0, 1.0, 1.0, 0.13)
 
 var is_wish_open: bool = false
 var is_onboarding_open: bool = false
 var is_story_complete_open: bool = false
 var is_backpack_open: bool = false
 var is_mailbox_open: bool = false
+var is_help_open: bool = false
 var current_tool_id: String = "axe"
 var _is_touch_ui: bool = false
 var game_mode: String = "story"
@@ -55,15 +59,18 @@ var current_house_style: String = "classic_log"
 var current_festival: String = "none"
 
 var _crosshair: ColorRect
+var _crosshair_ring: Panel
 var _prompt_panel: PanelContainer
 var _prompt_key_label: Label
 var _prompt_text_label: Label
 
 var _status_root: VBoxContainer
-var _status_top_row: HFlowContainer
-var _status_dot: ColorRect
-var _status_label: Label
-var _cozy_pill: PanelContainer
+var _status_time_lbl: Label
+var _status_period_lbl: Label
+var _status_place_lbl: Label
+var _status_weather_lbl: Label
+var _status_shelter_lbl: Label
+var _cozy_pill: Control
 var _cozy_badge_label: Label
 var _inventory_box: HFlowContainer
 
@@ -71,12 +78,19 @@ var _quest_panel: PanelContainer
 var _quest_label: Label
 var _quest_title: Label
 var _quest_flavor: Label
+var _quest_rule: ColorRect
 var _quest_reqs_box: VBoxContainer
 var _quest_footer: Label
 var _quest_toggle_btn: Button
 var _quest_collapsed: bool = false
 
 var _controls_panel: PanelContainer
+var _top_scrim: TextureRect
+var _bottom_scrim: TextureRect
+var _help_overlay: ColorRect
+var _help_card: PanelContainer
+var _help_scroll: ScrollContainer
+var _help_right_col: PanelContainer
 var _placement_banner: PanelContainer
 var _placement_label: Label
 var _rest_banner: PanelContainer
@@ -186,6 +200,7 @@ var _cabin_edit_confirm_btn: Button
 func _ready() -> void:
 	name = "Hud"
 	layer = 10
+	_build_atmosphere()
 	_build_crosshair()
 	_build_prompt()
 	_build_status_and_inventory()
@@ -205,6 +220,7 @@ func _ready() -> void:
 	_build_tool_hotbar()
 	_build_backpack_modal()
 	_build_mailbox_modal()
+	_build_help_overlay()
 	get_viewport().size_changed.connect(_update_responsive_layout)
 	_update_responsive_layout()
 
@@ -302,132 +318,285 @@ func _apply_choice_button_style(btn: Button, selected: bool, pad_h: int = 14, pa
 	btn.add_theme_stylebox_override("focus", focus_sb)
 
 
+func _build_atmosphere() -> void:
+	# Whisper-soft readability scrims instead of opaque mobile-style capsules.
+	var top_grad := Gradient.new()
+	top_grad.offsets = PackedFloat32Array([0.0, 0.42, 1.0])
+	top_grad.colors = PackedColorArray([
+		Color(0.006, 0.012, 0.020, 0.72),
+		Color(0.006, 0.012, 0.020, 0.26),
+		Color(0.006, 0.012, 0.020, 0.0),
+	])
+	var top_tex := GradientTexture2D.new()
+	top_tex.gradient = top_grad
+	top_tex.width = 8
+	top_tex.height = 192
+	top_tex.fill_from = Vector2(0.0, 0.0)
+	top_tex.fill_to = Vector2(0.0, 1.0)
+	_top_scrim = TextureRect.new()
+	_top_scrim.texture = top_tex
+	_top_scrim.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_top_scrim.stretch_mode = TextureRect.STRETCH_SCALE
+	_top_scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_scrim.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_top_scrim.offset_left = 0.0
+	_top_scrim.offset_right = 0.0
+	_top_scrim.offset_top = 0.0
+	_top_scrim.offset_bottom = 216.0
+	add_child(_top_scrim)
+
+	var bottom_grad := Gradient.new()
+	bottom_grad.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+	bottom_grad.colors = PackedColorArray([
+		Color(0.006, 0.012, 0.020, 0.68),
+		Color(0.006, 0.012, 0.020, 0.20),
+		Color(0.006, 0.012, 0.020, 0.0),
+	])
+	var bottom_tex := GradientTexture2D.new()
+	bottom_tex.gradient = bottom_grad
+	bottom_tex.width = 8
+	bottom_tex.height = 192
+	bottom_tex.fill_from = Vector2(0.0, 1.0)
+	bottom_tex.fill_to = Vector2(0.0, 0.0)
+	_bottom_scrim = TextureRect.new()
+	_bottom_scrim.texture = bottom_tex
+	_bottom_scrim.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_bottom_scrim.stretch_mode = TextureRect.STRETCH_SCALE
+	_bottom_scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bottom_scrim.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_bottom_scrim.offset_left = 0.0
+	_bottom_scrim.offset_right = 0.0
+	_bottom_scrim.offset_top = -216.0
+	_bottom_scrim.offset_bottom = 0.0
+	add_child(_bottom_scrim)
+
+
+func _hud_label(text_value: String, font_size: int, color: Color) -> Label:
+	var lbl := Label.new()
+	lbl.text = text_value
+	lbl.add_theme_font_size_override("font_size", font_size)
+	lbl.add_theme_color_override("font_color", color)
+	lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.38))
+	lbl.add_theme_constant_override("shadow_offset_x", 0)
+	lbl.add_theme_constant_override("shadow_offset_y", 1)
+	lbl.add_theme_constant_override("shadow_outline_size", 2)
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return lbl
+
+
+func _make_keycap(key_text: String, font_size: int = 11, accent: bool = false) -> PanelContainer:
+	var cap := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.004, 0.010, 0.018, 0.66)
+	sb.border_color = Color(0.94, 0.77, 0.52, 0.58) if accent else Color(1.0, 1.0, 1.0, 0.24)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(3)
+	sb.content_margin_left = 7.0
+	sb.content_margin_right = 7.0
+	sb.content_margin_top = 2.0
+	sb.content_margin_bottom = 2.0
+	cap.add_theme_stylebox_override("panel", sb)
+	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var lbl := Label.new()
+	lbl.text = key_text
+	lbl.add_theme_font_size_override("font_size", font_size)
+	lbl.add_theme_color_override("font_color", TEXT_GOLD if accent else TEXT_WHITE)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cap.add_child(lbl)
+	return cap
+
+
+func _make_hud_panel_style(bg: Color, accent: Color, pad_h: int = 16, pad_v: int = 14) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = accent
+	sb.border_width_left = 2
+	sb.border_width_top = 0
+	sb.border_width_right = 0
+	sb.border_width_bottom = 0
+	sb.set_corner_radius_all(2)
+	sb.content_margin_left = float(pad_h)
+	sb.content_margin_right = float(pad_h)
+	sb.content_margin_top = float(pad_v)
+	sb.content_margin_bottom = float(pad_v)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.22)
+	sb.shadow_size = 10
+	sb.shadow_offset = Vector2(0.0, 4.0)
+	return sb
+
+
+func _make_hud_rule(color: Color = HUD_LINE) -> ColorRect:
+	var rule := ColorRect.new()
+	rule.color = color
+	rule.custom_minimum_size = Vector2(0.0, 1.0)
+	rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return rule
+
+
 func _build_crosshair() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
 
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(22.0, 22.0)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(holder)
+
+	_crosshair_ring = Panel.new()
+	_crosshair_ring.position = Vector2(1.0, 1.0)
+	_crosshair_ring.size = Vector2(20.0, 20.0)
+	_crosshair_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ring_sb := StyleBoxFlat.new()
+	ring_sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	ring_sb.border_color = Color(1.0, 1.0, 1.0, 0.30)
+	ring_sb.set_border_width_all(1)
+	ring_sb.set_corner_radius_all(10)
+	_crosshair_ring.add_theme_stylebox_override("panel", ring_sb)
+	_crosshair_ring.visible = false
+	holder.add_child(_crosshair_ring)
+
 	_crosshair = ColorRect.new()
-	_crosshair.custom_minimum_size = Vector2(6, 6)
-	_crosshair.color = Color(1.0, 1.0, 1.0, 0.78)
+	_crosshair.position = Vector2(9.5, 9.5)
+	_crosshair.size = Vector2(3.0, 3.0)
+	_crosshair.color = Color(0.957, 0.945, 0.902, 0.82)
 	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center.add_child(_crosshair)
+	holder.add_child(_crosshair)
 
 
 func _build_prompt() -> void:
+	var holder := CenterContainer.new()
+	holder.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	holder.offset_left = -430.0
+	holder.offset_right = 430.0
+	holder.offset_top = -132.0
+	holder.offset_bottom = -84.0
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(holder)
+
 	_prompt_panel = PanelContainer.new()
 	_prompt_panel.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.08, 0.11, 0.15, 0.78), Color(1.0, 0.82, 0.50, 0.45), 20, 14, 7)
+		_make_glass_style(Color(0.010, 0.018, 0.028, 0.74), Color(1.0, 1.0, 1.0, 0.10), 2, 13, 7)
 	)
-	_prompt_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_prompt_panel.offset_left = -180
-	_prompt_panel.offset_right = 180
-	_prompt_panel.offset_top = 34
-	_prompt_panel.offset_bottom = 72
 	_prompt_panel.visible = false
 	_prompt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_prompt_panel)
+	holder.add_child(_prompt_panel)
 
 	var hbox := HBoxContainer.new()
-	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	hbox.add_theme_constant_override("separation", 8)
+	hbox.add_theme_constant_override("separation", 10)
+	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_prompt_panel.add_child(hbox)
 
-	var badge := PanelContainer.new()
-	badge.add_theme_stylebox_override(
-		"panel",
-		_make_glass_style(Color(0.95, 0.74, 0.40, 0.92), Color(1.0, 0.9, 0.65, 0.8), 6, 8, 2)
-	)
-	_prompt_key_label = Label.new()
-	_prompt_key_label.text = "E"
-	_prompt_key_label.add_theme_color_override("font_color", Color(0.12, 0.09, 0.05))
-	_prompt_key_label.add_theme_font_size_override("font_size", 13)
-	badge.add_child(_prompt_key_label)
+	var accent := ColorRect.new()
+	accent.custom_minimum_size = Vector2(2.0, 16.0)
+	accent.color = TEXT_GOLD
+	accent.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hbox.add_child(accent)
+
+	var badge := _make_keycap("E", 11, true)
+	_prompt_key_label = badge.get_child(0) as Label
 	hbox.add_child(badge)
 
-	_prompt_text_label = Label.new()
-	_prompt_text_label.add_theme_color_override("font_color", TEXT_WHITE)
-	_prompt_text_label.add_theme_font_size_override("font_size", 15)
+	_prompt_text_label = _hud_label("", 13, TEXT_WHITE)
+	_prompt_text_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hbox.add_child(_prompt_text_label)
 
 
 func _build_status_and_inventory() -> void:
 	_status_root = VBoxContainer.new()
-	_status_root.position = Vector2(20, 18)
-	_status_root.custom_minimum_size = Vector2(520, 0)
-	_status_root.add_theme_constant_override("separation", 8)
+	_status_root.position = Vector2(28.0, 20.0)
+	_status_root.custom_minimum_size = Vector2(390.0, 0.0)
+	_status_root.add_theme_constant_override("separation", 2)
 	_status_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_status_root)
 
-	_status_top_row = HFlowContainer.new()
-	_status_top_row.add_theme_constant_override("h_separation", 8)
-	_status_top_row.add_theme_constant_override("v_separation", 6)
-	_status_top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_status_root.add_child(_status_top_row)
+	var primary := HBoxContainer.new()
+	primary.add_theme_constant_override("separation", 11)
+	primary.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status_root.add_child(primary)
 
-	var pill := PanelContainer.new()
-	pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	pill.add_theme_stylebox_override(
-		"panel",
-		_make_glass_style(Color(0.06, 0.09, 0.14, 0.82), Color(1.0, 1.0, 1.0, 0.22), 18, 14, 7)
-	)
-	_status_top_row.add_child(pill)
+	_status_time_lbl = _hud_label("--:--", 30, TEXT_WHITE)
+	primary.add_child(_status_time_lbl)
 
-	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 8)
-	pill.add_child(hbox)
+	var meta := VBoxContainer.new()
+	meta.add_theme_constant_override("separation", 0)
+	meta.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	meta.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	primary.add_child(meta)
 
-	_status_dot = ColorRect.new()
-	_status_dot.custom_minimum_size = Vector2(10, 10)
-	_status_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_status_dot.color = Color(0.55, 0.84, 0.96)
-	hbox.add_child(_status_dot)
+	_status_period_lbl = _hud_label("星夜", 11, TEXT_GOLD)
+	meta.add_child(_status_period_lbl)
 
-	_status_label = Label.new()
-	_status_label.text = "雪山溪畔 · 晴昼 10:30 · 飘雪 · 户外微风"
-	_status_label.add_theme_font_size_override("font_size", 14)
-	_status_label.add_theme_color_override("font_color", TEXT_WHITE)
-	hbox.add_child(_status_label)
+	_status_place_lbl = _hud_label("雨夜老城", 12, TEXT_BRIGHT)
+	meta.add_child(_status_place_lbl)
 
-	_cozy_pill = PanelContainer.new()
+	var detail := HBoxContainer.new()
+	detail.add_theme_constant_override("separation", 7)
+	detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status_root.add_child(detail)
+
+	var tick := ColorRect.new()
+	tick.custom_minimum_size = Vector2(20.0, 1.0)
+	tick.color = TEXT_GOLD
+	tick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	detail.add_child(tick)
+
+	_status_weather_lbl = _hud_label("细雨", 11, TEXT_BRIGHT)
+	detail.add_child(_status_weather_lbl)
+
+	var dot := _hud_label("·", 11, HUD_MIST)
+	detail.add_child(dot)
+
+	_status_shelter_lbl = _hud_label("户外微风", 11, TEXT_MINT)
+	detail.add_child(_status_shelter_lbl)
+
+	_cozy_pill = HBoxContainer.new()
 	_cozy_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_cozy_pill.add_theme_stylebox_override(
-		"panel",
-		_make_glass_style(Color(0.14, 0.12, 0.08, 0.84), Color(0.98, 0.82, 0.48, 0.44), 18, 12, 7)
-	)
-	_status_top_row.add_child(_cozy_pill)
+	_cozy_pill.add_theme_constant_override("separation", 7)
+	_cozy_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status_root.add_child(_cozy_pill)
 
-	_cozy_badge_label = Label.new()
-	_cozy_badge_label.text = "Lv.1 初临山野 · 温馨度 0"
-	_cozy_badge_label.add_theme_font_size_override("font_size", 13)
-	_cozy_badge_label.add_theme_color_override("font_color", TEXT_GOLD)
+	var cozy_mark := ColorRect.new()
+	cozy_mark.custom_minimum_size = Vector2(3.0, 11.0)
+	cozy_mark.color = Color(0.94, 0.77, 0.52, 0.80)
+	cozy_mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cozy_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cozy_pill.add_child(cozy_mark)
+
+	_cozy_badge_label = _hud_label("Lv.1 初临山野 · 温馨度 0", 11, TEXT_GOLD)
 	_cozy_pill.add_child(_cozy_badge_label)
 
 	_inventory_box = HFlowContainer.new()
-	_inventory_box.custom_minimum_size = Vector2(520, 0)
+	_inventory_box.custom_minimum_size = Vector2(390.0, 0.0)
 	_inventory_box.add_theme_constant_override("h_separation", 6)
 	_inventory_box.add_theme_constant_override("v_separation", 6)
+	_inventory_box.visible = false
 	_status_root.add_child(_inventory_box)
 
 
 func _build_quest_card() -> void:
 	_quest_panel = PanelContainer.new()
 	_quest_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_quest_panel.offset_left = -336
-	_quest_panel.offset_right = -20
-	_quest_panel.offset_top = 18
-	_quest_panel.offset_bottom = 260
+	_quest_panel.offset_left = -350.0
+	_quest_panel.offset_right = -24.0
+	_quest_panel.offset_top = 20.0
+	_quest_panel.offset_bottom = 260.0
 	_quest_panel.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.06, 0.09, 0.14, 0.84), Color(1.0, 0.86, 0.62, 0.34), 14, 16, 14)
+		_make_hud_panel_style(Color(0.010, 0.018, 0.028, 0.52), Color(0.94, 0.77, 0.52, 0.78), 16, 14)
 	)
 	_quest_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_quest_panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 5)
+	vbox.add_theme_constant_override("separation", 6)
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_quest_panel.add_child(vbox)
 
@@ -436,66 +605,272 @@ func _build_quest_card() -> void:
 	head_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(head_row)
 
-	_quest_label = Label.new()
+	_quest_label = _hud_label("手记", 10, TEXT_GOLD)
 	_quest_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_quest_label.add_theme_font_size_override("font_size", 12)
-	_quest_label.add_theme_color_override("font_color", TEXT_GOLD)
+	_quest_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head_row.add_child(_quest_label)
 
 	_quest_toggle_btn = Button.new()
 	_quest_toggle_btn.text = "收起"
 	_quest_toggle_btn.focus_mode = Control.FOCUS_NONE
-	_quest_toggle_btn.custom_minimum_size = Vector2(46, 22)
-	_quest_toggle_btn.add_theme_font_size_override("font_size", 11)
+	_quest_toggle_btn.custom_minimum_size = Vector2(42.0, 22.0)
+	_quest_toggle_btn.add_theme_font_size_override("font_size", 10)
 	_quest_toggle_btn.add_theme_color_override("font_color", TEXT_GOLD)
-	_quest_toggle_btn.add_theme_stylebox_override("normal", _make_glass_style(Color(0.14, 0.18, 0.26, 0.72), Color(1.0, 0.86, 0.62, 0.36), 8, 6, 2))
-	_quest_toggle_btn.add_theme_stylebox_override("pressed", _make_glass_style(Color(0.24, 0.30, 0.42, 0.90), Color(1.0, 0.86, 0.62, 0.65), 8, 6, 2))
+	_quest_toggle_btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	_quest_toggle_btn.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+	_quest_toggle_btn.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+	_quest_toggle_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	_quest_toggle_btn.visible = false
 	_quest_toggle_btn.pressed.connect(_on_quest_toggle_pressed)
 	head_row.add_child(_quest_toggle_btn)
 
-	_quest_title = Label.new()
-	_quest_title.add_theme_font_size_override("font_size", 18)
-	_quest_title.add_theme_color_override("font_color", TEXT_WHITE)
+	_quest_title = _hud_label("随心装修你的家", 20, TEXT_WHITE)
 	_quest_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(_quest_title)
 
-	_quest_flavor = Label.new()
-	_quest_flavor.add_theme_font_size_override("font_size", 13)
-	_quest_flavor.add_theme_color_override("font_color", TEXT_BRIGHT)
+	_quest_flavor = _hud_label("", 12, Color(0.79, 0.82, 0.82, 0.93))
 	_quest_flavor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_quest_flavor.add_theme_constant_override("line_spacing", 3)
 	vbox.add_child(_quest_flavor)
 
+	_quest_rule = _make_hud_rule()
+	vbox.add_child(_quest_rule)
+
 	_quest_reqs_box = VBoxContainer.new()
-	_quest_reqs_box.add_theme_constant_override("separation", 4)
+	_quest_reqs_box.add_theme_constant_override("separation", 7)
+	_quest_reqs_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(_quest_reqs_box)
 
-	_quest_footer = Label.new()
-	_quest_footer.add_theme_font_size_override("font_size", 13)
-	_quest_footer.add_theme_color_override("font_color", TEXT_GOLD)
+	_quest_footer = _hud_label("", 11, TEXT_GOLD)
 	_quest_footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(_quest_footer)
+
+
+func _fit_quest_panel_to_content() -> void:
+	if _quest_panel == null or not _quest_panel.visible:
+		return
+	var min_h := _quest_panel.get_combined_minimum_size().y
+	_quest_panel.offset_bottom = _quest_panel.offset_top + maxf(40.0, min_h)
 
 
 func _build_controls_hint() -> void:
 	_controls_panel = PanelContainer.new()
 	_controls_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_controls_panel.offset_left = 18
-	_controls_panel.offset_right = 438
-	_controls_panel.offset_top = -168
-	_controls_panel.offset_bottom = -92
-	_controls_panel.add_theme_stylebox_override(
-		"panel",
-		_make_glass_style(Color(0.06, 0.09, 0.14, 0.72), Color(1.0, 1.0, 1.0, 0.18), 12, 12, 8)
-	)
+	_controls_panel.offset_left = 26.0
+	_controls_panel.offset_right = 260.0
+	_controls_panel.offset_top = -46.0
+	_controls_panel.offset_bottom = -16.0
+	_controls_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	_controls_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_controls_panel)
 
-	var lbl := Label.new()
-	lbl.text = "[WASD] 移动  [Space] 跳跃  [1-4] 工具  [5] 空手  [左键/E] 采集与交互\n[B] 打开背包  [Tab] 图鉴  [T] 昼夜  [R] 天气  [M] 切换地形\n[P] 拍照  [H] 移动房屋  [F] 重摆家具  [X] 拆解  [ESC] 菜单"
-	lbl.add_theme_font_size_override("font_size", 12)
-	lbl.add_theme_color_override("font_color", TEXT_WHITE)
-	_controls_panel.add_child(lbl)
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 8)
+	hbox.alignment = BoxContainer.ALIGNMENT_BEGIN
+	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_controls_panel.add_child(hbox)
+	hbox.add_child(_make_keycap("F1", 10, true))
+	var lbl := _hud_label("键位与采集手册", 11, Color(0.72, 0.77, 0.78, 0.72))
+	hbox.add_child(lbl)
+
+
+func _build_help_overlay() -> void:
+	_help_overlay = ColorRect.new()
+	_help_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_help_overlay.color = Color(0.006, 0.012, 0.020, 0.86)
+	_help_overlay.visible = false
+	_help_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_help_overlay)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_help_overlay.add_child(center)
+
+	_help_card = PanelContainer.new()
+	_help_card.custom_minimum_size = Vector2(1040.0, 560.0)
+	var card_sb := _make_glass_style(Color(0.032, 0.045, 0.058, 0.985), Color(0.96, 0.92, 0.84, 0.16), 3, 30, 24)
+	card_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.50)
+	card_sb.shadow_size = 28
+	card_sb.shadow_offset = Vector2(0.0, 12.0)
+	_help_card.add_theme_stylebox_override("panel", card_sb)
+	center.add_child(_help_card)
+
+	var root_v := VBoxContainer.new()
+	root_v.add_theme_constant_override("separation", 12)
+	_help_card.add_child(root_v)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	root_v.add_child(head)
+	var head_v := VBoxContainer.new()
+	head_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head_v.add_theme_constant_override("separation", 2)
+	head.add_child(head_v)
+	head_v.add_child(_hud_label("FIELD MANUAL  /  F1", 10, TEXT_GOLD))
+	head_v.add_child(_hud_label("键位与采集手册", 28, TEXT_WHITE))
+	var close_cap := _make_keycap("F1 / ESC 收起", 10, true)
+	close_cap.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	head.add_child(close_cap)
+	root_v.add_child(_make_hud_rule())
+
+	_help_scroll = ScrollContainer.new()
+	_help_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_help_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_help_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root_v.add_child(_help_scroll)
+
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 26)
+	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_help_scroll.add_child(cols)
+
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_theme_constant_override("separation", 16)
+	cols.add_child(left)
+
+	var cat_grid := GridContainer.new()
+	cat_grid.columns = 2
+	cat_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cat_grid.add_theme_constant_override("h_separation", 30)
+	cat_grid.add_theme_constant_override("v_separation", 18)
+	left.add_child(cat_grid)
+
+	_build_help_category(cat_grid, "行动  /  MOVE", [
+		[["W", "A", "S", "D"], "移动"],
+		[["Shift"], "奔跑"],
+		[["Space"], "跳跃"],
+		[["鼠标"], "环顾四周"],
+	])
+	_build_help_category(cat_grid, "采集  /  GATHER", [
+		[["1", "2", "3", "4"], "选择手斧 / 矿镐 / 撬棍 / 手电"],
+		[["5"], "空手，收起所有工具"],
+		[["左键"], "用当前工具敲采，连续敲至拆完"],
+		[["E"], "拾取潮线旧物、开关门与使用工作台"],
+		[["B"], "背囊、材料来源与工具说明"],
+	])
+	_build_help_category(cat_grid, "修造  /  BUILD", [
+		[["Tab"], "图鉴、许愿与旅人手记"],
+		[["F"], "重摆准星指向的家具"],
+		[["X"], "拆解家具并返还全部材料"],
+		[["H"], "移动并旋转整座房屋"],
+		[["Q", "E"], "摆放时旋转 45°；左键确认、右键取消"],
+	])
+	_build_help_category(cat_grid, "世界  /  WORLD", [
+		[["T"], "昼夜切换"],
+		[["R"], "天气：晴 / 雨 / 雪 / 雾"],
+		[["M"], "切换生态地形"],
+		[["P"], "纯净摄影模式，再按 P 退出"],
+		[["Esc"], "暂停游戏或关闭当前界面"],
+	])
+
+	var label_note := _hud_label("不用背配方，也不用记复杂数值。顺着眼前的东西，选对工具，慢慢来。", 11, Color(0.68, 0.74, 0.76, 0.74))
+	label_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(_make_hud_rule())
+	left.add_child(label_note)
+
+	_help_right_col = PanelContainer.new()
+	_help_right_col.custom_minimum_size = Vector2(292.0, 0.0)
+	_help_right_col.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.050, 0.066, 0.076, 0.68), Color(0.94, 0.77, 0.52, 0.22), 2, 16, 14)
+	)
+	cols.add_child(_help_right_col)
+
+	var right_v := VBoxContainer.new()
+	right_v.add_theme_constant_override("separation", 7)
+	right_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_help_right_col.add_child(right_v)
+	right_v.add_child(_hud_label("FIELD NOTES  /  采集速查", 10, TEXT_GOLD))
+	right_v.add_child(_hud_label("先认材质，再选工具。", 19, TEXT_WHITE))
+	var intro := _hud_label("每份材料都能在场景里找到来历。没有随机补给箱，也没有需要照亮的巡逻光球。", 11, Color(0.76, 0.81, 0.82, 0.84))
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	right_v.add_child(intro)
+	right_v.add_child(_make_hud_rule())
+	_add_help_quick(right_v, "手斧", Color(0.86, 0.62, 0.38), "树木、倒木、风倒木、旧屋窗框。砍木取柴，也劈出旧玻璃。")
+	_add_help_quick(right_v, "矿镐", Color(0.62, 0.77, 0.86), "天然岩石与风化石矿堆。敲出风化石块，偶尔夹着废金属。")
+	_add_help_quick(right_v, "撬棍", Color(0.88, 0.54, 0.42), "废弃船屋、旧帐篷、发电机棚、旧中继线杆。拆下铜线、玻璃和麻布。")
+	_add_help_quick(right_v, "空手", Color(0.62, 0.82, 0.74), "水岸潮线拾遗按 E，直接拾起漂木、旧渔网与海玻璃。")
+	right_v.add_child(_make_hud_rule())
+	var tips := _hud_label("对准后连续敲击：每一下都有震动、碎屑和进度。拆到最后一层，材料才会进背包；离开一阵子，旧物又会回到风景里。", 11, Color(0.82, 0.85, 0.85, 0.88))
+	tips.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	right_v.add_child(tips)
+
+
+func _build_help_category(parent: GridContainer, title_text: String, rows: Array) -> void:
+	var cat := VBoxContainer.new()
+	cat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cat.add_theme_constant_override("separation", 7)
+	parent.add_child(cat)
+	cat.add_child(_hud_label(title_text, 10, TEXT_GOLD))
+	cat.add_child(_make_hud_rule())
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 7)
+	cat.add_child(grid)
+	for row_v in rows:
+		var row: Array = row_v
+		var keys: Array = row[0]
+		var key_row := HBoxContainer.new()
+		key_row.add_theme_constant_override("separation", 4)
+		key_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for key_v in keys:
+			key_row.add_child(_make_keycap(str(key_v), 10))
+		grid.add_child(key_row)
+		var desc := _hud_label(str(row[1]), 12, TEXT_WHITE)
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		desc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		grid.add_child(desc)
+
+
+func _add_help_quick(parent: VBoxContainer, badge: String, accent: Color, body: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(row)
+
+	var tag_panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(accent.r, accent.g, accent.b, 0.12)
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.42)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(2)
+	sb.content_margin_left = 7.0
+	sb.content_margin_right = 7.0
+	sb.content_margin_top = 2.0
+	sb.content_margin_bottom = 2.0
+	tag_panel.add_theme_stylebox_override("panel", sb)
+	tag_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	tag_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tag_lbl := _hud_label(badge, 10, accent)
+	tag_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.0))
+	tag_panel.add_child(tag_lbl)
+	row.add_child(tag_panel)
+
+	var body_lbl := _hud_label(body, 11, Color(0.88, 0.89, 0.87, 0.94))
+	body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(body_lbl)
+
+
+func open_help() -> void:
+	is_help_open = true
+	_help_overlay.visible = true
+	_start_overlay.visible = false
+	_crosshair.visible = false
+	_prompt_panel.visible = false
+
+
+func close_help() -> void:
+	if not is_help_open:
+		return
+	is_help_open = false
+	_help_overlay.visible = false
+	if not is_photo_mode and not is_onboarding_open and not is_wish_open and not is_backpack_open and not is_mailbox_open and not is_story_complete_open:
+		_crosshair.visible = true
+	help_closed.emit()
 
 
 func _build_placement_banner() -> void:
@@ -1390,33 +1765,66 @@ func close_story_complete_prompt() -> void:
 		_crosshair.visible = true
 
 
+func _make_hotbar_slot_style(selected: bool, hover: bool = false) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	if selected:
+		sb.bg_color = Color(0.94, 0.77, 0.52, 0.13)
+		sb.border_color = Color(0.94, 0.77, 0.52, 0.92)
+	else:
+		sb.bg_color = Color(0.04, 0.06, 0.075, 0.44) if not hover else Color(0.12, 0.15, 0.17, 0.64)
+		sb.border_color = Color(1.0, 1.0, 1.0, 0.24)
+	sb.border_width_left = 0
+	sb.border_width_right = 0
+	sb.border_width_top = 0
+	sb.border_width_bottom = 2 if selected else (1 if hover else 0)
+	sb.set_corner_radius_all(2)
+	sb.content_margin_left = 3.0
+	sb.content_margin_right = 3.0
+	sb.content_margin_top = 2.0
+	sb.content_margin_bottom = 2.0
+	return sb
+
+
+func _apply_hotbar_slot_style(btn: Button, selected: bool) -> void:
+	btn.add_theme_stylebox_override("normal", _make_hotbar_slot_style(selected, false))
+	btn.add_theme_stylebox_override("hover", _make_hotbar_slot_style(selected, true))
+	btn.add_theme_stylebox_override("pressed", _make_hotbar_slot_style(selected, true))
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+
+
 func _build_tool_hotbar() -> void:
 	_hotbar_panel = PanelContainer.new()
 	_hotbar_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_hotbar_panel.offset_left = -256
-	_hotbar_panel.offset_right = 256
-	_hotbar_panel.offset_top = -84
-	_hotbar_panel.offset_bottom = -10
+	_hotbar_panel.offset_left = -196.0
+	_hotbar_panel.offset_right = 196.0
+	_hotbar_panel.offset_top = -62.0
+	_hotbar_panel.offset_bottom = -12.0
 	_hotbar_panel.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.05, 0.08, 0.13, 0.88), Color(1.0, 0.86, 0.56, 0.42), 14, 10, 6)
+		_make_glass_style(Color(0.008, 0.015, 0.024, 0.56), Color(1.0, 1.0, 1.0, 0.09), 2, 7, 5)
 	)
 	add_child(_hotbar_panel)
 
 	var hbox := HBoxContainer.new()
 	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	hbox.add_theme_constant_override("separation", 8)
+	hbox.add_theme_constant_override("separation", 4)
 	_hotbar_panel.add_child(hbox)
 
 	for tid: String in BackpackData.TOOL_ORDER:
 		var tdef := BackpackData.get_tool_def(tid)
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(64, 62)
+		btn.custom_minimum_size = Vector2(48.0, 46.0)
 		btn.clip_contents = true
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.tooltip_text = "%s · 按 %d\n%s" % [str(tdef["name"]), int(tdef["slot"]), str(tdef["desc"])]
 		btn.pressed.connect(func() -> void: tool_selected.emit(tid))
 
 		var slot_vb := VBoxContainer.new()
 		slot_vb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		slot_vb.offset_left = 4.0
+		slot_vb.offset_right = -4.0
+		slot_vb.offset_top = 2.0
+		slot_vb.offset_bottom = -3.0
 		slot_vb.alignment = BoxContainer.ALIGNMENT_CENTER
 		slot_vb.add_theme_constant_override("separation", 0)
 		slot_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1424,40 +1832,40 @@ func _build_tool_hotbar() -> void:
 
 		var icon_tr := TextureRect.new()
 		icon_tr.texture = ItemIcons.get_icon(tid)
-		icon_tr.custom_minimum_size = Vector2(36, 36)
+		icon_tr.custom_minimum_size = Vector2(25.0, 25.0)
 		icon_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon_tr.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		icon_tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slot_vb.add_child(icon_tr)
 
-		var name_l := Label.new()
-		name_l.text = str(tdef["shortName"])
+		var name_l := _hud_label(str(tdef["shortName"]), 9, Color(0.86, 0.88, 0.87, 0.86))
 		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		name_l.add_theme_font_size_override("font_size", 11)
-		name_l.add_theme_color_override("font_color", TEXT_WHITE)
-		name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		name_l.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.0))
 		slot_vb.add_child(name_l)
 
-		var num_l := Label.new()
-		num_l.text = str(int(tdef["slot"]))
-		num_l.position = Vector2(6, 2)
-		num_l.add_theme_font_size_override("font_size", 11)
-		num_l.add_theme_color_override("font_color", TEXT_GOLD)
-		num_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var num_l := _hud_label(str(int(tdef["slot"])), 9, TEXT_GOLD)
+		num_l.position = Vector2(7.0, 3.0)
+		num_l.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.0))
 		btn.add_child(num_l)
 
 		hbox.add_child(btn)
 		_hotbar_buttons[tid] = btn
 
-	# Slot 5: Empty Hand (pure unobstructed view!)
+	# Slot 5: empty hand (the quiet, unobstructed way to admire the view)
 	var hand_btn := Button.new()
-	hand_btn.custom_minimum_size = Vector2(64, 62)
+	hand_btn.custom_minimum_size = Vector2(48.0, 46.0)
 	hand_btn.clip_contents = true
+	hand_btn.focus_mode = Control.FOCUS_NONE
+	hand_btn.tooltip_text = "空手 · 按 5\n收起所有工具，适合漫步观景"
 	hand_btn.pressed.connect(func() -> void: tool_selected.emit("none"))
 
 	var hand_vb := VBoxContainer.new()
 	hand_vb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hand_vb.offset_left = 4.0
+	hand_vb.offset_right = -4.0
+	hand_vb.offset_top = 2.0
+	hand_vb.offset_bottom = -3.0
 	hand_vb.alignment = BoxContainer.ALIGNMENT_CENTER
 	hand_vb.add_theme_constant_override("separation", 0)
 	hand_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1465,40 +1873,42 @@ func _build_tool_hotbar() -> void:
 
 	var hand_icon := TextureRect.new()
 	hand_icon.texture = ItemIcons.get_icon("none")
-	hand_icon.custom_minimum_size = Vector2(36, 36)
+	hand_icon.custom_minimum_size = Vector2(25.0, 25.0)
 	hand_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	hand_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	hand_icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	hand_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hand_vb.add_child(hand_icon)
 
-	var hand_lbl := Label.new()
-	hand_lbl.text = "空手"
+	var hand_lbl := _hud_label("空手", 9, Color(0.86, 0.88, 0.87, 0.86))
 	hand_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hand_lbl.add_theme_font_size_override("font_size", 11)
-	hand_lbl.add_theme_color_override("font_color", TEXT_WHITE)
-	hand_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hand_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.0))
 	hand_vb.add_child(hand_lbl)
 
-	var hand_num := Label.new()
-	hand_num.text = "5"
-	hand_num.position = Vector2(6, 2)
-	hand_num.add_theme_font_size_override("font_size", 11)
-	hand_num.add_theme_color_override("font_color", TEXT_GOLD)
-	hand_num.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var hand_num := _hud_label("5", 9, TEXT_GOLD)
+	hand_num.position = Vector2(7.0, 3.0)
+	hand_num.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.0))
 	hand_btn.add_child(hand_num)
 
 	hbox.add_child(hand_btn)
 	_hotbar_buttons["none"] = hand_btn
 
-	var sep := VSeparator.new()
-	hbox.add_child(sep)
+	var divider := ColorRect.new()
+	divider.custom_minimum_size = Vector2(1.0, 26.0)
+	divider.color = Color(1.0, 1.0, 1.0, 0.13)
+	divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hbox.add_child(divider)
 
 	_hotbar_bag_btn = Button.new()
-	_hotbar_bag_btn.text = "[B]\n背包"
-	_hotbar_bag_btn.custom_minimum_size = Vector2(78, 62)
-	_hotbar_bag_btn.add_theme_font_size_override("font_size", 13)
-	_style_action_button(_hotbar_bag_btn, Color(0.14, 0.22, 0.32, 0.94), Color(0.74, 0.96, 0.80, 0.56), TEXT_MINT, 10, 6, 4)
+	_hotbar_bag_btn.text = "B\n背包"
+	_hotbar_bag_btn.custom_minimum_size = Vector2(48.0, 46.0)
+	_hotbar_bag_btn.focus_mode = Control.FOCUS_NONE
+	_hotbar_bag_btn.add_theme_font_size_override("font_size", 9)
+	_apply_hotbar_slot_style(_hotbar_bag_btn, false)
+	_hotbar_bag_btn.add_theme_color_override("font_color", TEXT_MINT)
+	_hotbar_bag_btn.add_theme_color_override("font_hover_color", TEXT_WHITE)
+	_hotbar_bag_btn.add_theme_color_override("font_pressed_color", TEXT_WHITE)
 	_hotbar_bag_btn.pressed.connect(func() -> void:
 		if is_backpack_open:
 			close_backpack()
@@ -1513,11 +1923,7 @@ func highlight_tool(tool_id: String) -> void:
 	current_tool_id = tool_id
 	for tid: String in _hotbar_buttons:
 		var btn: Button = _hotbar_buttons[tid]
-		var selected := tid == tool_id
-		if selected:
-			_style_action_button(btn, Color(0.32, 0.25, 0.14, 0.98), Color(1.0, 0.84, 0.42, 1.0), TEXT_WHITE, 10, 4, 4)
-		else:
-			_style_action_button(btn, Color(0.10, 0.14, 0.21, 0.92), Color(1.0, 1.0, 1.0, 0.22), TEXT_BRIGHT, 10, 4, 4)
+		_apply_hotbar_slot_style(btn, tid == tool_id)
 
 
 func _build_backpack_modal() -> void:
@@ -1791,7 +2197,7 @@ func _update_backpack_detail_bar() -> void:
 		_backpack_detail_desc.text = str(meta["desc"])
 	elif BackpackData.RELIC_DEFS.has(sid):
 		var rdef: Dictionary = BackpackData.RELIC_DEFS[sid]
-		_backpack_detail_title.text = "★ 远足奇物：%s" % str(rdef["name"])
+		_backpack_detail_title.text = "★ 途中拾得的奇物：%s" % str(rdef["name"])
 		_backpack_detail_sub.text = "已收藏于随身背包"
 		_backpack_detail_desc.text = str(rdef["desc"])
 	else:
@@ -2339,7 +2745,7 @@ func set_journey_mode(mode: String, title_text: String, style_id: String, comple
 	current_house_style = style_id
 	story_completed = completed
 	if _inventory_box:
-		_inventory_box.visible = (mode != "free_build")
+		_inventory_box.visible = false
 	if _hotbar_panel:
 		_hotbar_panel.visible = (mode != "free_build" and not is_onboarding_open and not is_photo_mode)
 	var mode_tag := "装修模式" if mode == "free_build" else "主线模式"
@@ -2488,18 +2894,23 @@ func highlight_quality(preset_id: String) -> void:
 func set_prompt(key_label: String, text: String = "") -> void:
 	if key_label.is_empty() or text.is_empty():
 		_prompt_panel.visible = false
-		_crosshair.color = Color(1.0, 1.0, 1.0, 0.78)
+		_crosshair_ring.visible = false
+		_crosshair.color = Color(0.957, 0.945, 0.902, 0.82)
 		return
 	_prompt_key_label.text = key_label
 	_prompt_text_label.text = text
 	_prompt_panel.visible = true
-	_crosshair.color = Color(1.0, 0.82, 0.45, 0.98)
+	_crosshair_ring.visible = true
+	var ring_sb := _crosshair_ring.get_theme_stylebox("panel") as StyleBoxFlat
+	if ring_sb != null:
+		ring_sb.border_color = Color(0.94, 0.77, 0.52, 0.66)
+	_crosshair.color = Color(0.94, 0.77, 0.52, 0.98)
 
 
 func set_placement_mode(active: bool, item_name: String = "") -> void:
 	_placement_banner.visible = active
 	if active:
-		_placement_label.text = "正在摆放「%s」：Q / E 旋转 45° · 左键 确认 · 右键 取消" % item_name
+		_placement_label.text = "摆放「%s」 · Q / E 旋转 45° · 左键确认 · 右键取消" % item_name
 
 
 func set_rest_mode(resting: bool, label: String = "") -> void:
@@ -2522,47 +2933,35 @@ func update_expansions_ui(expansions: Dictionary, cabin_stage: int) -> void:
 
 
 func update_status(time_weather_label: String, sheltered: bool) -> void:
-	var shelter_tag := "屋内暖光庇护" if sheltered else "户外微风"
-	_status_label.text = "%s · %s" % [time_weather_label, shelter_tag]
-	_status_dot.color = Color(1.0, 0.76, 0.38) if sheltered else Color(0.55, 0.84, 0.96)
+	var parts := time_weather_label.split(" · ", false)
+	var place_txt := parts[0] if parts.size() > 0 else time_weather_label
+	var period_time_txt := parts[1] if parts.size() > 1 else ""
+	var weather_txt := parts[2] if parts.size() > 2 else ""
+	var pt := period_time_txt.split(" ", false)
+	var period_txt := pt[0] if pt.size() > 0 else ""
+	var time_txt := pt[1] if pt.size() > 1 else "--:--"
+	_status_time_lbl.text = time_txt
+	_status_period_lbl.text = period_txt
+	_status_place_lbl.text = place_txt
+	_status_weather_lbl.text = weather_txt
+	_status_shelter_lbl.text = "室内暖光" if sheltered else "户外微风"
+	_status_shelter_lbl.add_theme_color_override("font_color", TEXT_GOLD if sheltered else TEXT_MINT)
 
 
 func update_inventory(inv: Dictionary) -> void:
 	_cached_inventory = inv.duplicate(true)
-	for child in _inventory_box.get_children():
-		child.queue_free()
-
 	var total := BackpackData.get_total_material_count(inv)
 	if _hotbar_bag_btn:
-		_hotbar_bag_btn.text = "[B]\n背包(%d)" % total
-
-	if total > 0:
-		_add_inv_chip("背包 [B]  已收集 %d 份材料" % total)
-	else:
-		_add_inv_chip("背包 [B]  按 1-4 切工具出门采集")
-
+		_hotbar_bag_btn.tooltip_text = "背包 · 按 B\n已收集 %d 份材料" % total
 	if is_backpack_open:
 		_rebuild_backpack_contents()
 
 
-func _add_inv_chip(text: String) -> void:
-	var p := PanelContainer.new()
-	p.add_theme_stylebox_override(
-		"panel",
-		_make_glass_style(Color(0.06, 0.09, 0.14, 0.82), Color(1.0, 1.0, 1.0, 0.22), 10, 10, 4)
-	)
-	var lbl := Label.new()
-	lbl.text = text
-	lbl.add_theme_font_size_override("font_size", 13)
-	lbl.add_theme_color_override("font_color", TEXT_WHITE)
-	p.add_child(lbl)
-	_inventory_box.add_child(p)
-
-
 func update_quest(view: Dictionary) -> void:
-	_quest_label.text = str(view.get("label", ""))
+	_quest_label.text = "FIELD NOTES   /   %s" % str(view.get("label", "手记"))
 	_quest_title.text = str(view.get("title", ""))
 	_quest_flavor.text = str(view.get("flavor", ""))
+	_quest_flavor.visible = not _quest_flavor.text.is_empty() and not _is_touch_ui
 
 	for child in _quest_reqs_box.get_children():
 		child.queue_free()
@@ -2576,23 +2975,39 @@ func update_quest(view: Dictionary) -> void:
 		var hint := str(r.get("hint", ""))
 
 		var row := HBoxContainer.new()
-		var left := Label.new()
-		left.text = "%s (%s)" % [mat_name, hint]
-		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		left.add_theme_font_size_override("font_size", 13)
-		left.add_theme_color_override("font_color", TEXT_MINT if done else TEXT_WHITE)
-		row.add_child(left)
-
-		var right := Label.new()
-		right.text = "%d / %d" % [mini(cur, req), req]
-		right.add_theme_font_size_override("font_size", 13)
-		right.add_theme_color_override("font_color", TEXT_MINT if done else TEXT_GOLD)
-		row.add_child(right)
+		row.add_theme_constant_override("separation", 8)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_quest_reqs_box.add_child(row)
+
+		var mark := _hud_label("●" if done else "○", 9, TEXT_MINT if done else Color(0.60, 0.66, 0.68, 0.62))
+		mark.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(mark)
+
+		var text_v := VBoxContainer.new()
+		text_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text_v.add_theme_constant_override("separation", 0)
+		text_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(text_v)
+
+		var name_l := _hud_label(mat_name, 12, TEXT_MINT if done else TEXT_WHITE)
+		text_v.add_child(name_l)
+		if not hint.is_empty():
+			var hint_l := _hud_label(hint, 10, Color(0.64, 0.70, 0.71, 0.80))
+			hint_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			text_v.add_child(hint_l)
+
+		var right := _hud_label("%d / %d" % [mini(cur, req), req], 12, TEXT_MINT if done else TEXT_GOLD)
+		right.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(right)
+
+	_quest_rule.visible = not reqs.is_empty() and not (_is_touch_ui and _quest_collapsed)
+	_quest_reqs_box.visible = not (_is_touch_ui and _quest_collapsed)
+	_quest_title.visible = not (_is_touch_ui and _quest_collapsed)
 
 	var footer := str(view.get("footerNote", ""))
 	_quest_footer.text = footer
 	_quest_footer.visible = (not footer.is_empty()) and not (_is_touch_ui and _quest_collapsed)
+	call_deferred("_fit_quest_panel_to_content")
 
 
 func update_cozy_journal(summary: Dictionary, stats: Dictionary, placed_items: Array) -> void:
@@ -2605,6 +3020,7 @@ func update_cozy_journal(summary: Dictionary, stats: Dictionary, placed_items: A
 			str(summary.get("rankTitle", "初临山野")),
 			int(summary.get("score", 0)),
 		]
+	call_deferred("_fit_quest_panel_to_content")
 	if is_wish_open and _active_catalog_tab == "journal":
 		_rebuild_catalog_grid()
 
@@ -2617,10 +3033,15 @@ func set_photo_mode(active: bool) -> void:
 	_quest_panel.visible = not active
 	_controls_panel.visible = not active and not _is_touch_ui
 	_crosshair.visible = not active
+	if _top_scrim:
+		_top_scrim.visible = not active
+	if _bottom_scrim:
+		_bottom_scrim.visible = not active
 	if _hotbar_panel:
 		_hotbar_panel.visible = (not active and game_mode != "free_build" and not is_onboarding_open)
 	if active:
 		_prompt_panel.visible = false
+		_crosshair_ring.visible = false
 
 
 func set_photo_banner_hidden_for_capture(hidden: bool) -> void:
@@ -2647,55 +3068,47 @@ func _update_responsive_layout() -> void:
 	var is_compact := vp.x < 780.0 or _is_touch_ui
 	var is_portrait := vp.y > vp.x
 
-	# Adapt top-left status & inventory width — reserve top-right 300px for touch quick bar in landscape
 	if _status_root:
-		var status_w := clampf(vp.x * 0.92, 260.0, 540.0) if is_portrait else (
-			clampf(vp.x - 318.0, 220.0, 440.0) if _is_touch_ui else clampf(vp.x * 0.44, 260.0, 540.0)
-		)
-		_status_root.position = Vector2(12, 10) if is_compact else Vector2(20, 18)
-		_status_root.custom_minimum_size = Vector2(status_w, 0)
-	if _inventory_box:
-		var inv_w := clampf(vp.x * 0.52, 200.0, 520.0) if is_portrait else (
-			clampf(vp.x - 318.0, 200.0, 420.0) if _is_touch_ui else clampf(vp.x * 0.44, 200.0, 520.0)
-		)
-		_inventory_box.custom_minimum_size = Vector2(inv_w, 0)
+		_status_root.position = Vector2(14.0, 12.0) if is_compact else Vector2(28.0, 20.0)
+		var status_w := clampf(vp.x * 0.92, 220.0, 390.0) if is_portrait else clampf(vp.x - 330.0, 230.0, 390.0)
+		_status_root.custom_minimum_size = Vector2(status_w, 0.0)
 	if _cozy_pill:
 		_cozy_pill.visible = not (is_compact and is_portrait)
 
-	# Adapt top-right quest panel so it never collides with touch quick bar or bottom-right action buttons
 	if _quest_panel:
-		var q_w := clampf(vp.x * (0.46 if is_portrait else 0.34), 210.0, 276.0) if is_compact else 316.0
-		var q_top := 98.0 if (is_compact and is_portrait) else (54.0 if _is_touch_ui else 18.0)
-		var q_max_h := maxf(46.0, vp.y - q_top - 216.0) if _is_touch_ui else 242.0
-		var q_h := 38.0 if (_is_touch_ui and _quest_collapsed) else minf(148.0 if _is_touch_ui else 242.0, q_max_h)
-		_quest_panel.offset_left = -(q_w + (12.0 if is_compact else 20.0))
-		_quest_panel.offset_right = -(12.0 if is_compact else 20.0)
+		var margin := 12.0 if is_compact else 24.0
+		var q_w := clampf(vp.x * (0.44 if is_portrait else 0.36), 250.0, 300.0) if is_compact else 326.0
+		var q_top := 98.0 if (is_compact and is_portrait) else (64.0 if _is_touch_ui else 20.0)
+		_quest_panel.offset_left = -(q_w + margin)
+		_quest_panel.offset_right = -margin
 		_quest_panel.offset_top = q_top
-		_quest_panel.offset_bottom = q_top + q_h
-		_quest_panel.add_theme_stylebox_override(
-			"panel",
-			_make_glass_style(
-				Color(0.06, 0.09, 0.14, 0.64 if _is_touch_ui else 0.84),
-				Color(1.0, 0.86, 0.62, 0.30 if _is_touch_ui else 0.34),
-				12 if _is_touch_ui else 14,
-				11 if _is_touch_ui else 16,
-				8 if _is_touch_ui else 14
-			)
-		)
-	if _quest_toggle_btn:
-		_quest_toggle_btn.visible = _is_touch_ui
-		_quest_toggle_btn.text = "展开" if _quest_collapsed else "收起"
+	if _quest_label:
+		_quest_label.add_theme_font_size_override("font_size", 9 if is_compact else 10)
 	if _quest_title:
-		_quest_title.add_theme_font_size_override("font_size", 15 if _is_touch_ui else 18)
+		_quest_title.add_theme_font_size_override("font_size", 17 if is_compact else 20)
 		_quest_title.visible = not (_is_touch_ui and _quest_collapsed)
 	if _quest_flavor:
-		# Hide long flavor copy on touch devices to keep card compact and above right-side action buttons
-		_quest_flavor.visible = not _is_touch_ui and not is_compact
+		_quest_flavor.add_theme_font_size_override("font_size", 11 if is_compact else 12)
+		_quest_flavor.visible = not _quest_flavor.text.is_empty() and not _is_touch_ui
+	if _quest_rule:
+		_quest_rule.visible = _quest_reqs_box.get_child_count() > 0 and not (_is_touch_ui and _quest_collapsed)
 	if _quest_reqs_box:
 		_quest_reqs_box.visible = not (_is_touch_ui and _quest_collapsed)
 	if _quest_footer:
-		_quest_footer.add_theme_font_size_override("font_size", 12 if _is_touch_ui else 13)
-		_quest_footer.visible = (not (_is_touch_ui and _quest_collapsed)) and not _quest_footer.text.is_empty()
+		_quest_footer.add_theme_font_size_override("font_size", 11)
+		_quest_footer.visible = (not _quest_footer.text.is_empty()) and not (_is_touch_ui and _quest_collapsed)
+	if _quest_toggle_btn:
+		_quest_toggle_btn.visible = _is_touch_ui
+		_quest_toggle_btn.text = "展开" if _quest_collapsed else "收起"
+	call_deferred("_fit_quest_panel_to_content")
+
+	if _help_card:
+		_help_card.custom_minimum_size = Vector2(
+			minf(1040.0, maxf(320.0, vp.x - 24.0)),
+			minf(560.0, maxf(260.0, vp.y - 24.0))
+		)
+	if _help_right_col:
+		_help_right_col.visible = vp.x >= 920.0
 
 	# Adapt modal cards to fit safely inside mobile / narrow viewports
 	if _start_card:

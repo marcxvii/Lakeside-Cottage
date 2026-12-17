@@ -165,8 +165,14 @@ func _build_environment() -> void:
 		_city_sky_mat.set_shader_parameter("u_night_pano", city_night if city_night != null else city_day)
 		_city_sky_mat.set_shader_parameter("u_night_factor", 0.0)
 		_city_sky_mat.set_shader_parameter("u_rain_intensity", 0.0)
-		_city_sky_mat.set_shader_parameter("u_repeat_x", 2.0)
-		_city_sky_mat.set_shader_parameter("u_yaw_offset", 0.08)
+		# Hero skyline is centred on +X (the east gable / panoramic window).
+		_city_sky_mat.set_shader_parameter("u_center_azimuth", PI * 0.5)
+		_city_sky_mat.set_shader_parameter("u_yaw_offset", 0.0)
+		_city_sky_mat.set_shader_parameter("u_horizon_v_day", 0.833)
+		_city_sky_mat.set_shader_parameter("u_horizon_v_night", 0.777)
+		_city_sky_mat.set_shader_parameter("u_top_v_day", 0.44)
+		_city_sky_mat.set_shader_parameter("u_top_v_night", 0.46)
+		_city_sky_mat.set_shader_parameter("u_sky_span", 0.64)
 
 
 func set_city_skybox_mode(enabled: bool) -> void:

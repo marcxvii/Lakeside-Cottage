@@ -1941,7 +1941,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"flavorText": "宽大柔软的深灰织物L型转角沙发，点缀米白与条纹抱枕，窝在这里看窗外雪景或城市霓虹最惬意。",
 				"requirements": [
 					{"materialId": "rough_fabric", "count": 4, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
-					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧木箱堆"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
 				],
 			},
 			"parts": [
@@ -1975,7 +1975,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "慢享茶几时光",
 				"flavorText": "厚实黑胡桃木宽板大茶几，桌上摆好白色瓷器托盘、精装画册、小台灯与常青蕨类盆栽。",
 				"requirements": [
-					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧木箱堆"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边船屋 / 江畔旧渡栈"},
 				],
 			},
@@ -2284,7 +2284,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "优雅入户玄关",
 				"flavorText": "参考豪宅门厅的做旧法式九格实木斗柜、圆角黑框落地全身镜、换鞋凳与简约墙钟。",
 				"requirements": [
-					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧木箱堆"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
 					{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋 / 江畔旧渡栈"},
 				],
 			},
@@ -2346,7 +2346,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"flavorText": "参考豪宅落地窗边的定制长条软包卡座，铺满褶皱软垫、抱枕与一排精装读物，坐下独享窗外四季。",
 				"requirements": [
 					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
-					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧木箱堆"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
 				],
 			},
 			"parts": [
@@ -2489,7 +2489,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"flavorText": "从开源模型库精选的高清写实现代沙发，摆在大平层或跃层落地窗前，看海看大桥恰到好处。",
 				"requirements": [
 					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
-					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧木箱堆"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
 				],
 			},
 			"parts": [
@@ -2511,7 +2511,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "窗边阅读单椅",
 				"flavorText": "经典中古风格实木皮质单人休闲椅，适合放在阁楼天窗下或大平层海景窗边听雨阅读。",
 				"requirements": [
-					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧木箱堆"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
 					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
 				],
 			},
@@ -2698,7 +2698,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "胡桃木现代边柜",
 				"flavorText": "温润实木质感的现代收纳边柜，上面可以摆放台灯、黑胶机、咖啡具与绿植。",
 				"requirements": [
-					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆 / 旧木箱堆"},
+					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
 				],
 			},
 			"parts": [

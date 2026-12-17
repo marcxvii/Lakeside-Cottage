@@ -1,22 +1,10 @@
 class_name ScavengePoints
 extends Node3D
 
-signal storm_patrol_nudged(push_dir: Vector3)
-
 var nodes: Array[Dictionary] = []
 var _root: Node3D
 var _fx_root: Node3D
 var _debris_chunks: Array[Dictionary] = []
-
-# Storm patrol guardian around the storm_crate
-var _patrol_root: Node3D
-var _patrol_orb: MeshInstance3D
-var _patrol_mat: StandardMaterial3D
-var _patrol_light: OmniLight3D
-var _patrol_center: Vector3 = Vector3.ZERO
-var _patrol_angle: float = 0.0
-var _patrol_nudge_cd: float = 0.0
-var _patrol_deterred: bool = false
 
 
 func _ready() -> void:
@@ -37,10 +25,6 @@ func rebuild(terrain: TerrainLake, biome: Dictionary) -> void:
 		child.queue_free()
 	nodes.clear()
 	_debris_chunks.clear()
-	_patrol_root = null
-	_patrol_orb = null
-	_patrol_mat = null
-	_patrol_light = null
 
 	var coords: Dictionary = biome["scavenge_coords"]
 	var is_stream: bool = biome.get("water_mode", "lake") == "stream"
@@ -51,17 +35,22 @@ func rebuild(terrain: TerrainLake, biome: Dictionary) -> void:
 	_create_old_tent(terrain, coords["old_tent"], biome_id)
 	_create_generator_shed(terrain, coords["generator_shed"], biome_id)
 
-	# Farther exploration landmarks with soft vertical light beacons (Plan 1)
-	var exp1_xz := _find_safe_land_spot(terrain, Vector2(24.5, 18.0))
-	var exp2_xz := _find_safe_land_spot(terrain, Vector2(-24.0, 17.5))
-	_create_expedition_station(terrain, exp1_xz, biome_id)
-	_create_expedition_cache(terrain, exp2_xz, biome_id)
+	# Field-work landmarks: every reward now has a visible, physical source.
+	# Old relay pole → copper wire / tube. Old window frames → timber, glass, cloth.
+	var pole_xz := _find_open_land_spot(terrain, Vector2(24.5, 18.0))
+	var windows_xz := _find_open_land_spot(terrain, Vector2(-24.0, 17.5))
+	_create_old_relay_pole(terrain, pole_xz, biome_id)
+	_create_old_window_pile(terrain, windows_xz, biome_id)
 
-	# Dynamic weather/night crate + storm surge crate with patrol orb (Plan 1 + Plan 4)
-	var wc_xz := _find_safe_land_spot(terrain, Vector2(9.2, 19.5))
-	var sc_xz := _find_safe_land_spot(terrain, Vector2(-20.5, -13.5) if is_stream else Vector2(-21.5, 9.5))
-	_create_weather_crate(terrain, wc_xz)
-	_create_storm_crate(terrain, sc_xz)
+	# Tide wrack lives on the real shoreline; windfall lives on the windward slope.
+	var wrack_x := 5.5
+	var wrack_z := terrain.get_lake_edge_z(wrack_x) + 2.1
+	if is_stream:
+		wrack_z = terrain.get_stream_center_z(wrack_x) + 2.9
+	var wrack_xz := _find_safe_land_spot(terrain, Vector2(wrack_x, wrack_z))
+	var wind_xz := _find_open_land_spot(terrain, Vector2(-20.5, -13.5) if is_stream else Vector2(-21.5, 9.5))
+	_create_tide_wrack(terrain, wrack_xz, biome_id)
+	_create_windfall_tangle(terrain, wind_xz, biome_id)
 
 
 func _find_safe_land_spot(terrain: TerrainLake, preferred: Vector2) -> Vector2:
@@ -79,6 +68,35 @@ func _find_safe_land_spot(terrain: TerrainLake, preferred: Vector2) -> Vector2:
 		if not terrain.is_water_blocked(fb.x, fb.y):
 			return fb
 	return Vector2(0.0, 18.0)
+
+
+func _find_open_land_spot(terrain: TerrainLake, preferred: Vector2, clearance: float = 3.0) -> Vector2:
+	var offsets: Array[Vector2] = [
+		Vector2.ZERO,
+		Vector2(0.0, 4.5),
+		Vector2(4.5, 0.0),
+		Vector2(-4.5, 0.0),
+		Vector2(0.0, -4.5),
+		Vector2(4.5, 4.5),
+		Vector2(-4.5, 4.5),
+		Vector2(4.5, -4.5),
+		Vector2(-4.5, -4.5),
+		Vector2(7.5, 1.5),
+		Vector2(-7.5, 1.5),
+	]
+	for off: Vector2 in offsets:
+		var c := preferred + off
+		if terrain.is_water_blocked(c.x, c.y):
+			continue
+		var crowded := false
+		for t: Dictionary in terrain.harvestable_trees:
+			var tp: Vector3 = t["pos"]
+			if Vector2(tp.x - c.x, tp.z - c.y).length() < clearance:
+				crowded = true
+				break
+		if not crowded:
+			return c
+	return _find_safe_land_spot(terrain, preferred)
 
 
 func _create_glow_ring(pos: Vector3, radius: float = 1.75, tint: Color = Color(1.0, 0.81, 0.47, 0.52)) -> Dictionary:
@@ -104,31 +122,6 @@ func _create_glow_ring(pos: Vector3, radius: float = 1.75, tint: Color = Color(1
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_root.add_child(ring)
 	return {"mesh": ring, "mat": mat}
-
-
-func _create_beacon_beam(parent: Node3D, color: Color, height: float = 18.0, radius: float = 0.22) -> MeshInstance3D:
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = radius * 0.45
-	cyl.bottom_radius = radius
-	cyl.height = height
-	cyl.radial_segments = 10
-
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(color.r, color.g, color.b, 0.22)
-	mat.emission_enabled = true
-	mat.emission = color
-	mat.emission_energy_multiplier = 1.4
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-	var beam := MeshInstance3D.new()
-	beam.mesh = cyl
-	beam.material_override = mat
-	beam.position = Vector3(0.0, height * 0.5 + 0.4, 0.0)
-	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(beam)
-	return beam
 
 
 func _create_pine_logs(terrain: TerrainLake, coord: Vector2, biome_id: String = "") -> void:
@@ -161,7 +154,7 @@ func _create_pine_logs(terrain: TerrainLake, coord: Vector2, biome_id: String = 
 
 	_root.add_child(pile)
 	var ring := _create_glow_ring(Vector3(coord.x, y, coord.y), 1.95)
-	var log_name := "老城旧木箱堆" if biome_id == "rainy_rooftop" else ("青竹倒木堆" if biome_id == "bamboo_valley" else "松林倒木堆")
+	var log_name := "江岸旧木梁堆" if biome_id == "rainy_rooftop" else ("青竹倒木堆" if biome_id == "bamboo_valley" else "松林倒木堆")
 	nodes.append({
 		"id": "pine_logs",
 		"kind": "basic",
@@ -181,6 +174,7 @@ func _create_pine_logs(terrain: TerrainLake, coord: Vector2, biome_id: String = 
 		"ring_mesh": ring["mesh"],
 		"ring_mat": ring["mat"],
 		"ring_color": Color(1.0, 0.81, 0.47),
+		"cooldown_on_complete": 30.0,
 		"cooldown": 0.0,
 		"active": true,
 	})
@@ -239,6 +233,7 @@ func _create_stone_vein(terrain: TerrainLake, coord: Vector2, biome_id: String =
 		"ring_mesh": ring["mesh"],
 		"ring_mat": ring["mat"],
 		"ring_color": Color(0.72, 0.84, 0.96),
+		"cooldown_on_complete": 30.0,
 		"cooldown": 0.0,
 		"active": true,
 	})
@@ -293,6 +288,7 @@ func _create_boathouse(terrain: TerrainLake, coord: Vector2, is_stream: bool, bi
 		"ring_mesh": ring["mesh"],
 		"ring_mat": ring["mat"],
 		"ring_color": Color(1.0, 0.81, 0.47),
+		"cooldown_on_complete": 45.0,
 		"cooldown": 0.0,
 		"active": true,
 	})
@@ -338,7 +334,7 @@ func _create_old_tent(terrain: TerrainLake, coord: Vector2, biome_id: String = "
 
 	_root.add_child(camp)
 	var ring := _create_glow_ring(Vector3(coord.x, y, coord.y), 2.05)
-	var tent_name := "露台旧货棚" if biome_id == "rainy_rooftop" else ("石阶旧帐篷" if biome_id == "bamboo_valley" else "岸边旧帐篷")
+	var tent_name := "露台旧帆布棚" if biome_id == "rainy_rooftop" else ("石阶旧帐篷" if biome_id == "bamboo_valley" else "岸边旧帐篷")
 	nodes.append({
 		"id": "old_tent",
 		"kind": "basic",
@@ -358,6 +354,7 @@ func _create_old_tent(terrain: TerrainLake, coord: Vector2, biome_id: String = "
 		"ring_mesh": ring["mesh"],
 		"ring_mat": ring["mat"],
 		"ring_color": Color(1.0, 0.81, 0.47),
+		"cooldown_on_complete": 45.0,
 		"cooldown": 0.0,
 		"active": true,
 	})
@@ -419,10 +416,11 @@ func _create_generator_shed(terrain: TerrainLake, coord: Vector2, _biome_id: Str
 
 	_root.add_child(shed)
 	var ring := _create_glow_ring(Vector3(coord.x, y, coord.y), 2.1)
+	var shed_name := "老城旧配电棚" if _biome_id == "rainy_rooftop" else "树林废弃发电机棚"
 	nodes.append({
 		"id": "generator_shed",
 		"kind": "basic",
-		"name": "树林废弃发电机棚",
+		"name": shed_name,
 		"required_tool": "crowbar",
 		"action_verb": "拆解",
 		"hits_needed": 2,
@@ -438,248 +436,515 @@ func _create_generator_shed(terrain: TerrainLake, coord: Vector2, _biome_id: Str
 		"ring_mesh": ring["mesh"],
 		"ring_mat": ring["mat"],
 		"ring_color": Color(1.0, 0.81, 0.47),
+		"cooldown_on_complete": 45.0,
 		"cooldown": 0.0,
 		"active": true,
 	})
 
 
-func _create_expedition_station(terrain: TerrainLake, coord: Vector2, biome_id: String) -> void:
+func _create_old_relay_pole(terrain: TerrainLake, coord: Vector2, biome_id: String) -> void:
 	var y := terrain.get_height_at(coord.x, coord.y)
+	var wood_mat := ProceduralTextures.make_material("bark", Color(0.37, 0.31, 0.25), 0.93, 0.0, Vector3(1.2, 3.4, 1.2), "bark_normal", 0.62)
 	var steel_mat := StandardMaterial3D.new()
-	steel_mat.albedo_color = Color(0.76, 0.80, 0.84)
-	steel_mat.metallic = 0.55
-	steel_mat.roughness = 0.42
-	var accent_mat := StandardMaterial3D.new()
-	accent_mat.albedo_color = Color(0.86, 0.36, 0.24)
-	accent_mat.roughness = 0.55
+	steel_mat.albedo_color = Color(0.34, 0.39, 0.41)
+	steel_mat.roughness = 0.56
+	steel_mat.metallic = 0.58
+	var rust_mat := StandardMaterial3D.new()
+	rust_mat.albedo_color = Color(0.49, 0.31, 0.21)
+	rust_mat.roughness = 0.74
+	rust_mat.metallic = 0.35
+	var ceramic_mat := StandardMaterial3D.new()
+	ceramic_mat.albedo_color = Color(0.71, 0.82, 0.79)
+	ceramic_mat.roughness = 0.20
+	ceramic_mat.metallic = 0.10
+	var copper_mat := StandardMaterial3D.new()
+	copper_mat.albedo_color = Color(0.74, 0.43, 0.23)
+	copper_mat.roughness = 0.30
+	copper_mat.metallic = 0.82
+	var cable_mat := StandardMaterial3D.new()
+	cable_mat.albedo_color = Color(0.075, 0.082, 0.090)
+	cable_mat.roughness = 0.72
+	var amber_mat := StandardMaterial3D.new()
+	amber_mat.albedo_color = Color(0.72, 0.54, 0.22)
+	amber_mat.roughness = 0.85
 
-	var station := Node3D.new()
-	station.position = Vector3(coord.x, y, coord.y)
-	station.add_child(_make_box(Vector3(1.6, 0.24, 1.6), steel_mat, Vector3(0.0, 0.12, 0.0)))
-	station.add_child(_make_box(Vector3(1.1, 1.25, 0.9), steel_mat, Vector3(0.0, 0.86, 0.0)))
-	station.add_child(_make_box(Vector3(1.15, 0.16, 0.95), accent_mat, Vector3(0.0, 1.54, 0.0)))
+	var pole_root := Node3D.new()
+	pole_root.position = Vector3(coord.x, y, coord.y)
+	pole_root.rotation.y = 0.22
 
-	var mast := CylinderMesh.new()
-	mast.top_radius = 0.04
-	mast.bottom_radius = 0.07
-	mast.height = 3.2
-	var mast_mi := MeshInstance3D.new()
-	mast_mi.mesh = mast
-	mast_mi.material_override = steel_mat
-	mast_mi.position = Vector3(0.45, 2.2, -0.25)
-	station.add_child(mast_mi)
+	# Tapered, weathered timber pole with base stones
+	_make_cyl(pole_root, 0.17, 0.10, 5.2, wood_mat, Vector3(0.0, 2.6, 0.0), Vector3.ZERO, 10)
+	for stone_i in range(4):
+		var sa := float(stone_i) * TAU / 4.0 + 0.4
+		var stone_mesh := SphereMesh.new()
+		stone_mesh.radius = 0.20
+		stone_mesh.height = 0.26
+		stone_mesh.radial_segments = 7
+		stone_mesh.rings = 4
+		var stone := MeshInstance3D.new()
+		stone.mesh = stone_mesh
+		stone.material_override = rust_mat
+		stone.position = Vector3(cos(sa) * 0.27, 0.09, sin(sa) * 0.27)
+		pole_root.add_child(stone)
+	_make_cyl(pole_root, 0.185, 0.185, 0.14, amber_mat, Vector3(0.0, 1.92, 0.0), Vector3.ZERO, 10)
 
-	var beam := _create_beacon_beam(station, Color(0.42, 0.88, 1.0), 20.0, 0.20)
-	_root.add_child(station)
+	# Upper cross-arm and its ceramic insulators
+	var main_crossarm := _make_box(Vector3(2.25, 0.11, 0.13), wood_mat, Vector3(0.0, 4.48, 0.0))
+	pole_root.add_child(main_crossarm)
+	var cross_brace := _make_box(Vector3(0.75, 0.06, 0.06), steel_mat, Vector3(-0.30, 4.22, 0.0))
+	cross_brace.rotation.z = 0.72
+	pole_root.add_child(cross_brace)
+	for ins_x: float in [-0.96, -0.47, 0.47, 0.96]:
+		for ins_k in range(2):
+			_make_cyl(pole_root, 0.064 - float(ins_k) * 0.010, 0.042 - float(ins_k) * 0.008, 0.075,
+				ceramic_mat, Vector3(ins_x, 4.58 + float(ins_k) * 0.065, 0.0), Vector3.ZERO, 9)
+	_make_cyl(pole_root, 0.05, 0.02, 0.26, ceramic_mat, Vector3(0.0, 4.72, 0.0), Vector3.ZERO, 8)
 
-	var ring := _create_glow_ring(Vector3(coord.x, y, coord.y), 2.25, Color(0.42, 0.88, 1.0, 0.58))
-	var sname := "高坡旧信号站" if biome_id == "rainy_rooftop" else "远足打卡点：高坡旧气象站"
+	# Rusty junction cabinet strapped to the pole, with a half-open latch door
+	var cabinet := _make_box(Vector3(0.52, 0.78, 0.36), steel_mat, Vector3(0.43, 1.30, 0.15))
+	pole_root.add_child(cabinet)
+	pole_root.add_child(_make_box(Vector3(0.46, 0.05, 0.04), rust_mat, Vector3(0.43, 1.68, 0.34)))
+	pole_root.add_child(_make_box(Vector3(0.46, 0.05, 0.04), rust_mat, Vector3(0.43, 0.92, 0.34)))
+	_make_cyl(pole_root, 0.032, 0.032, 0.88, rust_mat, Vector3(0.43, 1.56, 0.337), Vector3.ZERO, 7)
+	pole_root.add_child(_make_box(Vector3(0.22, 0.07, 0.025), amber_mat, Vector3(0.43, 1.25, 0.345)))
+	pole_root.add_child(_make_box(Vector3(0.40, 0.025, 0.025), rust_mat, Vector3(0.43, 1.48, 0.34)))
+	pole_root.add_child(_make_box(Vector3(0.40, 0.025, 0.025), rust_mat, Vector3(0.43, 1.04, 0.34)))
+
+	# First breakaway stage: the loose left-hand cable and copper coil
+	var part_a := Node3D.new()
+	part_a.name = "LooseCableA"
+	pole_root.add_child(part_a)
+	_wire_chain(part_a, [Vector3(-0.96, 4.52, 0.0), Vector3(-1.10, 3.55, 0.08), Vector3(-0.82, 2.62, 0.16), Vector3(-0.42, 1.72, 0.19)], cable_mat, 0.026)
+	_wire_chain(part_a, [Vector3(-0.96, 4.50, 0.0), Vector3(-1.28, 3.26, 0.09), Vector3(-1.14, 2.05, 0.17), Vector3(-1.30, 0.58, 0.27)], cable_mat, 0.023)
+	_wire_chain(part_a, [Vector3(-1.30, 0.58, 0.27), Vector3(-1.23, 0.32, 0.31), Vector3(-1.06, 0.10, 0.36)], copper_mat, 0.018)
+	for coil_i in range(3):
+		var coil := TorusMesh.new()
+		coil.inner_radius = 0.12 + float(coil_i) * 0.005
+		coil.outer_radius = 0.20 + float(coil_i) * 0.005
+		coil.rings = 16
+		coil.ring_segments = 6
+		var coil_mi := MeshInstance3D.new()
+		coil_mi.mesh = coil
+		coil_mi.material_override = copper_mat
+		coil_mi.position = Vector3(-1.36, 0.055 + float(coil_i) * 0.032, 0.28)
+		coil_mi.rotation.x = 0.12 * float(coil_i)
+		part_a.add_child(coil_mi)
+
+	# Second breakaway stage: right-hand cable run
+	var part_b := Node3D.new()
+	part_b.name = "LooseCableB"
+	pole_root.add_child(part_b)
+	_wire_chain(part_b, [Vector3(0.96, 4.52, 0.0), Vector3(1.02, 3.55, -0.05), Vector3(0.76, 2.66, -0.12), Vector3(0.59, 1.68, 0.04)], cable_mat, 0.026)
+	_wire_chain(part_b, [Vector3(0.47, 4.52, 0.0), Vector3(0.56, 3.42, -0.03), Vector3(0.38, 2.64, -0.09), Vector3(0.54, 1.70, 0.12)], cable_mat, 0.021)
+
+	# Third breakaway stage: the lower cross-arm and its cracked insulators
+	var part_c := Node3D.new()
+	part_c.name = "LowerCrossarm"
+	pole_root.add_child(part_c)
+	part_c.add_child(_make_box(Vector3(1.64, 0.09, 0.12), wood_mat, Vector3(0.0, 3.74, 0.0)))
+	part_c.add_child(_make_box(Vector3(0.08, 0.46, 0.08), rust_mat, Vector3(0.0, 3.98, 0.0)))
+	for ins2_x: float in [-0.68, 0.68]:
+		for ins2_k in range(2):
+			_make_cyl(part_c, 0.055 - float(ins2_k) * 0.008, 0.035, 0.068, ceramic_mat,
+				Vector3(ins2_x, 3.82 + float(ins2_k) * 0.060, 0.0), Vector3.ZERO, 8)
+
+	_root.add_child(pole_root)
+	var ring := _create_glow_ring(Vector3(coord.x, y, coord.y), 1.55, Color(0.84, 0.69, 0.42, 0.32))
+	var pole_name := "旧巷中继线杆" if biome_id == "rainy_rooftop" else "山脊旧中继线杆"
 	nodes.append({
-		"id": "expedition_station",
-		"kind": "expedition",
-		"name": sname,
+		"id": "old_relay_pole",
+		"kind": "landmark",
+		"name": pole_name,
 		"required_tool": "crowbar",
-		"action_verb": "搜寻拆解",
-		"hits_needed": 2,
+		"action_verb": "拆取旧线",
+		"hits_needed": 3,
 		"hits_done": 0,
-		"debris_color": Color(0.48, 0.88, 1.0),
-		"position": Vector3(coord.x, y + 1.0, coord.y),
-		"base_pos": station.position,
-		"visual_root": station,
-		"beacon_beam": beam,
+		"debris_color": Color(0.70, 0.48, 0.27),
+		"position": Vector3(coord.x, y + 1.1, coord.y),
+		"base_pos": pole_root.position,
+		"visual_root": pole_root,
+		"breakaway_parts": [part_a, part_b, part_c],
 		"shake_timer": 0.0,
 		"drops": ["copper_wire", "salvaged_glass", "scrap_metal"],
 		"drop_count": 3,
 		"relic_id": "relic_tube",
+		"journal_stat": "expeditionsCleared",
 		"next_drop_idx": 0,
 		"ring_mesh": ring["mesh"],
 		"ring_mat": ring["mat"],
-		"ring_color": Color(0.42, 0.88, 1.0),
+		"ring_color": Color(0.84, 0.69, 0.42),
+		"cooldown_on_complete": 75.0,
 		"cooldown": 0.0,
 		"active": true,
 	})
 
 
-func _create_expedition_cache(terrain: TerrainLake, coord: Vector2, biome_id: String) -> void:
+func _create_old_window_pile(terrain: TerrainLake, coord: Vector2, biome_id: String) -> void:
 	var y := terrain.get_height_at(coord.x, coord.y)
-	var crate_mat := ProceduralTextures.make_material("wood_planks", Color(0.68, 0.52, 0.34), 0.86, 0.0, Vector3(1.5, 1.5, 1.5), "wood_planks_normal", 0.5)
-	var band_mat := StandardMaterial3D.new()
-	band_mat.albedo_color = Color(0.32, 0.36, 0.40)
-	band_mat.metallic = 0.65
-	band_mat.roughness = 0.4
+	var frame_mat := ProceduralTextures.make_material("wood_planks", Color(0.52, 0.44, 0.34), 0.88, 0.0, Vector3(1.5, 1.5, 1.5), "wood_planks_normal", 0.55)
+	var plank_mat := ProceduralTextures.make_material("wood_planks", Color(0.43, 0.36, 0.28), 0.92, 0.0, Vector3(1.8, 1.2, 1.8), "wood_planks_normal", 0.60)
+	var block_mat := ProceduralTextures.make_material("concrete", Color(0.48, 0.50, 0.49), 0.92, 0.0, Vector3(1.2, 1.2, 1.2), "concrete_normal", 0.7, true, "concrete_rough")
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.albedo_color = Color(0.58, 0.79, 0.88, 0.46)
+	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_mat.roughness = 0.10
+	glass_mat.metallic = 0.25
+	glass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var cloth_mat := ProceduralTextures.make_material("woven_rug", Color(0.65, 0.57, 0.44), 0.95, 0.0, Vector3(1.2, 1.2, 1.2), "woven_rug_normal", 0.5, true)
 
-	var cache := Node3D.new()
-	cache.position = Vector3(coord.x, y, coord.y)
-	cache.add_child(_make_box(Vector3(1.3, 0.85, 1.0), crate_mat, Vector3(0.0, 0.42, 0.0)))
-	cache.add_child(_make_box(Vector3(1.34, 0.12, 1.04), band_mat, Vector3(0.0, 0.72, 0.0)))
-	cache.add_child(_make_box(Vector3(0.72, 0.55, 0.68), crate_mat, Vector3(0.95, 0.28, 0.22)))
+	var pile := Node3D.new()
+	pile.position = Vector3(coord.x, y, coord.y)
+	pile.rotation.y = -0.32
 
-	var beam := _create_beacon_beam(cache, Color(0.56, 0.96, 0.72), 18.0, 0.18)
-	_root.add_child(cache)
+	# Foundations: old planks and two concrete blocks; clearly demolition timber, not a crate.
+	for plank_i in range(3):
+		var plank := _make_box(Vector3(1.72 - float(plank_i) * 0.10, 0.075, 0.28), plank_mat,
+			Vector3(-0.06 + float(plank_i) * 0.05, 0.06 + float(plank_i) * 0.08, 0.42))
+		plank.rotation.y = -0.18 + float(plank_i) * 0.11
+		pile.add_child(plank)
+	for block_x: float in [-0.63, 0.61]:
+		pile.add_child(_make_box(Vector3(0.34, 0.24, 0.28), block_mat, Vector3(block_x, 0.12, 0.36)))
 
-	var ring := _create_glow_ring(Vector3(coord.x, y, coord.y), 2.15, Color(0.56, 0.96, 0.72, 0.55))
-	var cname := "旧巷遗落补给栈" if biome_id == "rainy_rooftop" else "远足打卡点：深林补给栈"
+	# Three mismatched old sash windows leaning together under a folded canvas
+	var frame_a := _make_old_window(pile, frame_mat, glass_mat)
+	frame_a.position = Vector3(-0.42, 0.30, 0.09)
+	frame_a.rotation = Vector3(-0.07, 0.12, 0.17)
+	var frame_b := _make_old_window(pile, frame_mat, glass_mat)
+	frame_b.position = Vector3(0.30, 0.28, 0.03)
+	frame_b.rotation = Vector3(-0.05, -0.10, -0.19)
+	frame_b.scale = Vector3(0.92, 0.88, 1.0)
+	var frame_c := _make_old_window(pile, frame_mat, glass_mat)
+	frame_c.position = Vector3(-0.02, 0.78, -0.14)
+	frame_c.rotation = Vector3(0.20, 0.04, 0.03)
+	frame_c.scale = Vector3(0.84, 0.72, 1.0)
+
+	var canvas := _make_box(Vector3(0.86, 0.035, 0.60), cloth_mat, Vector3(0.12, 0.32, 0.38))
+	canvas.rotation = Vector3(0.10, 0.28, -0.06)
+	pile.add_child(canvas)
+	var brace := _make_box(Vector3(0.09, 1.18, 0.09), plank_mat, Vector3(0.66, 0.64, -0.03))
+	brace.rotation.z = -0.23
+	pile.add_child(brace)
+
+	_root.add_child(pile)
+	var ring := _create_glow_ring(Vector3(coord.x, y, coord.y), 1.50, Color(0.80, 0.72, 0.56, 0.30))
+	var pile_name := "老巷旧窗料堆" if biome_id == "rainy_rooftop" else "旧屋窗框料堆"
 	nodes.append({
-		"id": "expedition_cache",
-		"kind": "expedition",
-		"name": cname,
+		"id": "old_window_pile",
+		"kind": "landmark",
+		"name": pile_name,
 		"required_tool": "axe",
-		"action_verb": "劈开木箱",
-		"hits_needed": 2,
+		"action_verb": "劈拆",
+		"hits_needed": 3,
 		"hits_done": 0,
-		"debris_color": Color(0.72, 0.56, 0.36),
-		"position": Vector3(coord.x, y + 0.8, coord.y),
-		"base_pos": cache.position,
-		"visual_root": cache,
-		"beacon_beam": beam,
+		"debris_color": Color(0.66, 0.52, 0.36),
+		"position": Vector3(coord.x, y + 0.95, coord.y),
+		"base_pos": pile.position,
+		"visual_root": pile,
+		"breakaway_parts": [frame_c, frame_b, frame_a],
 		"shake_timer": 0.0,
-		"drops": ["driftwood", "rough_fabric", "weathered_stone"],
+		"drops": ["driftwood", "salvaged_glass", "rough_fabric"],
 		"drop_count": 3,
 		"relic_id": "relic_stained_glass",
+		"journal_stat": "expeditionsCleared",
 		"next_drop_idx": 0,
 		"ring_mesh": ring["mesh"],
 		"ring_mat": ring["mat"],
-		"ring_color": Color(0.56, 0.96, 0.72),
+		"ring_color": Color(0.82, 0.74, 0.57),
+		"cooldown_on_complete": 75.0,
 		"cooldown": 0.0,
 		"active": true,
 	})
 
 
-func _create_weather_crate(terrain: TerrainLake, coord: Vector2) -> void:
+func _create_tide_wrack(terrain: TerrainLake, coord: Vector2, biome_id: String) -> void:
 	var y := terrain.get_height_at(coord.x, coord.y)
-	var wood_mat := StandardMaterial3D.new()
-	wood_mat.albedo_color = Color(0.48, 0.64, 0.74)
-	wood_mat.roughness = 0.68
-	var glow_mat := StandardMaterial3D.new()
-	glow_mat.albedo_color = Color(0.98, 0.88, 0.56)
-	glow_mat.emission_enabled = true
-	glow_mat.emission = Color(0.98, 0.84, 0.45)
-	glow_mat.emission_energy_multiplier = 1.8
+	var drift_mat := ProceduralTextures.make_material("bark", Color(0.59, 0.54, 0.46), 0.94, 0.0, Vector3(1.0, 1.4, 1.0), "bark_normal", 0.55)
+	var dark_wood := ProceduralTextures.make_material("bark", Color(0.38, 0.33, 0.28), 0.95, 0.0, Vector3(1.0, 1.3, 1.0), "bark_normal", 0.55)
+	var net_mat := StandardMaterial3D.new()
+	net_mat.albedo_color = Color(0.64, 0.60, 0.49)
+	net_mat.roughness = 0.96
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.albedo_color = Color(0.49, 0.80, 0.88, 0.70)
+	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_mat.roughness = 0.08
+	glass_mat.metallic = 0.15
+	var amber_glass := StandardMaterial3D.new()
+	amber_glass.albedo_color = Color(0.82, 0.60, 0.27, 0.78)
+	amber_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	amber_glass.roughness = 0.12
+	var rust_mat := StandardMaterial3D.new()
+	rust_mat.albedo_color = Color(0.42, 0.33, 0.25)
+	rust_mat.roughness = 0.84
+	rust_mat.metallic = 0.32
+	var stone_mat := ProceduralTextures.make_material("stone_wall", Color(0.49, 0.52, 0.52), 0.92, 0.0, Vector3(1.3, 1.3, 1.3), "stone_wall_normal", 0.7)
 
-	var box_root := Node3D.new()
-	box_root.position = Vector3(coord.x, y, coord.y)
-	box_root.add_child(_make_box(Vector3(0.95, 0.68, 0.72), wood_mat, Vector3(0.0, 0.34, 0.0)))
-	box_root.add_child(_make_box(Vector3(0.98, 0.08, 0.76), glow_mat, Vector3(0.0, 0.68, 0.0)))
-	var beam := _create_beacon_beam(box_root, Color(0.98, 0.86, 0.50), 16.0, 0.16)
-	_root.add_child(box_root)
+	var wrack := Node3D.new()
+	wrack.position = Vector3(coord.x, y, coord.y)
+	wrack.rotation.y = 0.18
 
-	var ring := _create_glow_ring(Vector3(coord.x, y, coord.y), 1.8, Color(0.98, 0.86, 0.50, 0.58))
+	# Pale driftwood washed up in a loose tangle
+	_make_cyl(wrack, 0.090, 0.060, 2.45, drift_mat, Vector3(-0.10, 0.16, 0.10), Vector3(0.06, 0.36, 1.48), 9)
+	_make_cyl(wrack, 0.068, 0.048, 1.85, dark_wood, Vector3(0.22, 0.26, -0.08), Vector3(0.10, -0.25, 1.32), 9)
+	_make_cyl(wrack, 0.042, 0.026, 1.30, drift_mat, Vector3(-0.18, 0.09, 0.42), Vector3(0.05, 0.20, 1.68), 8)
+	_make_cyl(wrack, 0.032, 0.016, 0.85, drift_mat, Vector3(0.50, 0.35, 0.26), Vector3(0.55, 0.25, 0.95), 7)
+	# A frayed fishing net, drawn as a light woven grid lying over the timber
+	var net_pivot := Node3D.new()
+	net_pivot.position = Vector3(0.05, 0.075, 0.22)
+	net_pivot.rotation.y = 0.30
+	wrack.add_child(net_pivot)
+	for net_i in range(5):
+		var nz := -0.44 + float(net_i) * 0.22
+		var lift := sin(float(net_i) * 1.7) * 0.022
+		_wire_between(net_pivot, Vector3(-0.72, 0.012 + lift, nz), Vector3(0.72, 0.020 + lift, nz + 0.04), net_mat, 0.011)
+	for net_j in range(7):
+		var nx := -0.72 + float(net_j) * 0.24
+		_wire_between(net_pivot, Vector3(nx, 0.016, -0.44), Vector3(nx + 0.03, 0.020, 0.44), net_mat, 0.010)
+	# Sea-worn glass chunks, one amber bottle shoulder, and an old tin
+	var glass_positions: Array[Vector4] = [
+		Vector4(0.60, 0.085, 0.34, 0.24),
+		Vector4(0.78, 0.07, 0.08, -0.35),
+		Vector4(-0.58, 0.075, 0.12, 0.65),
+	]
+	for gi in range(glass_positions.size()):
+		var gv: Vector4 = glass_positions[gi]
+		var gm := BoxMesh.new()
+		gm.size = Vector3(0.22, 0.055, 0.13)
+		var glass_mi := MeshInstance3D.new()
+		glass_mi.mesh = gm
+		glass_mi.material_override = amber_glass if gi == 1 else glass_mat
+		glass_mi.position = Vector3(gv.x, gv.y, gv.z)
+		glass_mi.rotation = Vector3(0.05, gv.w, 0.14)
+		wrack.add_child(glass_mi)
+	_make_cyl(wrack, 0.095, 0.095, 0.23, rust_mat, Vector3(-0.76, 0.10, 0.34), Vector3(0.08, 0.62, 1.52), 10)
+	for rock_i in range(2):
+		var rock_mesh := SphereMesh.new()
+		rock_mesh.radius = 0.22 - float(rock_i) * 0.05
+		rock_mesh.height = 0.28 - float(rock_i) * 0.05
+		rock_mesh.radial_segments = 7
+		rock_mesh.rings = 4
+		var rock := MeshInstance3D.new()
+		rock.mesh = rock_mesh
+		rock.material_override = stone_mat
+		rock.position = Vector3(0.82 - float(rock_i) * 0.30, 0.09, -0.34 + float(rock_i) * 0.16)
+		wrack.add_child(rock)
+
+	_root.add_child(wrack)
+	var ring := _create_glow_ring(Vector3(coord.x, y, coord.y), 1.30, Color(0.50, 0.76, 0.78, 0.30))
+	var wrack_name := "水岸潮线拾遗"
+	match biome_id:
+		"rainy_rooftop":
+			wrack_name = "江岸潮线拾遗"
+		"coastal_lighthouse":
+			wrack_name = "海滩潮线拾遗"
+		"lakeside":
+			wrack_name = "湖岸潮线拾遗"
+		"bamboo_valley", "autumn_valley":
+			wrack_name = "溪岸潮线拾遗"
+		"snowy_mountain":
+			wrack_name = "雪岸冲积拾遗"
 	nodes.append({
-		"id": "weather_crate",
-		"kind": "weather_crate",
-		"name": "雨雪奇遇漂流箱",
-		"required_tool": "crowbar",
-		"action_verb": "撬开奇遇箱",
-		"hits_needed": 2,
+		"id": "tide_wrack",
+		"kind": "wrack",
+		"name": wrack_name,
+		"required_tool": "",
+		"action_verb": "拾取",
+		"hits_needed": 1,
 		"hits_done": 0,
-		"debris_color": Color(0.98, 0.86, 0.50),
-		"position": Vector3(coord.x, y + 0.6, coord.y),
-		"base_pos": box_root.position,
-		"visual_root": box_root,
-		"beacon_beam": beam,
+		"debris_color": Color(0.66, 0.84, 0.84),
+		"position": Vector3(coord.x, y + 0.34, coord.y),
+		"base_pos": wrack.position,
+		"visual_root": wrack,
 		"shake_timer": 0.0,
-		"drops": ["salvaged_glass", "driftwood", "rough_fabric"],
+		"drops": ["driftwood", "salvaged_glass", "rough_fabric"],
 		"drop_count": 3,
 		"relic_id": "relic_postcard",
+		"journal_stat": "stormCratesOpened",
 		"next_drop_idx": 0,
 		"ring_mesh": ring["mesh"],
 		"ring_mat": ring["mat"],
-		"ring_color": Color(0.98, 0.86, 0.50),
+		"ring_color": Color(0.55, 0.79, 0.80),
+		"cooldown_on_complete": 65.0,
 		"cooldown": 0.0,
-		"active": false,
+		"active": true,
 	})
-	box_root.visible = false
-	(ring["mesh"] as MeshInstance3D).visible = false
 
 
-func _create_storm_crate(terrain: TerrainLake, coord: Vector2) -> void:
+func _create_windfall_tangle(terrain: TerrainLake, coord: Vector2, _biome_id: String) -> void:
 	var y := terrain.get_height_at(coord.x, coord.y)
-	var crate_mat := StandardMaterial3D.new()
-	crate_mat.albedo_color = Color(0.28, 0.32, 0.38)
-	crate_mat.metallic = 0.65
-	crate_mat.roughness = 0.36
-	var stripe_mat := StandardMaterial3D.new()
-	stripe_mat.albedo_color = Color(1.0, 0.56, 0.20)
-	stripe_mat.emission_enabled = true
-	stripe_mat.emission = Color(1.0, 0.50, 0.14)
-	stripe_mat.emission_energy_multiplier = 2.2
+	var bark_mat := ProceduralTextures.make_material("bark", Color(0.36, 0.31, 0.25), 0.94, 0.0, Vector3(1.2, 2.8, 1.2), "bark_normal", 0.62)
+	var heartwood_mat := ProceduralTextures.make_material("wood_planks", Color(0.67, 0.53, 0.37), 0.86, 0.0, Vector3(1.1, 1.1, 1.1), "wood_planks_normal", 0.48)
+	var cloth_mat := ProceduralTextures.make_material("woven_rug", Color(0.37, 0.44, 0.43), 0.95, 0.0, Vector3(1.2, 1.2, 1.2), "woven_rug_normal", 0.50, true)
+	var copper_mat := StandardMaterial3D.new()
+	copper_mat.albedo_color = Color(0.74, 0.43, 0.23)
+	copper_mat.roughness = 0.30
+	copper_mat.metallic = 0.82
+	var cable_mat := StandardMaterial3D.new()
+	cable_mat.albedo_color = Color(0.07, 0.08, 0.09)
+	cable_mat.roughness = 0.74
 
-	var box_root := Node3D.new()
-	box_root.position = Vector3(coord.x, y, coord.y)
-	box_root.add_child(_make_box(Vector3(1.15, 0.78, 0.86), crate_mat, Vector3(0.0, 0.39, 0.0)))
-	box_root.add_child(_make_box(Vector3(1.18, 0.12, 0.90), stripe_mat, Vector3(0.0, 0.68, 0.0)))
-	var beam := _create_beacon_beam(box_root, Color(1.0, 0.55, 0.22), 22.0, 0.22)
-	_root.add_child(box_root)
+	var fall := Node3D.new()
+	fall.position = Vector3(coord.x, y, coord.y)
+	fall.rotation.y = 0.35
 
-	var ring := _create_glow_ring(Vector3(coord.x, y, coord.y), 2.0, Color(1.0, 0.55, 0.22, 0.64))
+	# Root plate torn out of the soil, then the long trunk lying diagonally
+	var root_board := Node3D.new()
+	root_board.position = Vector3(-1.78, 0.66, 0.0)
+	fall.add_child(root_board)
+	_make_cyl(root_board, 0.52, 0.42, 0.18, bark_mat, Vector3.ZERO, Vector3(0.0, 0.0, PI * 0.5), 10)
+	for root_i in range(7):
+		var ra := -1.25 + float(root_i) * 0.42
+		var tip := Vector3(-0.05 + float(root_i % 2) * 0.10, cos(ra) * 0.94, sin(ra) * 0.94)
+		_wire_between(root_board, Vector3(0.0, cos(ra) * 0.25, sin(ra) * 0.25), tip, bark_mat, 0.055)
+		_wire_between(root_board, tip, tip + Vector3(-0.18 + float(root_i % 3) * 0.13, cos(ra) * 0.22, sin(ra) * 0.22), bark_mat, 0.027)
+	_make_cyl(fall, 0.24, 0.15, 4.25, bark_mat, Vector3(0.23, 0.60, 0.0), Vector3(0.0, 0.0, 1.50), 11)
+	_make_cyl(fall, 0.195, 0.185, 0.075, heartwood_mat, Vector3(2.35, 1.01, 0.0), Vector3(0.0, 0.0, 1.50), 11)
+	# A snapped limb stump and splintered strips along the trunk
+	_make_cyl(fall, 0.075, 0.040, 0.62, bark_mat, Vector3(0.42, 0.78, 0.28), Vector3(0.92, 0.25, 0.20), 8)
+	var heart_strip := _make_box(Vector3(0.86, 0.07, 0.11), heartwood_mat, Vector3(-0.38, 0.57, -0.19))
+	heart_strip.rotation = Vector3(0.3, 0.2, 0.10)
+	fall.add_child(heart_strip)
+
+	# Stage 1 broken limb
+	var part_a := Node3D.new()
+	part_a.name = "BrokenLimbA"
+	fall.add_child(part_a)
+	_make_cyl(part_a, 0.088, 0.035, 1.28, bark_mat, Vector3(-0.10, 0.72, 0.28), Vector3(1.04, 0.24, 0.16), 8)
+	_wire_between(part_a, Vector3(-0.42, 0.60, 0.27), Vector3(-0.20, 0.92, 0.73), bark_mat, 0.036)
+	# Stage 2 second branch and splinters
+	var part_b := Node3D.new()
+	part_b.name = "BrokenLimbB"
+	fall.add_child(part_b)
+	_make_cyl(part_b, 0.066, 0.026, 0.98, bark_mat, Vector3(0.92, 0.72, -0.20), Vector3(-0.86, 0.18, 0.12), 8)
+	var splinter := _make_box(Vector3(0.42, 0.055, 0.06), heartwood_mat, Vector3(0.26, 0.50, -0.20))
+	splinter.rotation.z = 0.28
+	part_b.add_child(splinter)
+	# Stage 3: torn tarp and the old signal cable tangled in the crown
+	var part_c := Node3D.new()
+	part_c.name = "TarpAndCable"
+	fall.add_child(part_c)
+	var tarp := _make_box(Vector3(0.68, 0.028, 0.46), cloth_mat, Vector3(0.34, 1.17, 0.03))
+	tarp.rotation = Vector3(0.44, 0.22, 0.10)
+	part_c.add_child(tarp)
+	_wire_chain(part_c, [Vector3(0.10, 1.18, 0.10), Vector3(0.46, 1.10, -0.24), Vector3(0.90, 1.16, -0.06), Vector3(1.30, 1.01, -0.18)], cable_mat, 0.022)
+	_wire_chain(part_c, [Vector3(0.96, 1.06, -0.18), Vector3(1.12, 0.88, -0.30), Vector3(1.28, 0.73, -0.32)], copper_mat, 0.018)
+	# Some small splinters already on the ground
+	for debris_i in range(5):
+		var sp := _make_box(Vector3(0.28, 0.045, 0.065), heartwood_mat,
+			Vector3(-0.7 + float(debris_i) * 0.52, 0.075, 0.58 + sin(float(debris_i) * 1.8) * 0.12))
+		sp.rotation = Vector3(0.06, float(debris_i) * 0.63, 0.10 * sin(float(debris_i)))
+		fall.add_child(sp)
+
+	_root.add_child(fall)
+	var ring := _create_glow_ring(Vector3(coord.x, y, coord.y), 1.80, Color(0.76, 0.62, 0.44, 0.30))
 	nodes.append({
-		"id": "storm_crate",
-		"kind": "storm_crate",
-		"name": "风暴抢收补给箱",
-		"required_tool": "crowbar",
-		"action_verb": "抢收撬开",
-		"hits_needed": 2,
+		"id": "windfall_tangle",
+		"kind": "windfall",
+		"name": "风倒木与断线",
+		"required_tool": "axe",
+		"action_verb": "截取",
+		"hits_needed": 3,
 		"hits_done": 0,
-		"debris_color": Color(1.0, 0.58, 0.24),
-		"position": Vector3(coord.x, y + 0.7, coord.y),
-		"base_pos": box_root.position,
-		"visual_root": box_root,
-		"beacon_beam": beam,
+		"debris_color": Color(0.66, 0.50, 0.34),
+		"position": Vector3(coord.x, y + 0.95, coord.y),
+		"base_pos": fall.position,
+		"visual_root": fall,
+		"breakaway_parts": [part_a, part_b, part_c],
 		"shake_timer": 0.0,
-		"drops": ["copper_wire", "salvaged_glass", "scrap_metal", "weathered_stone"],
+		"drops": ["driftwood", "driftwood", "rough_fabric", "copper_wire"],
 		"drop_count": 4,
-		"relic_id": "relic_tube",
+		"relic_id": "",
+		"journal_stat": "",
 		"next_drop_idx": 0,
 		"ring_mesh": ring["mesh"],
 		"ring_mat": ring["mat"],
-		"ring_color": Color(1.0, 0.55, 0.22),
+		"ring_color": Color(0.78, 0.65, 0.45),
+		"cooldown_on_complete": 70.0,
 		"cooldown": 0.0,
-		"active": false,
+		"active": true,
 	})
-	box_root.visible = false
-	(ring["mesh"] as MeshInstance3D).visible = false
-
-	# Orbiting mist patrol orb guarding the storm crate (Plan 4: deterred by flashlight!)
-	_patrol_center = Vector3(coord.x, y, coord.y)
-	_patrol_root = Node3D.new()
-	_patrol_root.position = _patrol_center + Vector3(3.6, 1.35, 0.0)
-	_patrol_root.visible = false
-	_root.add_child(_patrol_root)
-
-	var sph := SphereMesh.new()
-	sph.radius = 0.42
-	sph.height = 0.84
-	_patrol_mat = StandardMaterial3D.new()
-	_patrol_mat.albedo_color = Color(1.0, 0.42, 0.24, 0.82)
-	_patrol_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_patrol_mat.emission_enabled = true
-	_patrol_mat.emission = Color(1.0, 0.36, 0.18)
-	_patrol_mat.emission_energy_multiplier = 2.4
-	_patrol_orb = MeshInstance3D.new()
-	_patrol_orb.mesh = sph
-	_patrol_orb.material_override = _patrol_mat
-	_patrol_root.add_child(_patrol_orb)
-
-	_patrol_light = OmniLight3D.new()
-	_patrol_light.light_color = Color(1.0, 0.44, 0.22)
-	_patrol_light.light_energy = 2.4
-	_patrol_light.omni_range = 7.5
-	_patrol_root.add_child(_patrol_light)
 
 
-func get_nearest_interactable(player_pos: Vector3) -> Dictionary:
+func _make_old_window(parent: Node3D, frame_mat: Material, glass_mat: Material) -> Node3D:
+	var win := Node3D.new()
+	var w := 1.08
+	var h := 1.42
+	var bar := 0.085
+	var depth := 0.105
+	win.add_child(_make_box(Vector3(bar, h, depth), frame_mat, Vector3(-w * 0.5 + bar * 0.5, h * 0.5, 0.0)))
+	win.add_child(_make_box(Vector3(bar, h, depth), frame_mat, Vector3(w * 0.5 - bar * 0.5, h * 0.5, 0.0)))
+	win.add_child(_make_box(Vector3(w, bar, depth), frame_mat, Vector3(0.0, bar * 0.5, 0.0)))
+	win.add_child(_make_box(Vector3(w, bar, depth), frame_mat, Vector3(0.0, h - bar * 0.5, 0.0)))
+	win.add_child(_make_box(Vector3(w - bar * 1.6, bar * 0.62, depth * 0.72), frame_mat, Vector3(0.0, h * 0.50, 0.0)))
+	win.add_child(_make_box(Vector3(bar * 0.62, h - bar * 1.6, depth * 0.72), frame_mat, Vector3(0.0, h * 0.5, 0.0)))
+	var pane := BoxMesh.new()
+	pane.size = Vector3(w - bar * 1.5, h - bar * 1.5, 0.022)
+	var pane_mi := MeshInstance3D.new()
+	pane_mi.mesh = pane
+	pane_mi.material_override = glass_mat
+	pane_mi.position = Vector3(0.0, h * 0.5, 0.012)
+	pane_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	win.add_child(pane_mi)
+	parent.add_child(win)
+	return win
+
+
+func _make_cyl(parent: Node3D, bottom_radius: float, top_radius: float, height: float, mat: Material, pos: Vector3, rot: Vector3 = Vector3.ZERO, radial: int = 8) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.bottom_radius = bottom_radius
+	mesh.top_radius = top_radius
+	mesh.height = height
+	mesh.radial_segments = radial
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	return mi
+
+
+func _wire_between(parent: Node3D, a: Vector3, b: Vector3, mat: Material, radius: float = 0.025) -> MeshInstance3D:
+	var delta := b - a
+	var length := delta.length()
+	if length < 0.002:
+		return null
+	var mi := _make_cyl(parent, radius, radius, length, mat, (a + b) * 0.5, Vector3.ZERO, 6)
+	mi.basis = Basis(Quaternion(Vector3.UP, delta.normalized()))
+	return mi
+
+
+func _wire_chain(parent: Node3D, points: Array, mat: Material, radius: float = 0.025) -> void:
+	for i in range(points.size() - 1):
+		var pa: Vector3 = points[i]
+		var pb: Vector3 = points[i + 1]
+		_wire_between(parent, pa, pb, mat, radius)
+
+func get_nearest_interactable(player_pos: Vector3, cam_forward: Vector3 = Vector3.ZERO, tools_only: bool = false) -> Dictionary:
 	var best: Dictionary = {}
-	var best_dist := 3.9
-	for node in nodes:
+	var best_dist := 4.1
+	var fwd_xz := Vector2(cam_forward.x, cam_forward.z)
+	if fwd_xz.length_squared() > 0.001:
+		fwd_xz = fwd_xz.normalized()
+	else:
+		fwd_xz = Vector2.ZERO
+	for node: Dictionary in nodes:
 		if not bool(node.get("active", true)):
 			continue
 		if float(node.get("cooldown", 0.0)) > 0.0:
 			continue
+		if tools_only and str(node.get("required_tool", "")).is_empty():
+			continue
 		var np: Vector3 = node["position"]
-		var d := Vector2(player_pos.x - np.x, player_pos.z - np.z).length()
-		if d < best_dist:
-			best_dist = d
-			best = node
+		var to_xz := Vector2(np.x - player_pos.x, np.z - player_pos.z)
+		var d := to_xz.length()
+		if d >= best_dist:
+			continue
+		# When far enough to aim, the object has to be roughly in front of the
+		# camera. Standing right beside it still works for a forgiving prompt.
+		if fwd_xz != Vector2.ZERO and d > 1.55 and to_xz.normalized().dot(fwd_xz) < 0.08:
+			continue
+		best_dist = d
+		best = node
 	return best
 
 
@@ -687,8 +952,7 @@ func hit_node(node: Dictionary, tool_id: String) -> Dictionary:
 	if not bool(node.get("active", true)) or float(node.get("cooldown", 0.0)) > 0.0:
 		return {}
 
-	var req_tool := str(node.get("required_tool", "crowbar"))
-	var used_tool := tool_id if not tool_id.is_empty() else req_tool
+	var used_tool := tool_id if not tool_id.is_empty() else "hand"
 	var hits_done := int(node.get("hits_done", 0)) + 1
 	var hits_needed := int(node.get("hits_needed", 2))
 	node["hits_done"] = hits_done
@@ -697,6 +961,13 @@ func hit_node(node: Dictionary, tool_id: String) -> Dictionary:
 	var pos: Vector3 = node["position"]
 	var debris_col: Color = node.get("debris_color", Color(0.85, 0.72, 0.48))
 	_spawn_hit_burst(pos, debris_col, 14 if hits_done >= hits_needed else 7)
+	# Remove one visible layer per hit so the environment visibly comes apart.
+	var parts: Array = node.get("breakaway_parts", [])
+	var part_i := hits_done - 1
+	if part_i >= 0 and part_i < parts.size():
+		var part_v: Variant = parts[part_i]
+		if part_v is Node3D:
+			(part_v as Node3D).visible = false
 
 	if hits_done < hits_needed:
 		return {
@@ -725,20 +996,17 @@ func hit_node(node: Dictionary, tool_id: String) -> Dictionary:
 	node["next_drop_idx"] = idx
 
 	var relic_id := str(node.get("relic_id", ""))
-	if kind == "basic":
-		node["cooldown"] = 1.6
-	elif kind == "expedition":
-		node["cooldown"] = 45.0
-	else:
-		node["cooldown"] = 60.0
+	node["cooldown"] = maxf(1.0, float(node.get("cooldown_on_complete", 30.0)))
 
 	return {
 		"completed": true,
 		"kind": kind,
 		"usedTool": used_tool,
+		"handPickup": used_tool == "hand",
 		"nodeName": str(node.get("name", "资源点")),
 		"awarded": awarded,
 		"relicId": relic_id,
+		"journalStat": str(node.get("journal_stat", "")),
 	}
 
 
@@ -771,85 +1039,63 @@ func _spawn_hit_burst(origin: Vector3, col: Color, count: int) -> void:
 func update_points(
 	dt: float,
 	elapsed: float,
-	weather: String = "clear",
-	night_factor: float = 0.0,
+	_weather: String = "clear",
+	_night_factor: float = 0.0,
 	player_pos: Vector3 = Vector3.ZERO,
 	player_forward: Vector3 = Vector3.FORWARD,
-	flashlight_on: bool = false
+	_flashlight_on: bool = false
 ) -> void:
-	var event_active := (weather == "rain" or weather == "heavy_rain" or weather == "snow" or night_factor > 0.42)
-
 	for i in range(nodes.size()):
-		var node := nodes[i]
-		var kind := str(node.get("kind", "basic"))
-		if float(node["cooldown"]) > 0.0:
-			node["cooldown"] = maxf(0.0, float(node["cooldown"]) - dt)
-
-		var should_be_active := true
-		if kind == "weather_crate" or kind == "storm_crate":
-			should_be_active = event_active and float(node["cooldown"]) <= 0.0
-		node["active"] = should_be_active
+		var node: Dictionary = nodes[i]
+		var cd := float(node.get("cooldown", 0.0))
+		if cd > 0.0:
+			cd = maxf(0.0, cd - dt)
+			node["cooldown"] = cd
+		var ready_vis: bool = cd <= 0.0
+		node["active"] = ready_vis
 
 		var vis_root: Node3D = node.get("visual_root", null)
 		var ring: MeshInstance3D = node["ring_mesh"]
-		var ready_vis := should_be_active and float(node["cooldown"]) <= 0.0
-		if vis_root:
-			if kind == "weather_crate" or kind == "storm_crate":
-				vis_root.visible = ready_vis
-			else:
-				vis_root.visible = true
+		if vis_root != null:
+			vis_root.visible = ready_vis
+		if ready_vis:
+			var parts: Array = node.get("breakaway_parts", [])
+			var hits_done := int(node.get("hits_done", 0))
+			for pi in range(parts.size()):
+				var part_v: Variant = parts[pi]
+				if part_v is Node3D:
+					(part_v as Node3D).visible = pi >= hits_done
 			var shake_t := float(node.get("shake_timer", 0.0))
 			if shake_t > 0.0:
 				shake_t = maxf(0.0, shake_t - dt)
 				node["shake_timer"] = shake_t
-				var amp := (shake_t / 0.24) * 0.09
+				var amp := (shake_t / 0.24) * 0.075
 				var base_p: Vector3 = node["base_pos"]
-				vis_root.position = base_p + Vector3(sin(elapsed * 58.0) * amp, absf(cos(elapsed * 44.0)) * amp * 0.5, cos(elapsed * 52.0) * amp)
-			else:
+				if vis_root != null:
+					vis_root.position = base_p + Vector3(sin(elapsed * 58.0) * amp, absf(cos(elapsed * 44.0)) * amp * 0.45, cos(elapsed * 52.0) * amp)
+			elif vis_root != null:
 				vis_root.position = node["base_pos"]
 
-		var beam: Variant = node.get("beacon_beam", null)
-		if beam is MeshInstance3D:
-			(beam as MeshInstance3D).visible = ready_vis
-
-		ring.visible = ready_vis
-		if ready_vis:
-			var pulse := 0.34 + 0.24 * (0.5 + 0.5 * sin(elapsed * 2.4 + float(i) * 1.3))
+		# The old tall beacons and glowing pickup halos are gone. A close, faint
+		# ground ring only appears within arm's reach to help readability.
+		var node_pos: Vector3 = node["position"]
+		var to_node_xz := Vector2(node_pos.x - player_pos.x, node_pos.z - player_pos.z)
+		var near_dist := to_node_xz.length()
+		var ring_vis := ready_vis and near_dist < 8.0
+		if ring_vis and near_dist > 1.35 and player_forward.length_squared() > 0.01:
+			var flat_fwd := Vector2(player_forward.x, player_forward.z).normalized()
+			if flat_fwd.length_squared() > 0.5 and to_node_xz.normalized().dot(flat_fwd) < 0.22:
+				ring_vis = false
+		ring.visible = ring_vis
+		if ring_vis:
+			var proximity := clampf(1.0 - near_dist / 8.0, 0.0, 1.0)
+			var pulse := 0.035 + 0.035 * (0.5 + 0.5 * sin(elapsed * 2.2 + float(i) * 1.3)) + proximity * 0.045
 			var rc: Color = node.get("ring_color", Color(1.0, 0.81, 0.47))
 			var mat: StandardMaterial3D = node["ring_mat"]
 			mat.albedo_color = Color(rc.r, rc.g, rc.b, pulse)
+			mat.emission_energy_multiplier = 0.08 + proximity * 0.15
 			var s := 0.96 + 0.06 * sin(elapsed * 2.4 + float(i) * 1.3)
-			ring.scale = Vector3(s, 0.18, s)
-
-	# Update storm patrol orb
-	if _patrol_root != null:
-		var storm_active := false
-		for n in nodes:
-			if str(n.get("id", "")) == "storm_crate":
-				storm_active = bool(n.get("active", false)) and float(n.get("cooldown", 0.0)) <= 0.0
-				break
-		_patrol_root.visible = storm_active
-		if storm_active:
-			if _patrol_nudge_cd > 0.0:
-				_patrol_nudge_cd = maxf(0.0, _patrol_nudge_cd - dt)
-			var to_orb := _patrol_root.global_position - player_pos
-			var dist_orb := to_orb.length()
-			_patrol_deterred = flashlight_on and dist_orb < 14.0 and to_orb.normalized().dot(player_forward.normalized()) > 0.55
-			var speed := 0.32 if _patrol_deterred else 1.25
-			_patrol_angle += dt * speed
-			var orbit_r := 4.4 if _patrol_deterred else 3.2
-			_patrol_root.position = _patrol_center + Vector3(cos(_patrol_angle) * orbit_r, 1.3 + sin(elapsed * 2.6) * 0.22, sin(_patrol_angle) * orbit_r)
-			if _patrol_light:
-				_patrol_light.light_energy = 0.7 if _patrol_deterred else 2.5
-			if _patrol_mat:
-				_patrol_mat.emission_energy_multiplier = 0.8 if _patrol_deterred else 2.4
-			var horiz_d := Vector2(player_pos.x - _patrol_root.global_position.x, player_pos.z - _patrol_root.global_position.z).length()
-			if not _patrol_deterred and horiz_d < 2.15 and _patrol_nudge_cd <= 0.0:
-				_patrol_nudge_cd = 2.6
-				var push := Vector3(player_pos.x - _patrol_root.global_position.x, 0.0, player_pos.z - _patrol_root.global_position.z)
-				if push.length_squared() < 0.01:
-					push = Vector3(1.0, 0.0, 0.0)
-				storm_patrol_nudged.emit(push.normalized())
+			ring.scale = Vector3(s, 0.14, s)
 
 	# Update 3D debris particles
 	var keep: Array[Dictionary] = []
@@ -868,10 +1114,6 @@ func update_points(
 		d["life"] = life
 		keep.append(d)
 	_debris_chunks = keep
-
-
-func is_patrol_deterred() -> bool:
-	return _patrol_deterred
 
 
 func _make_box(size: Vector3, mat: Material, pos: Vector3) -> MeshInstance3D:
