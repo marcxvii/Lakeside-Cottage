@@ -428,7 +428,11 @@ func _process(delta: float) -> void:
 
 	var inside := cabin.visible and cabin.is_inside(player.global_position)
 	var in_penthouse := cabin.visible and cabin.is_in_penthouse(player.global_position)
-	time_weather.set_city_skybox_mode(in_penthouse)
+	# Use the same seamless 360° city dome for the whole rainy-old-town biome
+	# (not just behind the penthouse windows) so there is never a seam where the
+	# foreground terrain meets an old cylindrical backdrop.
+	var city_sky := bool(current_biome.get("has_city_skyline", false)) or in_penthouse
+	time_weather.set_city_skybox_mode(city_sky, in_penthouse)
 	if terrain:
 		terrain.visible = not in_penthouse
 	if scavenge:

@@ -6,7 +6,6 @@ const WATER_SHADER := preload("res://shaders/lake_water.gdshader")
 const WATER_SHADER_WEB := preload("res://shaders/lake_water_web.gdshader")
 const FOLIAGE_SHADER := preload("res://shaders/foliage_wind.gdshader")
 const CITY_BUILDING_SHADER := preload("res://shaders/city_building.gdshader")
-const SKYLINE_PANO_SHADER := preload("res://shaders/skyline_panorama.gdshader")
 
 var _biome: Dictionary = {}
 var camp_center: Vector2 = Vector2(0.0, 0.5)
@@ -2213,50 +2212,7 @@ func _build_city_skyline() -> void:
 
 		root.add_child(b_node)
 
-	# 1. 4K Real-Photography Panoramic Manhattan Day & San Francisco Bay Bridge Illuminated Night Cyclorama!
-	var load_tex := func(path: String) -> Texture2D:
-		if ResourceLoader.exists(path):
-			var r := load(path)
-			if r is Texture2D:
-				return r as Texture2D
-		if FileAccess.file_exists(path):
-			var img := Image.load_from_file(ProjectSettings.globalize_path(path))
-			if img != null and not img.is_empty():
-				img.generate_mipmaps()
-				return ImageTexture.create_from_image(img)
-		return null
-
-	var day_pano: Texture2D = load_tex.call("res://assets/textures/skyline/skyline_day.jpg")
-	var night_pano: Texture2D = load_tex.call("res://assets/textures/skyline/skyline_night.jpg")
-	if day_pano != null or night_pano != null:
-		var pano_mat := ShaderMaterial.new()
-		pano_mat.shader = SKYLINE_PANO_SHADER
-		pano_mat.set_shader_parameter("u_day_pano", day_pano if day_pano != null else night_pano)
-		pano_mat.set_shader_parameter("u_night_pano", night_pano if night_pano != null else day_pano)
-		pano_mat.set_shader_parameter("u_night_factor", 0.85)
-		pano_mat.set_shader_parameter("u_rain_intensity", 0.65)
-		pano_mat.set_shader_parameter("u_uv_repeat_x", 3.0)
-		_city_building_mats.append(pano_mat)
-
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 152.0
-		cyl.bottom_radius = 152.0
-		cyl.height = 128.0
-		cyl.radial_segments = 64
-		cyl.rings = 1
-		cyl.cap_top = false
-		cyl.cap_bottom = false
-
-		var pano_mi := MeshInstance3D.new()
-		pano_mi.name = "CityRealSkylinePanorama4K"
-		pano_mi.mesh = cyl
-		pano_mi.material_override = pano_mat
-		pano_mi.position = Vector3(0.0, 32.0, 0.0)
-		pano_mi.rotation.y = PI * 0.16
-		pano_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(pano_mi)
-
-	# 3. Concrete Waterfront Quay Embankment Wall, Iron Railing & Mooring Bollards along south bank
+	# 2. Concrete Waterfront Quay Embankment Wall, Iron Railing & Mooring Bollards along south bank
 	var quay_wall_mat := ProceduralTextures.make_material(
 		"concrete", Color.hex(0x525a64ff), 0.78, 0.04, Vector3(0.45, 0.45, 0.45), "concrete_normal", 0.85, true, "concrete_rough"
 	)
@@ -2310,7 +2266,7 @@ func _build_city_skyline() -> void:
 		prev_post = post_pos
 		has_prev = true
 
-	# 4. Glossy Rain-Slicked Asphalt Puddles along the quay (reflects sky & warm streetlamps)
+	# 3. Glossy Rain-Slicked Asphalt Puddles along the quay (reflects sky & warm streetlamps)
 	_puddle_mat = StandardMaterial3D.new()
 	_puddle_mat.albedo_color = Color(0.06, 0.09, 0.14, 0.56)
 	_puddle_mat.roughness = 0.03
@@ -2346,7 +2302,7 @@ func _build_city_skyline() -> void:
 		pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(pmi)
 
-	# 5. Vintage Arched Waterfront Streetlamps with warm lantern hoods & volumetric haze cones
+	# 4. Vintage Arched Waterfront Streetlamps with warm lantern hoods & volumetric haze cones
 	var bulb_mat := StandardMaterial3D.new()
 	bulb_mat.albedo_color = Color.hex(0xffe6b3ff)
 	bulb_mat.emission_enabled = true

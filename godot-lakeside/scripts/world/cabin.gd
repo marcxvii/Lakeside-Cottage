@@ -3,8 +3,6 @@ extends Node3D
 
 const WINDOW_RAIN_SHADER := preload("res://shaders/window_rain.gdshader")
 const CITY_BUILDING_SHADER := preload("res://shaders/city_building.gdshader")
-const SKYLINE_PANO_SHADER := preload("res://shaders/skyline_panorama.gdshader")
-const CITY_GROUND_SHADER := preload("res://shaders/city_ground_below.gdshader")
 
 const FLOOR_Y := 0.35
 const HALF_W := 3.2

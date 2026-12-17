@@ -52,6 +52,7 @@ const CITY_SKYBOX_SHADER := preload("res://shaders/city_skybox.gdshader")
 
 var _city_sky_mat: ShaderMaterial
 var _city_skybox_active: bool = false
+var _city_fog_suppressed: bool = false
 
 
 func _ready() -> void:
@@ -165,30 +166,41 @@ func _build_environment() -> void:
 		_city_sky_mat.set_shader_parameter("u_night_pano", city_night if city_night != null else city_day)
 		_city_sky_mat.set_shader_parameter("u_night_factor", 0.0)
 		_city_sky_mat.set_shader_parameter("u_rain_intensity", 0.0)
-		# Hero skyline is centred on +X (the east gable / panoramic window).
-		_city_sky_mat.set_shader_parameter("u_center_azimuth", PI * 0.5)
+		# Put the pano's bridge/city join at ENE, its fold seams at NNW/SSE
+		# and its mirror axes ENE/WSW. The east gable still catches both the
+		# bridge and the city; the default northern outdoor view is all city.
+		_city_sky_mat.set_shader_parameter("u_center_azimuth", 1.0471976)
 		_city_sky_mat.set_shader_parameter("u_yaw_offset", 0.0)
 		_city_sky_mat.set_shader_parameter("u_horizon_v_day", 0.833)
 		_city_sky_mat.set_shader_parameter("u_horizon_v_night", 0.777)
 		_city_sky_mat.set_shader_parameter("u_top_v_day", 0.44)
 		_city_sky_mat.set_shader_parameter("u_top_v_night", 0.46)
-		_city_sky_mat.set_shader_parameter("u_sky_span", 0.64)
+		_city_sky_mat.set_shader_parameter("u_sky_span", 0.38)
 
 
-func set_city_skybox_mode(enabled: bool) -> void:
+func set_city_skybox_mode(enabled: bool, suppress_fog: bool = false) -> void:
 	if env == null or env.sky == null or _city_sky_mat == null:
 		return
-	if _city_skybox_active == enabled:
+	var fog_suppress := enabled and suppress_fog
+	if _city_skybox_active == enabled and _city_fog_suppressed == fog_suppress:
 		return
+	var sky_changed := _city_skybox_active != enabled
 	_city_skybox_active = enabled
+	_city_fog_suppressed = fog_suppress
+	if sky_changed:
+		if enabled:
+			env.sky.sky_material = _city_sky_mat
+		else:
+			env.sky.sky_material = pano_sky_mat if (_use_hdri and pano_sky_mat != null) else sky_mat
 	if enabled:
-		env.sky.sky_material = _city_sky_mat
-		env.fog_enabled = false
-		env.volumetric_fog_enabled = false
-	else:
-		env.sky.sky_material = pano_sky_mat if (_use_hdri and pano_sky_mat != null) else sky_mat
-		env.fog_enabled = true
-		env.volumetric_fog_enabled = (_quality_preset == "high" and not OS.has_feature("web"))
+		# Hero composition: while indoors the wide gable window centres the
+		# bridge/city join (+X). Outdoors the same dome is rotated to ENE so
+		# the default northern camp view stays away from its mirror axis.
+		_city_sky_mat.set_shader_parameter("u_center_azimuth", PI * 0.5 if fog_suppress else 1.0471976)
+	# The city dome is now used outdoors too. Keep the weather fog outdoors;
+	# only suppress fog inside the sealed high-rise suite.
+	env.fog_enabled = not _city_fog_suppressed
+	env.volumetric_fog_enabled = (not _city_fog_suppressed) and _quality_preset == "high" and not OS.has_feature("web")
 
 
 func apply_quality_preset(preset: String) -> void:
@@ -225,6 +237,9 @@ func apply_quality_preset(preset: String) -> void:
 			sun_light.shadow_enabled = not is_web
 			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 			sun_light.directional_shadow_max_distance = 85.0
+	if _city_fog_suppressed:
+		env.fog_enabled = false
+		env.volumetric_fog_enabled = false
 
 
 func _build_sun_light() -> void:

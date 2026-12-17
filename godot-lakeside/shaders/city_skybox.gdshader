@@ -13,13 +13,13 @@ uniform sampler2D u_day_pano : source_color, filter_linear_mipmap_anisotropic, r
 uniform sampler2D u_night_pano : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float u_night_factor : hint_range(0.0, 1.0) = 0.85;
 uniform float u_rain_intensity : hint_range(0.0, 1.0) = 0.25;
-uniform float u_center_azimuth = 1.5707963;
+uniform float u_center_azimuth = 1.0471976;
 uniform float u_yaw_offset = 0.0;
 uniform float u_horizon_v_day = 0.833;
 uniform float u_horizon_v_night = 0.777;
 uniform float u_top_v_day = 0.44;
 uniform float u_top_v_night = 0.46;
-uniform float u_sky_span = 0.64;
+uniform float u_sky_span = 0.38;
 
 const float HALF_PI = 1.57079632679;
 const vec3 LUMA = vec3(0.299, 0.587, 0.114);
@@ -71,7 +71,10 @@ void sky() {
 
 		// Above the photographic span, dissolve gently into a clean zenith.
 		if (elev > span) {
-			float up_t = clamp((elev - span) / max(HALF_PI - span, 0.05), 0.0, 1.0);
+			// Blend to the zenith over ~31° instead of across the whole sky
+			// hemisphere, so the flat top row of the photo never occupies a
+			// huge band when the dome is seen from ground level.
+			float up_t = clamp((elev - span) / 0.55, 0.0, 1.0);
 			vec3 zenith = mix(ZENITH_DAY, ZENITH_NIGHT, nf);
 			col = mix(col, zenith, smoothstep(0.0, 0.88, up_t));
 		}

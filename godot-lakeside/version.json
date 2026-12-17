@@ -1,10 +1,10 @@
 {
-  "version": "0.10.6",
-  "buildNumber": 24,
+  "version": "0.10.7",
+  "buildNumber": 25,
   "commit": "local",
   "date": "2026-12-17",
   "engine": "4.8",
-  "notes": "重做无缝雨夜老城天际线：修复 360° 全景镜像接缝、照片黑底断层、天顶硬边与玻璃方块马赛克；用旧中继线杆、旧窗料堆、潮线拾遗、风倒木四处真实环境采集点替换全部随机补给箱、光柱与巡逻光球；HUD 改为电影感极简版式，新增 F1 键位与采集手册，压缩工具栏并移除常驻按键表。",
+  "notes": "修复雨夜老城户外自由搭建时仍可见的全景接缝与黑底：上一版只替换了高层室内使用的无限远天空穹顶，户外仍由 terrain_lake 里的 152m 圆柱环幕绘制并平铺 3 次；本版彻底移除旧圆柱环幕与 skyline_panorama 着色器，让整个雨夜老城户外与天台统一使用 360° 无缝城市穹顶，并按观看方向重新调整城市构图高度与天际线比例。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"
