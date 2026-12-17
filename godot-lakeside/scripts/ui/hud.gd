@@ -73,6 +73,8 @@ var _quest_title: Label
 var _quest_flavor: Label
 var _quest_reqs_box: VBoxContainer
 var _quest_footer: Label
+var _quest_toggle_btn: Button
+var _quest_collapsed: bool = false
 
 var _controls_panel: PanelContainer
 var _placement_banner: PanelContainer
@@ -425,13 +427,32 @@ func _build_quest_card() -> void:
 	add_child(_quest_panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 6)
+	vbox.add_theme_constant_override("separation", 5)
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_quest_panel.add_child(vbox)
 
+	var head_row := HBoxContainer.new()
+	head_row.add_theme_constant_override("separation", 6)
+	head_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(head_row)
+
 	_quest_label = Label.new()
+	_quest_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_quest_label.add_theme_font_size_override("font_size", 12)
 	_quest_label.add_theme_color_override("font_color", TEXT_GOLD)
-	vbox.add_child(_quest_label)
+	head_row.add_child(_quest_label)
+
+	_quest_toggle_btn = Button.new()
+	_quest_toggle_btn.text = "收起"
+	_quest_toggle_btn.focus_mode = Control.FOCUS_NONE
+	_quest_toggle_btn.custom_minimum_size = Vector2(46, 22)
+	_quest_toggle_btn.add_theme_font_size_override("font_size", 11)
+	_quest_toggle_btn.add_theme_color_override("font_color", TEXT_GOLD)
+	_quest_toggle_btn.add_theme_stylebox_override("normal", _make_glass_style(Color(0.14, 0.18, 0.26, 0.72), Color(1.0, 0.86, 0.62, 0.36), 8, 6, 2))
+	_quest_toggle_btn.add_theme_stylebox_override("pressed", _make_glass_style(Color(0.24, 0.30, 0.42, 0.90), Color(1.0, 0.86, 0.62, 0.65), 8, 6, 2))
+	_quest_toggle_btn.visible = false
+	_quest_toggle_btn.pressed.connect(_on_quest_toggle_pressed)
+	head_row.add_child(_quest_toggle_btn)
 
 	_quest_title = Label.new()
 	_quest_title.add_theme_font_size_override("font_size", 18)
@@ -1920,7 +1941,7 @@ func close_onboarding() -> void:
 	is_onboarding_open = false
 	_onboarding_overlay.visible = false
 	_quest_panel.visible = true
-	_controls_panel.visible = true
+	_controls_panel.visible = not _is_touch_ui and not is_photo_mode
 	_crosshair.visible = true
 	if _hotbar_panel:
 		_hotbar_panel.visible = (game_mode != "free_build")
@@ -2351,7 +2372,7 @@ func set_site_select_ui(phase: String, sites: Array = [], active_idx: int = 0, w
 	else:
 		if not is_onboarding_open:
 			_quest_panel.visible = true
-			_controls_panel.visible = true
+			_controls_panel.visible = not _is_touch_ui and not is_photo_mode
 			_crosshair.visible = true
 
 	if is_aerial and _site_buttons_row:
@@ -2571,7 +2592,7 @@ func update_quest(view: Dictionary) -> void:
 
 	var footer := str(view.get("footerNote", ""))
 	_quest_footer.text = footer
-	_quest_footer.visible = not footer.is_empty()
+	_quest_footer.visible = (not footer.is_empty()) and not (_is_touch_ui and _quest_collapsed)
 
 
 func update_cozy_journal(summary: Dictionary, stats: Dictionary, placed_items: Array) -> void:
@@ -2594,7 +2615,7 @@ func set_photo_mode(active: bool) -> void:
 	if _status_root:
 		_status_root.visible = not active
 	_quest_panel.visible = not active
-	_controls_panel.visible = not active
+	_controls_panel.visible = not active and not _is_touch_ui
 	_crosshair.visible = not active
 	if _hotbar_panel:
 		_hotbar_panel.visible = (not active and game_mode != "free_build" and not is_onboarding_open)
@@ -2605,6 +2626,11 @@ func set_photo_mode(active: bool) -> void:
 func set_photo_banner_hidden_for_capture(hidden: bool) -> void:
 	if _photo_banner:
 		_photo_banner.visible = not hidden and is_photo_mode
+
+
+func _on_quest_toggle_pressed() -> void:
+	_quest_collapsed = not _quest_collapsed
+	_update_responsive_layout()
 
 
 func set_touch_ui_mode(enabled: bool) -> void:
@@ -2621,27 +2647,55 @@ func _update_responsive_layout() -> void:
 	var is_compact := vp.x < 780.0 or _is_touch_ui
 	var is_portrait := vp.y > vp.x
 
-	# Adapt top-left status & inventory width
+	# Adapt top-left status & inventory width — reserve top-right 300px for touch quick bar in landscape
 	if _status_root:
-		var status_w := clampf(vp.x * (0.92 if is_portrait else 0.44), 260.0, 540.0)
+		var status_w := clampf(vp.x * 0.92, 260.0, 540.0) if is_portrait else (
+			clampf(vp.x - 318.0, 220.0, 440.0) if _is_touch_ui else clampf(vp.x * 0.44, 260.0, 540.0)
+		)
 		_status_root.position = Vector2(12, 10) if is_compact else Vector2(20, 18)
 		_status_root.custom_minimum_size = Vector2(status_w, 0)
 	if _inventory_box:
-		var inv_w := clampf(vp.x * (0.52 if is_portrait else 0.44), 200.0, 520.0)
+		var inv_w := clampf(vp.x * 0.52, 200.0, 520.0) if is_portrait else (
+			clampf(vp.x - 318.0, 200.0, 420.0) if _is_touch_ui else clampf(vp.x * 0.44, 200.0, 520.0)
+		)
 		_inventory_box.custom_minimum_size = Vector2(inv_w, 0)
 	if _cozy_pill:
 		_cozy_pill.visible = not (is_compact and is_portrait)
 
-	# Adapt top-right quest panel so it never collides with touch quick bar or status bar
+	# Adapt top-right quest panel so it never collides with touch quick bar or bottom-right action buttons
 	if _quest_panel:
-		var q_w := clampf(vp.x * 0.44, 210.0, 316.0) if is_compact else 316.0
-		var q_top := 112.0 if (is_compact and is_portrait) else (62.0 if _is_touch_ui else 18.0)
+		var q_w := clampf(vp.x * (0.46 if is_portrait else 0.34), 210.0, 276.0) if is_compact else 316.0
+		var q_top := 98.0 if (is_compact and is_portrait) else (54.0 if _is_touch_ui else 18.0)
+		var q_max_h := maxf(46.0, vp.y - q_top - 216.0) if _is_touch_ui else 242.0
+		var q_h := 38.0 if (_is_touch_ui and _quest_collapsed) else minf(148.0 if _is_touch_ui else 242.0, q_max_h)
 		_quest_panel.offset_left = -(q_w + (12.0 if is_compact else 20.0))
 		_quest_panel.offset_right = -(12.0 if is_compact else 20.0)
 		_quest_panel.offset_top = q_top
-		_quest_panel.offset_bottom = q_top + 220.0
+		_quest_panel.offset_bottom = q_top + q_h
+		_quest_panel.add_theme_stylebox_override(
+			"panel",
+			_make_glass_style(
+				Color(0.06, 0.09, 0.14, 0.64 if _is_touch_ui else 0.84),
+				Color(1.0, 0.86, 0.62, 0.30 if _is_touch_ui else 0.34),
+				12 if _is_touch_ui else 14,
+				11 if _is_touch_ui else 16,
+				8 if _is_touch_ui else 14
+			)
+		)
+	if _quest_toggle_btn:
+		_quest_toggle_btn.visible = _is_touch_ui
+		_quest_toggle_btn.text = "展开" if _quest_collapsed else "收起"
+	if _quest_title:
+		_quest_title.add_theme_font_size_override("font_size", 15 if _is_touch_ui else 18)
+		_quest_title.visible = not (_is_touch_ui and _quest_collapsed)
 	if _quest_flavor:
-		_quest_flavor.visible = not (is_compact and is_portrait)
+		# Hide long flavor copy on touch devices to keep card compact and above right-side action buttons
+		_quest_flavor.visible = not _is_touch_ui and not is_compact
+	if _quest_reqs_box:
+		_quest_reqs_box.visible = not (_is_touch_ui and _quest_collapsed)
+	if _quest_footer:
+		_quest_footer.add_theme_font_size_override("font_size", 12 if _is_touch_ui else 13)
+		_quest_footer.visible = (not (_is_touch_ui and _quest_collapsed)) and not _quest_footer.text.is_empty()
 
 	# Adapt modal cards to fit safely inside mobile / narrow viewports
 	if _start_card:

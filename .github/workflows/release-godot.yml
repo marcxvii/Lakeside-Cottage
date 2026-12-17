@@ -125,6 +125,8 @@ jobs:
             cat /tmp/pck_export.log
             exit 1
           fi
+          PCK_SIZE=$(stat -c%s ../dist/LakesideCottage.pck)
+          python3 -c "import json; p='version.json'; d=json.load(open(p)); d['pckSize']=int(${PCK_SIZE}); json.dump(d,open(p,'w'),ensure_ascii=False,indent=2)"
           cp version.json ../dist/version.json
           ls -lh ../dist/
 

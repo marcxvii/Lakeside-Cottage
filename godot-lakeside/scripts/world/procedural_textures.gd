@@ -51,6 +51,9 @@ const PBR_PATHS: Dictionary = {
 
 
 static func _load_pbr_texture(path: String) -> Texture2D:
+	# Web / mobile PWA excludes heavy desktop PBR maps and uses lightweight procedural PBR for instant initial load
+	if OS.has_feature("web"):
+		return null
 	if ResourceLoader.exists(path):
 		var res := load(path)
 		if res is Texture2D:

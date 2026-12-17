@@ -30,6 +30,8 @@ var harvestable_rocks: Array[Dictionary] = []
 
 
 func _load_nature_glb(path: String) -> PackedScene:
+	if OS.has_feature("web"):
+		return null
 	if _glb_cache.has(path):
 		return _glb_cache[path] as PackedScene
 	if ResourceLoader.exists(path):

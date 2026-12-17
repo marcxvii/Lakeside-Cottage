@@ -5,10 +5,14 @@
   const ROUTES = {
     ghproxy: {
       label: "国内高速节点 1",
-      wrap: (url) => `https://gh-proxy.com/${url}`,
+      wrap: (url) => `https://gh-proxy.org/${url}`,
+    },
+    hkproxy: {
+      label: "香港高速节点",
+      wrap: (url) => `https://hk.gh-proxy.org/${url}`,
     },
     ghfast: {
-      label: "国内备用节点 2",
+      label: "国内备用节点",
       wrap: (url) => `https://ghfast.top/${url}`,
     },
     github: {
@@ -98,28 +102,30 @@
     const rawUrl = `${RELEASE_BASE}/version.json`;
     const candidates = [
       ROUTES.ghproxy.wrap(rawUrl),
+      ROUTES.hkproxy.wrap(rawUrl),
       ROUTES.ghfast.wrap(rawUrl),
       rawUrl,
     ];
-    for (const url of candidates) {
-      try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 5000);
-        const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
-        clearTimeout(timer);
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.version) {
-            manifest = { ...manifest, ...data };
-            renderManifest();
-            return;
+    try {
+      const winner = await Promise.any(
+        candidates.map(async (url) => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 6500);
+          try {
+            const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            if (!data || !data.version) throw new Error("Invalid manifest");
+            return data;
+          } finally {
+            clearTimeout(timer);
           }
-        }
-      } catch (_err) {
-        // Silently try next mirror
-      }
+        })
+      );
+      manifest = { ...manifest, ...winner };
+    } catch (_err) {
+      // Fallback to default manifest display if all mirrors fail
     }
-    // Fallback to default manifest display if first CI release is still building
     renderManifest();
   }
 
