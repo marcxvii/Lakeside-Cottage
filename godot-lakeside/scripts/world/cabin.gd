@@ -1421,12 +1421,7 @@ func _build_style_nyc_penthouse() -> void:
 		for mz: float in [-5.0, -2.5, 0.0, 2.5, 5.0]:
 			_penthouse_suite_group.add_child(_make_box(Vector3(0.12, PH_WALL_H, 0.09), black_steel, Vector3(sx, PH_WALL_H * 0.5, mz)))
 
-	# Sleek narrow glass-edge Juliet sky ledge (0.55m wide so looking down reveals the glowing Manhattan avenues 42m below!)
-	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 + 0.2, 0.14, 0.55), granite_mat, Vector3(0.0, -0.10, -PH_HALF_D - 0.28)))
-	var rail_glass := _make_box(Vector3(PH_HALF_W * 2.0 + 0.1, 1.05, 0.03), _window_rain_mat, Vector3(0.0, 0.50, -PH_HALF_D - 0.52))
-	rail_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_penthouse_suite_group.add_child(rail_glass)
-	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 + 0.2, 0.04, 0.05), ph_champagne, Vector3(0.0, 1.04, -PH_HALF_D - 0.52)))
+	# Clean frameless panoramic edge (removed obstructing balcony slab & horizontal bar so 100% of floor-to-ceiling view is unobstructed!)
 
 	# Built-in Designer Workbench inside 270m² Penthouse
 	_penthouse_workbench_node = Node3D.new()
@@ -1474,87 +1469,30 @@ func _build_style_nyc_penthouse() -> void:
 
 	add_child(_penthouse_suite_group)
 
-	# 3) IMMERSIVE CLOSE-UP METROPOLIS: Glowing 3D City Blocks Below + Flanking Glass Towers + Close 4K Panorama!
+	# 3) UP-CLOSE 100% REAL-PHOTOGRAPHY 4K METROPOLIS PANORAMA (radius=48m, ZERO ugly empty gap or fake CG boxes!)
 	_penthouse_skyline_group = Node3D.new()
 	_penthouse_skyline_group.name = "NYCPenthouseSkyline"
 	_penthouse_skyline_group.position = Vector3(0.0, 0.0, 0.0)
 
-	# 3a) Glowing Manhattan Street Grid & Shimmering Harbor Floor Disc (radius 117.5m, fits seamlessly inside the 118m panorama!)
-	var ground_mat := ShaderMaterial.new()
-	ground_mat.shader = CITY_GROUND_SHADER
-	ground_mat.set_shader_parameter("u_night_factor", 0.85)
-	ground_mat.set_shader_parameter("u_rain_intensity", 0.35)
-	_penthouse_skyline_mats.append(ground_mat)
-	var disc_mesh := CylinderMesh.new()
-	disc_mesh.top_radius = 117.5
-	disc_mesh.bottom_radius = 117.5
-	disc_mesh.height = 0.2
-	disc_mesh.radial_segments = 64
-	var ground_mi := MeshInstance3D.new()
-	ground_mi.name = "MetropolisStreetFloor"
-	ground_mi.mesh = disc_mesh
-	ground_mi.material_override = ground_mat
-	ground_mi.position = Vector3(0.0, -1.6, 0.0)
-	ground_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_penthouse_skyline_group.add_child(ground_mi)
+	# Seamless deep-water bottom cap strictly below the cylinder bottom (y=6m) so looking straight down never sees void
+	var cap_mat := StandardMaterial3D.new()
+	cap_mat.albedo_color = Color.hex(0x071524ff)
+	cap_mat.roughness = 0.25
+	cap_mat.metallic = 0.20
+	var cap_disc := CylinderMesh.new()
+	cap_disc.top_radius = 49.0
+	cap_disc.bottom_radius = 49.0
+	cap_disc.height = 0.2
+	cap_disc.radial_segments = 48
+	var cap_mi := MeshInstance3D.new()
+	cap_mi.name = "SkylineWaterBaseCap"
+	cap_mi.mesh = cap_disc
+	cap_mi.material_override = cap_mat
+	cap_mi.position = Vector3(0.0, 6.0, 0.0)
+	cap_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_penthouse_skyline_group.add_child(cap_mi)
 
-	# 3b) 16 Close-Up 3D Lower-City Blocks Right Beneath Your 42m Penthouse (y = 10m..28m, creating real vertical vertigo!)
-	var city_rng := RandomNumberGenerator.new()
-	city_rng.seed = 202612
-	var roof_glow := StandardMaterial3D.new()
-	roof_glow.albedo_color = Color.hex(0xffe4a8ff)
-	roof_glow.emission_enabled = true
-	roof_glow.emission = Color.hex(0xffb85cff)
-	roof_glow.emission_energy_multiplier = 2.4
-	var low_block_specs: Array[Vector4] = [
-		Vector4(-22.0, -24.0, 11.0, 22.0), Vector4(-8.0, -28.0, 10.5, 19.0),
-		Vector4(7.0, -26.0, 11.5, 24.0),   Vector4(22.0, -24.0, 10.0, 21.0),
-		Vector4(-32.0, -36.0, 12.0, 26.0), Vector4(-15.0, -42.0, 11.0, 17.0),
-		Vector4(2.0, -44.0, 12.5, 16.0),   Vector4(18.0, -40.0, 11.0, 20.0),
-		Vector4(34.0, -34.0, 12.0, 25.0),  Vector4(-26.0, -10.0, 9.5, 27.0),
-		Vector4(26.0, -10.0, 10.0, 26.0),  Vector4(-28.0, 6.0, 10.5, 24.0),
-		Vector4(28.0, 8.0, 10.5, 25.0),    Vector4(-16.0, 22.0, 11.0, 22.0),
-		Vector4(16.0, 22.0, 11.0, 23.0),   Vector4(0.0, 26.0, 12.0, 20.0),
-	]
-	for bi in range(low_block_specs.size()):
-		var bs: Vector4 = low_block_specs[bi]
-		var b_style := 0 if bi % 3 == 0 else (1 if bi % 3 == 1 else 2)
-		var b_tint := Color.hex(0x2d4868ff) if b_style < 2 else Color.hex(0x7c6e64ff)
-		var b_tex := "brushed_metal" if b_style < 2 else "concrete"
-		var b_mat := _create_penthouse_skyline_mat(b_tint, 0.16, city_rng.randf_range(0.72, 0.90), float(bi) * 11.7, b_style, b_tex)
-		var b_box := _make_box(Vector3(bs.z, bs.w, bs.z * 0.88), b_mat, Vector3(bs.x, bs.w * 0.5 - 1.6, bs.y))
-		b_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_penthouse_skyline_group.add_child(b_box)
-		# Warm illuminated rooftop skylight / penthouse strip on each lower building
-		var r_strip := _make_box(Vector3(bs.z * 0.52, 0.35, bs.z * 0.44), roof_glow, Vector3(bs.x, bs.w - 1.4, bs.y))
-		r_strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_penthouse_skyline_group.add_child(r_strip)
-
-	# 3c) 4 Sleek Neighboring Glass Curtain-Wall High-Rises Flanking Left & Right (28m-44m away, true 3D parallax!)
-	# Strictly flanking -X and +X so the center North (-Z) 4K Manhattan & Bay Bridge vista stays 100% open!
-	var flank_towers: Array[Vector4] = [
-		Vector4(-34.0, -22.0, 11.5, 76.0),
-		Vector4(-42.0, 4.0, 12.5, 68.0),
-		Vector4(34.0, -22.0, 11.5, 80.0),
-		Vector4(42.0, 4.0, 12.5, 70.0),
-	]
-	var cyan_rim := StandardMaterial3D.new()
-	cyan_rim.albedo_color = Color.hex(0xa8ecffff)
-	cyan_rim.emission_enabled = true
-	cyan_rim.emission = Color.hex(0x4ad8ffff)
-	cyan_rim.emission_energy_multiplier = 3.2
-	for fi in range(flank_towers.size()):
-		var ft: Vector4 = flank_towers[fi]
-		var f_style := 0 if fi % 2 == 0 else 1
-		var f_mat := _create_penthouse_skyline_mat(Color.hex(0x28476aff), 0.14, 0.84, 50.0 + float(fi) * 17.3, f_style, "brushed_metal")
-		var f_box := _make_box(Vector3(ft.z, ft.w, ft.z), f_mat, Vector3(ft.x, ft.w * 0.5 - 1.6, ft.y))
-		f_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_penthouse_skyline_group.add_child(f_box)
-		var f_rim := _make_box(Vector3(ft.z + 0.25, 0.42, ft.z + 0.25), cyan_rim if fi % 2 == 0 else roof_glow, Vector3(ft.x, ft.w - 1.5, ft.y))
-		f_rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_penthouse_skyline_group.add_child(f_rim)
-
-	# 3d) Close, Grand 360-degree 4K Real-Photography Panoramic City Skyline Cyclorama (radius=118m, u_uv_repeat_x=2.0!)
+	# Close, Towering 360-degree 4K Real-Photography Manhattan & San Francisco Bay Bridge Panorama (radius=48m!)
 	var day_pano := _load_skyline_tex("res://assets/textures/skyline/skyline_day.jpg")
 	var night_pano := _load_skyline_tex("res://assets/textures/skyline/skyline_night.jpg")
 	if day_pano != null or night_pano != null:
@@ -1567,9 +1505,9 @@ func _build_style_nyc_penthouse() -> void:
 		_penthouse_pano_mat.set_shader_parameter("u_uv_repeat_x", 2.0)
 
 		var cyl := CylinderMesh.new()
-		cyl.top_radius = 118.0
-		cyl.bottom_radius = 118.0
-		cyl.height = 142.0
+		cyl.top_radius = 48.0
+		cyl.bottom_radius = 48.0
+		cyl.height = 76.0
 		cyl.radial_segments = 64
 		cyl.rings = 1
 		cyl.cap_top = false
@@ -1579,8 +1517,8 @@ func _build_style_nyc_penthouse() -> void:
 		pano_mi.name = "RealSkylinePanorama4K"
 		pano_mi.mesh = cyl
 		pano_mi.material_override = _penthouse_pano_mat
-		# Positioned closer & slightly lower so One WTC, downtown skyscrapers & SF Bay Bridge loom huge right outside your window!
-		pano_mi.position = Vector3(0.0, PENTHOUSE_ALTITUDE + 14.0, 0.0)
+		# Centered at y=44m (eye level!): bottom reaches y=6m, top reaches y=82m — 100% pure close-up 4K cityscape from floor to ceiling!
+		pano_mi.position = Vector3(0.0, PENTHOUSE_ALTITUDE + 2.0, 0.0)
 		pano_mi.rotation.y = PI * 0.14
 		pano_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_penthouse_skyline_group.add_child(pano_mi)
