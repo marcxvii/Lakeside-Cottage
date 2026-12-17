@@ -54,7 +54,7 @@ void sky() {
 	vec3 day_hor = vec3(0.49, 0.63, 0.78);
 	vec3 day_mid = vec3(0.24, 0.43, 0.69);
 	vec3 day_zen = vec3(0.065, 0.165, 0.390);
-	vec3 night_hor = vec3(0.052, 0.058, 0.094);
+	vec3 night_hor = vec3(0.040, 0.048, 0.082);
 	vec3 night_mid = vec3(0.018, 0.027, 0.056);
 	vec3 night_zen = vec3(0.0045, 0.008, 0.022);
 
@@ -80,8 +80,8 @@ void sky() {
 
 	// A thin warm light-pollution band behind the city at night.
 	float band = exp(-abs(elev - 0.025) * 12.0);
-	vec3 city_glow = mix(vec3(0.48, 0.27, 0.20), vec3(0.16, 0.10, 0.072), nf);
-	col += city_glow * band * (0.10 + 0.24 * nf) * (0.55 + 0.45 * dusk);
+	vec3 city_glow = mix(vec3(0.48, 0.27, 0.20), vec3(0.12, 0.075, 0.055), nf);
+	col += city_glow * band * (0.10 + 0.20 * nf) * (0.55 + 0.45 * dusk);
 
 	// Soft sun/moon disc + broad atmospheric glow.
 	float cdot = max(dot(dir, normalize(u_celestial_dir)), 0.0);

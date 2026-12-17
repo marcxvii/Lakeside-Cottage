@@ -1,10 +1,10 @@
 {
-  "version": "0.11.5",
-  "buildNumber": 31,
+  "version": "0.11.6",
+  "buildNumber": 32,
   "commit": "local",
   "date": "2026-12-17",
   "engine": "4.8",
-  "notes": "海港大都会景观升级：海港收窄到 480 米，楼群与跨海悬索大桥拉近放大并重新分布天际线；夜景立面程序化窗格贴图（含各向异性 mipmap）替代逐像素解析窗格，彻底消除楼群闪烁，楼体配色与窗灯密度/亮度整体提升。",
+  "notes": "夜景楼群质感重做：楼体改为深色实体砖石/玻璃立面（加入朝向明暗与近街暖光），取消泛白半透明感；大部分窗格熄灯、成层成片亮起暖黄/暖白窗光并加强发光对比；约三分之一楼宇采用稀疏熄灯模式形成明暗剪影，地标超高层新增楼冠灯带。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

@@ -212,7 +212,7 @@ func _build_materials() -> void:
 	_building_mat.set_shader_parameter("u_night_factor", 0.75)
 	_building_mat.set_shader_parameter("u_rain_intensity", 0.4)
 	_building_mat.set_shader_parameter("u_shore_y", SHORE_Y)
-	_building_mat.set_shader_parameter("u_emission_strength", 1.65)
+	_building_mat.set_shader_parameter("u_emission_strength", 2.6)
 	_build_facade_textures()
 	_materials["buildings"] = _building_mat
 
@@ -237,80 +237,98 @@ func _tex_hash(x: float, y: float, s: float) -> float:
 	return v - floor(v)
 
 
-func _build_facade_textures() -> void:
-	# Tileable facade atlas: RGB = wall/glass albedo, A = glass mask.
-	# The matching emission atlas holds lit windows in 3x2 clusters. Both get
-	# mipmaps and anisotropic filtering in the shader, so distant towers
-	# filter to their average glow instead of shimmering per pixel.
+func _make_facade_atlas(dense: bool) -> Array[Image]:
+	# Tileable facade atlas pair: albedo (RGB wall/glass albedo, A glass mask)
+	# and emission (clustered lit windows). Mipmaps + anisotropic filtering in
+	# the shader let distant towers filter to their average glow smoothly.
 	var albedo := Image.create_empty(FACADE_TEX_W, FACADE_TEX_H, false, Image.FORMAT_RGBA8)
 	var emission := Image.create_empty(FACADE_TEX_W, FACADE_TEX_H, false, Image.FORMAT_RGBA8)
-	albedo.fill(Color(0.56, 0.57, 0.60, 0.0))
+	albedo.fill(Color(0.54, 0.55, 0.58, 0.0))
 	emission.fill(Color(0.0, 0.0, 0.0, 1.0))
 
+	# Mostly punched masonry bays with a minority of glass curtain-wall bands.
 	var col_margin: Array[int] = []
 	for cx in range(FACADE_COLS):
 		var band := int(cx / 5.0)
 		var style := _tex_hash(float(band), 3.0, 5.0)
-		if style < 0.40:
+		if style < 0.22:
 			col_margin.append(2)
-		elif style < 0.72:
-			col_margin.append(5)
+		elif style < 0.62:
+			col_margin.append(4)
 		else:
-			col_margin.append(7 + int(_tex_hash(float(cx), 1.0, 2.0) * 2.0))
+			col_margin.append(5 + int(_tex_hash(float(cx), 1.0, 2.0) * 2.0))
+	# Whole floors alternate between dark and occupied (office tenants).
 	var row_density: Array[float] = []
 	for cy in range(FACADE_ROWS):
-		row_density.append(0.30 + 0.26 * _tex_hash(float(int(cy / 2.0)), 9.0, 17.0))
+		var u := _tex_hash(float(int(cy / 2.0)), 9.0, 17.0)
+		if dense:
+			row_density.append(0.16 + 0.52 * pow(u, 1.2))
+		else:
+			row_density.append(0.03 + 0.22 * pow(u, 1.5))
 
-	var frame := Color(0.60, 0.61, 0.63, 0.0)
+	var frame := Color(0.58, 0.59, 0.61, 0.0)
 	for cy in range(FACADE_ROWS):
 		var y0 := cy * FACADE_CELL
 		for cx in range(FACADE_COLS):
 			var x0 := cx * FACADE_CELL
 			var mx: int = col_margin[cx]
-			var my := 5 + int(_tex_hash(float(cx), float(cy), 1.7) * 2.0)
+			var my := 4 + int(_tex_hash(float(cx), float(cy), 1.7) * 2.0)
 			var wx := x0 + mx
 			var wy := y0 + my
 			var ww := FACADE_CELL - mx * 2
 			var wh := FACADE_CELL - my * 2
 			if ww < 8 or wh < 8:
 				continue
-			var tone := 0.9 + 0.2 * _tex_hash(float(cx), float(cy), 8.1)
-			albedo.fill_rect(Rect2i(wx, wy, ww, wh), Color(0.17 * tone, 0.21 * tone, 0.27 * tone, 1.0))
-			if ww >= 18:
+			if cx % 5 == 0:
+				albedo.fill_rect(Rect2i(x0, y0, 3, FACADE_CELL), Color(0.44, 0.45, 0.48, 0.0))
+			var tone := 0.85 + 0.25 * _tex_hash(float(cx), float(cy), 8.1)
+			albedo.fill_rect(Rect2i(wx, wy, ww, wh), Color(0.07 * tone, 0.09 * tone, 0.13 * tone, 1.0))
+			albedo.fill_rect(Rect2i(wx, wy, ww, 1), Color(0.30, 0.31, 0.33, 0.0))
+			if ww >= 16:
 				albedo.fill_rect(Rect2i(x0 + FACADE_CELL / 2 - 1, wy, 2, wh), frame)
-			if wh >= 22 and _tex_hash(float(cx), float(cy), 4.4) < 0.55:
+			if wh >= 20 and _tex_hash(float(cx), float(cy), 4.4) < 0.6:
 				albedo.fill_rect(Rect2i(wx, y0 + FACADE_CELL / 2 - 1, ww, 2), frame)
 
 			var cid_x := int(cx / 3.0)
 			var cid_y := int(cy / 2.0)
 			var cell_roll := _tex_hash(float(cx), float(cy), 3.0)
 			var cluster_roll := _tex_hash(float(cid_x), float(cid_y), 11.0)
-			if lerpf(cell_roll, cluster_roll, 0.70) > 1.0 - row_density[cy]:
+			if lerpf(cell_roll, cluster_roll, 0.78) > 1.0 - row_density[cy]:
 				var lamp_style := _tex_hash(float(cx), float(cy), 5.0)
 				var lamp: Color
-				if lamp_style < 0.52:
-					lamp = Color(1.0, 0.68, 0.36)
-				elif lamp_style < 0.80:
-					lamp = Color(1.0, 0.86, 0.64)
-				elif lamp_style < 0.955:
-					lamp = Color(0.72, 0.85, 1.0)
-				elif lamp_style < 0.98:
-					lamp = Color(1.0, 0.50, 0.56)
+				if lamp_style < 0.56:
+					lamp = Color(1.0, 0.64, 0.28)
+				elif lamp_style < 0.82:
+					lamp = Color(1.0, 0.82, 0.52)
+				elif lamp_style < 0.965:
+					lamp = Color(0.70, 0.84, 1.0)
+				elif lamp_style < 0.985:
+					lamp = Color(1.0, 0.45, 0.55)
 				else:
-					lamp = Color(0.45, 0.86, 1.0)
-				var gain := lerpf(0.55, 1.0, _tex_hash(float(cx), float(cy), 9.0))
-				var curtain := lerpf(0.42, 1.0, _tex_hash(float(cx), float(cy), 7.7))
-				var lit := lamp * (gain * curtain)
+					lamp = Color(0.40, 0.84, 1.0)
+				var gain := lerpf(0.50, 1.0, _tex_hash(float(cx), float(cy), 9.0))
+				var curtain := lerpf(0.38, 1.0, _tex_hash(float(cx), float(cy), 7.7))
+				var cluster_dim := lerpf(0.72, 1.0, cluster_roll)
+				var lit := lamp * (gain * curtain * cluster_dim)
 				emission.fill_rect(Rect2i(wx + 1, wy + 1, ww - 2, wh - 2), Color(lit.r, lit.g, lit.b, 1.0))
-				if _tex_hash(float(cx), float(cy), 21.0) < 0.38:
-					var bh := maxi(2, int(float(wh - 2) * 0.32))
-					emission.fill_rect(Rect2i(wx + 1, wy + 1, ww - 2, bh), Color(lit.r * 0.45, lit.g * 0.45, lit.b * 0.45, 1.0))
-		albedo.fill_rect(Rect2i(0, y0 + FACADE_CELL - 3, FACADE_TEX_W, 3), Color(0.44, 0.45, 0.48, 0.0))
+				if _tex_hash(float(cx), float(cy), 21.0) < 0.42:
+					var bh := maxi(2, int(float(wh - 2) * 0.34))
+					emission.fill_rect(Rect2i(wx + 1, wy + 1, ww - 2, bh), Color(lit.r * 0.35, lit.g * 0.35, lit.b * 0.35, 1.0))
+		# Floor slab / spandrel shadow band along the bottom of each storey.
+		albedo.fill_rect(Rect2i(0, y0 + FACADE_CELL - 4, FACADE_TEX_W, 4), Color(0.42, 0.43, 0.46, 0.0))
 
 	albedo.generate_mipmaps()
 	emission.generate_mipmaps()
-	_building_mat.set_shader_parameter("u_facade_albedo", ImageTexture.create_from_image(albedo))
-	_building_mat.set_shader_parameter("u_facade_emission", ImageTexture.create_from_image(emission))
+	var out: Array[Image] = [albedo, emission]
+	return out
+
+
+func _build_facade_textures() -> void:
+	var dense_atlas: Array[Image] = _make_facade_atlas(true)
+	var sparse_atlas: Array[Image] = _make_facade_atlas(false)
+	_building_mat.set_shader_parameter("u_facade_albedo", ImageTexture.create_from_image(dense_atlas[0]))
+	_building_mat.set_shader_parameter("u_facade_emission", ImageTexture.create_from_image(dense_atlas[1]))
+	_building_mat.set_shader_parameter("u_facade_emission_sparse", ImageTexture.create_from_image(sparse_atlas[1]))
 
 
 func _make_light_material(key: String, color: Color, energy: float) -> void:
@@ -460,7 +478,7 @@ func _add_city_tower(st: SurfaceTool, cx: float, cz: float, w: float, d: float, 
 	return top_y
 
 
-func _add_landmark(st: SurfaceTool, rng: RandomNumberGenerator, tints: Array[Color], landmarks: Array[Vector2], occupied: Array[Rect2], a: float, r: float, h: float, w: float, d: float, spire_h: float, tint_idx: int) -> void:
+func _add_landmark(st: SurfaceTool, rng: RandomNumberGenerator, tints: Array[Color], landmarks: Array[Vector2], occupied: Array[Rect2], a: float, r: float, h: float, w: float, d: float, spire_h: float, tint_idx: int, crown_key: String) -> void:
 	var cx := cos(a) * r
 	var cz := sin(a) * r
 	landmarks.append(Vector2(cx, cz))
@@ -468,6 +486,16 @@ func _add_landmark(st: SurfaceTool, rng: RandomNumberGenerator, tints: Array[Col
 	var tint: Color = tints[tint_idx]
 	var seed := rng.randf()
 	var top := _add_city_tower(st, cx, cz, w, d, h, tint, seed, true)
+	if crown_key != "" and h > 70.0:
+		# Illuminated crown rings on the top tier, like landmark towers at night.
+		var crown_w := w * 0.42 + 1.0
+		var crown_d := d * 0.42 + 1.0
+		var tier_y0 := SHORE_Y + h * 0.83
+		var tier_y1 := SHORE_Y + h
+		var band_h := maxf(1.3, h * 0.006)
+		for bi in range(3):
+			var by := lerpf(tier_y0, tier_y1, 0.18 + 0.34 * float(bi))
+			_st_box(crown_key, Vector3(crown_w, band_h, crown_d), Vector3(cx, by, cz))
 	if spire_h > 0.0:
 		var sw := maxf(1.4, w * 0.055)
 		var scol := Color(tint.r, tint.g, tint.b, seed)
@@ -537,18 +565,18 @@ func _build_city() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261217
 	var tints: Array[Color] = [
-		Color(0.60, 0.53, 0.44),
-		Color(0.46, 0.50, 0.54),
-		Color(0.46, 0.30, 0.24),
-		Color(0.19, 0.23, 0.28),
-		Color(0.60, 0.59, 0.58),
-		Color(0.30, 0.33, 0.37),
-		Color(0.52, 0.43, 0.34),
-		Color(0.23, 0.27, 0.31),
-		Color(0.36, 0.39, 0.36),
-		Color(0.48, 0.44, 0.40),
-		Color(0.28, 0.37, 0.42),
-		Color(0.38, 0.30, 0.25),
+		Color(0.58, 0.54, 0.47),
+		Color(0.46, 0.42, 0.36),
+		Color(0.40, 0.29, 0.23),
+		Color(0.34, 0.20, 0.17),
+		Color(0.28, 0.31, 0.35),
+		Color(0.17, 0.20, 0.25),
+		Color(0.44, 0.45, 0.46),
+		Color(0.24, 0.26, 0.28),
+		Color(0.30, 0.38, 0.36),
+		Color(0.50, 0.47, 0.42),
+		Color(0.15, 0.18, 0.22),
+		Color(0.36, 0.30, 0.26),
 	]
 	var avoid: Array[Vector2] = []
 	# Keep the bridge approach corridor on both headlands clear of towers.
@@ -558,19 +586,19 @@ func _build_city() -> void:
 		var bp: Vector3 = _bridge_xform * Vector3(0.0, 0.0, float(z_step) * 55.0)
 		avoid.append(Vector2(bp.x, bp.z))
 	var occupied: Array[Rect2] = []
-	_add_landmark(st, rng, tints, avoid, occupied, 0.16, 560.0, 360.0, 40.0, 38.0, 55.0, 3)
-	_add_landmark(st, rng, tints, avoid, occupied, -0.10, 660.0, 300.0, 36.0, 34.0, 32.0, 1)
-	_add_landmark(st, rng, tints, avoid, occupied, 0.36, 620.0, 260.0, 34.0, 30.0, 18.0, 4)
-	_add_landmark(st, rng, tints, avoid, occupied, 0.58, 760.0, 310.0, 34.0, 30.0, 40.0, 3)
-	_add_landmark(st, rng, tints, avoid, occupied, -0.38, 700.0, 240.0, 34.0, 30.0, 0.0, 0)
-	_add_landmark(st, rng, tints, avoid, occupied, 0.76, 540.0, 190.0, 30.0, 28.0, 0.0, 2)
-	_add_landmark(st, rng, tints, avoid, occupied, -0.70, 640.0, 180.0, 30.0, 26.0, 0.0, 5)
-	_add_landmark(st, rng, tints, avoid, occupied, 1.48, 680.0, 230.0, 30.0, 28.0, 24.0, 1)
-	_add_landmark(st, rng, tints, avoid, occupied, 1.90, 600.0, 180.0, 28.0, 26.0, 0.0, 4)
-	_add_landmark(st, rng, tints, avoid, occupied, 2.45, 700.0, 250.0, 32.0, 30.0, 28.0, 3)
-	_add_landmark(st, rng, tints, avoid, occupied, -1.88, 650.0, 230.0, 30.0, 28.0, 20.0, 0)
-	_add_landmark(st, rng, tints, avoid, occupied, -2.55, 740.0, 270.0, 32.0, 30.0, 30.0, 3)
-	_add_landmark(st, rng, tints, avoid, occupied, 3.02, 660.0, 220.0, 30.0, 28.0, 18.0, 1)
+	_add_landmark(st, rng, tints, avoid, occupied, 0.16, 560.0, 360.0, 40.0, 38.0, 55.0, 3, "lights_warm")
+	_add_landmark(st, rng, tints, avoid, occupied, -0.10, 660.0, 300.0, 36.0, 34.0, 32.0, 1, "lights_cool")
+	_add_landmark(st, rng, tints, avoid, occupied, 0.36, 620.0, 260.0, 34.0, 30.0, 18.0, 4, "")
+	_add_landmark(st, rng, tints, avoid, occupied, 0.58, 760.0, 310.0, 34.0, 30.0, 40.0, 3, "lights_warm")
+	_add_landmark(st, rng, tints, avoid, occupied, -0.38, 700.0, 240.0, 34.0, 30.0, 0.0, 0, "neon_cyan")
+	_add_landmark(st, rng, tints, avoid, occupied, 0.76, 540.0, 190.0, 30.0, 28.0, 0.0, 2, "")
+	_add_landmark(st, rng, tints, avoid, occupied, -0.70, 640.0, 180.0, 30.0, 26.0, 0.0, 5, "")
+	_add_landmark(st, rng, tints, avoid, occupied, 1.48, 680.0, 230.0, 30.0, 28.0, 24.0, 1, "lights_cool")
+	_add_landmark(st, rng, tints, avoid, occupied, 1.90, 600.0, 180.0, 28.0, 26.0, 0.0, 4, "")
+	_add_landmark(st, rng, tints, avoid, occupied, 2.45, 700.0, 250.0, 32.0, 30.0, 28.0, 3, "lights_warm")
+	_add_landmark(st, rng, tints, avoid, occupied, -1.88, 650.0, 230.0, 30.0, 28.0, 20.0, 0, "lights_cool")
+	_add_landmark(st, rng, tints, avoid, occupied, -2.55, 740.0, 270.0, 32.0, 30.0, 30.0, 3, "lights_warm")
+	_add_landmark(st, rng, tints, avoid, occupied, 3.02, 660.0, 220.0, 30.0, 28.0, 18.0, 1, "neon_amber")
 	_add_city_band(st, rng, tints, avoid, occupied, 170, 262.0, 352.0, 24.0, 78.0, 14.0, 26.0, 12.0, 22.0, 0.05)
 	_add_city_band(st, rng, tints, avoid, occupied, 190, 356.0, 525.0, 48.0, 140.0, 16.0, 30.0, 14.0, 26.0, 0.25)
 	_add_city_band(st, rng, tints, avoid, occupied, 130, 530.0, 765.0, 80.0, 210.0, 20.0, 34.0, 18.0, 30.0, 0.50)
