@@ -1,10 +1,10 @@
 {
-  "version": "0.11.4",
-  "buildNumber": 30,
+  "version": "0.11.5",
+  "buildNumber": 31,
   "commit": "local",
   "date": "2026-12-17",
   "engine": "4.8",
-  "notes": "修复进入游戏后选择界面偶发卡死：自动更新并发测速的 HTTPRequest 改为主线程轮询模式，取消卡住的镜像请求时不再阻塞主线程；镜像并发测速与最快线路优选逻辑保持不变。",
+  "notes": "海港大都会景观升级：海港收窄到 480 米，楼群与跨海悬索大桥拉近放大并重新分布天际线；夜景立面程序化窗格贴图（含各向异性 mipmap）替代逐像素解析窗格，彻底消除楼群闪烁，楼体配色与窗灯密度/亮度整体提升。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

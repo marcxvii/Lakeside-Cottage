@@ -115,8 +115,8 @@ void fragment() {
 
 	// Slowly fade the far water into the mist line so the plane dissolves into
 	// the skyline/horizon instead of ending in a visible hard edge.
-	vec3 haze_col = mix(vec3(0.42, 0.54, 0.65), vec3(0.030, 0.038, 0.065), nf);
-	col = mix(col, haze_col, smoothstep(300.0, 1000.0, dist) * 0.45);
+	vec3 haze_col = mix(vec3(0.42, 0.54, 0.65), vec3(0.050, 0.060, 0.095), nf);
+	col = mix(col, haze_col, smoothstep(420.0, 1250.0, dist) * 0.42);
 
 	ALBEDO = col;
 	ALPHA = 1.0;
