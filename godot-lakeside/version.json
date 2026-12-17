@@ -1,10 +1,10 @@
 {
-  "version": "0.11.3",
-  "buildNumber": 29,
+  "version": "0.11.4",
+  "buildNumber": 30,
   "commit": "local",
   "date": "2026-12-17",
   "engine": "4.8",
-  "notes": "修复夜景楼群“LED 灯牌/雪花噪点”观感：亮窗改为按 3×2 窗格成组亮灭（模拟整层办公与住户），暖色灯为主并压低亮度回到保色区间、提高窗墙比例与暗部墙体可读性；城市天际线重排为低层滨水带、中层街区、零星高楼簇与远景剪影，加入楼体占地碰撞检测杜绝相互穿插。",
+  "notes": "修复进入游戏后选择界面偶发卡死：自动更新并发测速的 HTTPRequest 改为主线程轮询模式，取消卡住的镜像请求时不再阻塞主线程；镜像并发测速与最快线路优选逻辑保持不变。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

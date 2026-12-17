@@ -61,7 +61,8 @@ func _ready() -> void:
 
 	_http = HTTPRequest.new()
 	_http.timeout = 0.0
-	_http.use_threads = true
+	# Poll on main thread: threaded HTTPRequest.cancel_request() can block on stalled connections and freeze the game
+	_http.use_threads = false
 	_http.download_chunk_size = DOWNLOAD_CHUNK_BYTES
 	_http.request_completed.connect(_on_download_completed)
 	add_child(_http)
@@ -182,7 +183,7 @@ func check_for_updates() -> void:
 	for i in range(MIRROR_NODES.size()):
 		var req := HTTPRequest.new()
 		req.timeout = CHECK_TIMEOUT_SEC
-		req.use_threads = true
+		req.use_threads = false
 		add_child(req)
 		_race_requests.append(req)
 		req.request_completed.connect(_on_race_check_completed.bind(i, req))
