@@ -205,7 +205,7 @@ func _ready() -> void:
 	_window_rain_mat.shader = WINDOW_RAIN_SHADER
 	_window_rain_mat.set_shader_parameter("glass_tint", Color(0.86, 0.94, 0.98, 0.055))
 	_window_rain_mat.set_shader_parameter("rain_intensity", 0.0)
-	_window_rain_mat.set_shader_parameter("streak_scale", 7.5)
+	_window_rain_mat.set_shader_parameter("streak_scale", 2.4)
 
 	add_child(_stage0_group)
 	_build_stage0_skeleton()

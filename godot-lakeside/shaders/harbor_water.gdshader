@@ -52,12 +52,12 @@ void fragment() {
 
 	vec2 slope = wave_slope(p, t, rain);
 	// Extra fine ripples, only useful in the nearer half of the lake.
-	float fine_fade = 1.0 - smoothstep(70.0, 420.0, dist);
+	float fine_fade = 1.0 - smoothstep(60.0, 260.0, dist);
 	vec2 fine_slope = vec2(
 		sin(p.x * 3.1 + p.y * 1.6 + t * 2.6) * sin(p.y * 2.4 - p.x * 0.8 - t * 1.1),
 		cos(p.y * 2.7 + p.x * 0.9 - t * 2.0) * sin(p.x * 1.9 - p.y * 0.7 + t * 1.6)
 	);
-	slope += fine_slope * 0.12 * fine_fade;
+	slope += fine_slope * 0.085 * fine_fade;
 
 	// Distortion shrinks with distance in screen space, like real ripples do
 	// when a 40 cm wavelet is only a couple of pixels across.
@@ -65,15 +65,16 @@ void fragment() {
 	amp *= 0.74 + rain * 0.46;
 	vec2 off = vec2(slope.x * 0.62, slope.y) * amp;
 
-	// A three-tap, slope-shaped reflection blur simulates the horizontal
-	// smearing of light columns that makes real night water read as water
-	// rather than a perfect flipped photograph.
+	// Five-tap reflection sampling smears light vertically into smooth columns
+	// and hides the half-resolution reflection buffer, instead of reading as a
+	// noisy flipped photograph at night.
+	float far_smear = smoothstep(120.0, 520.0, dist) * 0.0045;
 	vec2 uv0 = clamp(SCREEN_UV + off, vec2(0.002), vec2(0.998));
-	vec2 uv1 = clamp(SCREEN_UV + off * 0.52 + vec2(0.0015, -0.0010), vec2(0.002), vec2(0.998));
-	vec2 uv2 = clamp(SCREEN_UV + off * 1.38 + vec2(-0.0022, 0.0014), vec2(0.002), vec2(0.998));
-	vec3 refl = texture(u_reflection_tex, uv0).rgb * 0.50
-		+ texture(u_reflection_tex, uv1).rgb * 0.30
-		+ texture(u_reflection_tex, uv2).rgb * 0.20;
+	vec3 refl = texture(u_reflection_tex, uv0).rgb * 0.34;
+	refl += texture(u_reflection_tex, clamp(SCREEN_UV + off * 0.55 + vec2(0.0012, -0.0022 - far_smear), vec2(0.002), vec2(0.998))).rgb * 0.22;
+	refl += texture(u_reflection_tex, clamp(SCREEN_UV + off * 1.35 + vec2(-0.0016, 0.0026 + far_smear), vec2(0.002), vec2(0.998))).rgb * 0.18;
+	refl += texture(u_reflection_tex, clamp(SCREEN_UV + off * 0.80 + vec2(0.0, -0.0055), vec2(0.002), vec2(0.998))).rgb * 0.14;
+	refl += texture(u_reflection_tex, clamp(SCREEN_UV + off * 1.15 + vec2(0.0, 0.0065), vec2(0.002), vec2(0.998))).rgb * 0.12;
 
 	// Physically motivated Fresnel: mirror-like near the horizon, transparent
 	// and deep when looking down at nearby water.
@@ -94,10 +95,10 @@ void fragment() {
 
 	// Broken glints: small moving crest highlights, not random noise sparkle.
 	float crest = pow(max(0.0, fine_slope.x * 0.55 + fine_slope.y * 0.65), 5.0);
-	crest *= smoothstep(0.38, 0.78, vnoise(p * 0.36 + vec2(t * 0.20, t * 0.09)));
-	crest *= exp(-dist * 0.0016) * (0.35 + 0.80 * nf) * (0.55 + rain * 0.35);
+	crest *= smoothstep(0.50, 0.85, vnoise(p * 0.36 + vec2(t * 0.20, t * 0.09)));
+	crest *= exp(-dist * 0.0024) * fine_fade * (0.30 + 0.55 * nf) * (0.55 + rain * 0.35);
 	vec3 glint_col = mix(vec3(0.70, 0.84, 0.94), vec3(1.0, 0.79, 0.58), nf * 0.60);
-	col += glint_col * crest * 0.46;
+	col += glint_col * crest * 0.30;
 
 	// Rain rings: tiny expanding discs whose persistence is richer in heavier rain.
 	if (rain > 0.05) {
@@ -108,14 +109,14 @@ void fragment() {
 		float ph = fract(t * (0.22 + rnd * 0.22) + rnd * 9.7);
 		float rr = length(rf - (vec2(hash21(rid + 3.1), hash21(rid + 7.3)) - 0.5) * 0.30);
 		float ring = (1.0 - smoothstep(0.0, 0.030, abs(rr - ph * 0.35))) * (1.0 - ph) * step(0.62, rnd);
-		ring *= exp(-dist * 0.010) * (1.0 - smoothstep(24.0, 120.0, dist));
-		col += vec3(0.62, 0.75, 0.84) * ring * rain * 0.16;
+		ring *= exp(-dist * 0.016) * (1.0 - smoothstep(18.0, 90.0, dist));
+		col += vec3(0.62, 0.75, 0.84) * ring * rain * 0.10;
 	}
 
 	// Slowly fade the far water into the mist line so the plane dissolves into
 	// the skyline/horizon instead of ending in a visible hard edge.
-	vec3 haze_col = mix(vec3(0.50, 0.62, 0.72), vec3(0.042, 0.048, 0.080), nf);
-	col = mix(col, haze_col, smoothstep(170.0, 920.0, dist) * 0.76);
+	vec3 haze_col = mix(vec3(0.42, 0.54, 0.65), vec3(0.030, 0.038, 0.065), nf);
+	col = mix(col, haze_col, smoothstep(300.0, 1000.0, dist) * 0.45);
 
 	ALBEDO = col;
 	ALPHA = 1.0;

@@ -193,9 +193,9 @@ func _build_environment() -> void:
 
 
 func set_city_skybox_mode(enabled: bool, indoors: bool = false) -> void:
-	if env == null or env.sky == null or _city_sky_mat == null:
+	if env == null or env.sky == null:
 		return
-	var mode := 2 if (enabled and indoors) else (1 if enabled else 0)
+	var mode := 2 if (enabled and indoors) else (1 if enabled and _city_sky_mat != null else 0)
 	if _city_mode == mode:
 		return
 	_city_mode = mode
@@ -806,7 +806,7 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 			harbor_mist = 1.62
 		elif weather == "snow":
 			harbor_mist = 1.22
-		env.fog_density = 0.00105 * harbor_mist * lerpf(1.0, 1.30, night_factor)
+		env.fog_density = 0.00042 * harbor_mist * lerpf(1.0, 1.25, night_factor)
 		env.volumetric_fog_density = 0.0
 		env.volumetric_fog_enabled = false
 	else:
@@ -882,5 +882,8 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 	_rain_particles.emitting = is_raining
 	_rain_veil_particles.emitting = is_raining
 	_rain_splash_particles.emitting = is_raining
-	_mist_particles.emitting = weather == "mist" or is_raining
+	# The 8.5 m mist-wisp quads are outside air only: inside the penthouse they
+	# hung in front of the glass as large white blobs, and the harbour vista
+	# already supplies its own haze/fog layer.
+	_mist_particles.emitting = (weather == "mist" or is_raining) and not _harbor_sky_active
 	_snow_particles.emitting = weather == "snow"

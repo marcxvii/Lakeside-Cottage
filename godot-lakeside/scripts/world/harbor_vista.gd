@@ -12,10 +12,26 @@ const HARBOR_BACKDROP_SHADER := preload("res://shaders/harbor_backdrop.gdshader"
 
 const WATER_Y := -0.62
 const SHORE_Y := 0.38
-const BACKDROP_RADIUS := 840.0
-const BACKDROP_HALF_SPAN := 1.16
-const BACKDROP_HEIGHT := 246.0
+# The matte wall arc (1104 m radius-scaled span) is matched to the 3.356:1
+# aspect of the photo crops so buildings are no longer stretched 2.4x wide.
+const BACKDROP_RADIUS := 640.0
+const BACKDROP_HALF_SPAN := 1.12
+const BACKDROP_HEIGHT := 427.0
 const HARBOR_FAR := 1380.0
+# Curved waterfront shelf hugging the matte wall base: gives the skyline a real
+# quay edge, hides the photo water line and receives the bridge landings.
+const SHELF_INNER_RADIUS := 540.0
+const SHELF_OUTER_RADIUS := 652.0
+
+const BRIDGE_DECK_Y := 19.0
+const BRIDGE_RAMP_START := 300.0
+const BRIDGE_HALF_LEN := 500.0
+const BRIDGE_END_Y := 4.4
+const BRIDGE_HALF_SPAN := 112.0
+const BRIDGE_ANCHOR_Z := 335.0
+const BRIDGE_CABLE_TOP := 82.0
+const BRIDGE_CABLE_MID := 34.0
+const BRIDGE_ANCHOR_Y := 18.0
 
 var _built: bool = false
 var _active: bool = false
@@ -154,28 +170,45 @@ func _build_materials() -> void:
 	_materials["trim"] = trim
 
 	var steel_dark := StandardMaterial3D.new()
-	steel_dark.albedo_color = Color(0.095, 0.105, 0.125)
-	steel_dark.metallic = 0.62
-	steel_dark.roughness = 0.38
+	steel_dark.albedo_color = Color(0.10, 0.12, 0.145)
+	steel_dark.metallic = 0.58
+	steel_dark.roughness = 0.40
 	steel_dark.emission_enabled = true
-	steel_dark.emission = Color(0.028, 0.036, 0.052)
-	steel_dark.emission_energy_multiplier = 0.55
+	steel_dark.emission = Color(0.022, 0.030, 0.046)
+	steel_dark.emission_energy_multiplier = 0.50
 	_materials["steel_dark"] = steel_dark
 
 	var steel_red := StandardMaterial3D.new()
-	steel_red.albedo_color = Color(0.38, 0.14, 0.095)
-	steel_red.metallic = 0.38
-	steel_red.roughness = 0.50
+	steel_red.albedo_color = Color(0.52, 0.165, 0.085)
+	steel_red.metallic = 0.25
+	steel_red.roughness = 0.52
 	steel_red.emission_enabled = true
-	steel_red.emission = Color(0.22, 0.075, 0.05)
+	steel_red.emission = Color(0.20, 0.055, 0.028)
 	steel_red.emission_energy_multiplier = 0.55
 	_materials["steel_red"] = steel_red
 
 	var road := StandardMaterial3D.new()
-	road.albedo_color = Color(0.055, 0.06, 0.072)
-	road.roughness = 0.72
+	road.albedo_color = Color(0.045, 0.05, 0.06)
+	road.roughness = 0.78
 	road.metallic = 0.08
 	_materials["road"] = road
+
+	var concrete := StandardMaterial3D.new()
+	concrete.albedo_color = Color(0.40, 0.41, 0.42)
+	concrete.roughness = 0.92
+	_materials["concrete"] = concrete
+
+	var land := StandardMaterial3D.new()
+	land.albedo_color = Color(0.095, 0.115, 0.105)
+	land.roughness = 0.95
+	land.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_materials["land"] = land
+
+	var facade := StandardMaterial3D.new()
+	facade.albedo_color = Color(0.15, 0.16, 0.18)
+	facade.roughness = 0.85
+	facade.metallic = 0.12
+	_materials["facade"] = facade
 
 	var stripe := StandardMaterial3D.new()
 	stripe.albedo_color = Color(0.62, 0.56, 0.39)
@@ -191,6 +224,8 @@ func _build_materials() -> void:
 	_make_light_material("neon_pink", Color(1.0, 0.22, 0.42), 3.2)
 	_make_light_material("neon_cyan", Color(0.22, 0.82, 0.96), 3.0)
 	_make_light_material("neon_amber", Color(1.0, 0.58, 0.22), 3.1)
+	_make_light_material("windows_warm", Color(1.0, 0.72, 0.40), 2.4)
+	_make_light_material("windows_cool", Color(0.72, 0.86, 1.0), 1.9)
 
 
 func _make_light_material(key: String, color: Color, energy: float) -> void:
@@ -249,38 +284,183 @@ func _b_sphere(key: String, pos: Vector3, radius: float) -> void:
 	_st_sphere(key, _bridge_xform * pos, radius)
 
 
-func _build_harbor_shore() -> void:
-	# Narrow strip of land where the matte skyline meets the harbour, plus two
-	# low flanking piers that catch the foreground parallax at the window edges.
-	_st_box("trim", Vector3(282.0, 3.2, 880.0), Vector3(666.0, SHORE_Y - 1.6, 0.0))
-	_st_box("trim", Vector3(72.0, 2.8, 148.0), Vector3(452.0, SHORE_Y - 1.4, -334.0))
-	_st_box("trim", Vector3(72.0, 2.8, 148.0), Vector3(452.0, SHORE_Y - 1.4, 334.0))
+func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3) -> void:
+	st.set_normal(normal); st.set_uv(Vector2.ZERO); st.add_vertex(a)
+	st.set_normal(normal); st.set_uv(Vector2.ZERO); st.add_vertex(b)
+	st.set_normal(normal); st.set_uv(Vector2.ZERO); st.add_vertex(c)
+	st.set_normal(normal); st.set_uv(Vector2.ZERO); st.add_vertex(a)
+	st.set_normal(normal); st.set_uv(Vector2.ZERO); st.add_vertex(c)
+	st.set_normal(normal); st.set_uv(Vector2.ZERO); st.add_vertex(d)
 
-	# Shore-edge lamps along the far quay: a continuous necklace of warm light.
-	for zi in range(-34, 35):
-		var z := float(zi) * 13.0
-		_st_sphere("lights_warm", Vector3(524.6, 1.6, z), 0.72)
-	_st_box("trim", Vector3(1.3, 1.1, 900.0), Vector3(523.2, 0.9, 0.0))
+
+func _build_harbor_shore() -> void:
+	# Curved waterfront shelf following the matte wall base, with a low quay
+	# parapet, a continuous necklace of warm lamps, two headlands that receive
+	# the bridge landings, and low-rise waterfront blocks with lit windows so
+	# the giant photo skyline never meets the water as a bare wallpaper edge.
+	var r_in := SHELF_INNER_RADIUS
+	var r_out := SHELF_OUTER_RADIUS
+	var segs := 96
+	var st_land := _get_st("land")
+	var st_trim := _get_st("trim")
+	for i in range(segs):
+		var a0 := lerpf(-BACKDROP_HALF_SPAN, BACKDROP_HALF_SPAN, float(i) / float(segs))
+		var a1 := lerpf(-BACKDROP_HALF_SPAN, BACKDROP_HALF_SPAN, float(i + 1) / float(segs))
+		var c0 := Vector3(cos(a0), 0.0, sin(a0))
+		var c1 := Vector3(cos(a1), 0.0, sin(a1))
+		# shelf top
+		_quad(st_land,
+			c0 * r_in + Vector3(0.0, SHORE_Y, 0.0), c1 * r_in + Vector3(0.0, SHORE_Y, 0.0),
+			c1 * r_out + Vector3(0.0, SHORE_Y, 0.0), c0 * r_out + Vector3(0.0, SHORE_Y, 0.0),
+			Vector3.UP)
+		# quay wall from below the waterline up to the parapet cap
+		var cap_y := SHORE_Y + 0.85
+		var cap_in := r_in + 1.8
+		var n0 := Vector3(-c0.x, 0.0, -c0.z)
+		var n1 := Vector3(-c1.x, 0.0, -c1.z)
+		var n_mid := (n0 + n1).normalized()
+		_quad(st_trim,
+			c0 * r_in + Vector3(0.0, WATER_Y - 1.5, 0.0), c1 * r_in + Vector3(0.0, WATER_Y - 1.5, 0.0),
+			c1 * r_in + Vector3(0.0, cap_y, 0.0), c0 * r_in + Vector3(0.0, cap_y, 0.0),
+			n_mid)
+		_quad(st_trim,
+			c0 * r_in + Vector3(0.0, cap_y, 0.0), c1 * r_in + Vector3(0.0, cap_y, 0.0),
+			c1 * cap_in + Vector3(0.0, cap_y, 0.0), c0 * cap_in + Vector3(0.0, cap_y, 0.0),
+			Vector3.UP)
+		_quad(st_trim,
+			c0 * cap_in + Vector3(0.0, cap_y, 0.0), c1 * cap_in + Vector3(0.0, cap_y, 0.0),
+			c1 * cap_in + Vector3(0.0, SHORE_Y, 0.0), c0 * cap_in + Vector3(0.0, SHORE_Y, 0.0),
+			n_mid)
+	for li in range(112):
+		var t := (float(li) + 0.5) / 112.0
+		var a := lerpf(-BACKDROP_HALF_SPAN, BACKDROP_HALF_SPAN, t)
+		var r := r_in + 0.9
+		_st_sphere("lights_warm", Vector3(cos(a) * r, SHORE_Y + 1.5, sin(a) * r), 0.5)
+
+	# Headlands receiving the bridge ends (world bridge ends ≈ (292,475) and (104,-507)).
+	_st_box("land", Vector3(240.0, 3.2, 140.0), Vector3(350.0, SHORE_Y - 1.6, 490.0))
+	_st_box("land", Vector3(220.0, 3.2, 120.0), Vector3(150.0, SHORE_Y - 1.6, -500.0))
+
+	# Low-rise waterfront blocks along the shelf.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+	var win_mats: Array[String] = ["windows_warm", "windows_warm", "windows_cool"]
+	for row in range(2):
+		var rad := 582.0 if row == 0 else 612.0
+		var count := 44 if row == 0 else 40
+		for bi in range(count):
+			if rng.randf() < 0.18:
+				continue
+			var a := lerpf(-BACKDROP_HALF_SPAN + 0.04, BACKDROP_HALF_SPAN - 0.04, (float(bi) + rng.randf_range(-0.25, 0.25)) / float(count))
+			var r := rad + rng.randf_range(-4.0, 4.0)
+			var px := cos(a) * r
+			var pz := sin(a) * r
+			var w := rng.randf_range(10.0, 20.0)
+			var d := rng.randf_range(8.0, 16.0)
+			var h := rng.randf_range(7.0, 15.0) if row == 0 else rng.randf_range(12.0, 30.0)
+			var yaw := PI * 0.5 - a
+			_st_box("facade", Vector3(w, h, d), Vector3(px, SHORE_Y + h * 0.5, pz), yaw)
+			_st_box("trim", Vector3(w * 0.96, 0.5, d * 0.96), Vector3(px, SHORE_Y + h + 0.2, pz), yaw)
+			if h > 9.0:
+				var inward := -Vector3(cos(a), 0.0, sin(a))
+				var face_c := Vector3(px, 0.0, pz) + inward * (d * 0.5 + 0.16)
+				var floors := int((h - 4.0) / 2.4)
+				for fi in range(floors):
+					if rng.randf() < 0.28:
+						continue
+					var wy := SHORE_Y + 3.2 + float(fi) * 2.4
+					if wy > SHORE_Y + h - 1.6:
+						break
+					var wkey: String = win_mats[rng.randi_range(0, win_mats.size() - 1)]
+					var span_w := w * (0.55 + 0.35 * rng.randf())
+					_st_box(wkey, Vector3(span_w, 0.62, 0.18), face_c + Vector3(0.0, wy, 0.0), yaw)
+
+	# A handful of mid-rise blocks on the two headlands.
+	var headland_blocks: Array[Vector4] = [
+		Vector4(345.0, 446.0, 15.0, 14.0),
+		Vector4(398.0, 466.0, 20.0, 22.0),
+		Vector4(366.0, 522.0, 12.0, 11.0),
+		Vector4(414.0, 528.0, 16.0, 18.0),
+		Vector4(318.0, 542.0, 10.0, 9.0),
+		Vector4(64.0, -545.0, 12.0, 12.0),
+		Vector4(150.0, -548.0, 16.0, 18.0),
+		Vector4(222.0, -520.0, 13.0, 14.0),
+		Vector4(196.0, -464.0, 9.0, 9.0),
+		Vector4(58.0, -476.0, 11.0, 10.0),
+	]
+	for hb: Vector4 in headland_blocks:
+		var bx := hb.x
+		var bz := hb.y
+		var bw := hb.z
+		var bh := hb.w
+		_st_box("facade", Vector3(bw, bh, bw * 0.82), Vector3(bx, SHORE_Y + bh * 0.5, bz))
+		_st_box("trim", Vector3(bw * 0.96, 0.5, bw * 0.78), Vector3(bx, SHORE_Y + bh + 0.2, bz))
+		for fi in range(int((bh - 4.0) / 2.6)):
+			if rng.randf() < 0.25:
+				continue
+			var wy2 := SHORE_Y + 3.4 + float(fi) * 2.6
+			if wy2 > SHORE_Y + bh - 1.8:
+				break
+			var wkey2: String = win_mats[rng.randi_range(0, win_mats.size() - 1)]
+			_st_box(wkey2, Vector3(bw * 0.62, 0.66, 0.2), Vector3(bx, wy2, bz - bw * 0.41 - 0.12))
+
+
+func _deck_y(z: float) -> float:
+	var az := absf(z)
+	if az <= BRIDGE_RAMP_START:
+		return BRIDGE_DECK_Y
+	var t := clampf((az - BRIDGE_RAMP_START) / (BRIDGE_HALF_LEN - BRIDGE_RAMP_START), 0.0, 1.0)
+	return lerpf(BRIDGE_DECK_Y, BRIDGE_END_Y, t * t * (3.0 - 2.0 * t))
+
+
+func _cable_height(z: float) -> float:
+	var az := absf(z)
+	if az <= BRIDGE_HALF_SPAN:
+		var t := az / BRIDGE_HALF_SPAN
+		return BRIDGE_CABLE_MID + (BRIDGE_CABLE_TOP - BRIDGE_CABLE_MID) * t * t
+	var side_t := clampf((az - BRIDGE_HALF_SPAN) / (BRIDGE_ANCHOR_Z - BRIDGE_HALF_SPAN), 0.0, 1.0)
+	return lerpf(BRIDGE_CABLE_TOP, BRIDGE_ANCHOR_Y, side_t) + sin(side_t * PI) * 1.6
+
+
+func _b_seg(key: String, x: float, width: float, height: float, z0: float, z1: float, dy: float) -> void:
+	var y0 := _deck_y(z0) + dy
+	var y1 := _deck_y(z1) + dy
+	var dz := z1 - z0
+	var dyv := y1 - y0
+	var length := sqrt(dz * dz + dyv * dyv)
+	if length < 0.001:
+		return
+	var pitch := -atan2(dyv, dz)
+	var basis := Basis(Vector3(1.0, 0.0, 0.0), pitch) * Basis.from_scale(Vector3(width, height, length))
+	_st_box_basis(key, _bridge_xform * Vector3(x, (y0 + y1) * 0.5, (z0 + z1) * 0.5), _bridge_xform.basis * basis)
 
 
 func _build_bridge() -> void:
-	var half_span := 78.0
-	var anchor_z := 305.0
-	var cable_top := 82.0
-	var cable_mid := 34.0
-	var deck_y := 19.0
-	var deck_half_len := 318.0
+	var half_span := BRIDGE_HALF_SPAN
+	var anchor_z := BRIDGE_ANCHOR_Z
 	var tower_top := 86.0
 
-	# Piers and access plinths.
+	# Structural spans: flat main/approach deck plus eased ramps down to the
+	# headlands at ±500 m so the bridge lands cleanly on real ground.
+	var spans: Array[Vector2] = []
+	var ramp_chunks := 16
+	for i in range(ramp_chunks):
+		spans.append(Vector2(
+			lerpf(-BRIDGE_HALF_LEN, -BRIDGE_RAMP_START, float(i) / float(ramp_chunks)),
+			lerpf(-BRIDGE_HALF_LEN, -BRIDGE_RAMP_START, float(i + 1) / float(ramp_chunks))))
+	spans.append(Vector2(-BRIDGE_RAMP_START, BRIDGE_RAMP_START))
+	for i in range(ramp_chunks):
+		spans.append(Vector2(
+			lerpf(BRIDGE_RAMP_START, BRIDGE_HALF_LEN, float(i) / float(ramp_chunks)),
+			lerpf(BRIDGE_RAMP_START, BRIDGE_HALF_LEN, float(i + 1) / float(ramp_chunks))))
+
+	# Piers, towers and tower-footing plinths (legs run into the water).
 	for zi: float in [-half_span, half_span]:
 		_b_box("trim", Vector3(22.0, 7.5, 8.6), Vector3(0.0, 1.2, zi))
-	# Two portal-frame towers with X-bracing.
 	for zi: float in [-half_span, half_span]:
 		for xi: float in [-6.5, 6.5]:
-			_b_box("steel_red", Vector3(2.5, tower_top, 3.7), Vector3(xi, tower_top * 0.5, zi))
-			# lighter outer flange for a crisp edge highlight
-			_b_box("steel_dark", Vector3(0.35, tower_top * 0.96, 3.85), Vector3(xi - 1.28, tower_top * 0.5, zi))
+			_b_box("steel_red", Vector3(2.5, tower_top + 3.0, 3.7), Vector3(xi, (tower_top - 3.0) * 0.5, zi))
+			_b_box("steel_dark", Vector3(0.35, tower_top - 4.0, 3.85), Vector3(xi - 1.28, 40.5, zi))
 		for by: float in [25.0, 42.0, 58.0, 72.5, 80.0]:
 			_b_box("steel_red", Vector3(15.2, 0.9, 1.0), Vector3(0.0, by, zi - 1.0))
 			_b_box("steel_red", Vector3(15.2, 0.9, 1.0), Vector3(0.0, by, zi + 1.0))
@@ -294,54 +474,80 @@ func _build_bridge() -> void:
 		_b_sphere("lights_red", Vector3(-6.5, tower_top + 1.1, zi), 0.9)
 		_b_sphere("lights_red", Vector3(6.5, tower_top + 1.1, zi), 0.9)
 
-	# Road deck, truss rails, lane dashes and light poles.
-	_b_box("road", Vector3(13.2, 1.25, deck_half_len * 2.0), Vector3(0.0, deck_y, 0.0))
-	_b_box("steel_dark", Vector3(14.6, 0.55, deck_half_len * 2.0), Vector3(0.0, deck_y - 0.8, 0.0))
-	for sx: float in [-6.7, 6.7]:
-		_b_box("steel_red", Vector3(0.40, 0.42, deck_half_len * 2.0), Vector3(sx, deck_y + 2.6, 0.0))
-		_b_box("steel_red", Vector3(0.30, 0.32, deck_half_len * 2.0), Vector3(sx, deck_y + 0.85, 0.0))
-		for pz_i in range(-22, 23):
-			var pz := float(pz_i) * 14.0
-			_b_box("steel_red", Vector3(0.26, 1.7, 0.26), Vector3(sx, deck_y + 1.65, pz))
-	# dashed centre line + edge lines
-	for dz_i in range(-34, 35):
+	# Concrete anchorage caissons at the end of the side spans.
+	for sz: float in [-1.0, 1.0]:
+		var az := BRIDGE_ANCHOR_Z * sz
+		_b_box("concrete", Vector3(22.0, 20.4, 20.0), Vector3(0.0, 7.6, az))
+		_b_box("concrete", Vector3(24.0, 1.2, 22.0), Vector3(0.0, 17.6, az))
+
+	# Approach-ramp piers in the water and abutments on the headlands.
+	for pz_abs: float in [365.0, 410.0, 455.0]:
+		for sz2: float in [-1.0, 1.0]:
+			var pz := pz_abs * sz2
+			var top_y := _deck_y(pz) - 1.7
+			var bottom_y := WATER_Y - 1.5
+			var ph := top_y - bottom_y
+			_b_box("concrete", Vector3(11.5, ph, 3.6), Vector3(0.0, (top_y + bottom_y) * 0.5, pz))
+	for sz3: float in [-1.0, 1.0]:
+		_b_box("concrete", Vector3(18.0, 4.2, 16.0), Vector3(0.0, 1.4, 498.0 * sz3))
+		for ex: float in [-4.4, 4.4]:
+			_b_sphere("lights_red", Vector3(ex, BRIDGE_END_Y + 3.4, 494.0 * sz3), 0.55)
+
+	# Deck slab, truss underside, guard rails, edge lines and lane dashes.
+	for span_v: Vector2 in spans:
+		var a := span_v.x
+		var b := span_v.y
+		_b_seg("road", 0.0, 13.2, 1.25, a, b, 0.0)
+		_b_seg("steel_dark", 0.0, 14.6, 0.55, a, b, -0.8)
+		for sx: float in [-6.7, 6.7]:
+			_b_seg("steel_red", sx, 0.40, 0.42, a, b, 2.6)
+			_b_seg("steel_red", sx, 0.30, 0.32, a, b, 0.85)
+		for ex2: float in [-1.4, 1.4]:
+			_b_seg("stripe", ex2, 0.12, 0.03, a, b, 0.65)
+	for pz_i in range(-35, 36):
+		var pz2 := float(pz_i) * 14.0
+		for sx2: float in [-6.7, 6.7]:
+			_b_box("steel_red", Vector3(0.26, 1.7, 0.26), Vector3(sx2, _deck_y(pz2) + 1.65, pz2))
+	for dz_i in range(-55, 56):
 		var dz := float(dz_i) * 9.0
-		_b_box("stripe", Vector3(0.24, 0.035, 4.0), Vector3(0.0, deck_y + 0.66, dz))
-	for ex in [-1.4, 1.4]:
-		_b_box("stripe", Vector3(0.12, 0.03, deck_half_len * 1.9), Vector3(ex, deck_y + 0.65, 0.0))
+		if absf(dz) > BRIDGE_HALF_LEN - 4.0:
+			continue
+		_b_seg("stripe", 0.0, 0.24, 0.035, dz - 2.0, dz + 2.0, 0.66)
 
-	# Double rows of warm road lamps + a few cool lamps up the towers.
-	for lz_i in range(-23, 24):
-		var lz := float(lz_i) * 12.8
+	# Double rows of warm road lamps running the whole bridge length.
+	for lz_i in range(-30, 31):
+		var lz := float(lz_i) * 16.0
+		if absf(lz) > BRIDGE_HALF_LEN - 6.0:
+			continue
+		var ly := _deck_y(lz)
 		for lx: float in [-5.6, 5.6]:
-			_b_box("steel_dark", Vector3(0.16, 3.1, 0.16), Vector3(lx, deck_y + 2.2, lz))
-			_b_box("steel_dark", Vector3(0.95, 0.14, 0.14), Vector3(lx - signf(lx) * 0.42, deck_y + 3.78, lz))
-			_b_sphere("lights_warm", Vector3(lx - signf(lx) * 0.85, deck_y + 3.62, lz), 0.45)
+			_b_box("steel_dark", Vector3(0.16, 3.1, 0.16), Vector3(lx, ly + 2.2, lz))
+			_b_box("steel_dark", Vector3(0.95, 0.14, 0.14), Vector3(lx - signf(lx) * 0.42, ly + 3.78, lz))
+			_b_sphere("lights_warm", Vector3(lx - signf(lx) * 0.85, ly + 3.62, lz), 0.45)
 
-	# Main suspension cables and vertical suspenders, both sides of the deck.
-	for sx: float in [-6.5, 6.5]:
-		var prev_pt := Vector3(sx, _cable_height(-anchor_z, half_span, anchor_z, cable_top, cable_mid), -anchor_z)
-		var seg_n := 80
+	# Main suspension cables, glowing bulbs and vertical suspenders, both sides.
+	for sx3: float in [-6.5, 6.5]:
+		var prev_pt := Vector3(sx3, _cable_height(-anchor_z), -anchor_z)
+		var seg_n := 120
 		for si in range(1, seg_n + 1):
 			var z0 := lerpf(-anchor_z, anchor_z, float(si) / float(seg_n))
-			var cur_pt := Vector3(sx, _cable_height(z0, half_span, anchor_z, cable_top, cable_mid), z0)
+			var cur_pt := Vector3(sx3, _cable_height(z0), z0)
 			_b_cyl("steel_dark", prev_pt, cur_pt, 0.44)
 			prev_pt = cur_pt
-		# glowing bulbs strung along the main cable
-		for bi in range(-35, 36):
-			var bz := float(bi) * 8.4
-			if absf(bz) > anchor_z - 3.0:
+		for bi in range(-40, 41):
+			var bz := float(bi) * 8.2
+			if absf(bz) > anchor_z - 4.0:
 				continue
-			var by := _cable_height(bz, half_span, anchor_z, cable_top, cable_mid)
-			_b_sphere("lights_cool", Vector3(sx, by + 0.72, bz), 0.43)
-		# vertical suspenders down to the deck
-		for hi in range(-36, 37):
-			var hz := float(hi) * 8.0
-			if absf(hz) > anchor_z - 5.0:
+			var by := _cable_height(bz)
+			_b_sphere("lights_cool", Vector3(sx3, by + 0.72, bz), 0.42)
+		for hi in range(-40, 41):
+			var hz := float(hi) * 8.2
+			if absf(hz) > anchor_z - 6.0:
 				continue
-			var hy := _cable_height(hz, half_span, anchor_z, cable_top, cable_mid)
-			if hy > deck_y + 2.4:
-				_b_cyl("steel_dark", Vector3(sx, deck_y + 0.7, hz), Vector3(sx, hy, hz), 0.095)
+			var hy := _cable_height(hz)
+			var dzy := _deck_y(hz)
+			if hy > dzy + 2.4:
+				_b_cyl("steel_dark", Vector3(sx3, dzy + 0.7, hz), Vector3(sx3, hy, hz), 0.095)
 
 	# Extra pier / waterfront lamps at the bridge feet.
 	for zi2: float in [-half_span, half_span]:
@@ -359,15 +565,6 @@ func _b_diag(key: String, a: Vector3, b: Vector3, width: float, depth: float) ->
 	_st_box_basis(key, _bridge_xform * ((a + b) * 0.5), _bridge_xform.basis * basis)
 
 
-func _cable_height(z: float, half_span: float, anchor_z: float, top: float, mid: float) -> float:
-	var az := absf(z)
-	if az <= half_span:
-		var t := az / half_span
-		return mid + (top - mid) * t * t
-	var side_t := clampf((az - half_span) / (anchor_z - half_span), 0.0, 1.0)
-	return lerpf(top, 20.8, side_t) + sin(side_t * PI) * 1.4
-
-
 func _build_backdrop() -> void:
 	var day_tex: Texture2D = load("res://assets/textures/skyline/skyline_day.jpg") as Texture2D
 	var night_tex: Texture2D = load("res://assets/textures/skyline/skyline_night.jpg") as Texture2D
@@ -377,12 +574,15 @@ func _build_backdrop() -> void:
 	_backdrop_mat.set_shader_parameter("u_night_pano", night_tex)
 	_backdrop_mat.set_shader_parameter("u_night_factor", 0.75)
 	_backdrop_mat.set_shader_parameter("u_rain_intensity", 0.4)
-	# Day: full Manhattan panorama, top starts in pure sky (v=.075).
-	# Night: city-only right half (no duplicate Bay Bridge, because our bridge is 3D).
-	_backdrop_mat.set_shader_parameter("u_day_crop", Vector4(0.0, 0.075, 1.0, 0.833))
-	_backdrop_mat.set_shader_parameter("u_night_crop", Vector4(0.56, 0.40, 1.0, 0.777))
-	_backdrop_mat.set_shader_parameter("u_top_fade_end", 0.17)
-	_backdrop_mat.set_shader_parameter("u_haze_amount", 0.10)
+	# Crops match the 3.356:1 wall aspect exactly and stop just above the tallest
+	# towers so the top alpha feather only eats pure sky, never a spire.
+	# Day: full Manhattan panorama. Night: city-only right half (no duplicate
+	# Bay Bridge, because our bridge is 3D).
+	_backdrop_mat.set_shader_parameter("u_day_crop", Vector4(0.0, 0.088, 1.0, 0.833))
+	_backdrop_mat.set_shader_parameter("u_night_crop", Vector4(0.56, 0.3836, 1.0, 0.777))
+	_backdrop_mat.set_shader_parameter("u_top_fade_end", 0.030)
+	_backdrop_mat.set_shader_parameter("u_night_fade_end", 0.30)
+	_backdrop_mat.set_shader_parameter("u_haze_amount", 0.05)
 
 	var segs := 64
 	var st := SurfaceTool.new()
@@ -404,7 +604,7 @@ func _build_backdrop() -> void:
 		st.set_uv(Vector2(t0, 1.0)); st.add_vertex(Vector3(p0.x, WATER_Y, p0.z))
 	var mesh: ArrayMesh = st.commit()
 	var mi := MeshInstance3D.new()
-	mi.name = "SkylineMatte520m"
+	mi.name = "SkylineMatte640m"
 	mi.mesh = mesh
 	mi.material_override = _backdrop_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -461,7 +661,7 @@ func _build_dynamics() -> void:
 			_mesh_box(car_root, Vector3(0.28, 0.16, 0.18), Vector3(lx, 0.52, -1.45), head_mat)
 			_mesh_box(car_root, Vector3(0.24, 0.13, 0.16), Vector3(lx, 0.52, 1.45), tail_mat)
 		var start_z := -205.0 + float(i) * 41.0 + rng.randf_range(-8.0, 8.0)
-		car_root.position = _bridge_xform * Vector3(x, 19.45, start_z)
+		car_root.position = _bridge_xform * Vector3(x, _deck_y(start_z) + 0.45, start_z)
 		_moving_cars.append({
 			"node": car_root,
 			"x": x,
@@ -535,10 +735,10 @@ func _build_dynamics() -> void:
 func _update_dynamics(delta: float) -> void:
 	for cv: Dictionary in _moving_cars:
 		var z := float(cv["z"]) + float(cv["speed"]) * float(cv["dir"]) * delta
-		z = fposmod(z + 304.0, 608.0) - 304.0
+		z = fposmod(z + 297.0, 594.0) - 297.0
 		cv["z"] = z
 		var car := cv["node"] as Node3D
-		car.position = _bridge_xform * Vector3(float(cv["x"]), 19.45, z)
+		car.position = _bridge_xform * Vector3(float(cv["x"]), _deck_y(z) + 0.45, z)
 	for bv: Dictionary in _moving_boats:
 		var z2 := float(bv["z"]) + float(bv["speed"]) * float(bv["dir"]) * delta
 		if z2 > 185.0:
