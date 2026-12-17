@@ -2,26 +2,22 @@ class_name HarborVista
 extends Node3D
 
 ## 3D harbour diorama seen from the high-rise penthouses.
-## Layers, back to front: procedural sky → curved skyline matte (520 m) →
-## merged 3D skyscraper cluster (shore at ~310–470 m) → 3D suspension bridge
-## (≈150 m) → planar-reflection water plane. Every layer sits at a real
-## distance, so moving behind the glass produces true parallax.
+## Layers, back to front: procedural sky → full-ring 3D procedural city
+## (~700 towers on a 500–1380 m shore, facade windows shaded live) → 3D
+## suspension bridge → planar-reflection water plane. Everything is real
+## geometry, so there is no photo edge, no cropped skyline and every frame
+## gets true parallax and city reflections in the water.
 
 const HARBOR_WATER_SHADER := preload("res://shaders/harbor_water.gdshader")
-const HARBOR_BACKDROP_SHADER := preload("res://shaders/harbor_backdrop.gdshader")
+const HARBOR_BUILDING_SHADER := preload("res://shaders/harbor_building.gdshader")
 
 const WATER_Y := -0.62
 const SHORE_Y := 0.38
-# The matte wall arc (1104 m radius-scaled span) is matched to the 3.356:1
-# aspect of the photo crops so buildings are no longer stretched 2.4x wide.
-const BACKDROP_RADIUS := 640.0
-const BACKDROP_HALF_SPAN := 1.12
-const BACKDROP_HEIGHT := 427.0
 const HARBOR_FAR := 1380.0
-# Curved waterfront shelf hugging the matte wall base: gives the skyline a real
-# quay edge, hides the photo water line and receives the bridge landings.
-const SHELF_INNER_RADIUS := 540.0
-const SHELF_OUTER_RADIUS := 652.0
+# Circular harbour edge: the sea basin is everything inside this radius, the
+# city ground ring runs outward to the horizon silhouette.
+const SHORE_RADIUS := 500.0
+const CITY_GROUND_RADIUS := 1378.0
 
 const BRIDGE_DECK_Y := 19.0
 const BRIDGE_RAMP_START := 300.0
@@ -41,7 +37,7 @@ var _world_env: Environment
 var _reflection_viewport: SubViewport
 var _reflection_camera: Camera3D
 var _water_mat: ShaderMaterial
-var _backdrop_mat: ShaderMaterial
+var _building_mat: ShaderMaterial
 var _emissive_base: Dictionary = {}
 
 var _night_factor: float = -1.0
@@ -101,9 +97,9 @@ func sync_environment(night_factor: float, rain_intensity: float) -> void:
 	if _water_mat != null:
 		_water_mat.set_shader_parameter("u_night_factor", night_factor)
 		_water_mat.set_shader_parameter("u_rain_intensity", rain_intensity)
-	if _backdrop_mat != null:
-		_backdrop_mat.set_shader_parameter("u_night_factor", night_factor)
-		_backdrop_mat.set_shader_parameter("u_rain_intensity", rain_intensity)
+	if _building_mat != null:
+		_building_mat.set_shader_parameter("u_night_factor", night_factor)
+		_building_mat.set_shader_parameter("u_rain_intensity", rain_intensity)
 	var night_on := smoothstep(0.18, 0.82, night_factor)
 	for mat_v: Variant in _emissive_base.keys():
 		var mat := mat_v as StandardMaterial3D
@@ -155,8 +151,8 @@ func _build() -> void:
 
 	_build_materials()
 	_build_harbor_shore()
+	_build_city()
 	_build_bridge()
-	_build_backdrop()
 	_commit_surfaces()
 	_build_dynamics()
 	_build_reflection_and_water()
@@ -199,16 +195,16 @@ func _build_materials() -> void:
 	_materials["concrete"] = concrete
 
 	var land := StandardMaterial3D.new()
-	land.albedo_color = Color(0.095, 0.115, 0.105)
+	land.albedo_color = Color(0.085, 0.10, 0.095)
 	land.roughness = 0.95
 	land.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_materials["land"] = land
 
-	var facade := StandardMaterial3D.new()
-	facade.albedo_color = Color(0.15, 0.16, 0.18)
-	facade.roughness = 0.85
-	facade.metallic = 0.12
-	_materials["facade"] = facade
+	_building_mat = ShaderMaterial.new()
+	_building_mat.shader = HARBOR_BUILDING_SHADER
+	_building_mat.set_shader_parameter("u_night_factor", 0.75)
+	_building_mat.set_shader_parameter("u_rain_intensity", 0.4)
+	_materials["buildings"] = _building_mat
 
 	var stripe := StandardMaterial3D.new()
 	stripe.albedo_color = Color(0.62, 0.56, 0.39)
@@ -224,8 +220,6 @@ func _build_materials() -> void:
 	_make_light_material("neon_pink", Color(1.0, 0.22, 0.42), 3.2)
 	_make_light_material("neon_cyan", Color(0.22, 0.82, 0.96), 3.0)
 	_make_light_material("neon_amber", Color(1.0, 0.58, 0.22), 3.1)
-	_make_light_material("windows_warm", Color(1.0, 0.72, 0.40), 2.4)
-	_make_light_material("windows_cool", Color(0.72, 0.86, 1.0), 1.9)
 
 
 func _make_light_material(key: String, color: Color, energy: float) -> void:
@@ -294,31 +288,27 @@ func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, norm
 
 
 func _build_harbor_shore() -> void:
-	# Curved waterfront shelf following the matte wall base, with a low quay
-	# parapet, a continuous necklace of warm lamps, two headlands that receive
-	# the bridge landings, and low-rise waterfront blocks with lit windows so
-	# the giant photo skyline never meets the water as a bare wallpaper edge.
-	var r_in := SHELF_INNER_RADIUS
-	var r_out := SHELF_OUTER_RADIUS
-	var segs := 96
+	# Full-ring circular waterfront: the sea basin is everything inside
+	# SHORE_RADIUS; a continuous quay wall with a low parapet and warm lamps
+	# wraps the whole 360° so no viewing angle ever shows the end of the world.
+	# The city ground ring behind it runs out to the horizon silhouette.
+	var r_in := SHORE_RADIUS
+	var r_out := CITY_GROUND_RADIUS
+	var segs := 176
 	var st_land := _get_st("land")
 	var st_trim := _get_st("trim")
+	var cap_y := SHORE_Y + 0.85
+	var cap_in := r_in + 1.8
 	for i in range(segs):
-		var a0 := lerpf(-BACKDROP_HALF_SPAN, BACKDROP_HALF_SPAN, float(i) / float(segs))
-		var a1 := lerpf(-BACKDROP_HALF_SPAN, BACKDROP_HALF_SPAN, float(i + 1) / float(segs))
+		var a0 := lerpf(-PI, PI, float(i) / float(segs))
+		var a1 := lerpf(-PI, PI, float(i + 1) / float(segs))
 		var c0 := Vector3(cos(a0), 0.0, sin(a0))
 		var c1 := Vector3(cos(a1), 0.0, sin(a1))
-		# shelf top
 		_quad(st_land,
 			c0 * r_in + Vector3(0.0, SHORE_Y, 0.0), c1 * r_in + Vector3(0.0, SHORE_Y, 0.0),
 			c1 * r_out + Vector3(0.0, SHORE_Y, 0.0), c0 * r_out + Vector3(0.0, SHORE_Y, 0.0),
 			Vector3.UP)
-		# quay wall from below the waterline up to the parapet cap
-		var cap_y := SHORE_Y + 0.85
-		var cap_in := r_in + 1.8
-		var n0 := Vector3(-c0.x, 0.0, -c0.z)
-		var n1 := Vector3(-c1.x, 0.0, -c1.z)
-		var n_mid := (n0 + n1).normalized()
+		var n_mid := Vector3(-(c0.x + c1.x), 0.0, -(c0.z + c1.z)).normalized()
 		_quad(st_trim,
 			c0 * r_in + Vector3(0.0, WATER_Y - 1.5, 0.0), c1 * r_in + Vector3(0.0, WATER_Y - 1.5, 0.0),
 			c1 * r_in + Vector3(0.0, cap_y, 0.0), c0 * r_in + Vector3(0.0, cap_y, 0.0),
@@ -331,78 +321,142 @@ func _build_harbor_shore() -> void:
 			c0 * cap_in + Vector3(0.0, cap_y, 0.0), c1 * cap_in + Vector3(0.0, cap_y, 0.0),
 			c1 * cap_in + Vector3(0.0, SHORE_Y, 0.0), c0 * cap_in + Vector3(0.0, SHORE_Y, 0.0),
 			n_mid)
-	for li in range(112):
-		var t := (float(li) + 0.5) / 112.0
-		var a := lerpf(-BACKDROP_HALF_SPAN, BACKDROP_HALF_SPAN, t)
+	for li in range(240):
+		var a := lerpf(-PI, PI, (float(li) + 0.5) / 240.0)
 		var r := r_in + 0.9
 		_st_sphere("lights_warm", Vector3(cos(a) * r, SHORE_Y + 1.5, sin(a) * r), 0.5)
 
-	# Headlands receiving the bridge ends (world bridge ends ≈ (292,475) and (104,-507)).
-	_st_box("land", Vector3(240.0, 3.2, 140.0), Vector3(350.0, SHORE_Y - 1.6, 490.0))
-	_st_box("land", Vector3(220.0, 3.2, 120.0), Vector3(150.0, SHORE_Y - 1.6, -500.0))
 
-	# Low-rise waterfront blocks along the shelf.
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4242
-	var win_mats: Array[String] = ["windows_warm", "windows_warm", "windows_cool"]
-	for row in range(2):
-		var rad := 582.0 if row == 0 else 612.0
-		var count := 44 if row == 0 else 40
-		for bi in range(count):
-			if rng.randf() < 0.18:
-				continue
-			var a := lerpf(-BACKDROP_HALF_SPAN + 0.04, BACKDROP_HALF_SPAN - 0.04, (float(bi) + rng.randf_range(-0.25, 0.25)) / float(count))
-			var r := rad + rng.randf_range(-4.0, 4.0)
-			var px := cos(a) * r
-			var pz := sin(a) * r
-			var w := rng.randf_range(10.0, 20.0)
-			var d := rng.randf_range(8.0, 16.0)
-			var h := rng.randf_range(7.0, 15.0) if row == 0 else rng.randf_range(12.0, 30.0)
-			var yaw := PI * 0.5 - a
-			_st_box("facade", Vector3(w, h, d), Vector3(px, SHORE_Y + h * 0.5, pz), yaw)
-			_st_box("trim", Vector3(w * 0.96, 0.5, d * 0.96), Vector3(px, SHORE_Y + h + 0.2, pz), yaw)
-			if h > 9.0:
-				var inward := -Vector3(cos(a), 0.0, sin(a))
-				var face_c := Vector3(px, 0.0, pz) + inward * (d * 0.5 + 0.16)
-				var floors := int((h - 4.0) / 2.4)
-				for fi in range(floors):
-					if rng.randf() < 0.28:
-						continue
-					var wy := SHORE_Y + 3.2 + float(fi) * 2.4
-					if wy > SHORE_Y + h - 1.6:
-						break
-					var wkey: String = win_mats[rng.randi_range(0, win_mats.size() - 1)]
-					var span_w := w * (0.55 + 0.35 * rng.randf())
-					_st_box(wkey, Vector3(span_w, 0.62, 0.18), face_c + Vector3(0.0, wy, 0.0), yaw)
+func _push_face(st: SurfaceTool, col: Color, n: Vector3, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	for p: Vector3 in [a, b, c, a, c, d]:
+		st.set_normal(n)
+		st.set_color(col)
+		st.add_vertex(p)
 
-	# A handful of mid-rise blocks on the two headlands.
-	var headland_blocks: Array[Vector4] = [
-		Vector4(345.0, 446.0, 15.0, 14.0),
-		Vector4(398.0, 466.0, 20.0, 22.0),
-		Vector4(366.0, 522.0, 12.0, 11.0),
-		Vector4(414.0, 528.0, 16.0, 18.0),
-		Vector4(318.0, 542.0, 10.0, 9.0),
-		Vector4(64.0, -545.0, 12.0, 12.0),
-		Vector4(150.0, -548.0, 16.0, 18.0),
-		Vector4(222.0, -520.0, 13.0, 14.0),
-		Vector4(196.0, -464.0, 9.0, 9.0),
-		Vector4(58.0, -476.0, 11.0, 10.0),
-	]
-	for hb: Vector4 in headland_blocks:
-		var bx := hb.x
-		var bz := hb.y
-		var bw := hb.z
-		var bh := hb.w
-		_st_box("facade", Vector3(bw, bh, bw * 0.82), Vector3(bx, SHORE_Y + bh * 0.5, bz))
-		_st_box("trim", Vector3(bw * 0.96, 0.5, bw * 0.78), Vector3(bx, SHORE_Y + bh + 0.2, bz))
-		for fi in range(int((bh - 4.0) / 2.6)):
-			if rng.randf() < 0.25:
-				continue
-			var wy2 := SHORE_Y + 3.4 + float(fi) * 2.6
-			if wy2 > SHORE_Y + bh - 1.8:
+
+func _push_box_color(st: SurfaceTool, mn: Vector3, mx: Vector3, col: Color) -> void:
+	var x0 := mn.x
+	var y0 := mn.y
+	var z0 := mn.z
+	var x1 := mx.x
+	var y1 := mx.y
+	var z1 := mx.z
+	_push_face(st, col, Vector3(1, 0, 0), Vector3(x1, y0, z0), Vector3(x1, y1, z0), Vector3(x1, y1, z1), Vector3(x1, y0, z1))
+	_push_face(st, col, Vector3(-1, 0, 0), Vector3(x0, y0, z1), Vector3(x0, y1, z1), Vector3(x0, y1, z0), Vector3(x0, y0, z0))
+	_push_face(st, col, Vector3(0, 1, 0), Vector3(x0, y1, z0), Vector3(x0, y1, z1), Vector3(x1, y1, z1), Vector3(x1, y1, z0))
+	_push_face(st, col, Vector3(0, -1, 0), Vector3(x0, y0, z1), Vector3(x0, y0, z0), Vector3(x1, y0, z0), Vector3(x1, y0, z1))
+	_push_face(st, col, Vector3(0, 0, 1), Vector3(x0, y0, z1), Vector3(x1, y0, z1), Vector3(x1, y1, z1), Vector3(x0, y1, z1))
+	_push_face(st, col, Vector3(0, 0, -1), Vector3(x1, y0, z0), Vector3(x0, y0, z0), Vector3(x0, y1, z0), Vector3(x1, y1, z0))
+
+
+func _add_city_tower(st: SurfaceTool, cx: float, cz: float, w: float, d: float, h: float, tint: Color, seed: float, tiered: bool) -> float:
+	var col := Color(tint.r, tint.g, tint.b, seed)
+	var half_w := w * 0.5
+	var half_d := d * 0.5
+	var top_y := SHORE_Y + h
+	if tiered and h > 70.0:
+		var h1 := SHORE_Y + h * 0.56
+		_push_box_color(st, Vector3(cx - half_w, SHORE_Y, cz - half_d), Vector3(cx + half_w, h1, cz + half_d), col)
+		var w2 := half_w * 0.72
+		var d2 := half_d * 0.72
+		var h2 := SHORE_Y + h * 0.83
+		_push_box_color(st, Vector3(cx - w2, h1, cz - d2), Vector3(cx + w2, h2, cz + d2), col)
+		var w3 := half_w * 0.42
+		var d3 := half_d * 0.42
+		_push_box_color(st, Vector3(cx - w3, h2, cz - d3), Vector3(cx + w3, top_y, cz + d3), col)
+	else:
+		_push_box_color(st, Vector3(cx - half_w, SHORE_Y, cz - half_d), Vector3(cx + half_w, top_y, cz + half_d), col)
+	return top_y
+
+
+func _add_landmark(st: SurfaceTool, rng: RandomNumberGenerator, tints: Array[Color], landmarks: Array[Vector2], a: float, r: float, h: float, w: float, d: float, spire_h: float, tint_idx: int) -> void:
+	var cx := cos(a) * r
+	var cz := sin(a) * r
+	landmarks.append(Vector2(cx, cz))
+	var tint: Color = tints[tint_idx]
+	var seed := rng.randf()
+	var top := _add_city_tower(st, cx, cz, w, d, h, tint, seed, true)
+	if spire_h > 0.0:
+		var sw := maxf(1.4, w * 0.055)
+		var scol := Color(tint.r, tint.g, tint.b, seed)
+		var sw2 := sw * 0.45
+		_push_box_color(st, Vector3(cx - sw, top, cz - sw), Vector3(cx + sw, top + spire_h * 0.55, cz + sw), scol)
+		_push_box_color(st, Vector3(cx - sw2, top + spire_h * 0.55, cz - sw2), Vector3(cx + sw2, top + spire_h, cz + sw2), scol)
+		top += spire_h
+	_st_sphere("lights_red", Vector3(cx, top + 1.8, cz), 1.5)
+
+
+func _add_city_band(st: SurfaceTool, rng: RandomNumberGenerator, tints: Array[Color], avoid: Array[Vector2], count: int, r0: float, r1: float, h_min: float, h_max: float, w_min: float, w_max: float, d_min: float, d_max: float, tiered_chance: float) -> void:
+	var slot := TAU / float(count)
+	var clusters: Array[float] = [-0.30, 0.05, 0.38, 0.85, 2.1, -2.2]
+	for i in range(count):
+		var a := -PI + (float(i) + rng.randf_range(-0.28, 0.28)) * slot
+		var r := rng.randf_range(r0, r1)
+		var cx := cos(a) * r
+		var cz := sin(a) * r
+		var p := Vector2(cx, cz)
+		var blocked := false
+		for other: Vector2 in avoid:
+			if p.distance_to(other) < 42.0:
+				blocked = true
 				break
-			var wkey2: String = win_mats[rng.randi_range(0, win_mats.size() - 1)]
-			_st_box(wkey2, Vector3(bw * 0.62, 0.66, 0.2), Vector3(bx, wy2, bz - bw * 0.41 - 0.12))
+		if blocked:
+			continue
+		var w := rng.randf_range(w_min, w_max)
+		var d := rng.randf_range(d_min, d_max)
+		var h := rng.randf_range(h_min, h_max)
+		if tiered_chance > 0.0:
+			var boost := 1.0
+			for ca: float in clusters:
+				var da := angle_difference(a, ca)
+				boost = maxf(boost, 1.0 + 0.55 * exp(-pow(da / 0.22, 2.0)))
+			h *= boost
+		var tint: Color = tints[rng.randi_range(0, tints.size() - 1)]
+		var seed := rng.randf()
+		var tiered := rng.randf() < tiered_chance
+		var top := _add_city_tower(st, cx, cz, w, d, h, tint, seed, tiered)
+		if top > 185.0:
+			_st_sphere("lights_red", Vector3(cx, top + 1.6, cz), 1.15)
+
+
+func _build_city() -> void:
+	# Full 360° procedural skyline, 5 depth bands from waterfront warehouses to
+	# far horizon silhouettes. Landmarks use tiered crowns and spires so the
+	# silhouette reads like a real downtown instead of a cropped photo strip.
+	var st := _get_st("buildings")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261217
+	var tints: Array[Color] = [
+		Color(0.50, 0.46, 0.41),
+		Color(0.42, 0.45, 0.48),
+		Color(0.36, 0.27, 0.23),
+		Color(0.13, 0.17, 0.22),
+		Color(0.54, 0.54, 0.55),
+		Color(0.24, 0.26, 0.29),
+		Color(0.44, 0.38, 0.32),
+		Color(0.17, 0.21, 0.25),
+		Color(0.30, 0.25, 0.22),
+	]
+	var landmarks: Array[Vector2] = [
+		Vector2(292.5, 475.0),
+		Vector2(103.6, -507.0),
+	]
+	_add_landmark(st, rng, tints, landmarks, 0.06, 1140.0, 300.0, 34.0, 34.0, 52.0, 3)
+	_add_landmark(st, rng, tints, landmarks, -0.30, 1180.0, 235.0, 30.0, 28.0, 20.0, 1)
+	_add_landmark(st, rng, tints, landmarks, 0.36, 1120.0, 215.0, 32.0, 28.0, 0.0, 4)
+	_add_landmark(st, rng, tints, landmarks, 0.55, 1240.0, 230.0, 28.0, 30.0, 28.0, 3)
+	_add_landmark(st, rng, tints, landmarks, -0.62, 1060.0, 170.0, 30.0, 26.0, 0.0, 0)
+	_add_landmark(st, rng, tints, landmarks, 0.82, 1160.0, 190.0, 26.0, 26.0, 18.0, 2)
+	_add_landmark(st, rng, tints, landmarks, 0.15, 980.0, 150.0, 26.0, 24.0, 0.0, 5)
+	_add_landmark(st, rng, tints, landmarks, 1.70, 1120.0, 170.0, 28.0, 26.0, 0.0, 1)
+	_add_landmark(st, rng, tints, landmarks, 2.60, 1180.0, 200.0, 28.0, 28.0, 20.0, 3)
+	_add_landmark(st, rng, tints, landmarks, -1.90, 1100.0, 180.0, 28.0, 26.0, 0.0, 4)
+	_add_landmark(st, rng, tints, landmarks, -2.70, 1150.0, 210.0, 28.0, 28.0, 18.0, 0)
+	_add_city_band(st, rng, tints, landmarks, 190, 524.0, 650.0, 10.0, 40.0, 9.0, 19.0, 9.0, 17.0, 0.0)
+	_add_city_band(st, rng, tints, landmarks, 210, 652.0, 830.0, 22.0, 82.0, 13.0, 25.0, 12.0, 23.0, 0.10)
+	_add_city_band(st, rng, tints, landmarks, 140, 832.0, 1030.0, 45.0, 155.0, 17.0, 31.0, 15.0, 27.0, 0.55)
+	_add_city_band(st, rng, tints, landmarks, 95, 1032.0, 1230.0, 70.0, 245.0, 19.0, 35.0, 17.0, 31.0, 0.80)
+	_add_city_band(st, rng, tints, landmarks, 180, 1232.0, 1330.0, 28.0, 105.0, 20.0, 36.0, 18.0, 32.0, 0.0)
 
 
 func _deck_y(z: float) -> float:
@@ -563,53 +617,6 @@ func _b_diag(key: String, a: Vector3, b: Vector3, width: float, depth: float) ->
 	# Unit box X axis follows the brace direction in the bridge's local XY plane.
 	var basis := Basis(Vector3(0.0, 0.0, 1.0), atan2(delta.y, delta.x)) * Basis.from_scale(Vector3(length, width, depth))
 	_st_box_basis(key, _bridge_xform * ((a + b) * 0.5), _bridge_xform.basis * basis)
-
-
-func _build_backdrop() -> void:
-	var day_tex: Texture2D = load("res://assets/textures/skyline/skyline_day.jpg") as Texture2D
-	var night_tex: Texture2D = load("res://assets/textures/skyline/skyline_night.jpg") as Texture2D
-	_backdrop_mat = ShaderMaterial.new()
-	_backdrop_mat.shader = HARBOR_BACKDROP_SHADER
-	_backdrop_mat.set_shader_parameter("u_day_pano", day_tex)
-	_backdrop_mat.set_shader_parameter("u_night_pano", night_tex)
-	_backdrop_mat.set_shader_parameter("u_night_factor", 0.75)
-	_backdrop_mat.set_shader_parameter("u_rain_intensity", 0.4)
-	# Crops match the 3.356:1 wall aspect exactly and stop just above the tallest
-	# towers so the top alpha feather only eats pure sky, never a spire.
-	# Day: full Manhattan panorama. Night: city-only right half (no duplicate
-	# Bay Bridge, because our bridge is 3D).
-	_backdrop_mat.set_shader_parameter("u_day_crop", Vector4(0.0, 0.088, 1.0, 0.833))
-	_backdrop_mat.set_shader_parameter("u_night_crop", Vector4(0.56, 0.3836, 1.0, 0.777))
-	_backdrop_mat.set_shader_parameter("u_top_fade_end", 0.030)
-	_backdrop_mat.set_shader_parameter("u_night_fade_end", 0.30)
-	_backdrop_mat.set_shader_parameter("u_haze_amount", 0.05)
-
-	var segs := 64
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in range(segs):
-		var t0 := float(i) / float(segs)
-		var t1 := float(i + 1) / float(segs)
-		var a0 := lerpf(-BACKDROP_HALF_SPAN, BACKDROP_HALF_SPAN, t0)
-		var a1 := lerpf(-BACKDROP_HALF_SPAN, BACKDROP_HALF_SPAN, t1)
-		var p0 := Vector3(cos(a0) * BACKDROP_RADIUS, 0.0, sin(a0) * BACKDROP_RADIUS)
-		var p1 := Vector3(cos(a1) * BACKDROP_RADIUS, 0.0, sin(a1) * BACKDROP_RADIUS)
-		var top_y := WATER_Y + BACKDROP_HEIGHT
-		# Two triangles per segment; UV.y=0 top, 1 bottom.
-		st.set_uv(Vector2(t0, 0.0)); st.add_vertex(Vector3(p0.x, top_y, p0.z))
-		st.set_uv(Vector2(t1, 0.0)); st.add_vertex(Vector3(p1.x, top_y, p1.z))
-		st.set_uv(Vector2(t1, 1.0)); st.add_vertex(Vector3(p1.x, WATER_Y, p1.z))
-		st.set_uv(Vector2(t0, 0.0)); st.add_vertex(Vector3(p0.x, top_y, p0.z))
-		st.set_uv(Vector2(t1, 1.0)); st.add_vertex(Vector3(p1.x, WATER_Y, p1.z))
-		st.set_uv(Vector2(t0, 1.0)); st.add_vertex(Vector3(p0.x, WATER_Y, p0.z))
-	var mesh: ArrayMesh = st.commit()
-	var mi := MeshInstance3D.new()
-	mi.name = "SkylineMatte640m"
-	mi.mesh = mesh
-	mi.material_override = _backdrop_mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.layers = 1
-	add_child(mi)
 
 
 func _commit_surfaces() -> void:
