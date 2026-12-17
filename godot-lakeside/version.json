@@ -1,10 +1,10 @@
 {
-  "version": "0.10.4",
-  "buildNumber": 22,
+  "version": "0.10.5",
+  "buildNumber": 23,
   "commit": "local",
   "date": "2026-12-17",
   "engine": "4.8",
-  "notes": "彻底移除高空公寓窗外下方空地与虚假方块建筑，拆除挡住落地窗视野的外部阳台横杆，将 4K 曼哈顿晴昼与旧金山跨海大桥夜景环幕大幅贴近至 48m 半径并沉降对齐眼高，让整面通顶落地窗从上到下 100% 铺满近在咫尺的真实大都会窗景。",
+  "notes": "彻底重构高空公寓窗外天际线架构：废除一切圆柱环幕与底部圆盘，改用 Godot 4 原生无限远 shader_type sky 天空盒着色器（city_skybox.gdshader），地平线笔直零弧度、彻底消除红圈空地与地面穿帮，水岸线以下通过实时海浪折射算法将 4K 曼哈顿与旧金山跨海大桥灯火倒映在荡漾海面上。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

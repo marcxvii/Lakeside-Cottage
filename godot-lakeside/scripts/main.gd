@@ -431,6 +431,11 @@ func _process(delta: float) -> void:
 
 	var inside := cabin.visible and cabin.is_inside(player.global_position)
 	var in_penthouse := cabin.visible and cabin.is_in_penthouse(player.global_position)
+	time_weather.set_city_skybox_mode(in_penthouse)
+	if terrain:
+		terrain.visible = not in_penthouse
+	if scavenge:
+		scavenge.visible = not in_penthouse
 	var is_sheltered := inside and cabin.stage == 2 and (not cabin.door_open or in_penthouse)
 	var is_partially_sheltered := inside and cabin.stage >= 1 and not is_sheltered
 

@@ -1469,60 +1469,10 @@ func _build_style_nyc_penthouse() -> void:
 
 	add_child(_penthouse_suite_group)
 
-	# 3) UP-CLOSE 100% REAL-PHOTOGRAPHY 4K METROPOLIS PANORAMA (radius=48m, ZERO ugly empty gap or fake CG boxes!)
+	# 3) High-rise skyline is now rendered via Godot's infinite-distance 4K City Skybox (city_skybox.gdshader)
+	# in TimeWeather — ZERO cylinder curvature, ZERO dark floor disc, ZERO empty gap!
 	_penthouse_skyline_group = Node3D.new()
 	_penthouse_skyline_group.name = "NYCPenthouseSkyline"
-	_penthouse_skyline_group.position = Vector3(0.0, 0.0, 0.0)
-
-	# Seamless deep-water bottom cap strictly below the cylinder bottom (y=6m) so looking straight down never sees void
-	var cap_mat := StandardMaterial3D.new()
-	cap_mat.albedo_color = Color.hex(0x071524ff)
-	cap_mat.roughness = 0.25
-	cap_mat.metallic = 0.20
-	var cap_disc := CylinderMesh.new()
-	cap_disc.top_radius = 49.0
-	cap_disc.bottom_radius = 49.0
-	cap_disc.height = 0.2
-	cap_disc.radial_segments = 48
-	var cap_mi := MeshInstance3D.new()
-	cap_mi.name = "SkylineWaterBaseCap"
-	cap_mi.mesh = cap_disc
-	cap_mi.material_override = cap_mat
-	cap_mi.position = Vector3(0.0, 6.0, 0.0)
-	cap_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_penthouse_skyline_group.add_child(cap_mi)
-
-	# Close, Towering 360-degree 4K Real-Photography Manhattan & San Francisco Bay Bridge Panorama (radius=48m!)
-	var day_pano := _load_skyline_tex("res://assets/textures/skyline/skyline_day.jpg")
-	var night_pano := _load_skyline_tex("res://assets/textures/skyline/skyline_night.jpg")
-	if day_pano != null or night_pano != null:
-		_penthouse_pano_mat = ShaderMaterial.new()
-		_penthouse_pano_mat.shader = SKYLINE_PANO_SHADER
-		_penthouse_pano_mat.set_shader_parameter("u_day_pano", day_pano if day_pano != null else night_pano)
-		_penthouse_pano_mat.set_shader_parameter("u_night_pano", night_pano if night_pano != null else day_pano)
-		_penthouse_pano_mat.set_shader_parameter("u_night_factor", 0.0)
-		_penthouse_pano_mat.set_shader_parameter("u_rain_intensity", 0.0)
-		_penthouse_pano_mat.set_shader_parameter("u_uv_repeat_x", 2.0)
-
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 48.0
-		cyl.bottom_radius = 48.0
-		cyl.height = 76.0
-		cyl.radial_segments = 64
-		cyl.rings = 1
-		cyl.cap_top = false
-		cyl.cap_bottom = false
-
-		var pano_mi := MeshInstance3D.new()
-		pano_mi.name = "RealSkylinePanorama4K"
-		pano_mi.mesh = cyl
-		pano_mi.material_override = _penthouse_pano_mat
-		# Centered at y=44m (eye level!): bottom reaches y=6m, top reaches y=82m — 100% pure close-up 4K cityscape from floor to ceiling!
-		pano_mi.position = Vector3(0.0, PENTHOUSE_ALTITUDE + 2.0, 0.0)
-		pano_mi.rotation.y = PI * 0.14
-		pano_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_penthouse_skyline_group.add_child(pano_mi)
-
 	add_child(_penthouse_skyline_group)
 
 

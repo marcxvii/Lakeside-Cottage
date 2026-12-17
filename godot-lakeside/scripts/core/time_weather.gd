@@ -48,6 +48,10 @@ var _sun_direction: Vector3 = Vector3(0.2, 0.6, -0.7).normalized()
 const DAY_SUN_COLOR := Color(1.0, 0.957, 0.863, 1.0)
 const DUSK_SUN_COLOR := Color(1.0, 0.710, 0.471, 1.0)
 const MOON_COLOR := Color(0.651, 0.784, 0.961, 1.0)
+const CITY_SKYBOX_SHADER := preload("res://shaders/city_skybox.gdshader")
+
+var _city_sky_mat: ShaderMaterial
+var _city_skybox_active: bool = false
 
 
 func _ready() -> void:
@@ -150,6 +154,35 @@ func _build_environment() -> void:
 	world_env.name = "WorldEnvironment"
 	world_env.environment = env
 	add_child(world_env)
+
+	# Pre-build infinite-distance 4K Real-Photography Metropolis Skybox for High-Rise Apartments!
+	var city_day := _load_hdri_safe("res://assets/textures/skyline/skyline_day.jpg")
+	var city_night := _load_hdri_safe("res://assets/textures/skyline/skyline_night.jpg")
+	if city_day != null or city_night != null:
+		_city_sky_mat = ShaderMaterial.new()
+		_city_sky_mat.shader = CITY_SKYBOX_SHADER
+		_city_sky_mat.set_shader_parameter("u_day_pano", city_day if city_day != null else city_night)
+		_city_sky_mat.set_shader_parameter("u_night_pano", city_night if city_night != null else city_day)
+		_city_sky_mat.set_shader_parameter("u_night_factor", 0.0)
+		_city_sky_mat.set_shader_parameter("u_rain_intensity", 0.0)
+		_city_sky_mat.set_shader_parameter("u_repeat_x", 2.0)
+		_city_sky_mat.set_shader_parameter("u_yaw_offset", 0.08)
+
+
+func set_city_skybox_mode(enabled: bool) -> void:
+	if env == null or env.sky == null or _city_sky_mat == null:
+		return
+	if _city_skybox_active == enabled:
+		return
+	_city_skybox_active = enabled
+	if enabled:
+		env.sky.sky_material = _city_sky_mat
+		env.fog_enabled = false
+		env.volumetric_fog_enabled = false
+	else:
+		env.sky.sky_material = pano_sky_mat if (_use_hdri and pano_sky_mat != null) else sky_mat
+		env.fog_enabled = true
+		env.volumetric_fog_enabled = (_quality_preset == "high" and not OS.has_feature("web"))
 
 
 func apply_quality_preset(preset: String) -> void:
@@ -673,7 +706,11 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 		var tint := Color.hex(0x2d4261ff) if night_now else Color.hex(0xf4eadbff)
 		horizon_col = horizon_col.lerp(tint, 0.35)
 
-	if _use_hdri and pano_sky_mat != null:
+	if _city_skybox_active and _city_sky_mat != null:
+		_city_sky_mat.set_shader_parameter("u_night_factor", night_factor)
+		_city_sky_mat.set_shader_parameter("u_rain_intensity", _rain_intensity)
+		env.background_energy_multiplier = 1.0
+	elif _use_hdri and pano_sky_mat != null:
 		var want_night := night_factor >= 0.56
 		if want_night != _hdri_showing_night:
 			_hdri_showing_night = want_night
