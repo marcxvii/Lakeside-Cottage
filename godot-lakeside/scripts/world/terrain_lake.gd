@@ -2235,13 +2235,13 @@ func _build_city_skyline() -> void:
 		pano_mat.set_shader_parameter("u_night_pano", night_pano if night_pano != null else day_pano)
 		pano_mat.set_shader_parameter("u_night_factor", 0.85)
 		pano_mat.set_shader_parameter("u_rain_intensity", 0.65)
-		pano_mat.set_shader_parameter("u_uv_repeat_x", 2.0)
+		pano_mat.set_shader_parameter("u_uv_repeat_x", 3.0)
 		_city_building_mats.append(pano_mat)
 
 		var cyl := CylinderMesh.new()
 		cyl.top_radius = 152.0
 		cyl.bottom_radius = 152.0
-		cyl.height = 116.0
+		cyl.height = 128.0
 		cyl.radial_segments = 64
 		cyl.rings = 1
 		cyl.cap_top = false
@@ -2251,8 +2251,8 @@ func _build_city_skyline() -> void:
 		pano_mi.name = "CityRealSkylinePanorama4K"
 		pano_mi.mesh = cyl
 		pano_mi.material_override = pano_mat
-		pano_mi.position = Vector3(0.0, 26.0, 0.0)
-		pano_mi.rotation.y = PI * 0.12
+		pano_mi.position = Vector3(0.0, 32.0, 0.0)
+		pano_mi.rotation.y = PI * 0.16
 		pano_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(pano_mi)
 

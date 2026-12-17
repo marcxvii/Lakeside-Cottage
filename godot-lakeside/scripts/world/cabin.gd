@@ -1505,12 +1505,12 @@ func _build_style_nyc_penthouse() -> void:
 		_penthouse_pano_mat.set_shader_parameter("u_night_pano", night_pano if night_pano != null else day_pano)
 		_penthouse_pano_mat.set_shader_parameter("u_night_factor", 0.0)
 		_penthouse_pano_mat.set_shader_parameter("u_rain_intensity", 0.0)
-		_penthouse_pano_mat.set_shader_parameter("u_uv_repeat_x", 2.0)
+		_penthouse_pano_mat.set_shader_parameter("u_uv_repeat_x", 3.0)
 
 		var cyl := CylinderMesh.new()
-		cyl.top_radius = 165.0
-		cyl.bottom_radius = 165.0
-		cyl.height = 136.0
+		cyl.top_radius = 155.0
+		cyl.bottom_radius = 155.0
+		cyl.height = 148.0
 		cyl.radial_segments = 64
 		cyl.rings = 1
 		cyl.cap_top = false
@@ -1520,9 +1520,9 @@ func _build_style_nyc_penthouse() -> void:
 		pano_mi.name = "RealSkylinePanorama4K"
 		pano_mi.mesh = cyl
 		pano_mi.material_override = _penthouse_pano_mat
-		# Align horizon (~80% down texture) right below 42m penthouse eye line so skyscrapers & Bay Bridge sit majestically across the window!
-		pano_mi.position = Vector3(0.0, PENTHOUSE_ALTITUDE + 18.0, 0.0)
-		pano_mi.rotation.y = PI * 0.12
+		# Align horizon (~78% down texture) right below 42m penthouse eye line so skyscrapers & Bay Bridge sit majestically across the window!
+		pano_mi.position = Vector3(0.0, PENTHOUSE_ALTITUDE + 22.0, 0.0)
+		pano_mi.rotation.y = PI * 0.16
 		pano_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_penthouse_skyline_group.add_child(pano_mi)
 
