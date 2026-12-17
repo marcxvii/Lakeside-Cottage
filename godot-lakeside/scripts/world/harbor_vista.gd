@@ -369,10 +369,11 @@ func _add_city_tower(st: SurfaceTool, cx: float, cz: float, w: float, d: float, 
 	return top_y
 
 
-func _add_landmark(st: SurfaceTool, rng: RandomNumberGenerator, tints: Array[Color], landmarks: Array[Vector2], a: float, r: float, h: float, w: float, d: float, spire_h: float, tint_idx: int) -> void:
+func _add_landmark(st: SurfaceTool, rng: RandomNumberGenerator, tints: Array[Color], landmarks: Array[Vector2], occupied: Array[Rect2], a: float, r: float, h: float, w: float, d: float, spire_h: float, tint_idx: int) -> void:
 	var cx := cos(a) * r
 	var cz := sin(a) * r
 	landmarks.append(Vector2(cx, cz))
+	occupied.append(Rect2(cx - w * 0.5 - 6.0, cz - d * 0.5 - 6.0, w + 12.0, d + 12.0))
 	var tint: Color = tints[tint_idx]
 	var seed := rng.randf()
 	var top := _add_city_tower(st, cx, cz, w, d, h, tint, seed, true)
@@ -386,30 +387,46 @@ func _add_landmark(st: SurfaceTool, rng: RandomNumberGenerator, tints: Array[Col
 	_st_sphere("lights_red", Vector3(cx, top + 1.8, cz), 1.5)
 
 
-func _add_city_band(st: SurfaceTool, rng: RandomNumberGenerator, tints: Array[Color], avoid: Array[Vector2], count: int, r0: float, r1: float, h_min: float, h_max: float, w_min: float, w_max: float, d_min: float, d_max: float, tiered_chance: float) -> void:
-	var slot := TAU / float(count)
+func _add_city_band(st: SurfaceTool, rng: RandomNumberGenerator, tints: Array[Color], avoid: Array[Vector2], occupied: Array[Rect2], count: int, r0: float, r1: float, h_min: float, h_max: float, w_min: float, w_max: float, d_min: float, d_max: float, tiered_chance: float) -> void:
 	var clusters: Array[float] = [-0.30, 0.05, 0.38, 0.85, 2.1, -2.2]
-	for i in range(count):
-		var a := -PI + (float(i) + rng.randf_range(-0.28, 0.28)) * slot
+	var placed := 0
+	var attempts := 0
+	var max_attempts := count * 10
+	while placed < count and attempts < max_attempts:
+		attempts += 1
+		var a := rng.randf_range(-PI, PI)
 		var r := rng.randf_range(r0, r1)
 		var cx := cos(a) * r
 		var cz := sin(a) * r
 		var p := Vector2(cx, cz)
 		var blocked := false
 		for other: Vector2 in avoid:
-			if p.distance_to(other) < 42.0:
+			if p.distance_to(other) < 46.0:
 				blocked = true
 				break
 		if blocked:
 			continue
 		var w := rng.randf_range(w_min, w_max)
 		var d := rng.randf_range(d_min, d_max)
+		var half_diag := sqrt(w * w + d * d) * 0.5
+		# Keep every footprint on the land ring, clear of the quay promenade.
+		if r - half_diag < SHORE_RADIUS + 12.0 or r + half_diag > CITY_GROUND_RADIUS - 8.0:
+			continue
+		var fp := Rect2(cx - w * 0.5 - 2.5, cz - d * 0.5 - 2.5, w + 5.0, d + 5.0)
+		var hit := false
+		for other_rect: Rect2 in occupied:
+			if fp.intersects(other_rect):
+				hit = true
+				break
+		if hit:
+			continue
+		occupied.append(fp)
 		var h := rng.randf_range(h_min, h_max)
 		if tiered_chance > 0.0:
 			var boost := 1.0
 			for ca: float in clusters:
 				var da := angle_difference(a, ca)
-				boost = maxf(boost, 1.0 + 0.55 * exp(-pow(da / 0.22, 2.0)))
+				boost = maxf(boost, 1.0 + 0.45 * exp(-pow(da / 0.22, 2.0)))
 			h *= boost
 		var tint: Color = tints[rng.randi_range(0, tints.size() - 1)]
 		var seed := rng.randf()
@@ -417,12 +434,14 @@ func _add_city_band(st: SurfaceTool, rng: RandomNumberGenerator, tints: Array[Co
 		var top := _add_city_tower(st, cx, cz, w, d, h, tint, seed, tiered)
 		if top > 185.0:
 			_st_sphere("lights_red", Vector3(cx, top + 1.6, cz), 1.15)
+		placed += 1
 
 
 func _build_city() -> void:
-	# Full 360° procedural skyline, 5 depth bands from waterfront warehouses to
-	# far horizon silhouettes. Landmarks use tiered crowns and spires so the
-	# silhouette reads like a real downtown instead of a cropped photo strip.
+	# Full 360° procedural skyline in 5 depth bands: low waterfront blocks,
+	# mid-rise neighbourhoods, scattered high-rise clusters and a low far
+	# silhouette ring. Footprints are collision-checked so towers never
+	# interpenetrate each other. Landmarks use tiered crowns and spires.
 	var st := _get_st("buildings")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261217
@@ -437,26 +456,27 @@ func _build_city() -> void:
 		Color(0.17, 0.21, 0.25),
 		Color(0.30, 0.25, 0.22),
 	]
-	var landmarks: Array[Vector2] = [
+	var avoid: Array[Vector2] = [
 		Vector2(292.5, 475.0),
 		Vector2(103.6, -507.0),
 	]
-	_add_landmark(st, rng, tints, landmarks, 0.06, 1140.0, 300.0, 34.0, 34.0, 52.0, 3)
-	_add_landmark(st, rng, tints, landmarks, -0.30, 1180.0, 235.0, 30.0, 28.0, 20.0, 1)
-	_add_landmark(st, rng, tints, landmarks, 0.36, 1120.0, 215.0, 32.0, 28.0, 0.0, 4)
-	_add_landmark(st, rng, tints, landmarks, 0.55, 1240.0, 230.0, 28.0, 30.0, 28.0, 3)
-	_add_landmark(st, rng, tints, landmarks, -0.62, 1060.0, 170.0, 30.0, 26.0, 0.0, 0)
-	_add_landmark(st, rng, tints, landmarks, 0.82, 1160.0, 190.0, 26.0, 26.0, 18.0, 2)
-	_add_landmark(st, rng, tints, landmarks, 0.15, 980.0, 150.0, 26.0, 24.0, 0.0, 5)
-	_add_landmark(st, rng, tints, landmarks, 1.70, 1120.0, 170.0, 28.0, 26.0, 0.0, 1)
-	_add_landmark(st, rng, tints, landmarks, 2.60, 1180.0, 200.0, 28.0, 28.0, 20.0, 3)
-	_add_landmark(st, rng, tints, landmarks, -1.90, 1100.0, 180.0, 28.0, 26.0, 0.0, 4)
-	_add_landmark(st, rng, tints, landmarks, -2.70, 1150.0, 210.0, 28.0, 28.0, 18.0, 0)
-	_add_city_band(st, rng, tints, landmarks, 190, 524.0, 650.0, 10.0, 40.0, 9.0, 19.0, 9.0, 17.0, 0.0)
-	_add_city_band(st, rng, tints, landmarks, 210, 652.0, 830.0, 22.0, 82.0, 13.0, 25.0, 12.0, 23.0, 0.10)
-	_add_city_band(st, rng, tints, landmarks, 140, 832.0, 1030.0, 45.0, 155.0, 17.0, 31.0, 15.0, 27.0, 0.55)
-	_add_city_band(st, rng, tints, landmarks, 95, 1032.0, 1230.0, 70.0, 245.0, 19.0, 35.0, 17.0, 31.0, 0.80)
-	_add_city_band(st, rng, tints, landmarks, 180, 1232.0, 1330.0, 28.0, 105.0, 20.0, 36.0, 18.0, 32.0, 0.0)
+	var occupied: Array[Rect2] = []
+	_add_landmark(st, rng, tints, avoid, occupied, 0.06, 1140.0, 300.0, 34.0, 34.0, 52.0, 3)
+	_add_landmark(st, rng, tints, avoid, occupied, -0.30, 1180.0, 235.0, 30.0, 28.0, 20.0, 1)
+	_add_landmark(st, rng, tints, avoid, occupied, 0.36, 1120.0, 215.0, 32.0, 28.0, 0.0, 4)
+	_add_landmark(st, rng, tints, avoid, occupied, 0.55, 1240.0, 230.0, 28.0, 30.0, 28.0, 3)
+	_add_landmark(st, rng, tints, avoid, occupied, -0.62, 1060.0, 170.0, 30.0, 26.0, 0.0, 0)
+	_add_landmark(st, rng, tints, avoid, occupied, 0.82, 1160.0, 190.0, 26.0, 26.0, 18.0, 2)
+	_add_landmark(st, rng, tints, avoid, occupied, 0.15, 980.0, 150.0, 26.0, 24.0, 0.0, 5)
+	_add_landmark(st, rng, tints, avoid, occupied, 1.70, 1120.0, 170.0, 28.0, 26.0, 0.0, 1)
+	_add_landmark(st, rng, tints, avoid, occupied, 2.60, 1180.0, 200.0, 28.0, 28.0, 20.0, 3)
+	_add_landmark(st, rng, tints, avoid, occupied, -1.90, 1100.0, 180.0, 28.0, 26.0, 0.0, 4)
+	_add_landmark(st, rng, tints, avoid, occupied, -2.70, 1150.0, 210.0, 28.0, 28.0, 18.0, 0)
+	_add_city_band(st, rng, tints, avoid, occupied, 170, 528.0, 640.0, 8.0, 32.0, 10.0, 20.0, 9.0, 17.0, 0.0)
+	_add_city_band(st, rng, tints, avoid, occupied, 190, 655.0, 840.0, 14.0, 52.0, 14.0, 26.0, 12.0, 22.0, 0.05)
+	_add_city_band(st, rng, tints, avoid, occupied, 120, 850.0, 1040.0, 28.0, 95.0, 18.0, 30.0, 16.0, 26.0, 0.35)
+	_add_city_band(st, rng, tints, avoid, occupied, 60, 1050.0, 1230.0, 55.0, 165.0, 20.0, 34.0, 18.0, 30.0, 0.65)
+	_add_city_band(st, rng, tints, avoid, occupied, 160, 1235.0, 1335.0, 20.0, 70.0, 20.0, 34.0, 18.0, 30.0, 0.0)
 
 
 func _deck_y(z: float) -> float:

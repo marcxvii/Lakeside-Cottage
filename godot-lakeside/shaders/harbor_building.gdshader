@@ -56,8 +56,8 @@ void fragment() {
 	vec2 gid = floor(grid);
 	vec2 gf = fract(grid);
 
-	float margin_x = mix(0.20, 0.07, glassiness);
-	float margin_y = mix(0.24, 0.10, glassiness);
+	float margin_x = mix(0.24, 0.08, glassiness);
+	float margin_y = mix(0.30, 0.14, glassiness);
 	float win = step(margin_x, gf.x) * step(gf.x, 1.0 - margin_x)
 		* step(margin_y, gf.y) * step(gf.y, 1.0 - margin_y);
 
@@ -69,17 +69,29 @@ void fragment() {
 
 	float h_cell = hash21(gid + seed * 91.0);
 	float h_style = hash21(gid * 1.7 + seed * 17.0);
-	float density = mix(0.16, 0.46, fract(seed * 17.3)) * mix(1.0, 1.35, glassiness);
-	density = clamp(density + rain * 0.05, 0.05, 0.6);
+	// Windows light up in clusters (whole office floors / apartments) rather
+	// than independently, so towers read as inhabited buildings instead of
+	// salt-and-pepper static.
+	vec2 cid = vec2(floor(gid.x / 3.0), floor(gid.y / 2.0));
+	float cluster = hash21(cid + seed * 43.0);
+	float lit_roll = mix(h_cell, cluster, 0.72);
+	float density = mix(0.10, 0.30, fract(seed * 17.3)) * mix(1.0, 1.25, glassiness);
+	density = clamp(density + rain * 0.03, 0.03, 0.42);
+	float lamp_on = step(1.0 - density, lit_roll);
 
-	vec3 warm = vec3(1.0, 0.70, 0.36);
-	vec3 mid = vec3(0.98, 0.88, 0.68);
-	vec3 cool = vec3(0.72, 0.84, 1.0);
-	vec3 lamp = h_style < 0.42 ? warm : (h_style < 0.72 ? mid : cool);
-	float lamp_on = step(1.0 - density, h_cell);
-	float lamp_gain = mix(0.55, 1.35, hash21(gid + 3.1)) * mix(1.0, 0.72, lod);
-	float flicker = 0.94 + 0.06 * sin(TIME * (0.6 + h_cell * 1.8) + h_cell * 40.0);
-	vec3 lit = lamp * lamp_gain * flicker * 2.2;
+	// Mostly warm tungsten / sodium tones with a few soft whites and cool
+	// office fluorescents. Kept below the glow threshold so ACES preserves
+	// the warm hue instead of burning every window to white.
+	vec3 warm = vec3(1.0, 0.64, 0.30);
+	vec3 soft = vec3(1.0, 0.84, 0.62);
+	vec3 cool = vec3(0.66, 0.80, 1.0);
+	vec3 lamp = h_style < 0.56 ? warm : (h_style < 0.84 ? soft : cool);
+	float gain = mix(0.55, 1.05, hash21(gid + 3.1));
+	float curtain = hash21(gid + 7.7);
+	gain *= mix(0.35, 1.0, smoothstep(0.15, 0.45, curtain));
+	gain *= mix(1.0, 0.78, lod);
+	float flicker = 0.96 + 0.04 * sin(TIME * (0.6 + h_cell * 1.8) + h_cell * 40.0);
+	vec3 lit = lamp * gain * flicker * 1.15;
 
 	// Daytime: sunlit wall + sky-reflecting glass.
 	vec3 sun_dir = normalize(vec3(0.55, 0.45, 0.45));
@@ -93,9 +105,9 @@ void fragment() {
 	vec3 glass_day = mix(vec3(0.045, 0.065, 0.085), sky_refl, 0.42 + 0.35 * ndl + glassiness * 0.2);
 	vec3 facade_day = mix(wall_day, glass_day, win);
 
-	// Nighttime: dark silhouette with scattered lit windows.
-	vec3 wall_night = base * 0.05 + vec3(0.010, 0.014, 0.026);
-	vec3 glass_night = vec3(0.008, 0.012, 0.026);
+	// Nighttime: readable mid-dark masonry silhouette + scattered lit windows.
+	vec3 wall_night = base * 0.085 + vec3(0.012, 0.016, 0.030);
+	vec3 glass_night = vec3(0.014, 0.020, 0.038);
 	vec3 glass_lit = glass_night + lit * lamp_on * win;
 	vec3 facade_night = mix(wall_night, glass_lit, win);
 
