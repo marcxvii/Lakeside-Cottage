@@ -1,11 +1,12 @@
 class_name BiomeConfig
 extends RefCounted
 
-const WEATHER_ORDER: Array[String] = ["clear", "rain", "snow", "mist"]
+const WEATHER_ORDER: Array[String] = ["clear", "rain", "heavy_rain", "snow", "mist"]
 
 const WEATHER_LABELS: Dictionary = {
 	"clear": "晴朗",
 	"rain": "细雨",
+	"heavy_rain": "大雨",
 	"snow": "飘雪",
 	"mist": "暖雾",
 }

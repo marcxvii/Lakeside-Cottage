@@ -10,12 +10,28 @@ const HALF_D := 2.6
 const WALL_H := 2.9
 
 const PENTHOUSE_ALTITUDE := 42.0
-const PH_HALF_W := 5.5
-const PH_HALF_D := 4.5
-const PH_WALL_H := 3.8
+# 1) Grand Sky Penthouse (18m x 15m = 270 m²)
+const PH_HALF_W := 9.0
+const PH_HALF_D := 7.5
+const PH_WALL_H := 4.2
 const PH_ELEVATOR_LOCAL_POS := Vector3(0.0, PENTHOUSE_ALTITUDE + 1.15, PH_HALF_D - 0.15)
-const PH_SPAWN_LOCAL_POS := Vector3(0.0, PENTHOUSE_ALTITUDE + 0.12, PH_HALF_D - 1.35)
-const PH_WORKBENCH_LOCAL_POS := Vector3(3.85, PENTHOUSE_ALTITUDE + 0.45, 2.85)
+const PH_SPAWN_LOCAL_POS := Vector3(0.0, PENTHOUSE_ALTITUDE + 0.12, PH_HALF_D - 1.55)
+const PH_WORKBENCH_LOCAL_POS := Vector3(6.8, PENTHOUSE_ALTITUDE + 0.45, 5.2)
+# 2) Cozy Sky Duplex Loft (10m x 8.4m lower + 10m x 3.8m mezzanine = 122 m²)
+const LOFT_HALF_W := 5.0
+const LOFT_HALF_D := 4.2
+const LOFT_WALL_H := 5.6
+const LOFT_ELEVATOR_LOCAL_POS := Vector3(0.0, PENTHOUSE_ALTITUDE + 1.15, LOFT_HALF_D - 0.15)
+const LOFT_SPAWN_LOCAL_POS := Vector3(0.0, PENTHOUSE_ALTITUDE + 0.12, LOFT_HALF_D - 1.45)
+const LOFT_WORKBENCH_LOCAL_POS := Vector3(3.55, PENTHOUSE_ALTITUDE + 0.45, 2.55)
+# 3) Triangular Skylight Attic Penthouse (13.6m x 10.6m = 144 m²)
+const ATTIC_HALF_W := 6.8
+const ATTIC_HALF_D := 5.3
+const ATTIC_PEAK_H := 5.2
+const ATTIC_KNEE_H := 1.25
+const ATTIC_ELEVATOR_LOCAL_POS := Vector3(-ATTIC_HALF_W + 0.18, PENTHOUSE_ALTITUDE + 1.15, 0.0)
+const ATTIC_SPAWN_LOCAL_POS := Vector3(-ATTIC_HALF_W + 1.55, PENTHOUSE_ALTITUDE + 0.12, 0.0)
+const ATTIC_WORKBENCH_LOCAL_POS := Vector3(-ATTIC_HALF_W + 1.65, PENTHOUSE_ALTITUDE + 0.45, 2.85)
 const LOBBY_EXIT_LOCAL_POS := Vector3(0.0, 0.15, HALF_D + 1.85)
 
 const DOOR_HITBOX_POS := Vector3(0.0, FLOOR_Y + 1.15, HALF_D)
@@ -149,8 +165,12 @@ var _modern_villa_group: Node3D
 var _european_manor_group: Node3D
 var _penthouse_lobby_group: Node3D
 var _penthouse_suite_group: Node3D
+var _sky_loft_suite_group: Node3D
+var _sky_attic_suite_group: Node3D
 var _penthouse_skyline_group: Node3D
 var _penthouse_workbench_node: Node3D
+var _loft_workbench_node: Node3D
+var _attic_workbench_node: Node3D
 var _penthouse_lights: Array[OmniLight3D] = []
 var _penthouse_skyline_mats: Array[ShaderMaterial] = []
 
@@ -238,6 +258,8 @@ func set_house_style(style_id: String) -> void:
 		"wabi_tea",
 		"modern_villa",
 		"nyc_penthouse",
+		"sky_loft",
+		"sky_attic",
 		"european_manor",
 	]
 	if not VALID_STYLES.has(style_id):
@@ -273,7 +295,7 @@ func set_house_style(style_id: String) -> void:
 				_beam_mat.albedo_color = Color.hex(0x20242aff)
 				_roof_mat.albedo_color = Color.hex(0x262a30ff)
 				_floor_mat.albedo_color = Color.hex(0xd2c3b0ff)
-			"nyc_penthouse":
+			"nyc_penthouse", "sky_loft", "sky_attic":
 				_wall_mat.albedo_texture = bundle.get("concrete", _wall_mat.albedo_texture)
 				_wall_mat.normal_texture = bundle.get("concrete_normal", _wall_mat.normal_texture)
 				_floor_mat.albedo_texture = bundle.get("marble", _floor_mat.albedo_texture)
@@ -300,12 +322,19 @@ func set_house_style(style_id: String) -> void:
 	_apply_style_visibility()
 
 
+static func is_highrise_style_id(style_id: String) -> bool:
+	return style_id == "nyc_penthouse" or style_id == "sky_loft" or style_id == "sky_attic"
+
+
 func _apply_style_visibility() -> void:
 	var is_nordic := house_style == "nordic_glass"
 	var is_wabi := house_style == "wabi_tea"
 	var is_villa := house_style == "modern_villa"
 	var is_manor := house_style == "european_manor"
 	var is_penthouse := house_style == "nyc_penthouse"
+	var is_loft := house_style == "sky_loft"
+	var is_attic := house_style == "sky_attic"
+	var is_highrise := is_penthouse or is_loft or is_attic
 	var use_panoramic_sides := is_nordic or is_villa
 	if _west_wall_mesh:
 		_west_wall_mesh.visible = stage >= 1 and not use_panoramic_sides
@@ -320,15 +349,19 @@ func _apply_style_visibility() -> void:
 	if _european_manor_group:
 		_set_group_active(_european_manor_group, stage >= 1 and is_manor)
 	if _penthouse_lobby_group:
-		_set_group_active(_penthouse_lobby_group, stage >= 1 and is_penthouse)
+		_set_group_active(_penthouse_lobby_group, stage >= 1 and is_highrise)
 	if _penthouse_suite_group:
 		_set_group_active(_penthouse_suite_group, stage >= 2 and is_penthouse)
+	if _sky_loft_suite_group:
+		_set_group_active(_sky_loft_suite_group, stage >= 2 and is_loft)
+	if _sky_attic_suite_group:
+		_set_group_active(_sky_attic_suite_group, stage >= 2 and is_attic)
 	if _penthouse_skyline_group:
-		_set_group_active(_penthouse_skyline_group, stage >= 2 and is_penthouse)
+		_set_group_active(_penthouse_skyline_group, stage >= 2 and is_highrise)
 
 
 func is_penthouse_style() -> bool:
-	return house_style == "nyc_penthouse" and stage >= 2
+	return is_highrise_style_id(house_style) and stage >= 2
 
 
 func is_in_penthouse(world_pos: Vector3) -> bool:
@@ -339,7 +372,13 @@ func is_in_penthouse(world_pos: Vector3) -> bool:
 
 
 func get_penthouse_spawn_world_pos() -> Vector3:
-	return to_global(PH_SPAWN_LOCAL_POS)
+	match house_style:
+		"sky_loft":
+			return to_global(LOFT_SPAWN_LOCAL_POS)
+		"sky_attic":
+			return to_global(ATTIC_SPAWN_LOCAL_POS)
+		_:
+			return to_global(PH_SPAWN_LOCAL_POS)
 
 
 func get_lobby_exit_world_pos() -> Vector3:
@@ -347,12 +386,23 @@ func get_lobby_exit_world_pos() -> Vector3:
 
 
 func get_penthouse_elevator_world_pos() -> Vector3:
-	return to_global(PH_ELEVATOR_LOCAL_POS)
+	match house_style:
+		"sky_loft":
+			return to_global(LOFT_ELEVATOR_LOCAL_POS)
+		"sky_attic":
+			return to_global(ATTIC_ELEVATOR_LOCAL_POS)
+		_:
+			return to_global(PH_ELEVATOR_LOCAL_POS)
 
 
 func get_workbench_world_pos_for(player_pos: Vector3) -> Vector3:
-	if is_in_penthouse(player_pos) and _penthouse_workbench_node:
-		return _penthouse_workbench_node.global_position + Vector3(0.0, 0.45, 0.0)
+	if is_in_penthouse(player_pos):
+		if house_style == "sky_loft" and _loft_workbench_node:
+			return _loft_workbench_node.global_position + Vector3(0.0, 0.45, 0.0)
+		if house_style == "sky_attic" and _attic_workbench_node:
+			return _attic_workbench_node.global_position + Vector3(0.0, 0.45, 0.0)
+		if _penthouse_workbench_node:
+			return _penthouse_workbench_node.global_position + Vector3(0.0, 0.45, 0.0)
 	return get_workbench_world_pos()
 
 
@@ -430,11 +480,19 @@ func is_inside(world_pos: Vector3) -> bool:
 		return false
 	var pos := to_local(world_pos)
 	if is_penthouse_style() and pos.y >= PENTHOUSE_ALTITUDE - 4.0:
+		var hw := PH_HALF_W
+		var hd := PH_HALF_D
+		if house_style == "sky_loft":
+			hw = LOFT_HALF_W
+			hd = LOFT_HALF_D
+		elif house_style == "sky_attic":
+			hw = ATTIC_HALF_W
+			hd = ATTIC_HALF_D
 		return (
-			pos.x >= -PH_HALF_W + 0.1
-			and pos.x <= PH_HALF_W - 0.1
-			and pos.z >= -PH_HALF_D + 0.1
-			and pos.z <= PH_HALF_D - 0.1
+			pos.x >= -hw + 0.1
+			and pos.x <= hw - 0.1
+			and pos.z >= -hd + 0.1
+			and pos.z <= hd - 0.1
 		)
 	var in_main := (
 		pos.x > -HALF_W + 0.15
@@ -480,16 +538,16 @@ func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: 
 	_warm_light.light_energy = lerpf(_warm_light.light_energy, target_energy, minf(1.0, dt * 4.5))
 	_lamp_bulb_mat.emission_energy_multiplier = 2.8 * flicker if should_glow else 0.3
 
-	# Smoothly blend raindrops on panoramic & sunroom glass
+	# Smoothly blend raindrops on panoramic, skylight & sunroom glass
 	if _window_rain_mat:
-		var target_rain := 1.0 if weather == "rain" else (0.22 if weather == "mist" else 0.0)
+		var target_rain := 1.0 if weather == "heavy_rain" else (0.76 if weather == "rain" else (0.22 if weather == "mist" else 0.0))
 		_rain_glass_amount = lerpf(_rain_glass_amount, target_rain, minf(1.0, dt * 1.8))
 		_window_rain_mat.set_shader_parameter("rain_intensity", _rain_glass_amount)
 
 	# Gentle wind chime sway (stronger in rain/snow or when rung by player)
 	if _wind_chime_pivot:
 		_wind_chime_impulse = maxf(0.0, _wind_chime_impulse - dt * 0.65)
-		var breeze := 1.45 if weather == "rain" else (1.15 if weather == "snow" else 0.72)
+		var breeze := 1.85 if weather == "heavy_rain" else (1.45 if weather == "rain" else (1.15 if weather == "snow" else 0.72))
 		var sway_amp := 0.065 * breeze + _wind_chime_impulse * 0.16
 		_wind_chime_pivot.rotation.z = sin(elapsed * 2.4) * sway_amp + sin(elapsed * 5.3) * sway_amp * 0.35
 		_wind_chime_pivot.rotation.x = cos(elapsed * 1.9 + 0.8) * sway_amp * 0.65
@@ -499,13 +557,13 @@ func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: 
 	for el: OmniLight3D in _expansion_lights:
 		el.light_energy = exp_energy
 
-	# NYC Penthouse ambient cove lights & glowing Manhattan skyline shader sync
+	# High-rise Penthouse / Loft / Attic ambient lights & HD glass skyline shader sync
 	if is_penthouse_style():
-		var ph_energy := lerpf(1.4, 3.4, maxf(0.45, night_factor)) * flicker
+		var ph_energy := lerpf(1.3, 3.4, maxf(0.35, night_factor)) * flicker
 		for pl: OmniLight3D in _penthouse_lights:
 			pl.light_energy = ph_energy
-		var ph_sky_night := clampf(maxf(night_factor, 0.68), 0.0, 1.0)
-		var ph_rain := 1.0 if weather == "rain" else (0.28 if weather == "mist" else 0.0)
+		var ph_sky_night := clampf(night_factor, 0.0, 1.0)
+		var ph_rain := 1.0 if weather == "heavy_rain" else (0.72 if weather == "rain" else (0.28 if weather == "mist" else 0.0))
 		for sm: ShaderMaterial in _penthouse_skyline_mats:
 			sm.set_shader_parameter("u_night_factor", ph_sky_night)
 			sm.set_shader_parameter("u_rain_intensity", ph_rain)
@@ -1094,8 +1152,10 @@ func _build_style_variants() -> void:
 	# 4. European Modern Manor (French window mullions, stone pilasters, wrought-iron accents & coach lamps)
 	_build_style_european_manor()
 
-	# 5. NYC Skyscraper Penthouse (ground-floor Manhattan lobby + 42m sky suite + 270° Manhattan night skyline)
+	# 5. Modern High-Rise Skyscraper Apartments (270m² Grand Penthouse, 122m² Cozy Duplex Loft, 144m² Skylight Attic)
 	_build_style_nyc_penthouse()
+	_build_style_sky_loft()
+	_build_style_sky_attic()
 
 
 func _build_style_modern_villa() -> void:
@@ -1245,112 +1305,165 @@ func _build_style_nyc_penthouse() -> void:
 		"wood_planks", Color.hex(0x6b533dff), 0.72, 0.0, Vector3(0.55, 0.55, 0.55), "wood_planks_normal", 0.55, true
 	)
 
-	# Main spacious penthouse floor slab (11m x 9m) + floor/placement collider
-	var ph_floor_size := Vector3(PH_HALF_W * 2.0, 0.22, PH_HALF_D * 2.0)
-	_penthouse_suite_group.add_child(_make_box(ph_floor_size, ph_floor_mat, Vector3(0.0, -0.11, 0.0)))
-	_penthouse_suite_group.add_child(_make_collider(ph_floor_size, Vector3(0.0, -0.11, 0.0), LAYER_WORLD | LAYER_FLOOR))
+	# Main spacious 270m² Grand Penthouse floor slab (18m x 15m) + floor/placement collider
+	var ph_floor_size := Vector3(PH_HALF_W * 2.0, 0.24, PH_HALF_D * 2.0)
+	_penthouse_suite_group.add_child(_make_box(ph_floor_size, ph_floor_mat, Vector3(0.0, -0.12, 0.0)))
+	_penthouse_suite_group.add_child(_make_collider(ph_floor_size, Vector3(0.0, -0.12, 0.0), LAYER_WORLD | LAYER_FLOOR))
 
-	# Marble foyer inlay near the private elevator (offset cleanly above floor to prevent z-fighting)
-	_penthouse_suite_group.add_child(_make_box(Vector3(3.4, 0.02, 2.2), ph_marble_mat, Vector3(0.0, 0.014, PH_HALF_D - 1.15)))
+	# Grand marble foyer inlay near the private elevator + living room rug inlay zone
+	_penthouse_suite_group.add_child(_make_box(Vector3(5.2, 0.02, 3.0), ph_marble_mat, Vector3(0.0, 0.014, PH_HALF_D - 1.60)))
+	var rug_inlay_mat := ProceduralTextures.make_material(
+		"woven_rug", Color.hex(0xe8dfd2ff), 0.92, 0.0, Vector3(1.8, 1.8, 1.8), "woven_rug_normal", 0.55, false
+	)
+	_penthouse_suite_group.add_child(_make_box(Vector3(6.4, 0.025, 4.6), rug_inlay_mat, Vector3(-1.8, 0.014, -2.0)))
 
 	# Structural ceiling slab + warm wood ceiling inlay + dramatic black steel I-beams + ceiling collider
 	var ph_ceil_size := Vector3(PH_HALF_W * 2.0 + 0.6, 0.28, PH_HALF_D * 2.0 + 0.6)
 	_penthouse_suite_group.add_child(_make_box(ph_ceil_size, black_steel, Vector3(0.0, PH_WALL_H + 0.14, 0.0)))
-	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 - 0.4, 0.06, PH_HALF_D * 2.0 - 0.4), ph_ceil_wood, Vector3(0.0, PH_WALL_H - 0.03, 0.0)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 - 0.5, 0.06, PH_HALF_D * 2.0 - 0.5), ph_ceil_wood, Vector3(0.0, PH_WALL_H - 0.03, 0.0)))
 	_penthouse_suite_group.add_child(_make_collider(ph_ceil_size, Vector3(0.0, PH_WALL_H + 0.14, 0.0), LAYER_WORLD | LAYER_CEILING))
 
-	for bz: float in [-2.6, 0.0, 2.6]:
-		_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 - 0.1, 0.20, 0.14), black_steel, Vector3(0.0, PH_WALL_H - 0.14, bz)))
+	for bz: float in [-4.5, -1.5, 1.5, 4.5]:
+		_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 - 0.1, 0.22, 0.16), black_steel, Vector3(0.0, PH_WALL_H - 0.14, bz)))
 
 	# Recessed golden cove lighting strips along perimeter
-	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 - 0.8, 0.03, 0.06), marquee_glow, Vector3(0.0, PH_WALL_H - 0.22, -PH_HALF_D + 0.22)))
-	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 - 0.8, 0.03, 0.06), marquee_glow, Vector3(0.0, PH_WALL_H - 0.22, PH_HALF_D - 0.22)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 - 1.0, 0.03, 0.06), marquee_glow, Vector3(0.0, PH_WALL_H - 0.24, -PH_HALF_D + 0.24)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 - 1.0, 0.03, 0.06), marquee_glow, Vector3(0.0, PH_WALL_H - 0.24, PH_HALF_D - 0.24)))
 
-	# South solid designer wall (charcoal plaster + marble elevator portal)
+	# South solid designer wall (charcoal plaster + marble elevator portal + architectural feature partition)
 	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0, PH_WALL_H, 0.24), ph_plaster_mat, Vector3(0.0, PH_WALL_H * 0.5, PH_HALF_D)))
 	_penthouse_suite_group.add_child(_make_collider(Vector3(PH_HALF_W * 2.0, PH_WALL_H, 0.28), Vector3(0.0, PH_WALL_H * 0.5, PH_HALF_D), LAYER_WORLD | LAYER_WALL))
 
+	# Architectural marble accent wall & wood-slat gallery niche flanking the elevator
+	_penthouse_suite_group.add_child(_make_box(Vector3(4.2, PH_WALL_H - 0.3, 0.14), ph_marble_mat, Vector3(-5.2, PH_WALL_H * 0.5, PH_HALF_D - 0.18)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(3.6, 0.04, 0.05), marquee_glow, Vector3(-5.2, PH_WALL_H - 0.36, PH_HALF_D - 0.26)))
+	for slat_i in range(10):
+		var slx := 3.4 + float(slat_i) * 0.42
+		_penthouse_suite_group.add_child(_make_box(Vector3(0.10, PH_WALL_H - 0.35, 0.10), ph_ceil_wood, Vector3(slx, PH_WALL_H * 0.5, PH_HALF_D - 0.16)))
+
 	# Private Brushed-Brass Elevator Doors on South Wall (clean Z-offsets, zero Z-fighting)
-	# South wall inner face is at PH_HALF_D - 0.12
-	_penthouse_suite_group.add_child(_make_box(Vector3(2.2, 2.68, 0.10), ph_marble_mat, Vector3(0.0, 1.34, PH_HALF_D - 0.16)))
-	_penthouse_suite_group.add_child(_make_box(Vector3(0.76, 2.32, 0.05), brass_mat, Vector3(-0.40, 1.16, PH_HALF_D - 0.235)))
-	_penthouse_suite_group.add_child(_make_box(Vector3(0.76, 2.32, 0.05), brass_mat, Vector3(0.40, 1.16, PH_HALF_D - 0.235)))
-	_penthouse_suite_group.add_child(_make_box(Vector3(0.04, 2.34, 0.04), black_steel, Vector3(0.0, 1.17, PH_HALF_D - 0.255)))
-	# Glowing 68F floor indicator & call button
-	_penthouse_suite_group.add_child(_make_box(Vector3(0.44, 0.12, 0.04), marquee_glow, Vector3(0.0, 2.50, PH_HALF_D - 0.235)))
-	_penthouse_suite_group.add_child(_make_box(Vector3(0.14, 0.28, 0.04), brass_mat, Vector3(1.24, 1.25, PH_HALF_D - 0.15)))
-	_penthouse_suite_group.add_child(_make_box(Vector3(0.05, 0.05, 0.03), marquee_glow, Vector3(1.24, 1.28, PH_HALF_D - 0.18)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(2.4, 2.80, 0.10), ph_marble_mat, Vector3(0.0, 1.40, PH_HALF_D - 0.16)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.80, 2.40, 0.05), brass_mat, Vector3(-0.42, 1.20, PH_HALF_D - 0.235)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.80, 2.40, 0.05), brass_mat, Vector3(0.42, 1.20, PH_HALF_D - 0.235)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.04, 2.42, 0.04), black_steel, Vector3(0.0, 1.21, PH_HALF_D - 0.255)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.48, 0.12, 0.04), marquee_glow, Vector3(0.0, 2.60, PH_HALF_D - 0.235)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.14, 0.28, 0.04), brass_mat, Vector3(1.32, 1.25, PH_HALF_D - 0.15)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(0.05, 0.05, 0.03), marquee_glow, Vector3(1.32, 1.28, PH_HALF_D - 0.18)))
 
 	# 270° Floor-to-Ceiling Frameless Panoramic Glass Walls (North, West, East)
-	# North panoramic glass (-Z)
 	var ph_n_glass := _make_box(Vector3(PH_HALF_W * 2.0 - 0.2, PH_WALL_H - 0.18, 0.04), _window_rain_mat, Vector3(0.0, PH_WALL_H * 0.5, -PH_HALF_D))
 	ph_n_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_penthouse_suite_group.add_child(ph_n_glass)
 	_penthouse_suite_group.add_child(_make_collider(Vector3(PH_HALF_W * 2.0 + 0.2, PH_WALL_H, 0.22), Vector3(0.0, PH_WALL_H * 0.5, -PH_HALF_D), LAYER_WORLD))
-	for mx: float in [-PH_HALF_W, -2.75, 0.0, 2.75, PH_HALF_W]:
+	for mx: float in [-PH_HALF_W, -6.0, -3.0, 0.0, 3.0, 6.0, PH_HALF_W]:
 		_penthouse_suite_group.add_child(_make_box(Vector3(0.11, PH_WALL_H, 0.14), black_steel, Vector3(mx, PH_WALL_H * 0.5, -PH_HALF_D)))
 
-	# West & East panoramic glass (-X / +X)
 	for sx: float in [-PH_HALF_W, PH_HALF_W]:
 		var ph_s_glass := _make_box(Vector3(0.04, PH_WALL_H - 0.18, PH_HALF_D * 2.0 - 0.2), _window_rain_mat, Vector3(sx, PH_WALL_H * 0.5, 0.0))
 		ph_s_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_penthouse_suite_group.add_child(ph_s_glass)
 		_penthouse_suite_group.add_child(_make_collider(Vector3(0.22, PH_WALL_H, PH_HALF_D * 2.0 + 0.2), Vector3(sx, PH_WALL_H * 0.5, 0.0), LAYER_WORLD | LAYER_WALL))
-		for mz: float in [-2.25, 0.0, 2.25]:
+		for mz: float in [-5.0, -2.5, 0.0, 2.5, 5.0]:
 			_penthouse_suite_group.add_child(_make_box(Vector3(0.14, PH_WALL_H, 0.11), black_steel, Vector3(sx, PH_WALL_H * 0.5, mz)))
 
-	# Decorative cantilevered glass-railing sky ledge outside the north window (extra architectural depth!)
-	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 + 0.4, 0.16, 1.45), granite_mat, Vector3(0.0, -0.10, -PH_HALF_D - 0.72)))
-	var rail_glass := _make_box(Vector3(PH_HALF_W * 2.0 + 0.2, 1.05, 0.04), _window_rain_mat, Vector3(0.0, 0.52, -PH_HALF_D - 1.40))
+	# Decorative cantilevered glass-railing sky terrace outside the north window
+	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 + 0.4, 0.18, 2.0), granite_mat, Vector3(0.0, -0.11, -PH_HALF_D - 1.0)))
+	var rail_glass := _make_box(Vector3(PH_HALF_W * 2.0 + 0.2, 1.10, 0.04), _window_rain_mat, Vector3(0.0, 0.55, -PH_HALF_D - 1.95))
 	rail_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_penthouse_suite_group.add_child(rail_glass)
-	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 + 0.3, 0.05, 0.06), black_steel, Vector3(0.0, 1.06, -PH_HALF_D - 1.40)))
+	_penthouse_suite_group.add_child(_make_box(Vector3(PH_HALF_W * 2.0 + 0.3, 0.05, 0.06), black_steel, Vector3(0.0, 1.12, -PH_HALF_D - 1.95)))
 
-	# Built-in Designer Workbench inside Penthouse (so player can craft & decorate right in the penthouse!)
+	# Built-in Designer Workbench inside 270m² Penthouse
 	_penthouse_workbench_node = Node3D.new()
 	_penthouse_workbench_node.name = "PenthouseWorkbench"
 	_penthouse_workbench_node.position = Vector3(PH_WORKBENCH_LOCAL_POS.x, 0.0, PH_WORKBENCH_LOCAL_POS.z)
-	_penthouse_workbench_node.add_child(_make_box(Vector3(1.35, 0.08, 0.72), ph_marble_mat, Vector3(0.0, 0.86, 0.0)))
-	_penthouse_workbench_node.add_child(_make_box(Vector3(1.24, 0.82, 0.62), black_steel, Vector3(0.0, 0.41, 0.0)))
-	_penthouse_workbench_node.add_child(_make_box(Vector3(0.32, 0.04, 0.22), brass_mat, Vector3(-0.25, 0.92, 0.0)))
-	_penthouse_workbench_node.add_child(_make_collider(Vector3(1.35, 0.90, 0.72), Vector3(0.0, 0.45, 0.0), LAYER_WORLD | LAYER_SURFACE))
+	_penthouse_workbench_node.add_child(_make_box(Vector3(1.50, 0.08, 0.78), ph_marble_mat, Vector3(0.0, 0.86, 0.0)))
+	_penthouse_workbench_node.add_child(_make_box(Vector3(1.38, 0.82, 0.68), black_steel, Vector3(0.0, 0.41, 0.0)))
+	_penthouse_workbench_node.add_child(_make_box(Vector3(0.36, 0.04, 0.24), brass_mat, Vector3(-0.25, 0.92, 0.0)))
+	_penthouse_workbench_node.add_child(_make_collider(Vector3(1.50, 0.90, 0.78), Vector3(0.0, 0.45, 0.0), LAYER_WORLD | LAYER_SURFACE))
 	_penthouse_suite_group.add_child(_penthouse_workbench_node)
 
 	# Rain/snow particle roof collider so weather never penetrates the penthouse ceiling!
 	var ph_rain_blocker := GPUParticlesCollisionBox3D.new()
 	ph_rain_blocker.name = "PenthouseWeatherBlocker"
-	ph_rain_blocker.size = Vector3(PH_HALF_W * 2.0 + 2.0, 1.4, PH_HALF_D * 2.0 + 2.0)
+	ph_rain_blocker.size = Vector3(PH_HALF_W * 2.0 + 2.4, 1.4, PH_HALF_D * 2.0 + 2.4)
 	ph_rain_blocker.position = Vector3(0.0, PH_WALL_H + 0.6, 0.0)
 	_penthouse_suite_group.add_child(ph_rain_blocker)
 
-	# Warm architectural recessed lighting across the spacious penthouse
+	# Warm architectural recessed lighting across the 270m² grand penthouse
 	for lp: Vector3 in [
-		Vector3(-2.8, PH_WALL_H - 0.35, -1.6),
-		Vector3(2.8, PH_WALL_H - 0.35, -1.6),
-		Vector3(-2.6, PH_WALL_H - 0.35, 2.0),
-		Vector3(2.6, PH_WALL_H - 0.35, 2.0),
+		Vector3(-5.2, PH_WALL_H - 0.35, -3.5),
+		Vector3(0.0, PH_WALL_H - 0.35, -3.5),
+		Vector3(5.2, PH_WALL_H - 0.35, -3.5),
+		Vector3(-5.0, PH_WALL_H - 0.35, 3.2),
+		Vector3(0.0, PH_WALL_H - 0.35, 3.2),
+		Vector3(5.0, PH_WALL_H - 0.35, 3.2),
 	]:
 		var pl := OmniLight3D.new()
 		pl.light_color = Color.hex(0xffdca8ff)
-		pl.light_energy = 2.4
-		pl.omni_range = 11.5
-		pl.omni_attenuation = 1.45
+		pl.light_energy = 2.6
+		pl.omni_range = 14.0
+		pl.omni_attenuation = 1.40
 		pl.position = lp
 		_penthouse_suite_group.add_child(pl)
 		_penthouse_lights.append(pl)
 
 	add_child(_penthouse_suite_group)
 
-	# 3) Panoramic New York Manhattan Skyscraper Night Skyline Ring around the Penthouse!
+	# 3) Panoramic Bayfront Ocean + Iconic American Suspension Bay Bridge + Illuminated HD Glass Skyscraper Skyline!
 	_penthouse_skyline_group = Node3D.new()
 	_penthouse_skyline_group.name = "NYCPenthouseSkyline"
 	_penthouse_skyline_group.position = Vector3(0.0, 0.0, 0.0)
+
+	# Vast Shimmering Ocean Bay extending to the distant horizon
+	var ocean_mat := StandardMaterial3D.new()
+	ocean_mat.albedo_color = Color.hex(0x0f3b5eff)
+	ocean_mat.roughness = 0.14
+	ocean_mat.metallic = 0.28
+	ocean_mat.specular = 0.92
+	var ocean_mesh := PlaneMesh.new()
+	ocean_mesh.size = Vector2(460.0, 460.0)
+	var ocean_mi := MeshInstance3D.new()
+	ocean_mi.name = "SkylineOceanBay"
+	ocean_mi.mesh = ocean_mesh
+	ocean_mi.material_override = ocean_mat
+	ocean_mi.position = Vector3(0.0, -1.6, -135.0)
+	ocean_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_penthouse_skyline_group.add_child(ocean_mi)
+
+	# Iconic American Suspension Bay Bridge spanning across the ocean bay vista (SF Bay / Queensboro style!)
+	var bay_bridge := TerrainLake.build_suspension_bridge(168.0, 15.0, 48.0)
+	bay_bridge.position = Vector3(-16.0, -1.2, -74.0)
+	bay_bridge.rotation.y = 0.22
+	_penthouse_skyline_group.add_child(bay_bridge)
+
+	# Glowing coastal boulevard / waterfront highway light ribbons below the skyline (like Image 2!)
+	var hwy_gold := StandardMaterial3D.new()
+	hwy_gold.albedo_color = Color.hex(0xffdca0ff)
+	hwy_gold.emission_enabled = true
+	hwy_gold.emission = Color.hex(0xffa94dff)
+	hwy_gold.emission_energy_multiplier = 3.2
+	var hwy_red := StandardMaterial3D.new()
+	hwy_red.albedo_color = Color.hex(0xff6b52ff)
+	hwy_red.emission_enabled = true
+	hwy_red.emission = Color.hex(0xff3824ff)
+	hwy_red.emission_energy_multiplier = 3.4
+	for hi in range(2):
+		var h_angle := -0.45 + float(hi) * 0.95
+		var h_strip := _make_box(Vector3(120.0, 0.25, 0.45), hwy_gold, Vector3(sin(h_angle) * 56.0, 1.5, -42.0 - float(hi) * 18.0))
+		h_strip.rotation.y = h_angle * 0.4
+		h_strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_penthouse_skyline_group.add_child(h_strip)
+		var r_strip := _make_box(Vector3(116.0, 0.20, 0.30), hwy_red, Vector3(sin(h_angle) * 56.0, 1.55, -43.2 - float(hi) * 18.0))
+		r_strip.rotation.y = h_angle * 0.4
+		r_strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_penthouse_skyline_group.add_child(r_strip)
 
 	var spire_glow := StandardMaterial3D.new()
 	spire_glow.albedo_color = Color.hex(0xfff5dcff)
 	spire_glow.emission_enabled = true
 	spire_glow.emission = Color.hex(0xffe09eff)
-	spire_glow.emission_energy_multiplier = 3.2
+	spire_glow.emission_energy_multiplier = 3.6
 
 	var beacon_mat := StandardMaterial3D.new()
 	beacon_mat.albedo_color = Color.hex(0xff3b30ff)
@@ -1362,76 +1475,378 @@ func _build_style_nyc_penthouse() -> void:
 	neon_cyan.albedo_color = Color.hex(0x88e8ffff)
 	neon_cyan.emission_enabled = true
 	neon_cyan.emission = Color.hex(0x3ad4ffff)
-	neon_cyan.emission_energy_multiplier = 2.6
+	neon_cyan.emission_energy_multiplier = 3.0
 
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 202604
-	var tower_tints: Array[Color] = [
-		Color.hex(0x3b4454ff),
-		Color.hex(0x2d3545ff),
-		Color.hex(0x474f5eff),
-		Color.hex(0x524c48ff),
-		Color.hex(0x283242ff),
+	rng.seed = 202610
+	var glass_tints: Array[Color] = [
+		Color.hex(0x2c4a72ff), # sleek Manhattan sapphire glass
+		Color.hex(0x203b58ff), # deep Hudson steel-blue glass
+		Color.hex(0x3b5878ff), # crisp silver-blue curtain wall
+		Color.hex(0x28475cff), # coastal teal residential glass
+		Color.hex(0x9a9286ff), # classic NYC warm limestone
+		Color.hex(0x7c5a4eff), # classic Manhattan heritage brick
 	]
 
-	# Place 26 high-rise skyscrapers in a dramatic 290-degree arc (North, West, East) at 24m-66m distance
-	for i in range(26):
-		var angle := lerpf(-PI * 0.88, PI * 0.88, float(i) / 25.0) + rng.randf_range(-0.04, 0.04)
-		var dist := rng.randf_range(24.0, 62.0)
+	# Place 34 gleaming high-rise skyscrapers leaving a scenic bay-bridge view corridor toward north-northwest!
+	for i in range(34):
+		var angle := lerpf(-PI * 0.90, PI * 0.90, float(i) / 33.0) + rng.randf_range(-0.03, 0.03)
+		# Keep the center-left ocean bay & suspension bridge corridor clear in the foreground!
+		var in_bridge_vista := angle > -0.44 and angle < 0.06
+		var dist := rng.randf_range(96.0, 138.0) if in_bridge_vista else rng.randf_range(34.0, 88.0)
 		var tx := sin(angle) * dist
 		var tz := -cos(angle) * dist
-		var tw := rng.randf_range(5.2, 11.5)
-		var td := rng.randf_range(5.2, 10.5)
-		# Heights tower right past and above the 42m penthouse window line for true NYC vertigo!
-		var th := rng.randf_range(44.0, 82.0)
-		var tint: Color = tower_tints[i % tower_tints.size()]
-		var tmat := _create_penthouse_skyline_mat(tint, 0.12, rng.randf_range(0.55, 0.82), float(i) * 19.3)
+		var tw := rng.randf_range(6.4, 13.5)
+		var td := rng.randf_range(6.2, 12.2)
+		var th := rng.randf_range(48.0, 102.0)
+
+		var style_idx := 0 if (i % 5 < 3) else (1 if i % 5 == 3 else 2)
+		var tint: Color = glass_tints[i % 4] if style_idx < 2 else glass_tints[4 + (i % 2)]
+		var tex_key := "brushed_metal" if style_idx < 2 else ("concrete" if i % 2 == 0 else "brick")
+		var tmat := _create_penthouse_skyline_mat(tint, 0.14, rng.randf_range(0.72, 0.90), float(i) * 19.3, style_idx, tex_key)
 
 		var base_box := _make_box(Vector3(tw, th, td), tmat, Vector3(tx, th * 0.5 - 6.0, tz))
 		base_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_penthouse_skyline_group.add_child(base_box)
 
-		# Art-Deco setback crown on every second tower (Empire State / Chrysler silhouette)
+		# Sleek modern crown / Art-Deco setback / illuminated LED rooftop rim
 		if i % 2 == 0:
-			var crown_h := rng.randf_range(7.0, 15.0)
-			var crown := _make_box(Vector3(tw * 0.64, crown_h, td * 0.64), tmat, Vector3(tx, th - 6.0 + crown_h * 0.5, tz))
+			var crown_h := rng.randf_range(9.0, 19.0)
+			var crown := _make_box(Vector3(tw * 0.68, crown_h, td * 0.68), tmat, Vector3(tx, th - 6.0 + crown_h * 0.5, tz))
 			crown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_penthouse_skyline_group.add_child(crown)
-			# Illuminated crown band
-			var band := _make_box(Vector3(tw * 0.66, 0.45, td * 0.66), spire_glow if i % 4 == 0 else neon_cyan, Vector3(tx, th - 6.0 + crown_h - 0.5, tz))
+			# Bright LED architectural crown band (signature Moscow/Manhattan night skyline look!)
+			var band := _make_box(Vector3(tw * 0.70, 0.55, td * 0.70), spire_glow if i % 4 == 0 else neon_cyan, Vector3(tx, th - 6.0 + crown_h - 0.5, tz))
 			band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_penthouse_skyline_group.add_child(band)
-			# Tall needle spire + red aviation warning beacon
 			if i % 4 == 0:
-				var spire_h := rng.randf_range(8.0, 16.0)
+				var spire_h := rng.randf_range(10.0, 20.0)
 				var spire := _make_box(Vector3(0.45, spire_h, 0.45), spire_glow, Vector3(tx, th - 6.0 + crown_h + spire_h * 0.5, tz))
 				spire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				_penthouse_skyline_group.add_child(spire)
-				var beacon := _make_box(Vector3(0.55, 0.55, 0.55), beacon_mat, Vector3(tx, th - 6.0 + crown_h + spire_h + 0.3, tz))
+				var beacon := _make_box(Vector3(0.60, 0.60, 0.60), beacon_mat, Vector3(tx, th - 6.0 + crown_h + spire_h + 0.35, tz))
 				beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				_penthouse_skyline_group.add_child(beacon)
+		else:
+			# Crisp rooftop illuminated perimeter ring on flat-top modern glass towers
+			var rim := _make_box(Vector3(tw + 0.25, 0.42, td + 0.25), neon_cyan if i % 3 == 0 else spire_glow, Vector3(tx, th - 6.0 + 0.2, tz))
+			rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_penthouse_skyline_group.add_child(rim)
 
 	add_child(_penthouse_skyline_group)
 
 
-func _create_penthouse_skyline_mat(tint: Color, uv_scale: float, lit_chance: float, seed_off: float) -> ShaderMaterial:
+func _build_style_sky_loft() -> void:
+	## Cozy 122m² Two-Level Modern Duplex Loft with double-height panoramic window & walkable mezzanine!
+	_sky_loft_suite_group = Node3D.new()
+	_sky_loft_suite_group.name = "SkyDuplexLoftSuite"
+	_sky_loft_suite_group.position = Vector3(0.0, PENTHOUSE_ALTITUDE, 0.0)
+
+	var floor_mat := ProceduralTextures.make_material(
+		"parquet", Color.hex(0xd6be9eff), 0.50, 0.03, Vector3(0.48, 0.48, 0.48), "parquet_normal", 0.62, true, "parquet_rough"
+	)
+	var plaster_warm := ProceduralTextures.make_material(
+		"plaster", Color.hex(0xebe3d7ff), 0.84, 0.02, Vector3(0.55, 0.55, 0.55), "plaster_normal", 0.45, true, "plaster_rough"
+	)
+	var wood_oak := ProceduralTextures.make_material(
+		"wood_planks", Color.hex(0x9a7550ff), 0.68, 0.0, Vector3(0.55, 0.55, 0.55), "wood_planks_normal", 0.52, true
+	)
+	var marble_mat := ProceduralTextures.make_material(
+		"marble", Color.hex(0xf4f1ecff), 0.28, 0.06, Vector3(0.45, 0.45, 0.45), "marble_normal", 0.40, true, "marble_rough"
+	)
+	var black_steel := StandardMaterial3D.new()
+	black_steel.albedo_color = Color.hex(0x1b2026ff)
+	black_steel.roughness = 0.34
+	black_steel.metallic = 0.78
+	var brass_mat := StandardMaterial3D.new()
+	brass_mat.albedo_color = Color.hex(0xd6ae62ff)
+	brass_mat.roughness = 0.26
+	brass_mat.metallic = 0.88
+	var warm_glow := StandardMaterial3D.new()
+	warm_glow.albedo_color = Color.hex(0xfff4d8ff)
+	warm_glow.emission_enabled = true
+	warm_glow.emission = Color.hex(0xffcb78ff)
+	warm_glow.emission_energy_multiplier = 2.6
+
+	var hw := LOFT_HALF_W
+	var hd := LOFT_HALF_D
+	var wh := LOFT_WALL_H
+	var mezz_y := 2.85
+
+	# Lower floor slab + collider
+	var floor_sz := Vector3(hw * 2.0, 0.22, hd * 2.0)
+	_sky_loft_suite_group.add_child(_make_box(floor_sz, floor_mat, Vector3(0.0, -0.11, 0.0)))
+	_sky_loft_suite_group.add_child(_make_collider(floor_sz, Vector3(0.0, -0.11, 0.0), LAYER_WORLD | LAYER_FLOOR))
+
+	# Upper ceiling slab + warm wood soffit + collider
+	var ceil_sz := Vector3(hw * 2.0 + 0.5, 0.26, hd * 2.0 + 0.5)
+	_sky_loft_suite_group.add_child(_make_box(ceil_sz, black_steel, Vector3(0.0, wh + 0.13, 0.0)))
+	_sky_loft_suite_group.add_child(_make_box(Vector3(hw * 2.0 - 0.3, 0.06, hd * 2.0 - 0.3), plaster_warm, Vector3(0.0, wh - 0.03, 0.0)))
+	_sky_loft_suite_group.add_child(_make_collider(ceil_sz, Vector3(0.0, wh + 0.13, 0.0), LAYER_WORLD | LAYER_CEILING))
+
+	# South solid wall + warm wood-slat paneling + private brass elevator
+	_sky_loft_suite_group.add_child(_make_box(Vector3(hw * 2.0, wh, 0.24), plaster_warm, Vector3(0.0, wh * 0.5, hd)))
+	_sky_loft_suite_group.add_child(_make_collider(Vector3(hw * 2.0, wh, 0.28), Vector3(0.0, wh * 0.5, hd), LAYER_WORLD | LAYER_WALL))
+	_sky_loft_suite_group.add_child(_make_box(Vector3(2.1, 2.55, 0.10), marble_mat, Vector3(0.0, 1.275, hd - 0.16)))
+	_sky_loft_suite_group.add_child(_make_box(Vector3(0.74, 2.26, 0.05), brass_mat, Vector3(-0.39, 1.13, hd - 0.23)))
+	_sky_loft_suite_group.add_child(_make_box(Vector3(0.74, 2.26, 0.05), brass_mat, Vector3(0.39, 1.13, hd - 0.23)))
+	_sky_loft_suite_group.add_child(_make_box(Vector3(0.40, 0.10, 0.04), warm_glow, Vector3(0.0, 2.42, hd - 0.23)))
+
+	# West solid warm plaster wall (backs the floating oak staircase)
+	_sky_loft_suite_group.add_child(_make_box(Vector3(0.24, wh, hd * 2.0), plaster_warm, Vector3(-hw, wh * 0.5, 0.0)))
+	_sky_loft_suite_group.add_child(_make_collider(Vector3(0.28, wh, hd * 2.0), Vector3(-hw, wh * 0.5, 0.0), LAYER_WORLD | LAYER_WALL))
+	for si in range(9):
+		_sky_loft_suite_group.add_child(_make_box(Vector3(0.06, wh - 0.4, 0.12), wood_oak, Vector3(-hw + 0.15, wh * 0.5, -3.4 + float(si) * 0.42)))
+
+	# Double-Height North Panoramic Rain-Reactive Glass Wall (-Z) & East Panoramic Glass (+X)
+	var n_glass := _make_box(Vector3(hw * 2.0 - 0.2, wh - 0.16, 0.04), _window_rain_mat, Vector3(0.0, wh * 0.5, -hd))
+	n_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sky_loft_suite_group.add_child(n_glass)
+	_sky_loft_suite_group.add_child(_make_collider(Vector3(hw * 2.0 + 0.2, wh, 0.22), Vector3(0.0, wh * 0.5, -hd), LAYER_WORLD))
+	for mx: float in [-hw, -2.5, 0.0, 2.5, hw]:
+		_sky_loft_suite_group.add_child(_make_box(Vector3(0.10, wh, 0.13), black_steel, Vector3(mx, wh * 0.5, -hd)))
+	_sky_loft_suite_group.add_child(_make_box(Vector3(hw * 2.0, 0.12, 0.14), black_steel, Vector3(0.0, mezz_y, -hd)))
+
+	var e_glass := _make_box(Vector3(0.04, wh - 0.16, hd * 2.0 - 0.2), _window_rain_mat, Vector3(hw, wh * 0.5, 0.0))
+	e_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sky_loft_suite_group.add_child(e_glass)
+	_sky_loft_suite_group.add_child(_make_collider(Vector3(0.22, wh, hd * 2.0 + 0.2), Vector3(hw, wh * 0.5, 0.0), LAYER_WORLD | LAYER_WALL))
+	for mz: float in [-2.1, 0.0, 2.1]:
+		_sky_loft_suite_group.add_child(_make_box(Vector3(0.13, wh, 0.10), black_steel, Vector3(hw, wh * 0.5, mz)))
+
+	# Upper Mezzanine Loft Deck (South half: z in [0.4, 4.2], y = mezz_y) + frameless glass railing!
+	var mezz_d := hd - 0.4
+	var mezz_center_z := 0.4 + mezz_d * 0.5
+	var mezz_sz := Vector3(hw * 2.0 - 0.2, 0.18, mezz_d)
+	_sky_loft_suite_group.add_child(_make_box(mezz_sz, floor_mat, Vector3(0.0, mezz_y - 0.09, mezz_center_z)))
+	_sky_loft_suite_group.add_child(_make_collider(mezz_sz, Vector3(0.0, mezz_y - 0.09, mezz_center_z), LAYER_WORLD | LAYER_FLOOR))
+	_sky_loft_suite_group.add_child(_make_box(Vector3(hw * 2.0 - 0.2, 0.22, 0.16), black_steel, Vector3(0.0, mezz_y - 0.12, 0.42)))
+	# Mezzanine glass balustrade (leaving staircase landing open on West x in [-4.9, -3.3])
+	var rail_w := (hw - (-3.25))
+	var rail_cx := (-3.25 + hw) * 0.5
+	var mezz_rail := _make_box(Vector3(rail_w, 1.02, 0.04), _window_rain_mat, Vector3(rail_cx, mezz_y + 0.51, 0.44))
+	mezz_rail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sky_loft_suite_group.add_child(mezz_rail)
+	_sky_loft_suite_group.add_child(_make_box(Vector3(rail_w + 0.06, 0.05, 0.07), wood_oak, Vector3(rail_cx, mezz_y + 1.03, 0.44)))
+	_sky_loft_suite_group.add_child(_make_collider(Vector3(rail_w, 1.05, 0.12), Vector3(rail_cx, mezz_y + 0.52, 0.44), LAYER_WORLD))
+
+	# Walkable Floating Oak Staircase along West wall (rising from z = -2.45 at y=0 to z = +0.40 at y=2.85)
+	var stair_x := -hw + 0.85
+	var stair_steps := 12
+	for st in range(stair_steps):
+		var frac := float(st + 1) / float(stair_steps)
+		var sy := frac * mezz_y - 0.05
+		var sz := lerpf(-2.45, 0.30, frac)
+		_sky_loft_suite_group.add_child(_make_box(Vector3(1.42, 0.08, 0.28), wood_oak, Vector3(stair_x, sy, sz)))
+	# Sleek black steel stair stringer & smooth walkable ramp collider
+	_sky_loft_suite_group.add_child(_make_ramp_collider(1.48, 3.05, 0.0, mezz_y, Vector3(stair_x, 0.0, -1.02), PI))
+
+	# Cozy Designer Workbench under the mezzanine
+	_loft_workbench_node = Node3D.new()
+	_loft_workbench_node.name = "LoftWorkbench"
+	_loft_workbench_node.position = Vector3(LOFT_WORKBENCH_LOCAL_POS.x, 0.0, LOFT_WORKBENCH_LOCAL_POS.z)
+	_loft_workbench_node.add_child(_make_box(Vector3(1.30, 0.07, 0.68), marble_mat, Vector3(0.0, 0.86, 0.0)))
+	_loft_workbench_node.add_child(_make_box(Vector3(1.20, 0.82, 0.58), black_steel, Vector3(0.0, 0.41, 0.0)))
+	_loft_workbench_node.add_child(_make_collider(Vector3(1.30, 0.90, 0.68), Vector3(0.0, 0.45, 0.0), LAYER_WORLD | LAYER_SURFACE))
+	_sky_loft_suite_group.add_child(_loft_workbench_node)
+
+	var loft_blocker := GPUParticlesCollisionBox3D.new()
+	loft_blocker.size = Vector3(hw * 2.0 + 2.0, 1.4, hd * 2.0 + 2.0)
+	loft_blocker.position = Vector3(0.0, wh + 0.6, 0.0)
+	_sky_loft_suite_group.add_child(loft_blocker)
+
+	# Warm cozy pendant & mezzanine lights
+	for lp: Vector3 in [
+		Vector3(0.0, wh - 0.85, -1.8),
+		Vector3(-2.0, mezz_y - 0.35, 2.2),
+		Vector3(2.0, mezz_y - 0.35, 2.2),
+		Vector3(0.5, wh - 0.45, 2.3),
+	]:
+		var pl := OmniLight3D.new()
+		pl.light_color = Color.hex(0xffdca4ff)
+		pl.light_energy = 2.2
+		pl.omni_range = 10.5
+		pl.omni_attenuation = 1.45
+		pl.position = lp
+		_sky_loft_suite_group.add_child(pl)
+		_penthouse_lights.append(pl)
+
+	add_child(_sky_loft_suite_group)
+
+
+func _build_style_sky_attic() -> void:
+	## 144m² Triangular Vaulted Skylight Attic Penthouse (inspired by User Image 4!)
+	## Features pitched white vaulted ceiling, giant sloped rain-reactive skylight window,
+	## warm herringbone parquet floor, woven knee-wall wainscoting, and scenic gable window!
+	_sky_attic_suite_group = Node3D.new()
+	_sky_attic_suite_group.name = "SkyAtticSuite"
+	_sky_attic_suite_group.position = Vector3(0.0, PENTHOUSE_ALTITUDE, 0.0)
+
+	var parquet_mat := ProceduralTextures.make_material(
+		"parquet", Color.hex(0xd8bd98ff), 0.48, 0.03, Vector3(0.45, 0.45, 0.45), "parquet_normal", 0.62, true, "parquet_rough"
+	)
+	var white_plaster := ProceduralTextures.make_material(
+		"plaster", Color.hex(0xf4efe7ff), 0.82, 0.02, Vector3(0.52, 0.52, 0.52), "plaster_normal", 0.38, true, "plaster_rough"
+	)
+	var wainscoting_mat := ProceduralTextures.make_material(
+		"woven_rug", Color.hex(0xc8aa82ff), 0.78, 0.02, Vector3(1.2, 0.8, 1.2), "woven_rug_normal", 0.65, true
+	)
+	var marble_mat := ProceduralTextures.make_material(
+		"marble", Color.hex(0xf4f1ecff), 0.28, 0.06, Vector3(0.45, 0.45, 0.45), "marble_normal", 0.40, true, "marble_rough"
+	)
+	var dark_alu := StandardMaterial3D.new()
+	dark_alu.albedo_color = Color.hex(0x22262cff)
+	dark_alu.roughness = 0.32
+	dark_alu.metallic = 0.78
+	var brass_mat := StandardMaterial3D.new()
+	brass_mat.albedo_color = Color.hex(0xd6ae62ff)
+	brass_mat.roughness = 0.26
+	brass_mat.metallic = 0.88
+	var warm_cove := StandardMaterial3D.new()
+	warm_cove.albedo_color = Color.hex(0xfff4d8ff)
+	warm_cove.emission_enabled = true
+	warm_cove.emission = Color.hex(0xffc97aff)
+	warm_cove.emission_energy_multiplier = 2.6
+
+	var hw := ATTIC_HALF_W
+	var hd := ATTIC_HALF_D
+	var knee_h := ATTIC_KNEE_H
+	var peak_h := ATTIC_PEAK_H
+	var rise := peak_h - knee_h
+	var slope_len := sqrt(hd * hd + rise * rise)
+	var slope_ang := atan2(rise, hd) # ~0.64 rad (~36.7°)
+
+	# Warm herringbone parquet floor + collider
+	var fl_sz := Vector3(hw * 2.0, 0.22, hd * 2.0)
+	_sky_attic_suite_group.add_child(_make_box(fl_sz, parquet_mat, Vector3(0.0, -0.11, 0.0)))
+	_sky_attic_suite_group.add_child(_make_collider(fl_sz, Vector3(0.0, -0.11, 0.0), LAYER_WORLD | LAYER_FLOOR))
+
+	# Low Knee Walls on North (-Z) and South (+Z) with cozy woven headboard wainscoting & indirect LED cove strip!
+	for sz_sign: float in [-1.0, 1.0]:
+		var kz := sz_sign * hd
+		_sky_attic_suite_group.add_child(_make_box(Vector3(hw * 2.0, knee_h, 0.24), white_plaster, Vector3(0.0, knee_h * 0.5, kz)))
+		_sky_attic_suite_group.add_child(_make_collider(Vector3(hw * 2.0, knee_h, 0.28), Vector3(0.0, knee_h * 0.5, kz), LAYER_WORLD | LAYER_WALL))
+		# Decorative woven wainscoting panel + warm cove light along top of knee wall
+		_sky_attic_suite_group.add_child(_make_box(Vector3(hw * 2.0 - 0.4, knee_h - 0.14, 0.06), wainscoting_mat, Vector3(0.0, knee_h * 0.5 - 0.04, kz - sz_sign * 0.14)))
+		_sky_attic_suite_group.add_child(_make_box(Vector3(hw * 2.0 - 0.6, 0.03, 0.05), warm_cove, Vector3(0.0, knee_h - 0.02, kz - sz_sign * 0.16)))
+
+	# South Sloped Vaulted Ceiling (solid white plaster)
+	var s_roof := _make_box(Vector3(hw * 2.0 + 0.4, 0.22, slope_len + 0.3), white_plaster, Vector3(0.0, (knee_h + peak_h) * 0.5, hd * 0.5))
+	s_roof.rotation.x = slope_ang
+	_sky_attic_suite_group.add_child(s_roof)
+	var s_roof_col := _make_collider(Vector3(hw * 2.0 + 0.4, 0.24, slope_len + 0.3), Vector3(0.0, (knee_h + peak_h) * 0.5, hd * 0.5), LAYER_WORLD | LAYER_CEILING)
+	s_roof_col.rotation.x = slope_ang
+	_sky_attic_suite_group.add_child(s_roof_col)
+
+	# North Sloped Vaulted Ceiling with GIANT RECESSED SKYLIGHT PANORAMIC WINDOW (rain patters on the angled glass!)
+	# Split North roof slope around a central 7.6m x 3.6m skylight aperture!
+	var n_roof_pivot := Node3D.new()
+	n_roof_pivot.position = Vector3(0.0, (knee_h + peak_h) * 0.5, -hd * 0.5)
+	n_roof_pivot.rotation.x = -slope_ang
+	_sky_attic_suite_group.add_child(n_roof_pivot)
+
+	var sky_w := 7.6
+	var sky_h := 3.55
+	var side_w := (hw * 2.0 - sky_w) * 0.5
+	var top_bot_h := (slope_len - sky_h) * 0.5
+	# Left & right sloped white ceiling wings flanking the skylight
+	n_roof_pivot.add_child(_make_box(Vector3(side_w + 0.2, 0.22, slope_len + 0.3), white_plaster, Vector3(-(sky_w + side_w) * 0.5, 0.0, 0.0)))
+	n_roof_pivot.add_child(_make_box(Vector3(side_w + 0.2, 0.22, slope_len + 0.3), white_plaster, Vector3((sky_w + side_w) * 0.5, 0.0, 0.0)))
+	# Lower & upper sloped white ceiling headers below/above the skylight
+	n_roof_pivot.add_child(_make_box(Vector3(sky_w + 0.1, 0.22, top_bot_h + 0.2), white_plaster, Vector3(0.0, 0.0, -(sky_h + top_bot_h) * 0.5)))
+	n_roof_pivot.add_child(_make_box(Vector3(sky_w + 0.1, 0.22, top_bot_h + 0.2), white_plaster, Vector3(0.0, 0.0, (sky_h + top_bot_h) * 0.5)))
+	# Giant Rain-Reactive Sloped Skylight Glass + Sleek Dark Aluminum Mullions (like Image 4!)
+	var skylight_glass := _make_box(Vector3(sky_w, 0.04, sky_h), _window_rain_mat, Vector3(0.0, 0.06, 0.0))
+	skylight_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n_roof_pivot.add_child(skylight_glass)
+	# Outer skylight frame + vertical/center mullions
+	n_roof_pivot.add_child(_make_box(Vector3(sky_w + 0.16, 0.16, 0.10), dark_alu, Vector3(0.0, 0.02, -sky_h * 0.5)))
+	n_roof_pivot.add_child(_make_box(Vector3(sky_w + 0.16, 0.16, 0.10), dark_alu, Vector3(0.0, 0.02, sky_h * 0.5)))
+	for smx: float in [-sky_w * 0.5, -sky_w * 0.17, sky_w * 0.17, sky_w * 0.5]:
+		n_roof_pivot.add_child(_make_box(Vector3(0.10, 0.16, sky_h + 0.10), dark_alu, Vector3(smx, 0.02, 0.0)))
+	n_roof_pivot.add_child(_make_box(Vector3(sky_w, 0.08, 0.08), dark_alu, Vector3(0.0, 0.02, 0.0)))
+	# Full ceiling collider along North slope
+	n_roof_pivot.add_child(_make_collider(Vector3(hw * 2.0 + 0.4, 0.24, slope_len + 0.3), Vector3.ZERO, LAYER_WORLD | LAYER_CEILING))
+
+	# West Gable Wall (-X): Solid white plaster + Private Brass Elevator Portal centered under the peak!
+	_sky_attic_suite_group.add_child(_make_box(Vector3(0.24, peak_h, hd * 2.0), white_plaster, Vector3(-hw, peak_h * 0.5, 0.0)))
+	_sky_attic_suite_group.add_child(_make_collider(Vector3(0.28, peak_h, hd * 2.0), Vector3(-hw, peak_h * 0.5, 0.0), LAYER_WORLD | LAYER_WALL))
+	_sky_attic_suite_group.add_child(_make_box(Vector3(0.10, 2.68, 2.25), marble_mat, Vector3(-hw + 0.16, 1.34, 0.0)))
+	_sky_attic_suite_group.add_child(_make_box(Vector3(0.05, 2.34, 0.78), brass_mat, Vector3(-hw + 0.23, 1.17, -0.41)))
+	_sky_attic_suite_group.add_child(_make_box(Vector3(0.05, 2.34, 0.78), brass_mat, Vector3(-hw + 0.23, 1.17, 0.41)))
+	_sky_attic_suite_group.add_child(_make_box(Vector3(0.04, 0.11, 0.44), warm_cove, Vector3(-hw + 0.23, 2.50, 0.0)))
+
+	# East Gable Wall (+X): Large Panoramic Gable Window overlooking the Ocean Bay & Skyscrapers + cozy low window seat!
+	_sky_attic_suite_group.add_child(_make_box(Vector3(0.24, 0.65, hd * 2.0), white_plaster, Vector3(hw, 0.325, 0.0)))
+	_sky_attic_suite_group.add_child(_make_box(Vector3(0.24, peak_h, 1.65), white_plaster, Vector3(hw, peak_h * 0.5, -hd + 0.825)))
+	_sky_attic_suite_group.add_child(_make_box(Vector3(0.24, peak_h, 1.65), white_plaster, Vector3(hw, peak_h * 0.5, hd - 0.825)))
+	var e_gable_glass := _make_box(Vector3(0.04, peak_h - 0.65, hd * 2.0 - 3.3), _window_rain_mat, Vector3(hw, 0.65 + (peak_h - 0.65) * 0.5, 0.0))
+	e_gable_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sky_attic_suite_group.add_child(e_gable_glass)
+	for emz: float in [-hd + 1.65, -1.2, 1.2, hd - 1.65]:
+		_sky_attic_suite_group.add_child(_make_box(Vector3(0.12, peak_h, 0.10), dark_alu, Vector3(hw, peak_h * 0.5, emz)))
+	_sky_attic_suite_group.add_child(_make_collider(Vector3(0.24, peak_h, hd * 2.0), Vector3(hw, peak_h * 0.5, 0.0), LAYER_WORLD | LAYER_WALL))
+
+	# Built-in Designer Workbench inside Attic
+	_attic_workbench_node = Node3D.new()
+	_attic_workbench_node.name = "AtticWorkbench"
+	_attic_workbench_node.position = Vector3(ATTIC_WORKBENCH_LOCAL_POS.x, 0.0, ATTIC_WORKBENCH_LOCAL_POS.z)
+	_attic_workbench_node.add_child(_make_box(Vector3(0.72, 0.07, 1.35), marble_mat, Vector3(0.0, 0.86, 0.0)))
+	_attic_workbench_node.add_child(_make_box(Vector3(0.62, 0.82, 1.24), dark_alu, Vector3(0.0, 0.41, 0.0)))
+	_attic_workbench_node.add_child(_make_collider(Vector3(0.72, 0.90, 1.35), Vector3(0.0, 0.45, 0.0), LAYER_WORLD | LAYER_SURFACE))
+	_sky_attic_suite_group.add_child(_attic_workbench_node)
+
+	# Weather roof blocker so rain particles hit outside the skylight without falling into the bedroom!
+	var attic_blocker := GPUParticlesCollisionBox3D.new()
+	attic_blocker.size = Vector3(hw * 2.0 + 2.0, 1.4, hd * 2.0 + 2.0)
+	attic_blocker.position = Vector3(0.0, peak_h + 0.5, 0.0)
+	_sky_attic_suite_group.add_child(attic_blocker)
+
+	# Warm cozy attic indirect lights
+	for lp: Vector3 in [
+		Vector3(-2.6, peak_h - 1.1, 0.0),
+		Vector3(2.6, peak_h - 1.1, 0.0),
+		Vector3(0.0, 1.85, -3.2),
+		Vector3(0.0, 1.85, 3.2),
+	]:
+		var pl := OmniLight3D.new()
+		pl.light_color = Color.hex(0xffe0b0ff)
+		pl.light_energy = 2.3
+		pl.omni_range = 11.5
+		pl.omni_attenuation = 1.45
+		pl.position = lp
+		_sky_attic_suite_group.add_child(pl)
+		_penthouse_lights.append(pl)
+
+	add_child(_sky_attic_suite_group)
+
+
+func _create_penthouse_skyline_mat(
+	tint: Color,
+	uv_scale: float,
+	lit_chance: float,
+	seed_off: float,
+	facade_style: int = 0,
+	albedo_key: String = "brushed_metal"
+) -> ShaderMaterial:
 	var bundle := ProceduralTextures.get_bundle()
 	var sm := ShaderMaterial.new()
 	sm.shader = CITY_BUILDING_SHADER
-	sm.set_shader_parameter("u_albedo_tex", bundle["concrete"])
-	sm.set_shader_parameter("u_normal_tex", bundle["concrete_normal"])
-	if bundle.has("concrete_rough"):
-		sm.set_shader_parameter("u_rough_tex", bundle["concrete_rough"])
-	else:
-		sm.set_shader_parameter("u_rough_tex", bundle["concrete"])
+	var base_key := albedo_key if bundle.has(albedo_key) else "concrete"
+	sm.set_shader_parameter("u_albedo_tex", bundle[base_key])
+	var nor_key := base_key + "_normal"
+	sm.set_shader_parameter("u_normal_tex", bundle.get(nor_key, bundle["concrete_normal"]))
+	var rough_key := base_key + "_rough"
+	sm.set_shader_parameter("u_rough_tex", bundle.get(rough_key, bundle.get("concrete_rough", bundle["concrete"])))
+	sm.set_shader_parameter("u_facade_style", facade_style)
 	sm.set_shader_parameter("u_wall_tint", tint)
 	sm.set_shader_parameter("u_uv_scale", uv_scale)
-	sm.set_shader_parameter("u_floor_height", 3.1)
-	sm.set_shader_parameter("u_bay_width", 2.1)
-	sm.set_shader_parameter("u_win_width_ratio", 0.68)
-	sm.set_shader_parameter("u_win_height_ratio", 0.64)
+	sm.set_shader_parameter("u_floor_height", 3.15)
+	sm.set_shader_parameter("u_bay_width", 2.15)
+	sm.set_shader_parameter("u_win_width_ratio", 0.86 if facade_style < 2 else 0.58)
+	sm.set_shader_parameter("u_win_height_ratio", 0.78 if facade_style < 2 else 0.60)
 	sm.set_shader_parameter("u_lit_chance", lit_chance)
-	sm.set_shader_parameter("u_night_factor", 0.90)
+	sm.set_shader_parameter("u_night_factor", 0.85)
 	sm.set_shader_parameter("u_rain_intensity", 0.25)
 	sm.set_shader_parameter("u_seed_offset", seed_off)
 	_penthouse_skyline_mats.append(sm)

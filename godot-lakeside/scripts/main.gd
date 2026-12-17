@@ -477,7 +477,7 @@ func _process(delta: float) -> void:
 
 	# Ambient porch wind chime triggered softly by breeze
 	if cabin.visible and cabin.stage >= 0:
-		_chime_timer -= dt * (1.45 if time_weather.weather == "rain" or time_weather.weather == "snow" else 1.0)
+		_chime_timer -= dt * (1.65 if time_weather.weather == "heavy_rain" else (1.45 if time_weather.weather == "rain" or time_weather.weather == "snow" else 1.0))
 		if _chime_timer <= 0.0:
 			_chime_timer = randf_range(14.0, 25.0)
 			var chime_dist := player.global_position.distance_to(cabin.get_wind_chime_world_pos())
@@ -1187,15 +1187,18 @@ func _handle_workbench_interact() -> void:
 		if festival:
 			festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage)
 		active_house_style_wish = ""
-		if was_camp_only or (was_in_penthouse and built_style != "nyc_penthouse"):
+		if was_camp_only or (was_in_penthouse and not Cabin.is_highrise_style_id(built_style)):
 			# Lift/return player safely onto the cabin floor so they never clip into the foundation
 			player.reset_pose(cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.08, 0.45), player.rotation.y, -0.05)
+		elif was_in_penthouse and Cabin.is_highrise_style_id(built_style):
+			# Switching between high-rise layouts (Grand Flat / Duplex Loft / Skylight Attic): teleport cleanly to new spawn!
+			player.reset_pose(cabin.get_penthouse_spawn_world_pos(), 0.0, -0.05)
 		audio.play_build()
 		_sync_hud_journey_mode()
 		_persist_state()
 		_refresh_quest_and_inventory()
-		if built_style == "nyc_penthouse":
-			hud.show_chapter_banner("「%s」落成！" % s_name, "在大厦正门按 [E] 乘私人电梯直达 68 层全落地窗摩天公寓，出门即可继续收集材料！")
+		if Cabin.is_highrise_style_id(built_style):
+			hud.show_chapter_banner("「%s」落成！" % s_name, "在大厦正门按 [E] 乘私人电梯直达 68 层云端公寓（大平层 / 跃层 / 天窗阁楼均可随时切换）！")
 		else:
 			hud.show_chapter_banner("「%s」落成！" % s_name, "关上木门感受室内暖光与隔音，按 [Tab] 继续挑选外观套件与现代豪宅家具！")
 		return
@@ -1497,13 +1500,16 @@ func _on_house_style_selected(style_id: String) -> void:
 	var s_name := str(JourneyProfile.HOUSE_STYLE_DEFS[style_id]["name"])
 	if game_mode == "free_build":
 		var was_camp := cabin.stage < 0
+		var was_in_penthouse := cabin.is_in_penthouse(player.global_position)
 		cabin.set_house_style(style_id)
 		cabin.set_stage(2)
 		cabin.visible = true
 		if festival:
 			festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage, cabin_yaw)
 		time_weather.set_roof_collider_pos(cabin.global_position, cabin_yaw)
-		if was_camp:
+		if Cabin.is_highrise_style_id(style_id):
+			player.reset_pose(cabin.get_penthouse_spawn_world_pos(), 0.0, -0.05)
+		elif was_camp or was_in_penthouse:
 			player.reset_pose(cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.08, 0.45), 0.0, -0.05)
 		active_house_style_wish = ""
 		audio.play_build()
@@ -1511,7 +1517,7 @@ func _on_house_style_selected(style_id: String) -> void:
 		_persist_state()
 		_refresh_quest_and_inventory()
 		hud.finish_wish_submission()
-		hud.show_toast("已建成「%s」" % s_name)
+		hud.show_toast("已切换并进入「%s」" % s_name if Cabin.is_highrise_style_id(style_id) else "已建成「%s」" % s_name)
 		return
 	active_house_style_wish = style_id
 	active_expansion_id = ""
@@ -1969,7 +1975,7 @@ func _persist_state() -> void:
 		"equippedTool": equipped_tool,
 		"mailbox": mailbox.serialize() if mailbox else {},
 		"timeOfDay": time_weather.time_of_day,
-		"isRaining": time_weather.weather == "rain",
+		"isRaining": time_weather.weather == "rain" or time_weather.weather == "heavy_rain",
 	}
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file:

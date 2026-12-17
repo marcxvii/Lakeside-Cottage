@@ -10,6 +10,8 @@ const HOUSE_STYLE_ORDER: Array[String] = [
 	"wabi_tea",
 	"modern_villa",
 	"nyc_penthouse",
+	"sky_loft",
+	"sky_attic",
 	"european_manor",
 ]
 
@@ -63,14 +65,38 @@ const HOUSE_STYLE_DEFS: Dictionary = {
 	},
 	"nyc_penthouse": {
 		"id": "nyc_penthouse",
-		"name": "纽约云端摩天公寓",
-		"styleTitle": "摩登云端雅痞风",
-		"tags": ["直达顶层电梯", "高空全景夜景"],
-		"description": "从一楼大堂乘私人电梯直达 68 层全落地窗大平层，俯瞰高楼夜景。主线会带你摆上转角大沙发、复古黑胶唱片机和手冲咖啡吧台。",
+		"name": "云端 270㎡ 摩天大平层",
+		"styleTitle": "摩登海湾大平层风",
+		"tags": ["270㎡超大平层", "跨海大桥与摩天楼夜景"],
+		"description": "从一楼大堂乘私人电梯直达 68 层 270㎡ 全落地窗大平层，270° 俯瞰灯火通明的玻璃摩天楼群、辽阔海湾与跨海悬索大桥。",
 		"requirements": [
 			{"materialId": "salvaged_glass", "count": 5, "locationHint": "江畔旧渡栈或湖边船屋"},
 			{"materialId": "scrap_metal", "count": 4, "locationHint": "发电机棚或废弃船屋"},
 			{"materialId": "copper_wire", "count": 3, "locationHint": "发电机棚"},
+		],
+	},
+	"sky_loft": {
+		"id": "sky_loft",
+		"name": "温馨云端跃层 Loft",
+		"styleTitle": "现代挑高双层复式风",
+		"tags": ["双层挑高落地窗", "悬浮木梯阁楼"],
+		"description": "122㎡ 精致温馨的现代高空跃层公寓，拥有 5.6 米双层挑高海景落地窗、可步行登上的悬浮原木楼梯与玻璃护栏二层睡眠区。",
+		"requirements": [
+			{"materialId": "salvaged_glass", "count": 4, "locationHint": "江畔旧渡栈或湖边船屋"},
+			{"materialId": "driftwood", "count": 4, "locationHint": "松林倒木堆或旧木箱堆"},
+			{"materialId": "scrap_metal", "count": 3, "locationHint": "发电机棚或废弃船屋"},
+		],
+	},
+	"sky_attic": {
+		"id": "sky_attic",
+		"name": "三角天窗顶楼阁楼",
+		"styleTitle": "星空斜顶治愈阁楼风",
+		"tags": ["斜顶巨幅观景天窗", "雨打天窗观星氛围"],
+		"description": "144㎡ 坡顶白色三角顶楼阁楼，配有一扇宽阔的斜顶观景天窗与人字拼木地板。雨夜听雨滴敲打头顶斜窗、晴夜架起望远镜观星赏湾。",
+		"requirements": [
+			{"materialId": "salvaged_glass", "count": 4, "locationHint": "江畔旧渡栈或湖边船屋"},
+			{"materialId": "driftwood", "count": 4, "locationHint": "松林倒木堆或旧木箱堆"},
+			{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷或露台旧货棚"},
 		],
 	},
 	"european_manor": {
@@ -96,7 +122,12 @@ const WEATHER_OPTIONS: Array[Dictionary] = [
 	{
 		"id": "rain",
 		"title": "细雨",
-		"desc": "窗外淅淅沥沥下着雨，进屋关门后会变得安静柔和",
+		"desc": "窗外淅淅沥沥下着温柔细雨，进屋关门后能清晰听见雨滴轻敲玻璃窗",
+	},
+	{
+		"id": "heavy_rain",
+		"title": "大雨",
+		"desc": "倾盆大雨拍打着屋顶与巨幅天窗，室内暖光隔绝喧嚣，沉浸感十足",
 	},
 	{
 		"id": "snow",
@@ -314,17 +345,45 @@ static func get_story_chapters(profile: Dictionary, biome: Dictionary) -> Array[
 		"nyc_penthouse":
 			ch3_id = "cat_modern_l_sofa"
 			ch3_title = "布置云端转角大沙发"
-			ch3_flavor = "乘电梯来到 68 层全景大平层，先在落地窗前摆一张宽大的灰布转角沙发，瘫着看高楼夜景最舒服。"
+			ch3_flavor = "乘电梯来到 68 层 270㎡ 全景大平层，先在落地窗前摆一张宽大的转角沙发，瘫着看跨海大桥和高楼夜景最舒服。"
 			ch3_note = "大沙发正对整面落地窗，高空客厅的松弛感立刻就有了。"
 			ch4_id = "cat_vinyl_player"
 			ch4_title = "添置复古黑胶唱片机"
-			ch4_flavor = "纽约摩天公寓怎么能少了音乐？找些零件做一台复古黑胶唱片机，让窗外霓虹配上爵士乐。"
+			ch4_flavor = "摩天大平层怎么能少了音乐？找些零件做一台复古黑胶唱片机，让窗外霓虹与海湾夜色配上爵士乐。"
 			ch4_note = "唱针落下，黑胶旋律在 68 层高空轻轻回荡。"
 			ch5_kind = "craft_item"
 			ch5_target_id = "cat_coffee_bar"
 			ch5_title = "打造手冲咖啡吧台"
-			ch5_flavor = "再给公寓配一角手冲咖啡吧台，早上端着热咖啡看云海，晚上伴着唱片机小憩。"
-			ch5_note = "手冲咖啡吧台摆好了，你的纽约云端摩天公寓正式装修完成！"
+			ch5_flavor = "再给公寓配一角手冲咖啡吧台，早上端着热咖啡看跨海大桥，晚上伴着唱片机小憩。"
+			ch5_note = "手冲咖啡吧台摆好了，你的云端 270㎡ 摩天大平层正式装修完成！"
+		"sky_loft":
+			ch3_id = "cat_cc0_modern_sofa"
+			ch3_title = "搬进真皮现代沙发"
+			ch3_flavor = "走进 5.6 米挑高跃层客厅，先在一楼全景落地窗前摆上精致的现代沙发，抬头就是二层阁楼。"
+			ch3_note = "现代沙发落位，跃层公寓一楼的温馨氛围一下就立住了。"
+			ch4_id = "cat_cc0_desk_lamp"
+			ch4_title = "点亮窗边摇臂台灯"
+			ch4_flavor = "沿着悬浮木梯走上二层，再添一盏经典摇臂护眼台灯，打造面向海湾大桥的高空书桌角。"
+			ch4_note = "暖黄台灯光影柔和，坐在窗边看海写字格外惬意。"
+			ch5_kind = "craft_item"
+			ch5_target_id = "cat_coffee_bar"
+			ch5_title = "布置温馨咖啡吧角"
+			ch5_flavor = "最后在挑高客厅一角放上手冲咖啡吧台，雨夜煮一杯热饮听雨看灯火。"
+			ch5_note = "咖啡吧台落位，你的温馨云端跃层 Loft 正式落成！"
+		"sky_attic":
+			ch3_id = "cat_attic_tatami_bed"
+			ch3_title = "铺设天窗下低矮榻榻米床"
+			ch3_flavor = "三角阁楼最迷人的位置就在斜顶大天窗正下方！先铺好柔软宽大的低矮榻榻米床，躺着就能看雨水滑落天窗。"
+			ch3_note = "柔软的低矮大床铺好了，抬头就能望见斜顶天窗外的云海与雨幕。"
+			ch4_id = "cat_attic_telescope"
+			ch4_title = "架起观星天文望远镜"
+			ch4_flavor = "顶楼阁楼怎么能少了一架天文望远镜？架在斜顶天窗旁，晴夜看星河、雨夜望远方跨海大桥。"
+			ch4_note = "天文望远镜架好了，这间顶楼三角阁楼瞬间充满浪漫气息。"
+			ch5_kind = "craft_item"
+			ch5_target_id = "cat_attic_botanical_rug"
+			ch5_title = "铺上彩绘植物圆地毯"
+			ch5_flavor = "最后在人字拼木地板与榻榻米床边铺上一张绚丽的彩绘圆地毯，配齐顶楼阁楼的治愈温度。"
+			ch5_note = "彩绘圆地毯铺好了，你的三角天窗顶楼阁楼正式落成！"
 		"european_manor":
 			ch3_id = "cat_vintage_gramophone"
 			ch3_title = "摆上银号角留声机"

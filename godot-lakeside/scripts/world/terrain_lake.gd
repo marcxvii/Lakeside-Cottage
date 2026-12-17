@@ -2031,7 +2031,8 @@ func _make_city_facade_mat(
 	win_w_ratio: float,
 	win_h_ratio: float,
 	lit_chance: float,
-	seed_val: float
+	seed_val: float,
+	facade_style: int = 0
 ) -> ShaderMaterial:
 	var bundle := ProceduralTextures.get_bundle()
 	var smat := ShaderMaterial.new()
@@ -2045,6 +2046,7 @@ func _make_city_facade_mat(
 		smat.set_shader_parameter("u_rough_tex", bundle[rough_key])
 	else:
 		smat.set_shader_parameter("u_rough_tex", bundle[albedo_key])
+	smat.set_shader_parameter("u_facade_style", facade_style)
 	smat.set_shader_parameter("u_wall_tint", tint)
 	smat.set_shader_parameter("u_uv_scale", 0.24 if albedo_key == "brick" else 0.16)
 	smat.set_shader_parameter("u_floor_height", floor_h)
@@ -2066,14 +2068,14 @@ func _build_city_skyline() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2077
 
-	# 6 distinct PBR + 2.5D Parallax Interior Mapping architectural styles
+	# 6 distinct HD skyscraper architectural styles (sleek glass curtain-wall, waterfront balcony glass, NYC limestone/brick)
 	var bldg_mats: Array[ShaderMaterial] = [
-		_make_city_facade_mat("concrete", Color.hex(0x4c5666ff), 3.05, 2.25, 0.58, 0.56, 0.54, 1.0),
-		_make_city_facade_mat("concrete", Color.hex(0x3a4352ff), 2.85, 2.05, 0.62, 0.58, 0.48, 2.0),
-		_make_city_facade_mat("brick", Color.hex(0x7c574cff), 2.75, 2.10, 0.48, 0.52, 0.58, 3.0),
-		_make_city_facade_mat("concrete", Color.hex(0x5c6068ff), 3.20, 2.40, 0.64, 0.55, 0.44, 4.0),
-		_make_city_facade_mat("brick", Color.hex(0x5e4a47ff), 2.65, 1.95, 0.50, 0.50, 0.62, 5.0),
-		_make_city_facade_mat("concrete", Color.hex(0x2f3a4bff), 3.35, 2.50, 0.68, 0.60, 0.50, 6.0),
+		_make_city_facade_mat("brushed_metal", Color.hex(0x2d4a6eff), 3.15, 2.25, 0.88, 0.80, 0.78, 1.0, 0),
+		_make_city_facade_mat("brushed_metal", Color.hex(0x253e59ff), 2.95, 2.10, 0.86, 0.78, 0.74, 2.0, 1),
+		_make_city_facade_mat("brick", Color.hex(0x9a7562ff), 2.85, 2.15, 0.56, 0.58, 0.72, 3.0, 2),
+		_make_city_facade_mat("brushed_metal", Color.hex(0x3a5472ff), 3.25, 2.35, 0.90, 0.82, 0.82, 4.0, 0),
+		_make_city_facade_mat("concrete", Color.hex(0x9a968cff), 2.95, 2.15, 0.58, 0.60, 0.70, 5.0, 2),
+		_make_city_facade_mat("brushed_metal", Color.hex(0x1f3652ff), 3.30, 2.40, 0.88, 0.80, 0.80, 6.0, 1),
 	]
 
 	var trim_concrete_mat := ProceduralTextures.make_material(
@@ -2244,6 +2246,9 @@ func _build_city_skyline() -> void:
 		var fs: Vector4 = flank_specs[k]
 		var mat_i := 2 if (k % 2 == 0) else 4 # warm weathered old-city brick
 		spawn_tower.call(fs.x, fs.y, fs.z, 8.5, fs.w, mat_i, 60 + k, 0.15 if fs.x < 0.0 else -0.15)
+
+	# 2.5 Iconic American Suspension Bay Bridge spanning across the harbor
+	_build_bay_bridge(root, Vector3(-4.0, WATER_LEVEL, -40.0), 0.14, 108.0, 8.2, 27.0)
 
 	# 3. Concrete Waterfront Quay Embankment Wall, Iron Railing & Mooring Bollards along south bank
 	var quay_wall_mat := ProceduralTextures.make_material(
@@ -2535,3 +2540,135 @@ func update_harvestables(dt: float, elapsed: float, player_pos: Vector3) -> void
 						var orig_sc: Vector3 = item["orig_scale"]
 						var pulse := 1.0 - (sh / 0.26) * 0.08
 						(node as Node3D).scale = orig_sc * Vector3(pulse, 1.0 / pulse, pulse) if sh > 0.0 else orig_sc
+
+
+func _build_bay_bridge(parent: Node3D, bridge_pos: Vector3, yaw: float, span_length: float, deck_y: float, tower_height: float) -> void:
+	var bridge := build_suspension_bridge(span_length, deck_y, tower_height)
+	bridge.position = bridge_pos
+	bridge.rotation.y = yaw
+	parent.add_child(bridge)
+
+
+static func build_suspension_bridge(span_length: float = 120.0, deck_y: float = 10.0, tower_height: float = 34.0) -> Node3D:
+	## Iconic American Suspension Bay Bridge (inspired by San Francisco-Oakland Bay Bridge / Queensboro)
+	var root := Node3D.new()
+	root.name = "AmericanBayBridge"
+
+	var steel_silver := StandardMaterial3D.new()
+	steel_silver.albedo_color = Color(0.76, 0.80, 0.85, 1.0)
+	steel_silver.roughness = 0.34
+	steel_silver.metallic = 0.78
+
+	var cable_mat := StandardMaterial3D.new()
+	cable_mat.albedo_color = Color(0.84, 0.88, 0.92, 1.0)
+	cable_mat.roughness = 0.28
+	cable_mat.metallic = 0.84
+
+	var pier_mat := StandardMaterial3D.new()
+	pier_mat.albedo_color = Color(0.56, 0.59, 0.62, 1.0)
+	pier_mat.roughness = 0.82
+
+	var deck_mat := StandardMaterial3D.new()
+	deck_mat.albedo_color = Color(0.22, 0.25, 0.30, 1.0)
+	deck_mat.roughness = 0.65
+	deck_mat.metallic = 0.25
+
+	var lamp_warm := StandardMaterial3D.new()
+	lamp_warm.albedo_color = Color(1.0, 0.92, 0.72, 1.0)
+	lamp_warm.emission_enabled = true
+	lamp_warm.emission = Color(1.0, 0.82, 0.48, 1.0)
+	lamp_warm.emission_energy_multiplier = 3.6
+
+	var cable_led := StandardMaterial3D.new()
+	cable_led.albedo_color = Color(0.92, 0.97, 1.0, 1.0)
+	cable_led.emission_enabled = true
+	cable_led.emission = Color(0.84, 0.94, 1.0, 1.0)
+	cable_led.emission_energy_multiplier = 2.6
+
+	var beacon_red := StandardMaterial3D.new()
+	beacon_red.albedo_color = Color(1.0, 0.25, 0.22, 1.0)
+	beacon_red.emission_enabled = true
+	beacon_red.emission = Color(1.0, 0.18, 0.14, 1.0)
+	beacon_red.emission_energy_multiplier = 5.0
+
+	var mk_box := func(sz: Vector3, mat: Material, pos: Vector3, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+		var m := BoxMesh.new()
+		m.size = sz
+		var mi := MeshInstance3D.new()
+		mi.mesh = m
+		mi.material_override = mat
+		mi.position = pos
+		mi.rotation = rot
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		return mi
+
+	var half_span := span_length * 0.5
+	var deck_w := 4.4
+	var tower_x := span_length * 0.24
+
+	# Main double-deck roadway truss
+	root.add_child(mk_box.call(Vector3(span_length, 1.15, deck_w), deck_mat, Vector3(0.0, deck_y, 0.0)))
+	root.add_child(mk_box.call(Vector3(span_length, 0.35, 0.26), steel_silver, Vector3(0.0, deck_y + 0.78, deck_w * 0.5)))
+	root.add_child(mk_box.call(Vector3(span_length, 0.35, 0.26), steel_silver, Vector3(0.0, deck_y + 0.78, -deck_w * 0.5)))
+	# Glowing golden roadway light ribbon along deck
+	root.add_child(mk_box.call(Vector3(span_length * 0.96, 0.14, 0.16), lamp_warm, Vector3(0.0, deck_y + 0.88, deck_w * 0.42)))
+	root.add_child(mk_box.call(Vector3(span_length * 0.96, 0.14, 0.16), lamp_warm, Vector3(0.0, deck_y + 0.88, -deck_w * 0.42)))
+
+	# Twin Iconic X-Braced Suspension Towers (Bay Bridge silhouette!)
+	for tx: float in [-tower_x, tower_x]:
+		# Concrete water caisson pier
+		root.add_child(mk_box.call(Vector3(3.6, deck_y + 4.0, deck_w + 2.4), pier_mat, Vector3(tx, (deck_y - 4.0) * 0.5, 0.0)))
+		# Twin vertical steel legs
+		for tz: float in [-deck_w * 0.56, deck_w * 0.56]:
+			root.add_child(mk_box.call(Vector3(1.15, tower_height, 1.15), steel_silver, Vector3(tx, tower_height * 0.5, tz)))
+			# Aviation beacon on each tower pinnacle
+			root.add_child(mk_box.call(Vector3(0.45, 0.45, 0.45), beacon_red, Vector3(tx, tower_height + 0.45, tz)))
+		# Horizontal struts & X-bracing bays above deck (iconic SF Bay Bridge lattice!)
+		var bay_levels: Array[float] = [deck_y + 3.2, deck_y + (tower_height - deck_y) * 0.42, deck_y + (tower_height - deck_y) * 0.74, tower_height - 1.0]
+		for bi in range(bay_levels.size()):
+			var ly: float = bay_levels[bi]
+			root.add_child(mk_box.call(Vector3(0.85, 0.72, deck_w * 1.12), steel_silver, Vector3(tx, ly, 0.0)))
+			if bi < bay_levels.size() - 1:
+				var ny: float = bay_levels[bi + 1]
+				var mid_y := (ly + ny) * 0.5
+				var diag_h := ny - ly
+				var diag_len := sqrt(diag_h * diag_h + (deck_w * 1.05) * (deck_w * 1.05))
+				var diag_ang := atan2(diag_h, deck_w * 1.05)
+				root.add_child(mk_box.call(Vector3(0.36, 0.36, diag_len), steel_silver, Vector3(tx, mid_y, 0.0), Vector3(diag_ang, 0.0, 0.0)))
+				root.add_child(mk_box.call(Vector3(0.36, 0.36, diag_len), steel_silver, Vector3(tx, mid_y, 0.0), Vector3(-diag_ang, 0.0, 0.0)))
+
+	# Sweeping Parabolic Main Suspension Cables + Vertical Suspender Ropes (front & back sides)
+	var segs := 28
+	var sag_mid := (tower_height - deck_y) * 0.78
+	for side_z: float in [-deck_w * 0.52, deck_w * 0.52]:
+		for i in range(segs):
+			var t0 := float(i) / float(segs)
+			var t1 := float(i + 1) / float(segs)
+			var x0 := lerpf(-half_span, half_span, t0)
+			var x1 := lerpf(-half_span, half_span, t1)
+
+			var calc_cable_y := func(x: float) -> float:
+				if absf(x) <= tower_x:
+					var u := x / maxf(tower_x, 0.01)
+					return (tower_height - sag_mid) + sag_mid * (u * u)
+				else:
+					var u := (absf(x) - tower_x) / maxf(half_span - tower_x, 0.01)
+					return lerpf(tower_height, deck_y + 0.6, pow(clampf(u, 0.0, 1.0), 1.35))
+
+			var y0: float = calc_cable_y.call(x0)
+			var y1: float = calc_cable_y.call(x1)
+			var p0 := Vector3(x0, y0, side_z)
+			var p1 := Vector3(x1, y1, side_z)
+			var diff := p1 - p0
+			var seg_len := diff.length()
+			var mid := (p0 + p1) * 0.5
+			var pitch := atan2(diff.y, diff.x)
+			root.add_child(mk_box.call(Vector3(seg_len + 0.12, 0.28, 0.28), cable_mat, mid, Vector3(0.0, 0.0, pitch)))
+
+			# Vertical suspender cable + Bay Lights LED node on every second segment
+			if i % 2 == 0 and y0 > deck_y + 1.2:
+				var susp_h := y0 - deck_y
+				root.add_child(mk_box.call(Vector3(0.10, susp_h, 0.10), cable_mat, Vector3(x0, deck_y + susp_h * 0.5, side_z)))
+				root.add_child(mk_box.call(Vector3(0.24, 0.24, 0.24), cable_led, Vector3(x0, y0, side_z)))
+
+	return root

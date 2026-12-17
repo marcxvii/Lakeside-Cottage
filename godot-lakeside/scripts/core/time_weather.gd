@@ -660,10 +660,11 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 	if twilight > 0.05:
 		horizon_col = horizon_col.lerp(Color.hex(0xf7b98bff), twilight * 0.45)
 
-	if weather == "rain":
-		var tint := Color.hex(0x2a3b52ff) if night_now else Color.hex(0x9cb4c7ff)
-		top_col = top_col.lerp(tint, 0.36)
-		horizon_col = horizon_col.lerp(tint, 0.28)
+	if weather == "rain" or weather == "heavy_rain":
+		var tint := Color.hex(0x213044ff) if night_now else (Color.hex(0x7c94a8ff) if weather == "heavy_rain" else Color.hex(0x9cb4c7ff))
+		var mix_w := 0.52 if weather == "heavy_rain" else 0.36
+		top_col = top_col.lerp(tint, mix_w)
+		horizon_col = horizon_col.lerp(tint, mix_w * 0.82)
 	elif weather == "snow":
 		var tint := Color.hex(0x354d6eff) if night_now else Color.hex(0xdce9f5ff)
 		top_col = top_col.lerp(tint, 0.26)
@@ -679,7 +680,7 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 			var target_tex: Texture2D = _night_hdri if (want_night and _night_hdri != null) else _day_hdri
 			if target_tex != null:
 				pano_sky_mat.panorama = target_tex
-		var weather_sky_dim := 0.72 if weather == "rain" else (0.84 if weather == "snow" else (0.80 if weather == "mist" else 1.0))
+		var weather_sky_dim := 0.56 if weather == "heavy_rain" else (0.72 if weather == "rain" else (0.84 if weather == "snow" else (0.80 if weather == "mist" else 1.0)))
 		# Smooth twilight dip across the day/night HDRI swap so transitions feel natural
 		var twilight_dip := 1.0 - twilight * 0.38
 		var bg_energy := lerpf(0.95, 0.36, night_factor) * weather_sky_dim * twilight_dip
@@ -705,8 +706,11 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 			base_fog = 0.0145
 			vol_fog = 0.020
 		"rain":
-			base_fog = 0.0118
-			vol_fog = 0.014
+			base_fog = 0.0112
+			vol_fog = 0.013
+		"heavy_rain":
+			base_fog = 0.0152
+			vol_fog = 0.019
 		"snow":
 			base_fog = 0.0105
 			vol_fog = 0.012
@@ -720,7 +724,7 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 	var sun_col := DAY_SUN_COLOR.lerp(MOON_COLOR, night_factor).lerp(DUSK_SUN_COLOR, twilight * 0.55)
 	sun_light.light_color = sun_col
 
-	var weather_sun_scale := 0.72 if weather == "rain" else (0.86 if weather == "snow" else 1.0)
+	var weather_sun_scale := 0.56 if weather == "heavy_rain" else (0.72 if weather == "rain" else (0.86 if weather == "snow" else 1.0))
 	sun_light.light_energy = lerpf(1.82, 0.18, night_factor) * weather_sun_scale
 	env.ambient_light_energy = lerpf(0.78, 0.13, night_factor) * lerpf(1.0, 0.85, 1.0 - weather_sun_scale)
 	env.ambient_light_sky_contribution = lerpf(0.75, 0.55, night_factor)
@@ -739,18 +743,22 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 		_celestial_disc.visible = true
 
 	# Smoothly blend rain wetness intensity so water ripples, wet asphalt & facades transition naturally
-	var target_rain := 1.0 if weather == "rain" else 0.0
+	var is_heavy := weather == "heavy_rain"
+	var target_rain := 1.0 if is_heavy else (0.72 if weather == "rain" else 0.0)
 	_rain_intensity = lerpf(_rain_intensity, target_rain, minf(1.0, dt * (1.4 if target_rain > _rain_intensity else 0.45)))
 
 	# Adapt rain, splash, mist & snow tint to day/night so night rain looks moody instead of glowing white
 	if _rain_mat != null:
-		var r_col := Color(0.84, 0.92, 1.0, 0.44).lerp(Color(0.56, 0.68, 0.84, 0.34), night_factor)
+		var r_alpha := (0.56 if is_heavy else 0.40)
+		var r_col := Color(0.84, 0.92, 1.0, r_alpha).lerp(Color(0.56, 0.68, 0.84, r_alpha * 0.78), night_factor)
 		_rain_mat.albedo_color = r_col
 	if _rain_veil_mat != null:
-		var v_col := Color(0.76, 0.86, 0.96, 0.15).lerp(Color(0.36, 0.46, 0.62, 0.11), night_factor)
+		var v_alpha := (0.22 if is_heavy else 0.13)
+		var v_col := Color(0.76, 0.86, 0.96, v_alpha).lerp(Color(0.36, 0.46, 0.62, v_alpha * 0.75), night_factor)
 		_rain_veil_mat.albedo_color = v_col
 	if _rain_splash_mat != null:
-		var sp_col := Color(0.86, 0.93, 1.0, 0.62).lerp(Color(0.48, 0.60, 0.76, 0.42), night_factor)
+		var sp_alpha := (0.72 if is_heavy else 0.54)
+		var sp_col := Color(0.86, 0.93, 1.0, sp_alpha).lerp(Color(0.48, 0.60, 0.76, sp_alpha * 0.68), night_factor)
 		_rain_splash_mat.albedo_color = sp_col
 	if _mist_mat != null:
 		var m_alpha := 0.75 if weather == "mist" else 0.42
@@ -772,7 +780,10 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 	_roof_collider.position = (_roof_base_pos + Vector3(0.0, 3.6, 0.0)) if has_roof else Vector3(0.0, -80.0, 0.0)
 	_roof_collider.rotation.y = _roof_yaw
 
-	var is_raining := weather == "rain"
+	var is_raining := weather == "rain" or weather == "heavy_rain"
+	_rain_particles.amount_ratio = 1.0 if is_heavy else 0.55
+	_rain_veil_particles.amount_ratio = 1.0 if is_heavy else 0.55
+	_rain_splash_particles.amount_ratio = 1.0 if is_heavy else 0.55
 	_rain_particles.emitting = is_raining
 	_rain_veil_particles.emitting = is_raining
 	_rain_splash_particles.emitting = is_raining

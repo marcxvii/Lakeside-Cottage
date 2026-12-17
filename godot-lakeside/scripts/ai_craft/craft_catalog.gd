@@ -2473,6 +2473,364 @@ static func get_all_items() -> Array[Dictionary]:
 				{"shape": "cylinder", "args": [0.04, 0.02, 0.14, 10], "position": [0.02, 1.02, 0.08], "color": "#e4f2fc", "roughness": 0.08, "opacity": 0.45},
 			],
 		},
+		# ===== v0.10.0 CC0 高清写实公寓家具 & 顶楼阁楼套组 =====
+		{
+			"id": "cat_cc0_modern_sofa",
+			"name": "高定现代真皮沙发",
+			"catalogCategory": "modern_luxury",
+			"tags": ["写实3D模型", "可坐下观景"],
+			"category": "furniture",
+			"placement": "floor",
+			"sittable": true,
+			"modelPath": "res://assets/models/furniture/sofa_modern.glb",
+			"boundingSize": [2.2, 0.85, 0.95],
+			"quest": {
+				"title": "云端会客沙发",
+				"flavorText": "从开源模型库精选的高清写实现代沙发，摆在大平层或跃层落地窗前，看海看大桥恰到好处。",
+				"requirements": [
+					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧木箱堆"},
+				],
+			},
+			"parts": [
+				{"shape": "box", "args": [2.1, 0.42, 0.90], "position": [0.0, 0.25, 0.0], "color": "#8e735b", "roughness": 0.72, "tex": "fabric"},
+				{"shape": "box", "args": [2.1, 0.55, 0.22], "position": [0.0, 0.62, -0.34], "color": "#826750", "roughness": 0.75, "tex": "fabric"},
+			],
+		},
+		{
+			"id": "cat_cc0_lounge_chair",
+			"name": "中古休闲单人沙发",
+			"catalogCategory": "modern_luxury",
+			"tags": ["写实3D模型", "可坐下观景"],
+			"category": "furniture",
+			"placement": "floor",
+			"sittable": true,
+			"modelPath": "res://assets/models/furniture/lounge_chair.glb",
+			"boundingSize": [0.88, 0.82, 0.88],
+			"quest": {
+				"title": "窗边阅读单椅",
+				"flavorText": "经典中古风格实木皮质单人休闲椅，适合放在阁楼天窗下或大平层海景窗边听雨阅读。",
+				"requirements": [
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧木箱堆"},
+					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
+				],
+			},
+			"parts": [
+				{"shape": "box", "args": [0.78, 0.36, 0.78], "position": [0.0, 0.28, 0.0], "color": "#9b6d4a", "roughness": 0.68},
+				{"shape": "box", "args": [0.76, 0.48, 0.16], "position": [0.0, 0.58, -0.32], "color": "#8d6140", "roughness": 0.70},
+			],
+		},
+		{
+			"id": "cat_cc0_modern_armchair",
+			"name": "极简设计师扶手椅",
+			"catalogCategory": "modern_luxury",
+			"tags": ["写实3D模型", "可坐下观景"],
+			"category": "furniture",
+			"placement": "floor",
+			"sittable": true,
+			"modelPath": "res://assets/models/furniture/modern_armchair.glb",
+			"boundingSize": [0.85, 0.84, 0.82],
+			"quest": {
+				"title": "现代极简扶手椅",
+				"flavorText": "流畅曲线的现代软包扶手椅，搭配茶几与地毯即可围出高级会客角。",
+				"requirements": [
+					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "发电机棚"},
+				],
+			},
+			"parts": [
+				{"shape": "box", "args": [0.76, 0.40, 0.74], "position": [0.0, 0.30, 0.0], "color": "#b4aba0", "roughness": 0.85, "tex": "fabric"},
+			],
+		},
+		{
+			"id": "cat_cc0_round_coffee_table",
+			"name": "原木圆茶几",
+			"catalogCategory": "modern_luxury",
+			"tags": ["写实3D模型", "顶楼阁楼绝配"],
+			"category": "furniture",
+			"placement": "floor",
+			"modelPath": "res://assets/models/furniture/coffee_table_round.glb",
+			"boundingSize": [0.95, 0.45, 0.95],
+			"quest": {
+				"title": "温润实木圆茶几",
+				"flavorText": "线条利落的实木小圆茶几，摆在榻榻米床边或沙发前放上一杯手冲咖啡与杂志。",
+				"requirements": [
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
+				],
+			},
+			"parts": [
+				{"shape": "cylinder", "args": [0.46, 0.46, 0.06, 20], "position": [0.0, 0.42, 0.0], "color": "#b0865c", "roughness": 0.62, "tex": "wood"},
+			],
+		},
+		{
+			"id": "cat_cc0_modern_coffee_table",
+			"name": "轻奢现代长茶几",
+			"catalogCategory": "modern_luxury",
+			"tags": ["写实3D模型", "大平层绝配"],
+			"category": "furniture",
+			"placement": "floor",
+			"modelPath": "res://assets/models/furniture/coffee_table_modern.glb",
+			"boundingSize": [1.35, 0.44, 0.72],
+			"quest": {
+				"title": "大平层客厅长茶几",
+				"flavorText": "双层木石结合现代茶几，与 270㎡ 云端大平层客厅完美呼应。",
+				"requirements": [
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "发电机棚"},
+				],
+			},
+			"parts": [
+				{"shape": "box", "args": [1.30, 0.06, 0.68], "position": [0.0, 0.40, 0.0], "color": "#9b7450", "roughness": 0.55, "tex": "wood"},
+			],
+		},
+		{
+			"id": "cat_cc0_desk_lamp",
+			"name": "经典摇臂书桌台灯",
+			"catalogCategory": "modern_luxury",
+			"tags": ["写实3D模型", "暖光开关"],
+			"category": "lighting",
+			"placement": "surface",
+			"modelPath": "res://assets/models/furniture/desk_lamp_arm.glb",
+			"boundingSize": [0.35, 0.58, 0.35],
+			"quest": {
+				"title": "窗边摇臂工作灯",
+				"flavorText": "纽约公寓书桌经典款长臂护眼台灯，摆在临窗书桌上，白天看海景、夜里伴读写作。",
+				"requirements": [
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "发电机棚"},
+					{"materialId": "copper_wire", "count": 1, "locationHint": "发电机棚"},
+				],
+			},
+			"lightSource": {
+				"enabled": true,
+				"color": "#ffd28a",
+				"intensity": 2.2,
+				"distance": 7.5,
+				"position": [0.0, 0.48, 0.12],
+			},
+			"parts": [
+				{"shape": "cylinder", "args": [0.10, 0.12, 0.04, 14], "position": [0.0, 0.02, 0.0], "color": "#2f5e42", "roughness": 0.35, "metalness": 0.6},
+				{"shape": "cylinder", "args": [0.015, 0.015, 0.45, 8], "position": [0.0, 0.25, 0.0], "color": "#2f5e42", "roughness": 0.35, "metalness": 0.6},
+				{"shape": "cone", "args": [0.11, 0.14, 14], "position": [0.06, 0.48, 0.06], "color": "#2f5e42", "roughness": 0.32, "emissive": "#ffcf82"},
+			],
+		},
+		{
+			"id": "cat_cc0_ceiling_lamp",
+			"name": "极简现代金属吊灯",
+			"catalogCategory": "modern_luxury",
+			"tags": ["写实3D模型", "暖光开关"],
+			"category": "lighting",
+			"placement": "ceiling",
+			"modelPath": "res://assets/models/furniture/ceiling_lamp_modern.glb",
+			"boundingSize": [0.55, 0.72, 0.55],
+			"quest": {
+				"title": "跃层高空吊灯",
+				"flavorText": "线条干净利落的现代金属罩吊灯，垂挂在挑高客厅或餐桌正上方，散发柔和暖光。",
+				"requirements": [
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "发电机棚"},
+					{"materialId": "copper_wire", "count": 1, "locationHint": "发电机棚"},
+				],
+			},
+			"lightSource": {
+				"enabled": true,
+				"color": "#ffda9e",
+				"intensity": 3.0,
+				"distance": 11.0,
+				"position": [0.0, -0.35, 0.0],
+			},
+			"parts": [
+				{"shape": "cylinder", "args": [0.015, 0.015, 0.50, 8], "position": [0.0, 0.45, 0.0], "color": "#1e2228", "roughness": 0.4, "metalness": 0.8},
+				{"shape": "cone", "args": [0.24, 0.22, 16], "position": [0.0, 0.14, 0.0], "color": "#242830", "roughness": 0.35, "metalness": 0.75, "emissive": "#ffcf88"},
+			],
+		},
+		{
+			"id": "cat_cc0_potted_tall",
+			"name": "高大室内观叶盆栽",
+			"catalogCategory": "modern_luxury",
+			"tags": ["写实3D模型", "自然绿意"],
+			"category": "plant",
+			"placement": "floor",
+			"modelPath": "res://assets/models/furniture/potted_plant_tall.glb",
+			"boundingSize": [0.75, 1.45, 0.75],
+			"quest": {
+				"title": "窗边高大绿植",
+				"flavorText": "叶片舒展逼真的高清室内观叶绿植，立在落地窗角或沙发旁，为现代公寓注入生机。",
+				"requirements": [
+					{"materialId": "pine_cones", "count": 2, "locationHint": "松林倒木堆"},
+					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷"},
+				],
+			},
+			"parts": [
+				{"shape": "cylinder", "args": [0.18, 0.14, 0.36, 14], "position": [0.0, 0.18, 0.0], "color": "#d6cfc2", "roughness": 0.78},
+				{"shape": "sphere", "args": [0.34, 12, 10], "position": [0.0, 0.78, 0.0], "color": "#3c6e44", "roughness": 0.72},
+			],
+		},
+		{
+			"id": "cat_cc0_potted_monstera",
+			"name": "龟背竹绿植盆栽",
+			"catalogCategory": "modern_luxury",
+			"tags": ["写实3D模型", "自然绿意"],
+			"category": "plant",
+			"placement": "floor",
+			"modelPath": "res://assets/models/furniture/potted_plant_monstera.glb",
+			"boundingSize": [0.68, 1.05, 0.68],
+			"quest": {
+				"title": "客厅龟背竹",
+				"flavorText": "现代公寓与北欧风最受欢迎的龟背竹盆栽，摆在阳光洒落的木地板上赏心悦目。",
+				"requirements": [
+					{"materialId": "pine_cones", "count": 2, "locationHint": "松林倒木堆"},
+				],
+			},
+			"parts": [
+				{"shape": "cylinder", "args": [0.16, 0.13, 0.32, 14], "position": [0.0, 0.16, 0.0], "color": "#c8b8a4", "roughness": 0.80},
+				{"shape": "sphere", "args": [0.28, 12, 10], "position": [0.0, 0.62, 0.0], "color": "#34683e", "roughness": 0.70},
+			],
+		},
+		{
+			"id": "cat_cc0_modern_cabinet",
+			"name": "北欧实木边柜",
+			"catalogCategory": "modern_luxury",
+			"tags": ["写实3D模型", "收纳陈列"],
+			"category": "furniture",
+			"placement": "floor",
+			"modelPath": "res://assets/models/furniture/modern_cabinet.glb",
+			"boundingSize": [1.45, 0.85, 0.50],
+			"quest": {
+				"title": "胡桃木现代边柜",
+				"flavorText": "温润实木质感的现代收纳边柜，上面可以摆放台灯、黑胶机、咖啡具与绿植。",
+				"requirements": [
+					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆 / 旧木箱堆"},
+				],
+			},
+			"parts": [
+				{"shape": "box", "args": [1.40, 0.78, 0.46], "position": [0.0, 0.42, 0.0], "color": "#8b6340", "roughness": 0.62, "tex": "wood"},
+			],
+		},
+		{
+			"id": "cat_cc0_ottoman",
+			"name": "软包布艺圆脚凳",
+			"catalogCategory": "modern_luxury",
+			"tags": ["写实3D模型", "可坐下观景"],
+			"category": "furniture",
+			"placement": "floor",
+			"sittable": true,
+			"modelPath": "res://assets/models/furniture/ottoman_cozy.glb",
+			"boundingSize": [0.65, 0.42, 0.65],
+			"quest": {
+				"title": "沙发配套圆脚凳",
+				"flavorText": "精致柔软的现代软包脚凳，既能搭脚放松，也能随手放在阁楼天窗下当坐墩。",
+				"requirements": [
+					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
+				],
+			},
+			"parts": [
+				{"shape": "cylinder", "args": [0.30, 0.30, 0.38, 16], "position": [0.0, 0.21, 0.0], "color": "#b8a898", "roughness": 0.86, "tex": "fabric"},
+			],
+		},
+		{
+			"id": "cat_attic_tatami_bed",
+			"name": "天窗下低矮榻榻米大床",
+			"catalogCategory": "modern_luxury",
+			"tags": ["顶楼阁楼绝配", "暖光开关"],
+			"category": "furniture",
+			"placement": "floor",
+			"sittable": true,
+			"boundingSize": [2.85, 0.92, 2.55],
+			"quest": {
+				"title": "斜顶天窗榻榻米床",
+				"flavorText": "宽大松软的奶油色低矮榻榻米平台床，附带床尾长软垫、层叠抱枕与一对暖光床头灯，躺下就能看雨打天窗。",
+				"requirements": [
+					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
+				],
+			},
+			"lightSource": {
+				"enabled": true,
+				"color": "#ffd18c",
+				"intensity": 2.0,
+				"distance": 7.5,
+				"position": [0.0, 0.85, -0.95],
+			},
+			"parts": [
+				# Wide low cream upholstered tatami platform base
+				{"shape": "box", "args": [2.80, 0.18, 2.50], "position": [0.0, 0.09, 0.0], "color": "#dfd4c3", "roughness": 0.86, "tex": "fabric"},
+				# Plush mattress + crisp cream duvet + woven grey runner throw
+				{"shape": "box", "args": [2.05, 0.22, 2.05], "position": [0.0, 0.29, -0.14], "color": "#f4efe6", "roughness": 0.88, "tex": "fabric"},
+				{"shape": "box", "args": [2.08, 0.07, 1.35], "position": [0.0, 0.41, 0.12], "color": "#ebe4d6", "roughness": 0.90, "tex": "fabric"},
+				{"shape": "box", "args": [2.10, 0.04, 0.56], "position": [0.0, 0.44, 0.52], "color": "#9a948c", "roughness": 0.92, "tex": "fabric"},
+				# Built-in low foot-of-bed lounge bench cushion (signature Image 4 look!)
+				{"shape": "box", "args": [2.05, 0.24, 0.42], "position": [0.0, 0.26, 1.02], "color": "#e2d8c7", "roughness": 0.86, "tex": "fabric"},
+				{"shape": "box", "args": [1.85, 0.16, 0.14], "position": [0.0, 0.44, 0.84], "color": "#dcd1bf", "roughness": 0.88, "tex": "fabric"},
+				# Layered cream & navy accent pillows
+				{"shape": "box", "args": [0.68, 0.34, 0.20], "position": [-0.46, 0.54, -0.98], "rotation": [-0.18, 0.0, 0.0], "color": "#f7f3eb", "roughness": 0.88},
+				{"shape": "box", "args": [0.68, 0.34, 0.20], "position": [0.46, 0.54, -0.98], "rotation": [-0.18, 0.0, 0.0], "color": "#f7f3eb", "roughness": 0.88},
+				{"shape": "box", "args": [0.46, 0.28, 0.16], "position": [-0.18, 0.50, -0.82], "rotation": [-0.24, 0.12, 0.0], "color": "#d9d2c5", "roughness": 0.90},
+				{"shape": "box", "args": [0.44, 0.26, 0.16], "position": [0.24, 0.49, -0.80], "rotation": [-0.22, -0.14, 0.0], "color": "#3d4858", "roughness": 0.90},
+				# Twin low cream bedside nightstands + warm glowing rattan table lamps
+				{"shape": "box", "args": [0.42, 0.26, 0.42], "position": [-1.20, 0.31, -0.92], "color": "#e6dccb", "roughness": 0.82},
+				{"shape": "box", "args": [0.42, 0.26, 0.42], "position": [1.20, 0.31, -0.92], "color": "#e6dccb", "roughness": 0.82},
+				{"shape": "cylinder", "args": [0.13, 0.14, 0.28, 14], "position": [-1.20, 0.62, -0.92], "color": "#f4d6a0", "roughness": 0.55, "emissive": "#ffbd66"},
+				{"shape": "cylinder", "args": [0.13, 0.14, 0.28, 14], "position": [1.20, 0.62, -0.92], "color": "#f4d6a0", "roughness": 0.55, "emissive": "#ffbd66"},
+			],
+		},
+		{
+			"id": "cat_attic_telescope",
+			"name": "观星天文望远镜",
+			"catalogCategory": "modern_luxury",
+			"tags": ["顶楼阁楼绝配", "晴夜观星"],
+			"category": "decor",
+			"placement": "floor",
+			"boundingSize": [0.75, 1.52, 0.85],
+			"quest": {
+				"title": "天窗观星望远镜",
+				"flavorText": "架在三脚架上的专业白色天文望远镜，配黑色寻星镜与赤道仪支架，适合摆在斜顶天窗或海景窗旁仰望星空。",
+				"requirements": [
+					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚 / 废弃船屋"},
+					{"materialId": "salvaged_glass", "count": 1, "locationHint": "江畔旧渡栈 / 湖边船屋"},
+				],
+			},
+			"parts": [
+				# Three metallic tripod legs + triangular accessory tray
+				{"shape": "cylinder", "args": [0.022, 0.016, 1.15, 8], "position": [0.0, 0.55, 0.26], "rotation": [-0.26, 0.0, 0.0], "color": "#9ca4ad", "roughness": 0.32, "metalness": 0.82},
+				{"shape": "cylinder", "args": [0.022, 0.016, 1.15, 8], "position": [-0.23, 0.55, -0.14], "rotation": [0.14, 0.0, -0.22], "color": "#9ca4ad", "roughness": 0.32, "metalness": 0.82},
+				{"shape": "cylinder", "args": [0.022, 0.016, 1.15, 8], "position": [0.23, 0.55, -0.14], "rotation": [0.14, 0.0, 0.22], "color": "#9ca4ad", "roughness": 0.32, "metalness": 0.82},
+				{"shape": "cylinder", "args": [0.16, 0.16, 0.03, 12], "position": [0.0, 0.56, 0.0], "color": "#262a30", "roughness": 0.45, "metalness": 0.65},
+				# Equatorial mount head
+				{"shape": "box", "args": [0.14, 0.20, 0.16], "position": [0.0, 1.12, 0.0], "color": "#1e2228", "roughness": 0.38, "metalness": 0.78},
+				# Main white optical telescope tube tilted up toward the skylight!
+				{"shape": "cylinder", "args": [0.105, 0.105, 0.86, 18], "position": [0.0, 1.32, 0.04], "rotation": [1.08, 0.0, 0.0], "color": "#f2f3f5", "roughness": 0.24, "metalness": 0.15},
+				# Black objective lens ring & rear focuser collar
+				{"shape": "cylinder", "args": [0.115, 0.115, 0.09, 18], "position": [0.0, 1.52, -0.32], "rotation": [1.08, 0.0, 0.0], "color": "#181c22", "roughness": 0.35, "metalness": 0.72},
+				{"shape": "cylinder", "args": [0.045, 0.055, 0.18, 12], "position": [0.0, 1.12, 0.42], "rotation": [1.08, 0.0, 0.0], "color": "#181c22", "roughness": 0.35, "metalness": 0.75},
+				# Small upper black finder scope
+				{"shape": "cylinder", "args": [0.028, 0.024, 0.26, 10], "position": [0.0, 1.46, 0.12], "rotation": [1.08, 0.0, 0.0], "color": "#1a1e24", "roughness": 0.34, "metalness": 0.75},
+			],
+		},
+		{
+			"id": "cat_attic_botanical_rug",
+			"name": "阁楼彩绘植物大圆毯",
+			"catalogCategory": "modern_luxury",
+			"tags": ["顶楼阁楼绝配", "柔软织物"],
+			"category": "decor",
+			"placement": "floor",
+			"boundingSize": [2.80, 0.04, 2.80],
+			"quest": {
+				"title": "彩绘植物编织圆毯",
+				"flavorText": "米白色厚实手织大圆毯，点缀着绚丽的彩绘枝叶纹理，铺在榻榻米床与人字拼木地板之间，瞬间点亮整个阁楼。",
+				"requirements": [
+					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+				],
+			},
+			"parts": [
+				{"shape": "cylinder", "args": [1.38, 1.38, 0.025, 28], "position": [0.0, 0.012, 0.0], "color": "#efe9de", "roughness": 0.94, "tex": "fabric"},
+				{"shape": "cylinder", "args": [1.05, 1.05, 0.028, 24], "position": [0.0, 0.014, 0.0], "color": "#e8e0d2", "roughness": 0.94, "tex": "fabric"},
+				# Colorful botanical motif accents woven into the round rug
+				{"shape": "box", "args": [0.32, 0.030, 0.12], "position": [0.58, 0.015, 0.36], "rotation": [0.0, 0.65, 0.0], "color": "#589462", "roughness": 0.92},
+				{"shape": "box", "args": [0.28, 0.030, 0.12], "position": [-0.52, 0.015, 0.44], "rotation": [0.0, -0.55, 0.0], "color": "#d4843a", "roughness": 0.92},
+				{"shape": "box", "args": [0.30, 0.030, 0.12], "position": [0.35, 0.015, -0.62], "rotation": [0.0, 1.15, 0.0], "color": "#4e78a8", "roughness": 0.92},
+				{"shape": "box", "args": [0.26, 0.030, 0.11], "position": [-0.66, 0.015, -0.30], "rotation": [0.0, 0.35, 0.0], "color": "#c9584a", "roughness": 0.92},
+				{"shape": "box", "args": [0.24, 0.030, 0.10], "position": [0.76, 0.015, -0.18], "rotation": [0.0, -0.82, 0.0], "color": "#d8b448", "roughness": 0.92},
+			],
+		},
 	]
 
 

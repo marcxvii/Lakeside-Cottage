@@ -10,6 +10,17 @@ var _vinyl_playback: AudioStreamGeneratorPlayback
 var _sfx_player: AudioStreamPlayer
 var _sfx_player_2: AudioStreamPlayer
 
+# Real Public Domain HD Multi-Layer Rain Audio Players (replaces harsh white noise!)
+var _rain_drizzle_player: AudioStreamPlayer
+var _rain_heavy_player: AudioStreamPlayer
+var _rain_drops_player: AudioStreamPlayer
+var _rain_window_player: AudioStreamPlayer
+var _has_real_rain_audio: bool = false
+var _cur_drizzle_gain: float = 0.0
+var _cur_heavy_gain: float = 0.0
+var _cur_drops_gain: float = 0.0
+var _cur_window_gain: float = 0.0
+
 var is_vinyl_playing: bool = false
 var _vinyl_time: float = 0.0
 var _vinyl_gain: float = 0.0
@@ -88,6 +99,63 @@ func _ready() -> void:
 	_vinyl_player.play()
 	_vinyl_playback = _vinyl_player.get_stream_playback() as AudioStreamGeneratorPlayback
 
+	_setup_hd_rain_players()
+
+
+func _load_looping_audio(path: String) -> AudioStream:
+	if not ResourceLoader.exists(path):
+		return null
+	var res := load(path)
+	if res is AudioStreamMP3:
+		var mp3 := (res as AudioStreamMP3).duplicate() as AudioStreamMP3
+		mp3.loop = true
+		return mp3
+	if res is AudioStreamOggVorbis:
+		var ogg := (res as AudioStreamOggVorbis).duplicate() as AudioStreamOggVorbis
+		ogg.loop = true
+		return ogg
+	if res is AudioStream:
+		return res as AudioStream
+	return null
+
+
+func _make_rain_layer(layer_name: String, path: String, bus_name: String) -> AudioStreamPlayer:
+	var stream := _load_looping_audio(path)
+	if stream == null:
+		return null
+	var p := AudioStreamPlayer.new()
+	p.name = layer_name
+	p.stream = stream
+	p.bus = bus_name
+	p.volume_db = -80.0
+	add_child(p)
+	_has_real_rain_audio = true
+	return p
+
+
+func _setup_hd_rain_players() -> void:
+	var amb_bus := "Ambient" if _ambient_bus_idx >= 0 else "Master"
+	_rain_drizzle_player = _make_rain_layer("RainDrizzlePlayer", "res://assets/audio/rain_drizzle.mp3", amb_bus)
+	_rain_heavy_player = _make_rain_layer("RainHeavyPlayer", "res://assets/audio/rain_heavy.mp3", amb_bus)
+	_rain_drops_player = _make_rain_layer("RainDropsPlayer", "res://assets/audio/rain_drops.mp3", amb_bus)
+	# Window glass tapping layer routes to Master so indoor glass-patter stays crisp & cozy while outdoor storm is muffled!
+	_rain_window_player = _make_rain_layer("RainWindowPlayer", "res://assets/audio/rain_window.ogg", "Master")
+
+
+func _update_rain_layer(player: AudioStreamPlayer, current_gain: float, target_gain: float, dt: float, base_db: float) -> float:
+	if player == null:
+		return 0.0
+	var next_gain := lerpf(current_gain, target_gain, minf(1.0, dt * 2.8))
+	if next_gain > 0.008:
+		if not player.playing:
+			player.play()
+		player.volume_db = linear_to_db(next_gain) + base_db
+	else:
+		if player.playing:
+			player.stop()
+		player.volume_db = -80.0
+	return next_gain
+
 
 func update_acoustics(
 	dt: float,
@@ -98,13 +166,36 @@ func update_acoustics(
 ) -> void:
 	_target_cutoff = 350.0 if is_sheltered else (1800.0 if is_partially_sheltered else 12000.0)
 
-	var wind_base := 0.32 if weather == "rain" else (0.17 if weather == "snow" else 0.20)
-	_target_wind = wind_base * (0.55 if is_sheltered else (0.80 if is_partially_sheltered else 1.0))
+	var is_heavy := weather == "heavy_rain"
+	var is_raining := weather == "rain" or is_heavy
 
-	if weather != "rain":
+	var wind_base := 0.42 if is_heavy else (0.28 if weather == "rain" else (0.17 if weather == "snow" else 0.20))
+	_target_wind = wind_base * (0.48 if is_sheltered else (0.76 if is_partially_sheltered else 1.0))
+
+	if not is_raining or _has_real_rain_audio:
 		_target_rain = 0.0
 	else:
-		_target_rain = 0.14 if is_sheltered else (0.19 if is_partially_sheltered else 0.24)
+		var fallback_base := 0.28 if is_heavy else 0.18
+		_target_rain = fallback_base * (0.55 if is_sheltered else (0.78 if is_partially_sheltered else 1.0))
+
+	if _has_real_rain_audio:
+		var t_drizzle := 0.0
+		var t_heavy := 0.0
+		var t_drops := 0.0
+		var t_window := 0.0
+		if weather == "rain":
+			t_drizzle = 0.34 if is_sheltered else (0.60 if is_partially_sheltered else 0.84)
+			t_drops = 0.14 if is_sheltered else (0.38 if is_partially_sheltered else 0.56)
+			t_window = 0.72 if is_sheltered else (0.35 if is_partially_sheltered else 0.0)
+		elif is_heavy:
+			t_drizzle = 0.24 if is_sheltered else (0.32 if is_partially_sheltered else 0.40)
+			t_heavy = 0.52 if is_sheltered else (0.76 if is_partially_sheltered else 1.0)
+			t_drops = 0.16 if is_sheltered else (0.36 if is_partially_sheltered else 0.50)
+			t_window = 0.96 if is_sheltered else (0.52 if is_partially_sheltered else 0.0)
+		_cur_drizzle_gain = _update_rain_layer(_rain_drizzle_player, _cur_drizzle_gain, t_drizzle, dt, -5.5)
+		_cur_heavy_gain = _update_rain_layer(_rain_heavy_player, _cur_heavy_gain, t_heavy, dt, -3.5)
+		_cur_drops_gain = _update_rain_layer(_rain_drops_player, _cur_drops_gain, t_drops, dt, -7.0)
+		_cur_window_gain = _update_rain_layer(_rain_window_player, _cur_window_gain, t_window, dt, -5.0)
 
 	if not has_stream:
 		_target_stream = 0.0

@@ -777,7 +777,7 @@ func update_points(
 	player_forward: Vector3 = Vector3.FORWARD,
 	flashlight_on: bool = false
 ) -> void:
-	var event_active := (weather == "rain" or weather == "snow" or night_factor > 0.42)
+	var event_active := (weather == "rain" or weather == "heavy_rain" or weather == "snow" or night_factor > 0.42)
 
 	for i in range(nodes.size()):
 		var node := nodes[i]

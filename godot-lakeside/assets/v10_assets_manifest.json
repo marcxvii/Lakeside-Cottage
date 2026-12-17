@@ -1,0 +1,111 @@
+{
+  "version": "0.10.0",
+  "audio": {
+    "rain_drizzle.mp3": {
+      "path": "res://assets/audio/rain_drizzle.mp3",
+      "license": "Public domain",
+      "desc": "Public domain - Listening to Raindrops (drizzle loop)"
+    },
+    "rain_heavy.mp3": {
+      "path": "res://assets/audio/rain_heavy.mp3",
+      "license": "Public domain",
+      "desc": "Public domain - Listening to Raindrops (heavy loop)"
+    },
+    "rain_drops.mp3": {
+      "path": "res://assets/audio/rain_drops.mp3",
+      "license": "Public domain",
+      "desc": "Public domain - Listening to Raindrops (large raindrops loop)"
+    },
+    "rain_window.ogg": {
+      "path": "res://assets/audio/rain_window.ogg",
+      "license": "Public domain",
+      "desc": "Public domain - Rain against the window"
+    }
+  },
+  "furniture_models": {
+    "sofa_modern.glb": {
+      "id": "Sofa_01",
+      "res": "1k",
+      "path": "res://assets/models/furniture/sofa_modern.glb",
+      "size_kb": 504
+    },
+    "lounge_chair.glb": {
+      "id": "mid_century_lounge_chair",
+      "res": "1k",
+      "path": "res://assets/models/furniture/lounge_chair.glb",
+      "size_kb": 2037
+    },
+    "modern_armchair.glb": {
+      "id": "modern_arm_chair_01",
+      "res": "1k",
+      "path": "res://assets/models/furniture/modern_armchair.glb",
+      "size_kb": 2633
+    },
+    "coffee_table_round.glb": {
+      "id": "coffee_table_round_01",
+      "res": "1k",
+      "path": "res://assets/models/furniture/coffee_table_round.glb",
+      "size_kb": 1525
+    },
+    "coffee_table_modern.glb": {
+      "id": "modern_coffee_table_01",
+      "res": "1k",
+      "path": "res://assets/models/furniture/coffee_table_modern.glb",
+      "size_kb": 1299
+    },
+    "desk_lamp_arm.glb": {
+      "id": "desk_lamp_arm_01",
+      "res": "1k",
+      "path": "res://assets/models/furniture/desk_lamp_arm.glb",
+      "size_kb": 2806
+    },
+    "ceiling_lamp_modern.glb": {
+      "id": "modern_ceiling_lamp_01",
+      "res": "1k",
+      "path": "res://assets/models/furniture/ceiling_lamp_modern.glb",
+      "size_kb": 423
+    },
+    "potted_plant_tall.glb": {
+      "id": "potted_plant_01",
+      "res": "1k",
+      "path": "res://assets/models/furniture/potted_plant_tall.glb",
+      "size_kb": 6173
+    },
+    "potted_plant_monstera.glb": {
+      "id": "potted_plant_02",
+      "res": "1k",
+      "path": "res://assets/models/furniture/potted_plant_monstera.glb",
+      "size_kb": 2570
+    },
+    "modern_cabinet.glb": {
+      "id": "modern_wooden_cabinet",
+      "res": "1k",
+      "path": "res://assets/models/furniture/modern_cabinet.glb",
+      "size_kb": 2784
+    },
+    "ottoman_cozy.glb": {
+      "id": "Ottoman_01",
+      "res": "1k",
+      "path": "res://assets/models/furniture/ottoman_cozy.glb",
+      "size_kb": 635
+    }
+  },
+  "extra_textures": {
+    "brushed_metal": {
+      "id": "corrugated_iron_02",
+      "files": {
+        "albedo": "res://assets/textures/brushed_metal/albedo.jpg",
+        "nor_gl": "res://assets/textures/brushed_metal/nor_gl.jpg",
+        "rough": "res://assets/textures/brushed_metal/rough.jpg"
+      }
+    },
+    "woven_rug": {
+      "id": "knitted_fleece",
+      "files": {
+        "albedo": "res://assets/textures/woven_rug/albedo.jpg",
+        "nor_gl": "res://assets/textures/woven_rug/nor_gl.jpg",
+        "rough": "res://assets/textures/woven_rug/rough.jpg"
+      }
+    }
+  }
+}

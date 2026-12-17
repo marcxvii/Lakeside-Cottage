@@ -47,6 +47,12 @@ const PBR_PATHS: Dictionary = {
 	"fabric": "res://assets/textures/fabric/albedo.jpg",
 	"fabric_normal": "res://assets/textures/fabric/nor_gl.jpg",
 	"fabric_rough": "res://assets/textures/fabric/rough.jpg",
+	"brushed_metal": "res://assets/textures/brushed_metal/albedo.jpg",
+	"brushed_metal_normal": "res://assets/textures/brushed_metal/nor_gl.jpg",
+	"brushed_metal_rough": "res://assets/textures/brushed_metal/rough.jpg",
+	"woven_rug": "res://assets/textures/woven_rug/albedo.jpg",
+	"woven_rug_normal": "res://assets/textures/woven_rug/nor_gl.jpg",
+	"woven_rug_rough": "res://assets/textures/woven_rug/rough.jpg",
 }
 
 
@@ -179,6 +185,8 @@ static func get_bundle() -> Dictionary:
 		{"key": "plaster", "fallback": "concrete"},
 		{"key": "tiles", "fallback": "concrete"},
 		{"key": "fabric", "fallback": ""},
+		{"key": "brushed_metal", "fallback": "concrete"},
+		{"key": "woven_rug", "fallback": "fabric"},
 	]
 	for item: Dictionary in luxury_sets:
 		var k: String = str(item["key"])
