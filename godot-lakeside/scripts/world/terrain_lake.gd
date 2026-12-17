@@ -6,6 +6,7 @@ const WATER_SHADER := preload("res://shaders/lake_water.gdshader")
 const WATER_SHADER_WEB := preload("res://shaders/lake_water_web.gdshader")
 const FOLIAGE_SHADER := preload("res://shaders/foliage_wind.gdshader")
 const CITY_BUILDING_SHADER := preload("res://shaders/city_building.gdshader")
+const SKYLINE_PANO_SHADER := preload("res://shaders/skyline_panorama.gdshader")
 
 var _biome: Dictionary = {}
 var camp_center: Vector2 = Vector2(0.0, 0.5)
@@ -2212,43 +2213,48 @@ func _build_city_skyline() -> void:
 
 		root.add_child(b_node)
 
-	# 1. Front & Back Arcs of Riverfront Skyline across -Z (38 layered towers for deep urban parallax)
-	for i in range(24):
-		var t := float(i) / 23.0
-		var angle := lerpf(-1.26, 1.26, t)
-		var dist := rng.randf_range(44.0, 56.0)
-		var bx := sin(angle) * dist
-		var bz := -cos(angle) * dist - 6.0
-		var bw := rng.randf_range(5.2, 10.2)
-		var bd := rng.randf_range(5.0, 9.2)
-		var bh := rng.randf_range(14.0, 32.0)
-		spawn_tower.call(bx, bz, bw, bd, bh, i, i, -angle * 0.35)
+	# 1. 4K Real-Photography Panoramic Manhattan Day & San Francisco Bay Bridge Illuminated Night Cyclorama!
+	var load_tex := func(path: String) -> Texture2D:
+		if ResourceLoader.exists(path):
+			var r := load(path)
+			if r is Texture2D:
+				return r as Texture2D
+		if FileAccess.file_exists(path):
+			var img := Image.load_from_file(ProjectSettings.globalize_path(path))
+			if img != null and not img.is_empty():
+				img.generate_mipmaps()
+				return ImageTexture.create_from_image(img)
+		return null
 
-	for j in range(14):
-		var t := float(j) / 13.0
-		var angle := lerpf(-1.12, 1.12, t)
-		var dist := rng.randf_range(62.0, 76.0)
-		var bx := sin(angle) * dist
-		var bz := -cos(angle) * dist - 8.0
-		var bw := rng.randf_range(6.5, 11.8)
-		var bd := rng.randf_range(6.0, 10.0)
-		var bh := rng.randf_range(26.0, 44.0)
-		spawn_tower.call(bx, bz, bw, bd, bh, j + 1, j + 30, -angle * 0.25)
+	var day_pano: Texture2D = load_tex.call("res://assets/textures/skyline/skyline_day.jpg")
+	var night_pano: Texture2D = load_tex.call("res://assets/textures/skyline/skyline_night.jpg")
+	if day_pano != null or night_pano != null:
+		var pano_mat := ShaderMaterial.new()
+		pano_mat.shader = SKYLINE_PANO_SHADER
+		pano_mat.set_shader_parameter("u_day_pano", day_pano if day_pano != null else night_pano)
+		pano_mat.set_shader_parameter("u_night_pano", night_pano if night_pano != null else day_pano)
+		pano_mat.set_shader_parameter("u_night_factor", 0.85)
+		pano_mat.set_shader_parameter("u_rain_intensity", 0.65)
+		pano_mat.set_shader_parameter("u_uv_repeat_x", 2.0)
+		_city_building_mats.append(pano_mat)
 
-	# 2. Closer Flanking Old-City Brick Mid-Rises on far West/East edges for immersive enclosure
-	var flank_specs: Array[Vector4] = [
-		Vector4(-34.0, 8.0, 9.5, 14.5),
-		Vector4(-32.0, 22.0, 10.0, 17.0),
-		Vector4(34.0, 7.5, 9.2, 15.5),
-		Vector4(33.0, 21.5, 10.4, 18.0),
-	]
-	for k in range(flank_specs.size()):
-		var fs: Vector4 = flank_specs[k]
-		var mat_i := 2 if (k % 2 == 0) else 4 # warm weathered old-city brick
-		spawn_tower.call(fs.x, fs.y, fs.z, 8.5, fs.w, mat_i, 60 + k, 0.15 if fs.x < 0.0 else -0.15)
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 152.0
+		cyl.bottom_radius = 152.0
+		cyl.height = 116.0
+		cyl.radial_segments = 64
+		cyl.rings = 1
+		cyl.cap_top = false
+		cyl.cap_bottom = false
 
-	# 2.5 Iconic American Suspension Bay Bridge spanning across the harbor
-	_build_bay_bridge(root, Vector3(-4.0, WATER_LEVEL, -40.0), 0.14, 108.0, 8.2, 27.0)
+		var pano_mi := MeshInstance3D.new()
+		pano_mi.name = "CityRealSkylinePanorama4K"
+		pano_mi.mesh = cyl
+		pano_mi.material_override = pano_mat
+		pano_mi.position = Vector3(0.0, 26.0, 0.0)
+		pano_mi.rotation.y = PI * 0.12
+		pano_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(pano_mi)
 
 	# 3. Concrete Waterfront Quay Embankment Wall, Iron Railing & Mooring Bollards along south bank
 	var quay_wall_mat := ProceduralTextures.make_material(
