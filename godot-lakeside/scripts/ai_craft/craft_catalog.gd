@@ -2911,9 +2911,21 @@ static func get_by_id(item_id: String) -> Dictionary:
 	for item: Dictionary in get_all_items():
 		if str(item.get("id", "")) == item_id:
 			var clone: Dictionary = item.duplicate(true)
+			clone["catalogId"] = item_id
 			clone["id"] = "%s_%d" % [item_id, Time.get_ticks_msec()]
 			return clone
 	return {}
+
+
+static func catalog_id(bp: Dictionary) -> String:
+	if bp.has("catalogId"):
+		return str(bp.catalogId)
+	# Older saves only stored <catalog id>_<ticks_msec>.
+	var key := str(bp.get("id", ""))
+	var split_at := key.rfind("_")
+	if key.begins_with("cat_") and key.substr(split_at + 1).is_valid_int():
+		return key.left(split_at)
+	return key
 
 
 static func get_by_category(cat: String, festival_id: String = "none") -> Array[Dictionary]:

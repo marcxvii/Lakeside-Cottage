@@ -1,10 +1,10 @@
 {
-  "version": "0.22.0",
-  "buildNumber": 44,
+  "version": "0.22.1",
+  "buildNumber": 45,
   "commit": "local",
   "date": "2026-12-18",
   "engine": "4.8",
-  "notes": "v0.22.0 有人记得这间小屋。第一次把采来的野花插瓶摆好后，到门前信箱读阿远的信。收下图纸，就能从图鉴把松林压花画挂上墙。晚间小结也会记下采花时的天气与地点。",
+  "notes": "v0.22.1 修复摆好家具后主线停住的问题。旧存档手记空白时会检查屋里已有的家具，接上下一步。完成节日装饰或旅人图纸后也能继续主线。门边看向工作台时，按互动键会优先使用工作台。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

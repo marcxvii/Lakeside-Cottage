@@ -119,7 +119,7 @@ func _ready() -> void:
 			for k in saved_prof:
 				journey_profile[k] = saved_prof[k]
 		game_mode = str(saved.get("gameMode", journey_profile.get("mode", "story")))
-		story_chapter = int(saved.get("storyChapter", int(saved.get("cabinStage", 0))))
+		story_chapter = maxi(0, int(saved.get("storyChapter", int(saved.get("cabinStage", 0)))))
 		camp_placed = bool(saved.get("campPlaced", true))
 		var cp: Variant = saved.get("campCenter", [0.0, 0.5])
 		if cp is Array and cp.size() >= 2:
@@ -460,6 +460,7 @@ func _ready() -> void:
 		hud.highlight_weather(time_weather.weather)
 		hud.highlight_festival(current_festival_id)
 		hud.highlight_quality(graphics_quality)
+		_restore_story_target(true)
 		_sync_hud_journey_mode()
 		_refresh_quest_and_inventory()
 
@@ -1414,6 +1415,10 @@ func _get_current_interact_target() -> Dictionary:
 	if cabin.visible and cabin.stage >= 0 and not in_penthouse:
 		var door_pos := cabin.get_door_world_pos()
 		if p.distance_to(door_pos) < 2.45:
+			# Both prompts overlap inside the cabin. Respect an explicit look at the bench.
+			var bench := cabin.get_workbench_world_pos_for(p)
+			if p.distance_to(bench) < 2.55 and cam_forward.dot(player.camera.global_position.direction_to(bench)) > 0.85:
+				return {"kind": "workbench"}
 			return {"kind": "door"}
 
 	if cabin.visible:
@@ -2051,7 +2056,7 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 	placed_items.append(saved_item)
 	var item_name := str(_pending_placement_bp.get("name", "家具"))
 	_today_placed_names.append(item_name)
-	var item_id := str(_pending_placement_bp.get("id", ""))
+	var item_id := CraftCatalog.catalog_id(_pending_placement_bp)
 	var new_letter := game_mode == "story" and mailbox.remember_vase(journal_stats, _pending_placement_bp)
 	if _pending_placement_bp.has("flowerMemory"):
 		journal_stats["flowers"][_pending_placement_bp.flowerForm].pop_back()
@@ -2066,6 +2071,8 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 	else:
 		_advance_tutorial(3)
 	var advanced := _advance_story_if_matching("craft_item", item_id)
+	if not advanced:
+		_restore_story_target()
 	_persist_state()
 	_refresh_quest_and_inventory()
 	if new_letter:
@@ -2715,7 +2722,7 @@ func _update_guide_hint() -> void:
 		return
 	var p2 := player.global_position
 	var np2: Vector3 = node["position"]
-	hud.update_guide_hint("◆ 拾荒指引 · 去「%s」%s · 约 %d 米 · %s" % [str(node["name"]), str(node.get("action_verb", "采集")), int(_flat_dist(p2, np2)), _compass_dir(p2, np2)])
+	hud.update_guide_hint("◆ 去「%s」%s · 约 %d 米 · %s" % [str(node["name"]), str(node.get("action_verb", "采集")), int(_flat_dist(p2, np2)), _compass_dir(p2, np2)])
 
 
 func _refresh_quest_and_inventory() -> void:
@@ -2730,6 +2737,8 @@ func _refresh_quest_and_inventory() -> void:
 
 	if scavenge.wildflowers:
 		scavenge.wildflowers.visible = not flower_wish.is_empty() and _flower_sample().is_empty() and int(journal_stats.get("flowerDay", -1)) != time_weather.day_count
+	var side_wish: bool = cabin.stage >= 2 and not active_wish.is_empty() and story_chapter < chapters.size() \
+		and CraftCatalog.catalog_id(active_wish) != chapters[story_chapter].get("itemId", "")
 	var view := {}
 	if not flower_wish.is_empty():
 		view = {"label": "湖畔散步", "title": flower_wish.name, "flavor": _flower_hint(),
@@ -2772,7 +2781,7 @@ func _refresh_quest_and_inventory() -> void:
 			"requirements": freq_list,
 			"footerNote": "材料已齐备！回工作台按 [E] 合成并进入摆放模式" if fready else "按 [Tab] 可随时切换其他圣诞限定造物",
 		}
-	elif game_mode == "story" and story_chapter < chapters.size():
+	elif game_mode == "story" and story_chapter < chapters.size() and not side_wish:
 		var ch: Dictionary = chapters[story_chapter]
 		var ch_kind := str(ch.get("kind", ""))
 		if ch_kind == "cabin_stage_1" or ch_kind == "cabin_stage_2":
@@ -2806,7 +2815,7 @@ func _refresh_quest_and_inventory() -> void:
 				})
 			view = {
 				"label": str(ch["label"]),
-				"title": "%s · %s" % [str(ch["title"]), str(active_wish.get("name", "家具"))],
+				"title": str(ch["title"]),
 				"flavor": str(ch["flavor"]),
 				"requirements": req_list,
 				"footerNote": "材料已齐备！回工作台按 [E] 合成并摆放" if ready else "主线专属偏好任务 · 收集齐材料后回工作台打造",
@@ -2866,7 +2875,7 @@ func _refresh_quest_and_inventory() -> void:
 			"title": "%s · %s" % [quest.get("title", "手作蓝图"), active_wish.get("name", "家具")],
 			"flavor": str(quest.get("flavorText", "")),
 			"requirements": req_list,
-			"footerNote": "材料已齐备！回工作台按 [E] 合成并进入摆放模式" if ready else "按 [Tab] 可更换图鉴或 AI 许愿",
+			"footerNote": "材料已齐备！回工作台按 [E] 合成并进入摆放模式" if ready else ("摆好后继续主线" if side_wish and game_mode == "story" else "按 [Tab] 可更换图鉴或 AI 许愿"),
 		}
 	elif game_mode == "free_build":
 		if cabin.stage < 0:
@@ -3441,6 +3450,28 @@ func _confirm_camp_site(world_pos: Vector3) -> void:
 	hud.show_chapter_banner("营地已扎好：%s" % title, "按 Tab 打开装修图鉴，不用收集材料，直接挑一套房子和喜欢的家具开始布置吧。")
 
 
+func _restore_story_target(recover_placed: bool = false) -> void:
+	if game_mode != "story" or not active_house_style_wish.is_empty() or not active_expansion_id.is_empty():
+		return
+	var chapters := JourneyProfile.get_story_chapters(journey_profile, current_biome)
+	if recover_placed and active_wish.is_empty():
+		# Old builds consumed the materials and saved the furniture but missed the chapter.
+		var owned := {}
+		for item in placed_items:
+			if item is Dictionary and item.get("blueprint") is Dictionary:
+				owned[CraftCatalog.catalog_id(item.blueprint)] = true
+		while story_chapter < chapters.size() and owned.has(chapters[story_chapter].get("itemId", null)):
+			story_chapter += 1
+	if story_chapter >= chapters.size() or not active_wish.is_empty():
+		return
+	var ch: Dictionary = chapters[story_chapter]
+	match ch.kind:
+		"craft_item":
+			active_wish = CraftCatalog.get_by_id(ch.itemId)
+		"build_expansion":
+			active_expansion_id = ch.expansionId
+
+
 func _advance_story_if_matching(completed_kind: String, target_id: String = "") -> bool:
 	if game_mode != "story":
 		return false
@@ -3460,14 +3491,7 @@ func _advance_story_if_matching(completed_kind: String, target_id: String = "") 
 
 	# Auto-dispatch next story chapter target!
 	if story_chapter < chapters.size():
-		var next_ch: Dictionary = chapters[story_chapter]
-		var next_kind := str(next_ch.get("kind", ""))
-		if next_kind == "craft_item":
-			var bp := CraftCatalog.get_by_id(str(next_ch.get("itemId", "")))
-			if not bp.is_empty():
-				active_wish = bp
-		elif next_kind == "build_expansion":
-			active_expansion_id = str(next_ch.get("expansionId", ""))
+		_restore_story_target()
 	else:
 		# All story chapters completed -> ask player if they want to switch to Decoration Mode!
 		var style_def: Dictionary = JourneyProfile.HOUSE_STYLE_DEFS.get(cabin.house_style, {})
