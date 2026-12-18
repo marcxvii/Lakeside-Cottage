@@ -65,20 +65,29 @@ const FACADE_CELL := 32
 const FACADE_COLS := 30
 const FACADE_ROWS := 32
 
-# A narrower navigable channel remains when the playable bank is present.
-const QUAY_FLEET := {"cruise": 1, "ferry": 1, "yacht": 2, "sailboat": 2, "speedboat": 3, "sampan": 1}
+# City routes: hull type, count, ellipse (centre X/Z and radii), signed
+# cruising speed in m/s and starting angle. Outer lanes wrap the whole island.
+const QUAY_LANES := [
+	["cruise", 3, Vector4(-49, 0, 163, 200), 2.2, 0.14],
+	["ferry", 4, Vector4(-44, 0, 147, 175), -3.6, 0.48],
+	["yacht", 7, Vector4(-31, 0, 130, 150), 5.3, 0.36],
+	["speedboat", 2, Vector4(-117, 0, 24, 74), -8.4, 0.7],
+	["speedboat", 2, Vector4(158, -60, 22, 54), 8.1, 1.2],
+	["speedboat", 2, Vector4(-9, -69, 88, 35), 8.6, 0.8],
+	["sailboat", 5, Vector4(-7, -64, 73, 22), -2.5, 0.55],
+	["sampan", 3, Vector4(-9, -26, 48, 7), 1.5, 1.4],
+]
 
 var _built: bool = false
 var _active: bool = false
-var _moving_fleets: Dictionary = {}
+var _quay_counts: Dictionary = {}
 var has_quay := false:
 	set(value):
 		if has_quay == value:
 			return
 		has_quay = value
-		for kind: String in _moving_fleets:
-			var fleet: MultiMesh = _moving_fleets[kind]
-			fleet.visible_instance_count = QUAY_FLEET[kind] if value else -1
+		for fleet: MultiMesh in _quay_counts:
+			fleet.visible_instance_count = _quay_counts[fleet] if value else -1
 
 var _camera: Camera3D
 var _world_env: Environment
@@ -1732,8 +1741,6 @@ func _build_boat_fleet() -> void:
 		mm.mesh = _build_boat_mesh(kind)
 		mm.instance_count = counts[ki]
 		mms[kind] = mm
-		if QUAY_FLEET.has(kind):
-			_moving_fleets[kind] = mm
 		next[kind] = 0
 		var node := MultiMeshInstance3D.new()
 		node.name = "Fleet_" + kind
@@ -1742,6 +1749,20 @@ func _build_boat_fleet() -> void:
 		node.layers = 1 | REFLECTION_LAYER
 		node.custom_aabb = AABB(Vector3(-250.0, -10.0, -250.0), Vector3(500.0, 60.0, 500.0))
 		add_child(node)
+	# Assign consecutive instances to lanes so MultiMesh can skip unused hulls.
+	var quay_routes: Dictionary = {}
+	for lane: Array in QUAY_LANES:
+		var fleet: MultiMesh = mms[lane[0]]
+		var count: int = lane[1]
+		var ellipse: Vector4 = lane[2]
+		var omega: float = lane[3] / (0.5 * (ellipse.z + ellipse.w))
+		var routes: Array = quay_routes.get(fleet, [])
+		for slot in range(count):
+			routes.append({"ellipse": ellipse, "omega": omega, "offset": lane[4] + TAU * slot / count})
+		quay_routes[fleet] = routes
+		_quay_counts[fleet] = routes.size()
+		assert(routes.size() <= fleet.instance_count)
+
 	# Cruise liners on the wide outer loops.
 	_add_moving_boat(mms, next, "cruise", 30.0, 0.0, 100.0, 130.0, 2.1, 1.0, 1.0, 0.3)
 	_add_moving_boat(mms, next, "cruise", 40.0, 5.0, 110.0, 110.0, 2.0, -1.0, 1.0, 1.7)
@@ -1800,6 +1821,9 @@ func _build_boat_fleet() -> void:
 	_add_moored_boat(mms, next, "sampan_moor", 195.6, 62.3, PI * 0.5, 0.96, 5.0)
 	_add_moored_boat(mms, next, "sailboat_moor", 196.0, 87.7, PI * 0.5, 0.92, 5.6)
 	_add_moored_boat(mms, next, "yacht_moor", 186.0, 80.3, -PI * 0.5, 0.98, 0.4)
+	for boat: Dictionary in _boat_specs:
+		if not boat["moored"] and boat["idx"] < _quay_counts[boat["mm"]]:
+			boat["quay"] = quay_routes[boat["mm"]][boat["idx"]]
 
 
 func _add_moving_boat(mms: Dictionary, next: Dictionary, kind: String, cx: float, cz: float, rx: float, rz: float, speed: float, direction: float, scale: float, phase: float) -> void:
@@ -1922,7 +1946,7 @@ func _boat_window_row(st: SurfaceTool, side_x: float, z_center: float, length: f
 			var tint := Color(1.0, 0.60, 0.27).lerp(Color(1.0, 0.82, 0.52), roll)
 			if roll > 0.88:
 				tint = Color(0.62, 0.86, 1.0)
-			var e := energy * 0.46 * (0.62 + 0.48 * roll)
+			var e := energy * 0.60 * (0.62 + 0.48 * roll)
 			if lit_roll < 0.16:
 				e = 0.03
 			_prop_box(st, PROP_XF, Vector3(frame_w, win_h, step * 0.80), Vector3(side * side_x, win_y, cz), tint, true, e, 0.07 * float(k) + seed, Vector3.ZERO, MODE_WINDOW)
@@ -2359,21 +2383,26 @@ func _update_boats(delta: float) -> void:
 			var basis := Basis(Vector3.UP, float(s["yaw"])) * Basis(Vector3(0.0, 0.0, 1.0), roll) * scale_basis
 			mm.set_instance_transform(idx, Transform3D(basis, Vector3(p2.x, WATER_Y + 0.02 + bob, p2.y)))
 		else:
-			var omega := float(s["omega"])
-			var a := float(s["angle"]) + omega * delta
-			s["angle"] = a
-			var cx := float(s["cx"])
-			var cz := float(s["cz"])
-			var rx := float(s["rx"])
-			var rz := float(s["rz"])
+			var omega: float
+			var a: float
+			var ellipse: Vector4
 			if has_quay:
 				if idx >= mm.visible_instance_count:
 					continue
-				# Keep inner loops offshore of the playable bank (z >= -8.3).
-				# Spread the large ships out beyond the small craft.
-				cx = (cx - 30.0) * 1.45
-				rz *= 0.32
-				cz = -26.0 - rz - rx * 0.64 - phase * 4.0
+				var route: Dictionary = s["quay"]
+				ellipse = route["ellipse"]
+				omega = route["omega"]
+				# Shared clock keeps same-lane vessels evenly spaced across camera changes.
+				a = route["offset"] + omega * _anim_time
+			else:
+				ellipse = Vector4(s["cx"], s["cz"], s["rx"], s["rz"])
+				omega = s["omega"]
+				a = float(s["angle"]) + omega * delta
+				s["angle"] = a
+			var cx := ellipse.x
+			var cz := ellipse.y
+			var rx := ellipse.z
+			var rz := ellipse.w
 			var px := cx + rx * cos(a)
 			var pz := cz + rz * sin(a)
 			var hx := -rx * sin(a) * omega
