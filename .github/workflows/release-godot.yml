@@ -66,15 +66,16 @@ jobs:
           BUILD_DATE=$(date -u +"%Y-%m-%d")
           # Read the source-of-truth version and changelog notes committed in version.json
           VERSION=$(python3 -c "import json; print(json.load(open('godot-lakeside/version.json')).get('version','0.0.0'))")
-          NOTES=$(python3 -c "
-import json, subprocess
-cur = json.load(open('godot-lakeside/version.json')).get('notes', '')
-if cur.strip():
-    print(json.dumps(cur, ensure_ascii=False))
-else:
-    log = subprocess.check_output(['git', 'log', '-n', '3', '--pretty=format:• %s']).decode('utf-8')
-    print(json.dumps(log, ensure_ascii=False))
-")
+          NOTES=$(python3 - <<'PY'
+          import json, subprocess
+          cur = json.load(open('godot-lakeside/version.json')).get('notes', '')
+          if cur.strip():
+              print(json.dumps(cur, ensure_ascii=False))
+          else:
+              log = subprocess.check_output(['git', 'log', '-n', '3', '--pretty=format:• %s']).decode('utf-8')
+              print(json.dumps(log, ensure_ascii=False))
+          PY
+          )
           cat > godot-lakeside/version.json <<EOF
           {
             "version": "${VERSION}",
