@@ -10,6 +10,20 @@ extends Node3D
 
 const HARBOR_WATER_SHADER := preload("res://shaders/harbor_water.gdshader")
 const HARBOR_BUILDING_SHADER := preload("res://shaders/harbor_building.gdshader")
+const HARBOR_PROP_SHADER := preload("res://shaders/harbor_prop.gdshader")
+
+const PROP_XF := Transform3D.IDENTITY
+const FERRIS_POS := Vector3(186.0, 0.0, 110.0)
+const FERRIS_HUB_H := 60.0
+const FERRIS_RADIUS := 33.0
+const FERRIS_PODS := 16
+const MARINA_X := 203.0
+const MARINA_Z0 := 14.0
+const MARINA_Z1 := 98.0
+const TOWER_POS_X := 583.0
+const TOWER_POS_Z := -143.0
+const SUPERTALL_X := 821.0
+const SUPERTALL_Z := 254.0
 
 const WATER_Y := -0.62
 const SHORE_Y := 0.38
@@ -48,14 +62,21 @@ var _reflection_viewport: SubViewport
 var _reflection_camera: Camera3D
 var _water_mat: ShaderMaterial
 var _building_mat: ShaderMaterial
+var _prop_mat: ShaderMaterial
 var _emissive_base: Dictionary = {}
 
 var _night_factor: float = -1.0
 var _rain_intensity: float = -1.0
 var _sun_dir: Vector3 = Vector3(0.55, 0.45, 0.45)
 var _anim_time: float = 0.0
-var _moving_cars: Array[Dictionary] = []
-var _moving_boats: Array[Dictionary] = []
+var _car_specs: Array[Dictionary] = []
+var _boat_specs: Array[Dictionary] = []
+var _ferris_wheel: MeshInstance3D
+var _ferris_pods_node: MultiMeshInstance3D
+var _ferris_pod_mm: MultiMesh
+var _ferris_hub: Vector3 = Vector3.ZERO
+var _ferris_basis: Basis = Basis.IDENTITY
+var _ferris_angle: float = 0.0
 
 var _unit_box: BoxMesh
 var _unit_cyl: CylinderMesh
@@ -116,6 +137,11 @@ func sync_environment(night_factor: float, rain_intensity: float, sun_dir: Vecto
 	if _water_mat != null:
 		_water_mat.set_shader_parameter("u_night_factor", night_factor)
 		_water_mat.set_shader_parameter("u_rain_intensity", rain_intensity)
+	if _prop_mat != null:
+		if has_sun:
+			_prop_mat.set_shader_parameter("u_sun_dir", _sun_dir)
+		_prop_mat.set_shader_parameter("u_night_factor", night_factor)
+		_prop_mat.set_shader_parameter("u_rain_intensity", rain_intensity)
 	var night_on := smoothstep(0.18, 0.82, night_factor)
 	for mat_v: Variant in _emissive_base.keys():
 		var mat := mat_v as StandardMaterial3D
@@ -125,7 +151,6 @@ func sync_environment(night_factor: float, rain_intensity: float, sun_dir: Vecto
 
 func _process(_delta: float) -> void:
 	if _active and _camera != null and _reflection_camera != null:
-		_anim_time += _delta
 		_update_dynamics(_delta)
 		_update_reflection_camera()
 
@@ -169,6 +194,8 @@ func _build() -> void:
 	_build_harbor_shore()
 	_build_city()
 	_build_bridge()
+	_build_ferris_wheel()
+	_build_marina()
 	_commit_surfaces()
 	_build_dynamics()
 	_build_reflection_and_water()
@@ -230,6 +257,13 @@ func _build_materials() -> void:
 	_building_mat.set_shader_parameter("u_sun_dir", _sun_dir)
 	_build_facade_textures()
 	_materials["buildings"] = _building_mat
+
+	_prop_mat = ShaderMaterial.new()
+	_prop_mat.shader = HARBOR_PROP_SHADER
+	_prop_mat.set_shader_parameter("u_night_factor", 0.75)
+	_prop_mat.set_shader_parameter("u_rain_intensity", 0.4)
+	_prop_mat.set_shader_parameter("u_sun_dir", _sun_dir)
+	_materials["props"] = _prop_mat
 
 	var stripe := StandardMaterial3D.new()
 	stripe.albedo_color = Color(0.62, 0.56, 0.39)
@@ -680,6 +714,103 @@ func _add_city_band(st: SurfaceTool, rng: RandomNumberGenerator, tints: Array[Co
 		placed += 1
 
 
+func _add_observation_tower(occupied: Array[Rect2]) -> void:
+	var st := _get_st("props")
+	var cx := TOWER_POS_X
+	var cz := TOWER_POS_Z
+	occupied.append(Rect2(cx - 30.0, cz - 34.0, 60.0, 68.0))
+	var steel := Color(0.60, 0.64, 0.71)
+	var sphere_col := Color(0.52, 0.15, 0.34)
+	var base_y := SHORE_Y
+	# Podium / entrance hall with warm storefront lights.
+	_prop_box(st, PROP_XF, Vector3(34.0, 16.0, 34.0), Vector3(cx, base_y + 8.0, cz), Color(0.56, 0.48, 0.38))
+	_prop_box(st, PROP_XF, Vector3(37.0, 1.6, 37.0), Vector3(cx, base_y + 16.8, cz), Color(0.30, 0.28, 0.27))
+	for k in range(12):
+		var a := TAU * float(k) / 12.0
+		var dir := Vector3(cos(a), 0.0, sin(a))
+		_prop_box(st, PROP_XF, Vector3(3.6, 2.2, 0.5), Vector3(cx + dir.x * 17.3, base_y + 5.0, cz + dir.z * 17.3), Color(1.0, 0.74, 0.40), true, 3.4, 0.05 * float(k), Vector3(0.0, -a + PI * 0.5, 0.0))
+	# Three slanted tripod legs + central core up to the lower pearl.
+	var lower := Vector3(cx, base_y + 112.0, cz)
+	for k in range(3):
+		var a2 := TAU * float(k) / 3.0 + PI * 0.5
+		var foot := Vector3(cx + cos(a2) * 14.5, base_y + 17.0, cz + sin(a2) * 14.5)
+		var leg_top := lower + Vector3(cos(a2) * 4.0, -9.0, sin(a2) * 4.0)
+		_prop_prism(st, PROP_XF, foot, leg_top, 2.5, 1.6, 8, steel, false)
+		var inward := Vector3(cos(a2) * 1.8, 0.0, sin(a2) * 1.8)
+		var tangent := Vector3(-sin(a2), 0.0, cos(a2)) * 1.0
+		var strip_a := foot * 0.55 + leg_top * 0.45
+		_prop_prism(st, PROP_XF, strip_a + inward + tangent, leg_top + inward + tangent, 0.40, 0.36, 5, Color(1.0, 0.28, 0.58), true, 4.0, 0.2 * float(k))
+		_prop_prism(st, PROP_XF, strip_a + inward - tangent, leg_top + inward - tangent, 0.40, 0.36, 5, Color(0.25, 0.82, 1.0), true, 3.8, 0.2 * float(k) + 0.1)
+	_prop_prism(st, PROP_XF, Vector3(cx, base_y + 17.0, cz), lower, 3.9, 3.2, 10, Color(0.46, 0.46, 0.50), false)
+	# Lower pearl sphere with glowing latitude rings.
+	_prop_sphere(st, PROP_XF, lower, 24.0, sphere_col, false, 1.0, 0.0, 22, 12, 0.92)
+	_add_pearl_rings(st, lower, 24.0, 0.92, 5, 22)
+	# Slender shaft between pearls with vertical LED strips.
+	var upper := Vector3(cx, base_y + 262.0, cz)
+	_prop_prism(st, PROP_XF, lower + Vector3(0.0, 18.0, 0.0), upper - Vector3(0.0, 12.0, 0.0), 3.0, 2.4, 10, steel, false)
+	for k in range(4):
+		var a3 := TAU * float(k) / 4.0
+		var ox := cos(a3) * 3.15
+		var oz := sin(a3) * 3.15
+		_prop_prism(st, PROP_XF, lower + Vector3(ox, 18.0, oz), upper + Vector3(ox * 0.85, -12.0, oz * 0.85), 0.34, 0.30, 5, Color(0.26, 0.84, 1.0), true, 3.6, 0.13 * float(k))
+	_prop_sphere(st, PROP_XF, upper, 15.5, sphere_col, false, 1.0, 0.0, 18, 10, 0.94)
+	_add_pearl_rings(st, upper, 15.5, 0.94, 3, 18)
+	# Upper mast, top pod and antenna spire.
+	var pod := Vector3(cx, base_y + 352.0, cz)
+	_prop_prism(st, PROP_XF, upper + Vector3(0.0, 12.0, 0.0), pod - Vector3(0.0, 5.0, 0.0), 2.1, 1.5, 8, steel, false)
+	_prop_sphere(st, PROP_XF, pod, 6.8, Color(0.56, 0.16, 0.36), false, 1.0, 0.0, 14, 8, 0.95)
+	_add_pearl_rings(st, pod, 6.8, 0.95, 2, 14)
+	_prop_prism(st, PROP_XF, pod + Vector3(0.0, 5.5, 0.0), Vector3(cx, base_y + 430.0, cz), 0.75, 0.14, 6, Color(0.86, 0.90, 0.96), true, 2.2, 0.0)
+	_prop_sphere(st, PROP_XF, Vector3(cx, base_y + 431.0, cz), 1.9, Color(1.0, 0.14, 0.10), true, 6.5, 0.3)
+	_prop_sphere(st, PROP_XF, Vector3(cx, base_y + 330.0, cz), 1.0, Color(1.0, 0.20, 0.14), true, 5.5, 0.55)
+	for k in range(16):
+		var a4 := TAU * float(k) / 16.0
+		_prop_sphere(st, PROP_XF, Vector3(cx + cos(a4) * 15.5, base_y + 18.6, cz + sin(a4) * 15.5), 0.55, Color(1.0, 0.72, 0.38), true, 5.0, 0.07 * float(k))
+
+
+func _add_pearl_rings(st: SurfaceTool, center: Vector3, radius: float, squash: float, count: int, segs: int) -> void:
+	for ri in range(count):
+		var t := 0.0 if count == 1 else lerpf(-0.62, 0.62, float(ri) / float(count - 1))
+		var dy := t * radius * squash
+		var ring_r := sqrt(maxf(radius * radius - dy * dy, 0.01)) + 0.55
+		var col := Color(1.0, 0.30, 0.62) if ri % 2 == 0 else Color(0.82, 0.90, 1.0)
+		var energy := 4.2 if ri % 2 == 0 else 4.8
+		for s in range(segs):
+			var a0 := TAU * float(s) / float(segs)
+			var a1 := TAU * float(s + 1) / float(segs)
+			var p0 := center + Vector3(cos(a0) * ring_r, dy, sin(a0) * ring_r)
+			var p1 := center + Vector3(cos(a1) * ring_r, dy, sin(a1) * ring_r)
+			var chord := p1 - p0
+			var yaw := atan2(-chord.z, chord.x)
+			_prop_box(st, PROP_XF, Vector3(chord.length() * 1.06, 1.25, 0.85), (p0 + p1) * 0.5, col, true, energy, 0.09 * float(ri) + 0.03 * float(s % 4), Vector3(0.0, yaw, 0.0))
+
+
+func _add_supertall_tower(st_b: SurfaceTool, rng: RandomNumberGenerator, occupied: Array[Rect2]) -> void:
+	var cx := SUPERTALL_X
+	var cz := SUPERTALL_Z
+	var w := 42.0
+	var d := 42.0
+	var h := 452.0
+	occupied.append(Rect2(cx - w * 0.5 - 8.0, cz - d * 0.5 - 8.0, w + 16.0, d + 16.0))
+	var tint := Color(0.10, 0.24, 0.38)
+	var seed := rng.randf()
+	var top := _add_city_tower(st_b, cx, cz, w, d, h, tint, seed, true)
+	_add_rooftop_gear(cx, cz, w, d, top, true, h, rng)
+	var st := _get_st("props")
+	var h1 := SHORE_Y + h * 0.56
+	var h2 := SHORE_Y + h * 0.83
+	var w3 := w * 0.42
+	var hw3 := w3 * 0.5
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			_prop_box(st, PROP_XF, Vector3(0.55, h2 - h1 + 2.0, 0.55), Vector3(cx + sx * (hw3 + 0.2), (h1 + h2) * 0.5, cz + sz * (hw3 + 0.2)), Color(0.22, 0.84, 1.0), true, 3.8, 0.11 * (sx + 2.0 * sz + 3.0))
+	_prop_box(st, PROP_XF, Vector3(w3 + 2.4, 1.9, w3 + 2.4), Vector3(cx, h2 + 1.0, cz), Color(0.86, 0.94, 1.0), true, 4.6, 0.0)
+	_prop_box(st, PROP_XF, Vector3(w * 0.72 + 2.0, 1.4, d * 0.72 + 2.0), Vector3(cx, h1 + 1.0, cz), Color(1.0, 0.62, 0.28), true, 4.4, 0.2)
+	var spire_top := top + 92.0
+	_prop_prism(st, PROP_XF, Vector3(cx, top, cz), Vector3(cx, spire_top, cz), 2.2, 0.22, 8, Color(0.84, 0.92, 1.0), true, 2.6, 0.0)
+	_prop_sphere(st, PROP_XF, Vector3(cx, spire_top + 2.0, cz), 1.9, Color(1.0, 0.14, 0.10), true, 6.5, 0.4)
+
+
 func _build_city() -> void:
 	# Full 360° procedural skyline in 5 depth bands: waterfront blocks just
 	# across the 480 m basin, mid-rise neighbourhoods, dense high-rise clusters
@@ -737,6 +868,8 @@ func _build_city() -> void:
 	_add_landmark(st, rng, tints, avoid, occupied, -1.88, 650.0, 230.0, 30.0, 28.0, 20.0, 0, "lights_cool")
 	_add_landmark(st, rng, tints, avoid, occupied, -2.55, 740.0, 270.0, 32.0, 30.0, 30.0, 3, "lights_warm")
 	_add_landmark(st, rng, tints, avoid, occupied, 3.02, 660.0, 220.0, 30.0, 28.0, 18.0, 1, "neon_amber")
+	_add_observation_tower(occupied)
+	_add_supertall_tower(st, rng, occupied)
 	_add_city_band(st, rng, tints, avoid, occupied, 170, 262.0, 352.0, 24.0, 78.0, 14.0, 26.0, 12.0, 22.0, 0.05)
 	_add_city_band(st, rng, tints, avoid, occupied, 190, 356.0, 525.0, 48.0, 140.0, 16.0, 30.0, 14.0, 26.0, 0.25)
 	_add_city_band(st, rng, tints, avoid, occupied, 130, 530.0, 765.0, 80.0, 210.0, 20.0, 34.0, 18.0, 30.0, 0.50)
@@ -931,115 +1064,871 @@ func _mesh_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> Me
 	return mi
 
 
+# --- Colored / self-lit prop geometry (rendered by harbor_prop.gdshader) ---
+
+func _prop_vert(st: SurfaceTool, p: Vector3, n: Vector3, col: Color, emissive: bool, energy: float, phase: float) -> void:
+	st.set_normal(n)
+	st.set_color(Color(col.r, col.g, col.b, 1.0 if emissive else 0.0))
+	st.set_uv(Vector2(energy if emissive else 0.0, phase))
+	st.add_vertex(p)
+
+
+func _prop_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, col: Color, emissive: bool = false, energy: float = 1.0, phase: float = 0.0) -> void:
+	_prop_vert(st, a, n, col, emissive, energy, phase)
+	_prop_vert(st, b, n, col, emissive, energy, phase)
+	_prop_vert(st, c, n, col, emissive, energy, phase)
+	_prop_vert(st, a, n, col, emissive, energy, phase)
+	_prop_vert(st, c, n, col, emissive, energy, phase)
+	_prop_vert(st, d, n, col, emissive, energy, phase)
+
+
+func _prop_box(st: SurfaceTool, xf: Transform3D, size: Vector3, pos: Vector3, col: Color, emissive: bool = false, energy: float = 1.0, phase: float = 0.0, euler: Vector3 = Vector3.ZERO) -> void:
+	var t := xf * Transform3D(Basis.from_euler(euler).scaled(size), pos)
+	var corners: Array[Vector3] = [
+		Vector3(-0.5, -0.5, -0.5), Vector3(0.5, -0.5, -0.5), Vector3(0.5, 0.5, -0.5), Vector3(-0.5, 0.5, -0.5),
+		Vector3(-0.5, -0.5, 0.5), Vector3(0.5, -0.5, 0.5), Vector3(0.5, 0.5, 0.5), Vector3(-0.5, 0.5, 0.5),
+	]
+	var wc: Array[Vector3] = []
+	for c: Vector3 in corners:
+		wc.append(t * c)
+	var nb := t.basis.orthonormalized()
+	var face_idx: Array[Vector4] = [
+		Vector4(0, 1, 2, 3), Vector4(5, 4, 7, 6), Vector4(4, 0, 3, 7),
+		Vector4(1, 5, 6, 2), Vector4(3, 2, 6, 7), Vector4(4, 5, 1, 0),
+	]
+	var face_n: Array[Vector3] = [
+		Vector3(0, 0, -1), Vector3(0, 0, 1), Vector3(-1, 0, 0),
+		Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, -1, 0),
+	]
+	for fi in range(6):
+		var idx: Vector4 = face_idx[fi]
+		var n := (nb * face_n[fi]).normalized()
+		_prop_quad(st, wc[int(idx.x)], wc[int(idx.y)], wc[int(idx.z)], wc[int(idx.w)], n, col, emissive, energy, phase)
+
+
+func _prop_prism(st: SurfaceTool, xf: Transform3D, a: Vector3, b: Vector3, r0: float, r1: float, sides: int, col: Color, emissive: bool = false, energy: float = 1.0, phase: float = 0.0) -> void:
+	var delta := b - a
+	var length := delta.length()
+	if length < 0.0001:
+		return
+	var axis := delta / length
+	var ref := Vector3.UP if absf(axis.y) < 0.92 else Vector3.RIGHT
+	var u := axis.cross(ref).normalized()
+	var v := axis.cross(u).normalized()
+	var nb := xf.basis.orthonormalized()
+	var pa: Array[Vector3] = []
+	var pb: Array[Vector3] = []
+	var nrm: Array[Vector3] = []
+	for i in range(sides + 1):
+		var ang := TAU * float(i) / float(sides)
+		var d := u * cos(ang) + v * sin(ang)
+		pa.append(xf * (a + d * r0))
+		pb.append(xf * (b + d * r1))
+		nrm.append((nb * d).normalized())
+	for i in range(sides):
+		var n := ((nrm[i] + nrm[i + 1]) * 0.5).normalized()
+		_prop_quad(st, pa[i], pa[i + 1], pb[i + 1], pb[i], n, col, emissive, energy, phase)
+	if r0 > 0.02:
+		var ca := xf * a
+		var n0 := (nb * (-axis)).normalized()
+		for i in range(sides):
+			_prop_vert(st, ca, n0, col, emissive, energy, phase)
+			_prop_vert(st, pa[i + 1], n0, col, emissive, energy, phase)
+			_prop_vert(st, pa[i], n0, col, emissive, energy, phase)
+	if r1 > 0.02:
+		var cb := xf * b
+		var n1 := (nb * axis).normalized()
+		for i in range(sides):
+			_prop_vert(st, cb, n1, col, emissive, energy, phase)
+			_prop_vert(st, pb[i], n1, col, emissive, energy, phase)
+			_prop_vert(st, pb[i + 1], n1, col, emissive, energy, phase)
+
+
+func _prop_sphere(st: SurfaceTool, xf: Transform3D, center: Vector3, radius: float, col: Color, emissive: bool = false, energy: float = 1.0, phase: float = 0.0, segs: int = 10, rings: int = 6, squash: float = 1.0) -> void:
+	var nb := xf.basis.orthonormalized()
+	for r in range(rings):
+		var lat0 := -PI * 0.5 + PI * float(r) / float(rings)
+		var lat1 := -PI * 0.5 + PI * float(r + 1) / float(rings)
+		for s in range(segs):
+			var lon0 := TAU * float(s) / float(segs)
+			var lon1 := TAU * float(s + 1) / float(segs)
+			var n00 := Vector3(cos(lat0) * cos(lon0), sin(lat0), cos(lat0) * sin(lon0))
+			var n01 := Vector3(cos(lat0) * cos(lon1), sin(lat0), cos(lat0) * sin(lon1))
+			var n10 := Vector3(cos(lat1) * cos(lon0), sin(lat1), cos(lat1) * sin(lon0))
+			var n11 := Vector3(cos(lat1) * cos(lon1), sin(lat1), cos(lat1) * sin(lon1))
+			var p00 := center + Vector3(n00.x * radius, n00.y * radius * squash, n00.z * radius)
+			var p01 := center + Vector3(n01.x * radius, n01.y * radius * squash, n01.z * radius)
+			var p10 := center + Vector3(n10.x * radius, n10.y * radius * squash, n10.z * radius)
+			var p11 := center + Vector3(n11.x * radius, n11.y * radius * squash, n11.z * radius)
+			_prop_vert(st, xf * p00, (nb * n00).normalized(), col, emissive, energy, phase)
+			_prop_vert(st, xf * p01, (nb * n01).normalized(), col, emissive, energy, phase)
+			_prop_vert(st, xf * p11, (nb * n11).normalized(), col, emissive, energy, phase)
+			_prop_vert(st, xf * p00, (nb * n00).normalized(), col, emissive, energy, phase)
+			_prop_vert(st, xf * p11, (nb * n11).normalized(), col, emissive, energy, phase)
+			_prop_vert(st, xf * p10, (nb * n10).normalized(), col, emissive, energy, phase)
+
+
+func _prop_tri(st: SurfaceTool, xf: Transform3D, a: Vector3, b: Vector3, c: Vector3, col: Color, emissive: bool = false, energy: float = 1.0, phase: float = 0.0) -> void:
+	var wa := xf * a
+	var wb := xf * b
+	var wc := xf * c
+	var n := (xf.basis * (wb - wa).cross(wc - wa)).normalized()
+	_prop_vert(st, wa, n, col, emissive, energy, phase)
+	_prop_vert(st, wb, n, col, emissive, energy, phase)
+	_prop_vert(st, wc, n, col, emissive, energy, phase)
+
+
+func _begin_prop_mesh() -> SurfaceTool:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	return st
+
+
+func _build_ferris_wheel() -> void:
+	var st := _get_st("props")
+	var px := FERRIS_POS.x
+	var pz := FERRIS_POS.z
+	var to_center := Vector3(-px, 0.0, -pz).normalized()
+	var yaw := atan2(to_center.x, to_center.z)
+	_ferris_basis = Basis(Vector3.UP, yaw)
+	var origin := Vector3(px, 0.0, pz)
+	var at := Transform3D(_ferris_basis, origin)
+	var plat_y := WATER_Y + 1.6
+	_ferris_hub = Vector3(px, plat_y + FERRIS_HUB_H, pz)
+	# Pier platform, railings and piles under the wheel.
+	_prop_box(st, at, Vector3(34.0, 0.8, 12.0), Vector3(0.0, plat_y, 0.0), Color(0.34, 0.27, 0.20), false)
+	for fz: float in [-5.6, 5.6]:
+		_prop_box(st, at, Vector3(36.0, 0.5, 0.7), Vector3(0.0, plat_y + 1.15, fz), Color(0.62, 0.56, 0.48), false)
+		for rx_i in range(13):
+			var fx := lerpf(-16.5, 16.5, float(rx_i) / 12.0)
+			_prop_box(st, at, Vector3(0.16, 1.15, 0.16), Vector3(fx, plat_y + 0.72, fz), Color(0.16, 0.14, 0.14), false)
+		for k in range(14):
+			var bx := lerpf(-16.0, 16.0, float(k) / 13.0)
+			var bcol: Color = [Color(1.0, 0.60, 0.18), Color(1.0, 0.18, 0.52), Color(0.10, 0.74, 1.0)][k % 3]
+			_prop_sphere(st, at, Vector3(bx, plat_y + 2.95, fz), 0.26, bcol, true, 3.6, 0.09 * float(k))
+	for ix: float in [-15.0, -5.0, 5.0, 15.0]:
+		for iz: float in [-5.0, 5.0]:
+			var pp: Vector3 = origin + _ferris_basis * Vector3(ix, 0.0, iz)
+			_prop_prism(st, PROP_XF, Vector3(pp.x, WATER_Y - 1.0, pp.z), Vector3(pp.x, plat_y - 0.2, pp.z), 0.44, 0.38, 6, Color(0.16, 0.12, 0.09), false)
+	# A-frame legs with neon accent strips.
+	var hub_local := Vector3(0.0, plat_y + FERRIS_HUB_H, 0.0)
+	for sx: float in [-1.0, 1.0]:
+		var foot := Vector3(sx * 8.4, plat_y + 0.4, 0.0)
+		_prop_prism(st, at, foot, hub_local, 1.3, 0.9, 8, Color(0.20, 0.22, 0.28), false)
+		var leg_col: Color = Color(1.0, 0.18, 0.52) if sx < 0.0 else Color(0.10, 0.72, 1.0)
+		_prop_prism(st, at, foot + Vector3(-sx * 0.6, 0.0, 1.15), hub_local + Vector3(-sx * 0.2, 0.0, 1.1), 0.30, 0.26, 5, leg_col, true, 2.8, 0.15 * (sx + 1.0))
+	# Ticket pavilion.
+	_prop_box(st, at, Vector3(7.0, 4.0, 4.2), Vector3(0.0, plat_y + 2.0, 3.4), Color(0.42, 0.30, 0.22), false)
+	_prop_box(st, at, Vector3(8.2, 0.5, 5.2), Vector3(0.0, plat_y + 4.25, 3.4), Color(0.16, 0.14, 0.16), false)
+	_prop_box(st, at, Vector3(5.6, 1.5, 0.2), Vector3(0.0, plat_y + 2.3, 1.22), Color(1.0, 0.66, 0.34), true, 2.3, 0.0)
+	# Rotating wheel mesh (local XY plane, hub at origin).
+	var wst := _begin_prop_mesh()
+	var r := FERRIS_RADIUS
+	var neon: Array[Color] = [Color(1.0, 0.16, 0.50), Color(0.08, 0.72, 1.0), Color(1.0, 0.50, 0.10), Color(0.72, 0.82, 1.0)]
+	var neon_energy: Array[float] = [2.7, 2.4, 2.9, 1.8]
+	var rim_seg := 64
+	for i in range(rim_seg):
+		var a0 := TAU * float(i) / float(rim_seg)
+		var a1 := TAU * float(i + 1) / float(rim_seg)
+		var p0 := Vector3(cos(a0) * r, sin(a0) * r, 0.0)
+		var p1 := Vector3(cos(a1) * r, sin(a1) * r, 0.0)
+		var seg_ang := atan2(p1.y - p0.y, p1.x - p0.x)
+		var ci := (i / 8) % 4
+		_prop_box(wst, PROP_XF, Vector3((p1 - p0).length() * 1.08, 0.95, 0.95), (p0 + p1) * 0.5, neon[ci], true, neon_energy[ci], 0.06 * float(i), Vector3(0.0, 0.0, seg_ang))
+		var inner_r := r - 2.8
+		var ip0 := Vector3(cos(a0) * inner_r, sin(a0) * inner_r, 0.0)
+		var ip1 := Vector3(cos(a1) * inner_r, sin(a1) * inner_r, 0.0)
+		if i % 2 == 0:
+			_prop_box(wst, PROP_XF, Vector3((ip1 - ip0).length() * 2.0, 0.44, 0.44), (ip0 + ip1) * 0.5, Color(1.0, 0.62, 0.20), true, 2.2, 0.125 * float(i), Vector3(0.0, 0.0, seg_ang))
+		if i % 4 == 0:
+			_prop_box(wst, PROP_XF, Vector3(2.8, 0.38, 0.38), (p0 + ip0) * 0.5, Color(0.80, 0.88, 1.0), true, 2.0, 0.0, Vector3(0.0, 0.0, a0))
+	for i in range(FERRIS_PODS):
+		var a5 := TAU * float(i) / float(FERRIS_PODS)
+		var dir5 := Vector3(cos(a5), sin(a5), 0.0)
+		var col2: Color = neon[i % 4]
+		_prop_prism(wst, PROP_XF, Vector3.ZERO, dir5 * (r - 1.0), 0.30, 0.22, 5, col2, true, neon_energy[i % 4] * 0.85, 0.125 * float(i))
+		for bead_k in range(3):
+			var bead_col: Color = neon[(i + bead_k) % 4]
+			var bead_pos := dir5 * (r * (0.34 + 0.21 * float(bead_k)))
+			_prop_sphere(wst, PROP_XF, bead_pos, 0.55, bead_col, true, 1.4 + neon_energy[(i + bead_k) % 4] * 0.55, 0.1 * float(i + bead_k), 8, 5)
+	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, -1.6), Vector3(0.0, 0.0, 1.6), 2.9, 2.9, 16, Color(0.20, 0.22, 0.28), false)
+	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, 1.5), Vector3(0.0, 0.0, 1.85), 4.4, 4.4, 20, Color(1.0, 0.18, 0.52), true, 3.0, 0.0)
+	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, -1.85), Vector3(0.0, 0.0, -1.5), 4.4, 4.4, 20, Color(0.10, 0.74, 1.0), true, 2.8, 0.5)
+	for hk in range(8):
+		var ha := TAU * float(hk) / 8.0
+		_prop_sphere(wst, PROP_XF, Vector3(cos(ha) * 4.4, sin(ha) * 4.4, 1.75), 0.42, Color(1.0, 0.86, 0.55), true, 3.2, 0.1 * float(hk), 8, 5)
+	_ferris_wheel = MeshInstance3D.new()
+	_ferris_wheel.name = "FerrisWheel"
+	_ferris_wheel.mesh = wst.commit() as ArrayMesh
+	_ferris_wheel.material_override = _prop_mat
+	_ferris_wheel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ferris_wheel.layers = 1
+	_ferris_wheel.custom_aabb = AABB(Vector3(-42.0, -42.0, -6.0), Vector3(84.0, 84.0, 12.0))
+	add_child(_ferris_wheel)
+	# Upright gondolas orbited by a MultiMesh.
+	var pst := _begin_prop_mesh()
+	var pod_white := Color(0.82, 0.82, 0.80)
+	var pod_pink := Color(0.70, 0.18, 0.36)
+	var pod_navy := Color(0.10, 0.12, 0.20)
+	_prop_box(pst, PROP_XF, Vector3(3.0, 0.42, 2.6), Vector3(0.0, -0.25, 0.0), pod_pink, false)
+	_prop_box(pst, PROP_XF, Vector3(2.5, 2.1, 2.2), Vector3(0.0, -1.5, 0.0), pod_white, false)
+	_prop_box(pst, PROP_XF, Vector3(2.56, 1.05, 2.26), Vector3(0.0, -1.42, 0.0), Color(1.0, 0.62, 0.30), true, 2.4, 0.0)
+	_prop_box(pst, PROP_XF, Vector3(2.2, 0.3, 1.9), Vector3(0.0, -2.72, 0.0), pod_navy, false)
+	_prop_box(pst, PROP_XF, Vector3(0.35, 0.7, 0.35), Vector3(0.0, 0.28, 0.0), pod_navy, false)
+	_prop_sphere(pst, PROP_XF, Vector3(0.0, -3.05, 0.0), 0.34, Color(1.0, 0.52, 0.20), true, 3.2, 0.33)
+	_ferris_pod_mm = MultiMesh.new()
+	_ferris_pod_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_ferris_pod_mm.mesh = pst.commit() as ArrayMesh
+	_ferris_pod_mm.instance_count = FERRIS_PODS
+	_ferris_pods_node = MultiMeshInstance3D.new()
+	_ferris_pods_node.name = "FerrisGondolas"
+	_ferris_pods_node.multimesh = _ferris_pod_mm
+	_ferris_pods_node.material_override = _prop_mat
+	_ferris_pods_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ferris_pods_node.layers = 1
+	_ferris_pods_node.custom_aabb = AABB(Vector3(px - 56.0, WATER_Y, pz - 56.0), Vector3(112.0, 112.0, 112.0))
+	add_child(_ferris_pods_node)
+	_update_ferris(0.0)
+
+
+func _update_ferris(delta: float) -> void:
+	if _ferris_wheel == null or _ferris_pod_mm == null:
+		return
+	_ferris_angle = fposmod(_ferris_angle + delta * 0.12, TAU)
+	_ferris_wheel.transform = Transform3D(_ferris_basis * Basis(Vector3(0.0, 0.0, 1.0), _ferris_angle), _ferris_hub)
+	for i in range(FERRIS_PODS):
+		var a := TAU * float(i) / float(FERRIS_PODS) + _ferris_angle
+		var local := Vector3(cos(a) * (FERRIS_RADIUS - 0.4), sin(a) * (FERRIS_RADIUS - 0.4), 0.0)
+		var pos := _ferris_hub + _ferris_basis * local
+		var sway := sin(_ferris_angle * 2.0 + float(i)) * 0.04
+		var basis := _ferris_basis * Basis(Vector3(0.0, 0.0, 1.0), sway)
+		_ferris_pod_mm.set_instance_transform(i, Transform3D(basis, pos))
+
+
+func _build_marina() -> void:
+	var st := _get_st("props")
+	var top_y := WATER_Y + 2.15
+	var deck_len := MARINA_Z1 - MARINA_Z0
+	var deck_cz := (MARINA_Z0 + MARINA_Z1) * 0.5
+	var wood := Color(0.36, 0.26, 0.17)
+	var wood_light := Color(0.52, 0.42, 0.30)
+	var pile_col := Color(0.17, 0.12, 0.09)
+	var rail_col := Color(0.66, 0.62, 0.55)
+	# Main boardwalk along the far shore.
+	_prop_box(st, PROP_XF, Vector3(5.2, 0.42, deck_len), Vector3(MARINA_X, top_y - 0.21, deck_cz), wood)
+	for sx: float in [-2.5, 2.5]:
+		_prop_box(st, PROP_XF, Vector3(0.18, 0.16, deck_len), Vector3(MARINA_X + sx, top_y + 0.04, deck_cz), wood_light)
+		_prop_box(st, PROP_XF, Vector3(0.10, 0.10, deck_len), Vector3(MARINA_X + sx, top_y + 1.0, deck_cz), rail_col)
+		for pz_i in range(int(deck_len / 6.0) + 1):
+			var pz := MARINA_Z0 + float(pz_i) * 6.0
+			_prop_box(st, PROP_XF, Vector3(0.14, 1.05, 0.14), Vector3(MARINA_X + sx, top_y + 0.55, pz), rail_col)
+	for pz_i in range(int(deck_len / 8.0) + 1):
+		var pz2 := MARINA_Z0 + 2.0 + float(pz_i) * 8.0
+		for sx: float in [-2.2, 2.2]:
+			_prop_prism(st, PROP_XF, Vector3(MARINA_X + sx, WATER_Y - 1.2, pz2), Vector3(MARINA_X + sx, top_y + 0.15, pz2), 0.26, 0.22, 6, pile_col)
+	# Lamp posts and festoon bulb strings.
+	for li in range(6):
+		var lz := lerpf(MARINA_Z0 + 5.0, MARINA_Z1 - 4.0, float(li) / 5.0)
+		for sx: float in [-2.35, 2.35]:
+			_prop_prism(st, PROP_XF, Vector3(MARINA_X + sx, top_y, lz), Vector3(MARINA_X + sx, top_y + 4.1, lz), 0.09, 0.07, 5, Color(0.14, 0.15, 0.17))
+			_prop_sphere(st, PROP_XF, Vector3(MARINA_X + sx, top_y + 4.3, lz), 0.34, Color(1.0, 0.76, 0.42), true, 5.4, 0.11 * float(li))
+	var festoon: Array[Color] = [Color(1.0, 0.70, 0.36), Color(1.0, 0.36, 0.58), Color(0.42, 0.86, 1.0), Color(1.0, 0.86, 0.56)]
+	var bulb_count := 46
+	for bi in range(bulb_count):
+		var bz := lerpf(MARINA_Z0 + 1.0, MARINA_Z1 - 1.0, float(bi) / float(bulb_count - 1))
+		var sag := -0.55 * sin(PI * float(bi % 8) / 8.0)
+		_prop_sphere(st, PROP_XF, Vector3(MARINA_X, top_y + 4.7 + sag, bz), 0.18, festoon[bi % 4], true, 5.0, 0.07 * float(bi))
+	# Gangway linking the boardwalk to the quay.
+	_prop_box(st, PROP_XF, Vector3(30.0, 0.36, 3.4), Vector3(MARINA_X + 13.0, 1.36, 86.0), wood)
+	for gx in range(8):
+		_prop_prism(st, PROP_XF, Vector3(MARINA_X + 2.0 + float(gx) * 4.2, WATER_Y - 1.2, 87.6), Vector3(MARINA_X + 2.0 + float(gx) * 4.2, 1.2, 87.6), 0.22, 0.18, 6, pile_col)
+	# Floating finger piers for the moored boats.
+	for fi in range(4):
+		var fz := 30.0 + float(fi) * 18.0
+		var dock_y := WATER_Y + 1.05
+		_prop_box(st, PROP_XF, Vector3(23.0, 0.30, 2.4), Vector3(189.0, dock_y - 0.15, fz), wood)
+		for fpx: float in [179.0, 189.5, 198.5]:
+			for sz: float in [-1.05, 1.05]:
+				_prop_prism(st, PROP_XF, Vector3(fpx, WATER_Y - 1.2, fz + sz), Vector3(fpx, dock_y + 0.25, fz + sz), 0.2, 0.17, 6, pile_col)
+		_prop_sphere(st, PROP_XF, Vector3(178.0, dock_y + 0.32, fz), 0.2, Color(1.0, 0.70, 0.36), true, 5.0, 0.2 * float(fi))
+		_prop_sphere(st, PROP_XF, Vector3(199.0, dock_y + 0.32, fz), 0.2, Color(1.0, 0.70, 0.36), true, 5.0, 0.2 * float(fi) + 0.5)
+	# Warm kiosk at the shore end of the boardwalk.
+	var kx := MARINA_X + 0.6
+	var kz := 92.5
+	_prop_box(st, PROP_XF, Vector3(4.4, 3.3, 4.4), Vector3(kx, top_y + 1.65, kz), Color(0.38, 0.26, 0.17))
+	_prop_box(st, PROP_XF, Vector3(5.2, 0.34, 5.2), Vector3(kx, top_y + 3.46, kz), Color(0.16, 0.14, 0.16))
+	_prop_box(st, PROP_XF, Vector3(0.16, 1.5, 3.0), Vector3(kx - 2.24, top_y + 1.8, kz), Color(1.0, 0.76, 0.42), true, 3.6, 0.0)
+	_prop_box(st, PROP_XF, Vector3(3.0, 1.5, 0.16), Vector3(kx, top_y + 1.8, kz - 2.24), Color(1.0, 0.76, 0.42), true, 3.4, 0.3)
+	_prop_box(st, PROP_XF, Vector3(2.6, 0.5, 0.15), Vector3(kx - 2.28, top_y + 3.0, kz), Color(1.0, 0.30, 0.58), true, 4.6, 0.15)
+
+
 func _build_dynamics() -> void:
-	# Small, cheap animated details give the vista unmistakable life: traffic
-	# crawls across the bridge in both directions and two harbour boats slide
-	# slowly across the water. Their colours & lights reflect in the water.
-	var body_mat: Material = _materials["steel_dark"] as Material
-	var head_mat: Material = _materials["lights_cool"] as Material
-	var tail_mat: Material = _materials["lights_red"] as Material
+	_build_bridge_traffic()
+	_build_boat_fleet()
+	_anim_time = 0.0
+	_update_dynamics(0.0)
+
+
+func _build_bridge_traffic() -> void:
+	var kinds: Array[String] = ["sedan_silver", "sedan_dark", "taxi", "van", "bus"]
+	var counts: Array[int] = [54, 30, 26, 20, 10]
+	var mms: Array[MultiMesh] = []
+	for ki in range(kinds.size()):
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _build_car_mesh(kinds[ki])
+		mm.instance_count = counts[ki]
+		mms.append(mm)
+		var node := MultiMeshInstance3D.new()
+		node.name = "BridgeTraffic_" + kinds[ki]
+		node.multimesh = mm
+		node.material_override = _prop_mat
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.layers = 1
+		node.custom_aabb = AABB(Vector3(-40.0, -30.0, -760.0), Vector3(360.0, 160.0, 1520.0))
+		add_child(node)
+	var lane_x: Array[float] = [-5.15, -2.45, 2.45, 5.15]
+	var lane_dir: Array[float] = [1.0, 1.0, -1.0, -1.0]
+	var lane_speed: Array[float] = [12.5, 15.2, 14.2, 11.6]
+	var lane_items: Array[Array] = [[], [], [], []]
+	for ki in range(kinds.size()):
+		for n in range(counts[ki]):
+			lane_items[(n + ki) % 4].append(Vector2i(ki, n))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 90917
-	var bridge_yaw := _bridge_xform.basis.get_euler().y
-	for i in range(10):
-		var dir := -1.0 if i % 2 == 0 else 1.0
-		var x := -2.8 if dir < 0.0 else 2.8
-		var car_root := Node3D.new()
-		car_root.name = "TrafficCar%d" % i
-		add_child(car_root)
-		car_root.rotation.y = bridge_yaw + (0.0 if dir < 0.0 else PI)
-		_mesh_box(car_root, Vector3(1.55, 0.55, 2.8), Vector3(0.0, 0.5, 0.0), body_mat)
-		for lx: float in [-0.52, 0.52]:
-			_mesh_box(car_root, Vector3(0.28, 0.16, 0.18), Vector3(lx, 0.52, -1.45), head_mat)
-			_mesh_box(car_root, Vector3(0.24, 0.13, 0.16), Vector3(lx, 0.52, 1.45), tail_mat)
-		var start_z := -205.0 + float(i) * 41.0 + rng.randf_range(-8.0, 8.0)
-		car_root.position = _bridge_xform * Vector3(x, _deck_y(start_z) + 0.45, start_z)
-		_moving_cars.append({
-			"node": car_root,
-			"x": x,
-			"z": start_z,
-			"dir": dir,
-			"speed": rng.randf_range(12.0, 18.5),
-		})
+	for li in range(4):
+		var items: Array = lane_items[li]
+		var per_lane := float(items.size())
+		for slot in range(items.size()):
+			var item: Vector2i = items[slot]
+			var z := lerpf(-364.0, 364.0, (float(slot) + 0.5) / per_lane) + rng.randf_range(-3.2, 3.2)
+			var dir := lane_dir[li]
+			_car_specs.append({
+				"mm": mms[item.x],
+				"idx": item.y,
+				"x": lane_x[li],
+				"z": z,
+				"dir": dir,
+				"speed": lane_speed[li] + rng.randf_range(-1.4, 1.8),
+				"yaw_off": PI if dir > 0.0 else 0.0,
+			})
 
-	var hull_mat := StandardMaterial3D.new()
-	hull_mat.albedo_color = Color(0.065, 0.085, 0.115)
-	hull_mat.roughness = 0.48
-	hull_mat.metallic = 0.28
-	var hull_upper_mat := StandardMaterial3D.new()
-	hull_upper_mat.albedo_color = Color(0.66, 0.70, 0.72)
-	hull_upper_mat.roughness = 0.55
-	var cabin_mat := StandardMaterial3D.new()
-	cabin_mat.albedo_color = Color(0.72, 0.74, 0.75)
-	cabin_mat.roughness = 0.62
-	var vessel_glass := StandardMaterial3D.new()
-	vessel_glass.albedo_color = Color(0.035, 0.06, 0.085)
-	vessel_glass.roughness = 0.15
-	vessel_glass.metallic = 0.35
-	var funnel_mat := StandardMaterial3D.new()
-	funnel_mat.albedo_color = Color(0.60, 0.24, 0.10)
-	funnel_mat.roughness = 0.58
-	var lifeboat_mat := StandardMaterial3D.new()
-	lifeboat_mat.albedo_color = Color(0.84, 0.45, 0.12)
-	lifeboat_mat.roughness = 0.55
-	var warm_mat: Material = _materials["lights_warm"] as Material
-	var boat_specs: Array[Vector4] = [
-		Vector4(252.0, 36.0, 0.82, 1.0),
-		Vector4(348.0, -108.0, -0.62, -1.0),
+
+func _build_car_mesh(kind: String) -> ArrayMesh:
+	var st := _begin_prop_mesh()
+	match kind:
+		"sedan_silver":
+			_car_sedan(st, Color(0.70, 0.73, 0.77), false)
+		"sedan_dark":
+			_car_sedan(st, Color(0.13, 0.15, 0.20), false)
+		"taxi":
+			_car_sedan(st, Color(0.88, 0.68, 0.12), true)
+		"van":
+			_car_van(st)
+		"bus":
+			_car_bus(st)
+	return st.commit() as ArrayMesh
+
+
+func _car_sedan(st: SurfaceTool, body: Color, taxi: bool) -> void:
+	var glass := Color(0.06, 0.08, 0.12)
+	var light_w := Color(1.0, 0.94, 0.80)
+	var light_r := Color(1.0, 0.13, 0.09)
+	_prop_box(st, PROP_XF, Vector3(1.66, 0.26, 4.1), Vector3(0.0, 0.32, 0.0), Color(0.04, 0.045, 0.05))
+	_prop_box(st, PROP_XF, Vector3(1.82, 0.52, 4.4), Vector3(0.0, 0.66, 0.0), body)
+	_prop_box(st, PROP_XF, Vector3(1.56, 0.52, 2.15), Vector3(0.0, 1.13, 0.22), body.darkened(0.12))
+	_prop_box(st, PROP_XF, Vector3(1.60, 0.30, 2.16), Vector3(0.0, 1.16, 0.22), glass)
+	for sx: float in [-0.62, 0.62]:
+		_prop_box(st, PROP_XF, Vector3(0.36, 0.16, 0.12), Vector3(sx, 0.72, -2.2), light_w, true, 6.2, 0.0)
+		_prop_box(st, PROP_XF, Vector3(0.40, 0.14, 0.1), Vector3(sx, 0.78, 2.2), light_r, true, 5.4, 0.4)
+	if taxi:
+		_prop_box(st, PROP_XF, Vector3(0.52, 0.18, 0.22), Vector3(0.0, 1.48, 0.15), Color(1.0, 0.86, 0.42), true, 4.4, 0.0)
+
+
+func _car_van(st: SurfaceTool) -> void:
+	var body := Color(0.74, 0.76, 0.78)
+	var glass := Color(0.06, 0.08, 0.12)
+	var light_w := Color(1.0, 0.94, 0.80)
+	var light_r := Color(1.0, 0.13, 0.09)
+	_prop_box(st, PROP_XF, Vector3(1.84, 0.32, 4.8), Vector3(0.0, 0.34, 0.0), Color(0.045, 0.05, 0.055))
+	_prop_box(st, PROP_XF, Vector3(2.0, 1.45, 5.0), Vector3(0.0, 1.1, 0.0), body)
+	_prop_box(st, PROP_XF, Vector3(2.04, 0.5, 0.12), Vector3(0.0, 1.5, -2.49), glass)
+	_prop_box(st, PROP_XF, Vector3(2.12, 0.08, 4.2), Vector3(0.0, 1.85, 0.1), Color(0.16, 0.38, 0.52), true, 2.6, 0.1)
+	for sx: float in [-0.72, 0.72]:
+		_prop_box(st, PROP_XF, Vector3(0.38, 0.2, 0.1), Vector3(sx, 0.86, -2.52), light_w, true, 6.1, 0.0)
+		_prop_box(st, PROP_XF, Vector3(0.4, 0.3, 0.1), Vector3(sx, 1.05, 2.52), light_r, true, 5.3, 0.4)
+	for mx: float in [-0.6, 0.0, 0.6]:
+		_prop_sphere(st, PROP_XF, Vector3(mx, 1.86, -2.2), 0.09, Color(1.0, 0.64, 0.28), true, 4.0, 0.15, 6, 4)
+
+
+func _car_bus(st: SurfaceTool) -> void:
+	var body := Color(0.16, 0.42, 0.58)
+	var light_w := Color(1.0, 0.94, 0.80)
+	var light_r := Color(1.0, 0.13, 0.09)
+	_prop_box(st, PROP_XF, Vector3(2.4, 0.4, 11.0), Vector3(0.0, 0.42, 0.0), Color(0.045, 0.05, 0.06))
+	_prop_box(st, PROP_XF, Vector3(2.5, 1.62, 11.5), Vector3(0.0, 1.3, 0.0), body)
+	_prop_box(st, PROP_XF, Vector3(2.56, 0.74, 9.4), Vector3(0.0, 2.26, -0.05), Color(1.0, 0.86, 0.58), true, 3.4, 0.15)
+	_prop_box(st, PROP_XF, Vector3(2.26, 0.26, 10.8), Vector3(0.0, 2.86, 0.0), Color(0.10, 0.13, 0.17))
+	_prop_box(st, PROP_XF, Vector3(1.5, 0.32, 0.12), Vector3(0.0, 2.72, -5.76), Color(1.0, 0.80, 0.42), true, 4.2, 0.05)
+	for sx: float in [-0.82, 0.82]:
+		_prop_box(st, PROP_XF, Vector3(0.38, 0.2, 0.1), Vector3(sx, 0.82, -5.76), light_w, true, 6.2, 0.0)
+		_prop_box(st, PROP_XF, Vector3(0.42, 0.18, 0.1), Vector3(sx, 1.0, 5.76), light_r, true, 5.4, 0.4)
+	for mi in range(5):
+		_prop_sphere(st, PROP_XF, Vector3(0.0, 2.98, lerpf(-4.2, 4.2, float(mi) / 4.0)), 0.12, Color(1.0, 0.70, 0.36), true, 3.6, 0.2 * float(mi), 6, 4)
+
+
+func _build_boat_fleet() -> void:
+	var kinds: Array[String] = ["cruise", "ferry", "yacht", "sailboat", "sailboat_moor", "speedboat", "sampan"]
+	var counts: Array[int] = [3, 4, 15, 6, 4, 14, 6]
+	var mms: Dictionary = {}
+	var next: Dictionary = {}
+	for ki in range(kinds.size()):
+		var kind := kinds[ki]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _build_boat_mesh(kind)
+		mm.instance_count = counts[ki]
+		mms[kind] = mm
+		next[kind] = 0
+		var node := MultiMeshInstance3D.new()
+		node.name = "Fleet_" + kind
+		node.multimesh = mm
+		node.material_override = _prop_mat
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.layers = 1
+		node.custom_aabb = AABB(Vector3(-250.0, -10.0, -250.0), Vector3(500.0, 60.0, 500.0))
+		add_child(node)
+	# Cruise liners on the wide outer loops.
+	_add_moving_boat(mms, next, "cruise", 30.0, 0.0, 100.0, 130.0, 2.1, 1.0, 1.0, 0.3)
+	_add_moving_boat(mms, next, "cruise", 40.0, 5.0, 110.0, 110.0, 2.0, -1.0, 1.0, 1.7)
+	_add_moving_boat(mms, next, "cruise", 45.0, -15.0, 100.0, 110.0, 2.2, 1.0, 0.96, 2.9)
+	# Double-deck ferries on the main loops.
+	_add_moving_boat(mms, next, "ferry", 30.0, 5.0, 70.0, 150.0, 3.4, 1.0, 1.0, 0.5)
+	_add_moving_boat(mms, next, "ferry", 35.0, 5.0, 100.0, 125.0, 3.6, -1.0, 1.0, 1.4)
+	_add_moving_boat(mms, next, "ferry", 15.0, 10.0, 50.0, 110.0, 3.2, 1.0, 1.0, 2.3)
+	_add_moving_boat(mms, next, "ferry", 20.0, -10.0, 65.0, 120.0, 3.5, -1.0, 0.94, 3.6)
+	# Private yachts weaving through the middle basin.
+	_add_moving_boat(mms, next, "yacht", 40.0, 0.0, 110.0, 140.0, 5.4, -1.0, 1.0, 0.2)
+	_add_moving_boat(mms, next, "yacht", 25.0, 0.0, 58.0, 150.0, 5.2, 1.0, 1.0, 1.1)
+	_add_moving_boat(mms, next, "yacht", 25.0, 20.0, 65.0, 75.0, 5.6, 1.0, 1.0, 2.0)
+	_add_moving_boat(mms, next, "yacht", 15.0, 10.0, 80.0, 70.0, 5.0, -1.0, 0.95, 2.8)
+	_add_moving_boat(mms, next, "yacht", 15.0, -5.0, 60.0, 90.0, 5.8, 1.0, 1.0, 3.7)
+	_add_moving_boat(mms, next, "yacht", 55.0, 0.0, 24.0, 32.0, 4.8, -1.0, 0.92, 4.4)
+	_add_moving_boat(mms, next, "yacht", 60.0, -5.0, 30.0, 48.0, 5.0, 1.0, 1.0, 5.0)
+	_add_moving_boat(mms, next, "yacht", 40.0, 0.0, 80.0, 70.0, 5.5, -1.0, 1.0, 5.6)
+	_add_moving_boat(mms, next, "yacht", 15.0, 10.0, 60.0, 90.0, 5.3, 1.0, 0.94, 0.9)
+	_add_moving_boat(mms, next, "yacht", 15.0, -5.0, 50.0, 130.0, 5.7, -1.0, 1.0, 1.9)
+	_add_moving_boat(mms, next, "yacht", 15.0, 10.0, 70.0, 110.0, 5.1, 1.0, 0.96, 2.4)
+	# Sailing boats under warm-lit canvas.
+	_add_moving_boat(mms, next, "sailboat", 20.0, -15.0, 80.0, 70.0, 2.4, -1.0, 1.0, 1.3)
+	_add_moving_boat(mms, next, "sailboat", 40.0, 0.0, 70.0, 110.0, 2.3, 1.0, 1.0, 0.4)
+	_add_moving_boat(mms, next, "sailboat", 15.0, -5.0, 70.0, 110.0, 2.2, 1.0, 0.94, 2.2)
+	_add_moving_boat(mms, next, "sailboat", 15.0, 10.0, 52.0, 118.0, 2.5, -1.0, 1.0, 3.1)
+	_add_moving_boat(mms, next, "sailboat", 60.0, -5.0, 28.0, 70.0, 2.4, 1.0, 0.92, 4.0)
+	_add_moving_boat(mms, next, "sailboat", 45.0, -15.0, 80.0, 70.0, 2.6, -1.0, 0.98, 4.9)
+	# Speedboats zipping around the inner basin and the Ferris wheel.
+	_add_moving_boat(mms, next, "speedboat", 10.0, 0.0, 44.0, 82.0, 8.6, 1.0, 1.0, 0.1)
+	_add_moving_boat(mms, next, "speedboat", 15.0, -5.0, 58.0, 62.0, 9.0, -1.0, 1.0, 0.8)
+	_add_moving_boat(mms, next, "speedboat", 10.0, 0.0, 40.0, 100.0, 8.2, 1.0, 0.92, 1.5)
+	_add_moving_boat(mms, next, "speedboat", 60.0, -5.0, 26.0, 90.0, 9.4, -1.0, 1.0, 2.2)
+	_add_moving_boat(mms, next, "speedboat", 25.0, 0.0, 55.0, 100.0, 8.8, 1.0, 0.96, 2.9)
+	_add_moving_boat(mms, next, "speedboat", 20.0, -10.0, 62.0, 45.0, 8.4, -1.0, 1.0, 3.6)
+	_add_moving_boat(mms, next, "speedboat", 35.0, 0.0, 65.0, 75.0, 9.2, 1.0, 0.94, 4.3)
+	_add_moving_boat(mms, next, "speedboat", 15.0, 10.0, 62.0, 45.0, 8.5, -1.0, 1.0, 5.0)
+	_add_moving_boat(mms, next, "speedboat", 50.0, -20.0, 18.0, 38.0, 7.8, 1.0, 1.0, 5.7)
+	_add_moving_boat(mms, next, "speedboat", 200.0, -43.0, 14.0, 28.0, 9.0, 1.0, 0.95, 0.6)
+	_add_moving_boat(mms, next, "speedboat", 202.0, -48.0, 10.0, 26.0, 8.6, -1.0, 1.0, 1.9)
+	_add_moving_boat(mms, next, "speedboat", 196.0, -36.0, 10.0, 24.0, 8.2, 1.0, 0.92, 3.2)
+	# Lantern-lit sampans drifting near the shore and the marina.
+	_add_moving_boat(mms, next, "sampan", 30.0, -20.0, 70.0, 110.0, 1.6, -1.0, 1.0, 0.7)
+	_add_moving_boat(mms, next, "sampan", 204.0, -40.0, 8.0, 30.0, 1.5, 1.0, 1.0, 2.1)
+	_add_moving_boat(mms, next, "sampan", 199.0, -50.0, 12.0, 22.0, 1.4, -1.0, 0.95, 3.5)
+	# Moored boats along the marina finger piers.
+	_add_moored_boat(mms, next, "sailboat_moor", 184.5, 33.7, PI * 0.5, 1.0, 0.2)
+	_add_moored_boat(mms, next, "sailboat_moor", 196.0, 33.7, -PI * 0.5, 0.94, 1.3)
+	_add_moored_boat(mms, next, "sampan", 183.2, 26.3, -PI * 0.5, 1.0, 2.4)
+	_add_moored_boat(mms, next, "speedboat", 194.2, 26.3, PI * 0.5, 1.0, 3.1)
+	_add_moored_boat(mms, next, "yacht", 186.0, 51.7, -PI * 0.5, 1.0, 0.9)
+	_add_moored_boat(mms, next, "yacht", 186.0, 44.3, PI * 0.5, 0.96, 1.8)
+	_add_moored_boat(mms, next, "speedboat", 195.3, 44.3, -PI * 0.5, 0.95, 2.7)
+	_add_moored_boat(mms, next, "yacht", 186.0, 69.7, PI * 0.5, 1.0, 3.6)
+	_add_moored_boat(mms, next, "sailboat_moor", 186.0, 62.3, -PI * 0.5, 1.0, 4.2)
+	_add_moored_boat(mms, next, "sampan", 195.6, 62.3, PI * 0.5, 0.96, 5.0)
+	_add_moored_boat(mms, next, "sailboat_moor", 196.0, 87.7, PI * 0.5, 0.92, 5.6)
+	_add_moored_boat(mms, next, "yacht", 186.0, 80.3, -PI * 0.5, 0.98, 0.4)
+
+
+func _add_moving_boat(mms: Dictionary, next: Dictionary, kind: String, cx: float, cz: float, rx: float, rz: float, speed: float, direction: float, scale: float, phase: float) -> void:
+	var mm := mms[kind] as MultiMesh
+	var idx := int(next[kind])
+	next[kind] = idx + 1
+	var mean_r := maxf((rx + rz) * 0.5, 1.0)
+	_boat_specs.append({
+		"kind": kind,
+		"mm": mm,
+		"idx": idx,
+		"moored": false,
+		"cx": cx,
+		"cz": cz,
+		"rx": rx,
+		"rz": rz,
+		"omega": direction * speed / mean_r,
+		"angle": phase * 1.7,
+		"scale": scale,
+		"phase": phase,
+		"bob_amp": 0.06 + 0.03 * scale,
+	})
+
+
+func _add_moored_boat(mms: Dictionary, next: Dictionary, kind: String, x: float, z: float, yaw: float, scale: float, phase: float) -> void:
+	var mm := mms[kind] as MultiMesh
+	var idx := int(next[kind])
+	next[kind] = idx + 1
+	_boat_specs.append({
+		"kind": kind,
+		"mm": mm,
+		"idx": idx,
+		"moored": true,
+		"pos": Vector2(x, z),
+		"yaw": yaw,
+		"scale": scale,
+		"phase": phase,
+		"bob_amp": 0.05,
+	})
+
+
+func _build_boat_mesh(kind: String) -> ArrayMesh:
+	var st := _begin_prop_mesh()
+	match kind:
+		"cruise":
+			_boat_cruise(st)
+		"ferry":
+			_boat_ferry(st)
+		"yacht":
+			_boat_yacht(st)
+		"sailboat":
+			_boat_sailboat(st, true)
+		"sailboat_moor":
+			_boat_sailboat(st, false)
+		"speedboat":
+			_boat_speedboat(st)
+		"sampan":
+			_boat_sampan(st)
+	return st.commit() as ArrayMesh
+
+
+func _prop_hull(st: SurfaceTool, length: float, beam: float, y_top: float, y_bottom: float, bow_start: float, col: Color) -> void:
+	var half := length * 0.5
+	var hb := beam * 0.5
+	# z, half-width at deck, half-width at keel
+	var secs: Array[Vector3] = [
+		Vector3(half, hb * 0.82, hb * 0.52),
+		Vector3(half * 0.34, hb, hb * 0.62),
+		Vector3(bow_start, hb, hb * 0.60),
+		Vector3(-half, hb * 0.04, hb * 0.03),
 	]
-	for bi in range(boat_specs.size()):
-		var bs: Vector4 = boat_specs[bi]
-		var boat := Node3D.new()
-		boat.name = "HarborBoat%d" % bi
-		add_child(boat)
-		var s := 1.0 if bi == 0 else 0.72
-		# Layered harbour ferry: dark lower hull, pale upper hull, glazed saloon,
-		# upper deck, wheelhouse, funnel, lifeboats and navigation lights.
-		_mesh_box(boat, Vector3(4.8, 1.35, 24.0) * s, Vector3(0.0, 0.65, 0.0) * s, hull_mat)
-		_mesh_box(boat, Vector3(5.1, 0.95, 22.4) * s, Vector3(0.0, 1.55, 0.4) * s, hull_upper_mat)
-		_mesh_box(boat, Vector3(3.4, 1.4, 4.0) * s, Vector3(0.0, 1.4, -12.2) * s, hull_upper_mat).rotation.y = PI * 0.25
-		_mesh_box(boat, Vector3(4.45, 2.25, 15.2) * s, Vector3(0.0, 3.05, 1.0) * s, cabin_mat)
-		_mesh_box(boat, Vector3(4.50, 0.62, 13.6) * s, Vector3(0.0, 3.26, 1.0) * s, vessel_glass)
-		_mesh_box(boat, Vector3(3.95, 0.30, 13.4) * s, Vector3(0.0, 4.28, 1.0) * s, hull_mat)
-		_mesh_box(boat, Vector3(2.85, 1.65, 4.4) * s, Vector3(0.0, 5.15, -2.4) * s, cabin_mat)
-		_mesh_box(boat, Vector3(2.90, 0.60, 4.2) * s, Vector3(0.0, 5.38, -2.4) * s, vessel_glass)
-		_mesh_box(boat, Vector3(3.2, 0.20, 4.8) * s, Vector3(0.0, 6.02, -2.4) * s, hull_mat)
-		_mesh_box(boat, Vector3(0.85, 1.55, 1.15) * s, Vector3(0.0, 5.25, 3.4) * s, funnel_mat)
-		_mesh_box(boat, Vector3(0.95, 0.22, 1.25) * s, Vector3(0.0, 6.08, 3.4) * s, hull_mat)
-		for lb_x: float in [-2.3, 2.3]:
-			_mesh_box(boat, Vector3(0.42, 0.40, 2.8) * s, Vector3(lb_x, 4.72, 4.8) * s, lifeboat_mat)
-		_mesh_box(boat, Vector3(0.28, 1.9, 0.28) * s, Vector3(0.0, 7.05, -2.4) * s, body_mat)
-		_mesh_box(boat, Vector3(0.30, 0.34, 0.30) * s, Vector3(0.0, 8.06, -2.4) * s, warm_mat)
-		_mesh_box(boat, Vector3(0.24, 0.24, 0.24) * s, Vector3(0.0, 2.15, -12.2) * s, head_mat)
-		for side_x: float in [-2.5, 2.5]:
-			_mesh_box(boat, Vector3(0.20, 0.20, 0.20) * s, Vector3(side_x, 4.9, -7.6) * s, head_mat)
-		_mesh_box(boat, Vector3(0.20, 0.20, 0.20) * s, Vector3(0.0, 4.95, 8.2) * s, tail_mat)
-		boat.position = Vector3(bs.x, WATER_Y + 0.02, bs.y)
-		_moving_boats.append({
-			"node": boat,
-			"x": bs.x,
-			"z": bs.y,
-			"speed": bs.z,
-			"dir": bs.w,
-		})
+	var nl := Vector3(-1.0, 0.35, 0.0).normalized()
+	var nr := Vector3(1.0, 0.35, 0.0).normalized()
+	for i in range(secs.size() - 1):
+		var s0: Vector3 = secs[i]
+		var s1: Vector3 = secs[i + 1]
+		var tl0 := Vector3(-s0.y, y_top, s0.x)
+		var tr0 := Vector3(s0.y, y_top, s0.x)
+		var bl0 := Vector3(-s0.z, y_bottom, s0.x)
+		var br0 := Vector3(s0.z, y_bottom, s0.x)
+		var tl1 := Vector3(-s1.y, y_top, s1.x)
+		var tr1 := Vector3(s1.y, y_top, s1.x)
+		var bl1 := Vector3(-s1.z, y_bottom, s1.x)
+		var br1 := Vector3(s1.z, y_bottom, s1.x)
+		_prop_quad(st, tl0, bl0, bl1, tl1, nl, col)
+		_prop_quad(st, tr0, tr1, br1, br0, nr, col)
+		_prop_quad(st, bl0, br0, br1, bl1, Vector3.DOWN, col)
+		_prop_quad(st, tl0, tl1, tr1, tr0, Vector3.UP, col)
+	var t0: Vector3 = secs[0]
+	_prop_quad(st, Vector3(-t0.y, y_top, t0.x), Vector3(t0.y, y_top, t0.x), Vector3(t0.z, y_bottom, t0.x), Vector3(-t0.z, y_bottom, t0.x), Vector3(0.0, 0.0, 1.0), col)
+
+
+func _boat_cruise(st: SurfaceTool) -> void:
+	var white := Color(0.82, 0.84, 0.86)
+	var navy := Color(0.08, 0.10, 0.15)
+	var warm := Color(1.0, 0.60, 0.28)
+	var cyan := Color(0.30, 0.86, 1.0)
+	var pink := Color(1.0, 0.34, 0.64)
+	var amber := Color(1.0, 0.66, 0.30)
+	var red := Color(1.0, 0.15, 0.10)
+	var green := Color(0.2, 0.98, 0.45)
+	var fest: Array[Color] = [Color(1.0, 0.74, 0.38), Color(1.0, 0.36, 0.60), Color(0.42, 0.86, 1.0), Color(1.0, 0.92, 0.78)]
+	_prop_hull(st, 48.0, 9.0, 2.3, -1.7, -9.0, white)
+	for sx: float in [-4.35, 4.35]:
+		_prop_box(st, PROP_XF, Vector3(0.22, 0.85, 40.0), Vector3(sx, 0.35, 1.5), navy)
+		_prop_box(st, PROP_XF, Vector3(0.3, 0.35, 41.0), Vector3(sx * 1.01, 2.42, 1.0), white)
+	# Deck 1: main dining saloon.
+	_prop_box(st, PROP_XF, Vector3(7.8, 3.2, 36.0), Vector3(0.0, 4.0, 2.5), white)
+	_prop_box(st, PROP_XF, Vector3(7.9, 1.45, 33.5), Vector3(0.0, 4.25, 2.5), warm, true, 2.5, 0.0)
+	for k in range(11):
+		var wz := lerpf(-13.5, 18.5, float(k) / 10.0)
+		for sx: float in [-3.98, 3.98]:
+			_prop_box(st, PROP_XF, Vector3(0.16, 1.6, 0.5), Vector3(sx, 4.25, wz), white)
+	_prop_box(st, PROP_XF, Vector3(8.15, 0.22, 36.6), Vector3(0.0, 5.7, 2.5), navy)
+	for sx: float in [-4.15, 4.15]:
+		_prop_box(st, PROP_XF, Vector3(0.18, 0.18, 36.0), Vector3(sx, 5.62, 2.5), cyan, true, 4.8, 0.1)
+	_prop_box(st, PROP_XF, Vector3(8.3, 0.18, 0.18), Vector3(0.0, 5.62, -15.3), pink, true, 4.8, 0.4)
+	_prop_box(st, PROP_XF, Vector3(8.3, 0.18, 0.18), Vector3(0.0, 5.62, 20.3), pink, true, 4.8, 0.4)
+	# Deck 2: panoramic lounge.
+	_prop_box(st, PROP_XF, Vector3(6.9, 2.8, 28.0), Vector3(0.0, 7.2, 4.0), white)
+	_prop_box(st, PROP_XF, Vector3(7.0, 1.3, 26.0), Vector3(0.0, 7.42, 4.0), warm, true, 2.2, 0.3)
+	for k in range(9):
+		var wz2 := lerpf(-8.5, 16.5, float(k) / 8.0)
+		for sx: float in [-3.52, 3.52]:
+			_prop_box(st, PROP_XF, Vector3(0.15, 1.45, 0.48), Vector3(sx, 7.42, wz2), white)
+	_prop_box(st, PROP_XF, Vector3(7.25, 0.22, 28.6), Vector3(0.0, 8.72, 4.0), navy)
+	for sx: float in [-3.68, 3.68]:
+		_prop_box(st, PROP_XF, Vector3(0.16, 0.16, 28.0), Vector3(sx, 8.66, 4.0), pink, true, 4.8, 0.25)
+	# Deck 3: sky lounge and open sun deck.
+	_prop_box(st, PROP_XF, Vector3(5.6, 2.4, 20.0), Vector3(0.0, 10.0, 6.0), white)
+	_prop_box(st, PROP_XF, Vector3(5.7, 1.1, 18.2), Vector3(0.0, 10.2, 6.0), warm, true, 2.2, 0.6)
+	_prop_box(st, PROP_XF, Vector3(6.0, 0.24, 21.0), Vector3(0.0, 11.3, 6.0), navy)
+	for sx: float in [-3.05, 3.05]:
+		_prop_box(st, PROP_XF, Vector3(0.16, 0.16, 20.6), Vector3(sx, 11.22, 6.0), cyan, true, 5.0, 0.15)
+	_prop_box(st, PROP_XF, Vector3(6.0, 0.16, 0.16), Vector3(0.0, 11.22, -4.4), cyan, true, 5.0, 0.35)
+	_prop_box(st, PROP_XF, Vector3(6.0, 0.16, 0.16), Vector3(0.0, 11.22, 16.4), cyan, true, 5.0, 0.35)
+	# Wheelhouse, funnel and radar mast.
+	_prop_box(st, PROP_XF, Vector3(5.2, 2.4, 4.8), Vector3(0.0, 7.1, -12.0), white)
+	_prop_box(st, PROP_XF, Vector3(5.3, 0.85, 4.2), Vector3(0.0, 7.45, -12.1), warm, true, 2.2, 0.1)
+	_prop_box(st, PROP_XF, Vector3(5.6, 0.2, 5.2), Vector3(0.0, 8.4, -12.0), navy)
+	_prop_box(st, PROP_XF, Vector3(1.7, 2.2, 2.4), Vector3(0.0, 12.4, 12.5), navy)
+	_prop_box(st, PROP_XF, Vector3(1.78, 0.45, 2.48), Vector3(0.0, 13.3, 12.5), amber, true, 4.2, 0.1)
+	_prop_sphere(st, PROP_XF, Vector3(0.0, 13.75, 12.5), 0.42, red, true, 5.6, 0.4, 7, 5)
+	_prop_prism(st, PROP_XF, Vector3(0.0, 11.4, -2.5), Vector3(0.0, 16.4, -2.5), 0.2, 0.12, 6, navy)
+	_prop_box(st, PROP_XF, Vector3(3.6, 0.16, 0.16), Vector3(0.0, 14.6, -2.5), navy)
+	_prop_sphere(st, PROP_XF, Vector3(0.0, 16.6, -2.5), 0.34, red, true, 6.4, 0.2, 6, 4)
+	# Lifeboats and roof festoons.
+	for sx2: float in [-3.9, 3.9]:
+		for lz: float in [7.0, 13.0]:
+			_prop_box(st, PROP_XF, Vector3(0.75, 0.66, 3.0), Vector3(sx2, 6.15, lz), Color(0.92, 0.45, 0.12))
+	for bi in range(16):
+		var bz := lerpf(-3.6, 15.6, float(bi) / 15.0)
+		for sx3: float in [-3.2, 3.2]:
+			var ci := (bi + (1 if sx3 > 0.0 else 0)) % 4
+			_prop_sphere(st, PROP_XF, Vector3(sx3, 11.7, bz), 0.19, fest[ci], true, 5.2, 0.08 * float(bi), 6, 4)
+	_prop_sphere(st, PROP_XF, Vector3(-1.1, 2.9, -20.0), 0.32, red, true, 6.2, 0.0, 6, 4)
+	_prop_sphere(st, PROP_XF, Vector3(1.1, 2.9, -20.0), 0.32, green, true, 6.2, 0.5, 6, 4)
+	_prop_sphere(st, PROP_XF, Vector3(0.0, 5.0, 23.4), 0.28, Color(1.0, 0.9, 0.75), true, 5.2, 0.3, 6, 4)
+
+
+func _boat_ferry(st: SurfaceTool) -> void:
+	var white := Color(0.85, 0.87, 0.88)
+	var navy := Color(0.07, 0.09, 0.14)
+	var warm := Color(1.0, 0.60, 0.28)
+	var cyan := Color(0.30, 0.86, 1.0)
+	var pink := Color(1.0, 0.36, 0.62)
+	var red := Color(1.0, 0.15, 0.10)
+	var green := Color(0.2, 0.98, 0.45)
+	var fest: Array[Color] = [Color(1.0, 0.74, 0.38), Color(1.0, 0.36, 0.60), Color(0.42, 0.86, 1.0), Color(1.0, 0.92, 0.78)]
+	_prop_hull(st, 24.0, 6.2, 1.75, -1.15, -4.5, white)
+	_prop_box(st, PROP_XF, Vector3(5.5, 0.85, 20.6), Vector3(0.0, -0.25, 0.4), navy)
+	for sx: float in [-3.02, 3.02]:
+		_prop_box(st, PROP_XF, Vector3(0.16, 0.55, 20.4), Vector3(sx, 0.45, 0.4), navy)
+	# Lower saloon.
+	_prop_box(st, PROP_XF, Vector3(5.4, 2.0, 15.4), Vector3(0.0, 2.7, 1.2), white)
+	_prop_box(st, PROP_XF, Vector3(5.48, 0.95, 14.2), Vector3(0.0, 2.95, 1.2), warm, true, 2.5, 0.0)
+	for k in range(6):
+		var wz := lerpf(-4.6, 7.4, float(k) / 5.0)
+		for sx: float in [-2.73, 2.73]:
+			_prop_box(st, PROP_XF, Vector3(0.14, 1.05, 0.42), Vector3(sx, 2.95, wz), white)
+	_prop_box(st, PROP_XF, Vector3(5.75, 0.24, 16.0), Vector3(0.0, 3.8, 1.2), navy)
+	for sx: float in [-2.9, 2.9]:
+		_prop_box(st, PROP_XF, Vector3(0.14, 0.14, 15.4), Vector3(sx, 3.72, 1.2), cyan, true, 4.6, 0.1)
+	_prop_box(st, PROP_XF, Vector3(5.8, 0.14, 0.14), Vector3(0.0, 3.72, -6.7), pink, true, 4.6, 0.35)
+	# Upper saloon.
+	_prop_box(st, PROP_XF, Vector3(4.2, 1.8, 9.0), Vector3(0.0, 4.82, 3.0), white)
+	_prop_box(st, PROP_XF, Vector3(4.28, 0.8, 8.0), Vector3(0.0, 5.0, 3.0), warm, true, 2.2, 0.3)
+	_prop_box(st, PROP_XF, Vector3(4.5, 0.2, 9.4), Vector3(0.0, 5.8, 3.0), navy)
+	# Wheelhouse, funnel and mast.
+	_prop_box(st, PROP_XF, Vector3(2.8, 1.4, 2.8), Vector3(0.0, 6.55, -3.0), white)
+	_prop_box(st, PROP_XF, Vector3(2.88, 0.62, 2.5), Vector3(0.0, 6.72, -3.05), warm, true, 2.3, 0.1)
+	_prop_box(st, PROP_XF, Vector3(3.2, 0.2, 3.2), Vector3(0.0, 7.32, -3.0), navy)
+	_prop_box(st, PROP_XF, Vector3(0.95, 1.35, 1.3), Vector3(0.0, 6.55, 6.6), navy)
+	_prop_box(st, PROP_XF, Vector3(1.0, 0.32, 1.36), Vector3(0.0, 7.1, 6.6), Color(1.0, 0.66, 0.30), true, 4.2, 0.15)
+	_prop_prism(st, PROP_XF, Vector3(0.0, 7.4, -3.0), Vector3(0.0, 9.8, -3.0), 0.11, 0.07, 5, navy)
+	_prop_sphere(st, PROP_XF, Vector3(0.0, 9.95, -3.0), 0.22, red, true, 6.2, 0.2, 6, 4)
+	# Open bow navigation lights and stern light.
+	_prop_sphere(st, PROP_XF, Vector3(-1.0, 2.1, -9.8), 0.24, red, true, 5.8, 0.0, 6, 4)
+	_prop_sphere(st, PROP_XF, Vector3(1.0, 2.1, -9.8), 0.24, green, true, 5.8, 0.5, 6, 4)
+	_prop_sphere(st, PROP_XF, Vector3(0.0, 4.4, 11.9), 0.22, Color(1.0, 0.9, 0.75), true, 5.0, 0.3, 6, 4)
+	for bi in range(10):
+		var bz := lerpf(-1.2, 7.0, float(bi) / 9.0)
+		for sx: float in [-2.35, 2.35]:
+			var ci := (bi + (2 if sx > 0.0 else 0)) % 4
+			_prop_sphere(st, PROP_XF, Vector3(sx, 6.05, bz), 0.16, fest[ci], true, 5.0, 0.09 * float(bi), 6, 4)
+	for sx: float in [-2.55, 2.55]:
+		_prop_box(st, PROP_XF, Vector3(0.5, 0.45, 2.2), Vector3(sx, 4.15, 4.2), Color(0.92, 0.45, 0.12))
+
+
+func _boat_yacht(st: SurfaceTool) -> void:
+	var white := Color(0.88, 0.90, 0.92)
+	var navy := Color(0.08, 0.10, 0.15)
+	var warm := Color(1.0, 0.60, 0.28)
+	var cyan := Color(0.32, 0.88, 1.0)
+	var red := Color(1.0, 0.15, 0.10)
+	var green := Color(0.2, 0.98, 0.45)
+	var fest: Array[Color] = [Color(1.0, 0.74, 0.38), Color(1.0, 0.36, 0.60), Color(0.42, 0.86, 1.0)]
+	_prop_hull(st, 16.0, 4.2, 1.5, -0.95, -2.5, white)
+	_prop_box(st, PROP_XF, Vector3(3.7, 0.5, 13.6), Vector3(0.0, -0.45, 0.5), navy)
+	for sx: float in [-1.9, 1.9]:
+		_prop_box(st, PROP_XF, Vector3(0.1, 0.12, 11.5), Vector3(sx, 0.26, 1.0), cyan, true, 4.2, 0.2)
+		_prop_box(st, PROP_XF, Vector3(0.1, 0.5, 5.0), Vector3(sx * 1.06, 1.15, 0.4), warm, true, 2.1, 0.0)
+	# Main cabin and flybridge.
+	_prop_box(st, PROP_XF, Vector3(3.3, 1.35, 7.6), Vector3(0.0, 2.1, 1.6), white)
+	_prop_box(st, PROP_XF, Vector3(3.38, 0.55, 6.2), Vector3(0.0, 2.25, 1.6), warm, true, 2.5, 0.0)
+	_prop_box(st, PROP_XF, Vector3(3.55, 0.18, 8.1), Vector3(0.0, 2.82, 1.6), navy)
+	_prop_box(st, PROP_XF, Vector3(2.6, 0.95, 4.8), Vector3(0.0, 3.3, 3.0), white)
+	_prop_box(st, PROP_XF, Vector3(2.68, 0.42, 3.8), Vector3(0.0, 3.42, 3.0), warm, true, 2.3, 0.4)
+	_prop_box(st, PROP_XF, Vector3(2.9, 0.18, 5.3), Vector3(0.0, 3.86, 3.0), navy)
+	# Radar arch and antennas.
+	for sx: float in [-1.05, 1.05]:
+		_prop_prism(st, PROP_XF, Vector3(sx, 3.7, 1.6), Vector3(sx * 0.35, 5.15, 2.3), 0.12, 0.1, 5, navy)
+	_prop_box(st, PROP_XF, Vector3(1.3, 0.16, 0.2), Vector3(0.0, 5.18, 2.3), navy)
+	_prop_sphere(st, PROP_XF, Vector3(0.0, 5.4, 2.3), 0.3, white, false, 1.0, 0.0, 8, 5)
+	_prop_sphere(st, PROP_XF, Vector3(0.0, 5.86, 2.3), 0.16, Color(1.0, 0.92, 0.78), true, 5.8, 0.1, 6, 4)
+	# Bow, stern and cockpit lights.
+	_prop_sphere(st, PROP_XF, Vector3(-0.6, 1.75, -6.2), 0.2, red, true, 5.8, 0.0, 6, 4)
+	_prop_sphere(st, PROP_XF, Vector3(0.6, 1.75, -6.2), 0.2, green, true, 5.8, 0.5, 6, 4)
+	_prop_sphere(st, PROP_XF, Vector3(0.0, 1.75, 7.8), 0.16, Color(1.0, 0.9, 0.75), true, 4.8, 0.3, 6, 4)
+	for k in range(5):
+		var cz := lerpf(-1.0, 4.8, float(k) / 4.0)
+		var lx := 1.68 if k % 2 == 0 else -1.68
+		_prop_sphere(st, PROP_XF, Vector3(lx, 2.95 - 0.12 * float(k % 2), cz), 0.13, fest[k % 3], true, 4.8, 0.1 * float(k), 6, 4)
+
+
+func _boat_sailboat(st: SurfaceTool, sails_up: bool) -> void:
+	var white := Color(0.88, 0.90, 0.91)
+	var navy := Color(0.08, 0.10, 0.15)
+	var warm := Color(1.0, 0.60, 0.28)
+	var red := Color(1.0, 0.15, 0.10)
+	var green := Color(0.2, 0.98, 0.45)
+	var mast_col := Color(0.76, 0.78, 0.82)
+	var fest: Array[Color] = [Color(1.0, 0.74, 0.38), Color(0.42, 0.86, 1.0)]
+	_prop_hull(st, 11.0, 3.2, 1.05, -0.8, -1.6, white)
+	_prop_box(st, PROP_XF, Vector3(2.7, 0.35, 9.0), Vector3(0.0, -0.3, 0.3), navy)
+	_prop_box(st, PROP_XF, Vector3(2.0, 0.62, 3.8), Vector3(0.0, 1.32, 0.8), white)
+	_prop_box(st, PROP_XF, Vector3(2.08, 0.28, 2.8), Vector3(0.0, 1.38, 0.8), warm, true, 2.3, 0.0)
+	var mast_top := 15.0 if sails_up else 13.4
+	_prop_prism(st, PROP_XF, Vector3(0.0, 1.0, -0.6), Vector3(0.0, mast_top, -0.6), 0.13, 0.07, 6, mast_col)
+	_prop_prism(st, PROP_XF, Vector3(0.0, 2.55, -0.6), Vector3(0.0, 2.55, 4.4), 0.09, 0.07, 5, mast_col)
+	if sails_up:
+		var sail := Color(0.98, 0.95, 0.88)
+		_prop_tri(st, PROP_XF, Vector3(0.0, mast_top - 0.4, -0.55), Vector3(0.0, 2.9, 4.25), Vector3(0.0, 2.9, -0.5), sail, true, 1.8, 0.15)
+		_prop_tri(st, PROP_XF, Vector3(0.0, mast_top - 1.1, -0.75), Vector3(0.0, 1.3, -5.4), Vector3(0.0, 1.55, -1.1), sail, true, 1.6, 0.45)
+	else:
+		_prop_prism(st, PROP_XF, Vector3(0.0, 2.68, -0.4), Vector3(0.0, 2.68, 4.1), 0.16, 0.13, 5, navy)
+	_prop_sphere(st, PROP_XF, Vector3(0.0, mast_top + 0.25, -0.6), 0.16, Color(1.0, 0.92, 0.78), true, 5.4, 0.2, 6, 4)
+	_prop_sphere(st, PROP_XF, Vector3(-0.6, 1.7, -4.6), 0.17, red, true, 5.2, 0.0, 6, 4)
+	_prop_sphere(st, PROP_XF, Vector3(0.6, 1.7, -4.6), 0.17, green, true, 5.2, 0.5, 6, 4)
+	for k in range(4):
+		_prop_sphere(st, PROP_XF, Vector3(0.0, mast_top - 1.2 - float(k) * 1.6, -0.78), 0.11, fest[k % 2], true, 4.8, 0.15 * float(k), 6, 4)
+
+
+func _boat_speedboat(st: SurfaceTool) -> void:
+	var white := Color(0.9, 0.92, 0.94)
+	var pink := Color(0.95, 0.28, 0.42)
+	var navy := Color(0.08, 0.10, 0.15)
+	var warm := Color(1.0, 0.60, 0.28)
+	var cyan := Color(0.32, 0.88, 1.0)
+	_prop_hull(st, 7.4, 2.3, 0.85, -0.55, -1.2, white)
+	_prop_box(st, PROP_XF, Vector3(1.5, 0.2, 5.2), Vector3(0.0, 0.62, 0.5), pink)
+	_prop_box(st, PROP_XF, Vector3(2.1, 0.35, 3.0), Vector3(0.0, 0.25, 0.8), navy)
+	_prop_box(st, PROP_XF, Vector3(1.78, 0.42, 0.14), Vector3(0.0, 1.12, -0.9), navy)
+	_prop_box(st, PROP_XF, Vector3(1.5, 0.3, 2.0), Vector3(0.0, 1.02, 1.4), navy)
+	_prop_box(st, PROP_XF, Vector3(0.12, 0.12, 2.0), Vector3(0.0, 1.2, 1.4), cyan, true, 4.6, 0.1)
+	_prop_box(st, PROP_XF, Vector3(1.4, 0.1, 0.7), Vector3(0.0, 0.92, 1.6), warm, true, 2.3, 0.3)
+	_prop_box(st, PROP_XF, Vector3(0.55, 0.62, 0.45), Vector3(0.0, 0.62, 3.65), navy)
+	_prop_sphere(st, PROP_XF, Vector3(-0.45, 1.05, -3.1), 0.14, Color(1.0, 0.15, 0.10), true, 5.2, 0.0, 6, 4)
+	_prop_sphere(st, PROP_XF, Vector3(0.45, 1.05, -3.1), 0.14, Color(0.2, 0.98, 0.45), true, 5.2, 0.5, 6, 4)
+	_prop_sphere(st, PROP_XF, Vector3(0.0, 1.35, 2.75), 0.14, Color(1.0, 0.9, 0.75), true, 4.8, 0.2, 6, 4)
+
+
+func _boat_sampan(st: SurfaceTool) -> void:
+	var teak := Color(0.44, 0.28, 0.15)
+	var dark := Color(0.18, 0.12, 0.08)
+	var warm := Color(1.0, 0.56, 0.24)
+	var red := Color(1.0, 0.16, 0.10)
+	var amber := Color(1.0, 0.62, 0.28)
+	_prop_hull(st, 9.6, 2.8, 1.05, -0.65, -1.3, teak)
+	_prop_box(st, PROP_XF, Vector3(2.4, 0.3, 7.6), Vector3(0.0, -0.25, 0.3), Color(0.16, 0.10, 0.07))
+	_prop_box(st, PROP_XF, Vector3(0.16, 0.16, 9.2), Vector3(0.0, 1.12, 0.0), dark)
+	for k in range(4):
+		var pz := lerpf(-2.0, 2.8, float(k) / 3.0)
+		for sx: float in [-1.25, 1.25]:
+			_prop_box(st, PROP_XF, Vector3(0.14, 1.3, 0.14), Vector3(sx, 1.6, pz), dark)
+	_prop_box(st, PROP_XF, Vector3(2.1, 0.95, 4.4), Vector3(0.0, 1.7, 0.4), warm, true, 2.3, 0.0)
+	_prop_box(st, PROP_XF, Vector3(2.7, 0.16, 5.2), Vector3(0.0, 2.38, 0.4), dark)
+	_prop_box(st, PROP_XF, Vector3(2.3, 0.14, 4.6), Vector3(0.0, 2.52, 0.4), dark)
+	_prop_box(st, PROP_XF, Vector3(0.1, 0.1, 5.0), Vector3(0.0, 2.62, 0.4), red, true, 4.8, 0.1)
+	var lanterns: Array[Vector3] = [
+		Vector3(-0.95, 2.25, -2.6), Vector3(0.95, 2.25, -2.6),
+		Vector3(-0.95, 2.25, 3.4), Vector3(0.95, 2.25, 3.4),
+		Vector3(-1.42, 1.85, 0.4), Vector3(1.42, 1.85, 0.4),
+	]
+	for i in range(lanterns.size()):
+		_prop_sphere(st, PROP_XF, lanterns[i], 0.26, red, true, 6.2, 0.13 * float(i), 7, 5)
+	_prop_sphere(st, PROP_XF, Vector3(0.0, 1.55, -4.45), 0.2, amber, true, 5.0, 0.3, 6, 4)
 
 
 func _update_dynamics(delta: float) -> void:
-	for cv: Dictionary in _moving_cars:
+	_anim_time += delta
+	_update_ferris(delta)
+	_update_traffic(delta)
+	_update_boats(delta)
+
+
+func _update_traffic(delta: float) -> void:
+	if _car_specs.is_empty():
+		return
+	var bridge_rot := _bridge_xform.basis.orthonormalized()
+	for cv: Dictionary in _car_specs:
 		var z := float(cv["z"]) + float(cv["speed"]) * float(cv["dir"]) * delta
-		z = fposmod(z + 297.0, 594.0) - 297.0
+		z = fposmod(z + 372.0, 744.0) - 372.0
 		cv["z"] = z
-		var car := cv["node"] as Node3D
-		car.position = _bridge_xform * Vector3(float(cv["x"]), _deck_y(z) + 0.45, z)
-	for bv: Dictionary in _moving_boats:
-		var z2 := float(bv["z"]) + float(bv["speed"]) * float(bv["dir"]) * delta
-		if z2 > 185.0:
-			z2 = -185.0
-		elif z2 < -185.0:
-			z2 = 185.0
-		bv["z"] = z2
-		var boat := bv["node"] as Node3D
-		boat.position = Vector3(float(bv["x"]), WATER_Y + 0.02, z2)
+		var slope := (_deck_y(z + 0.6) - _deck_y(z - 0.6)) / 1.2
+		var pitch := atan(slope * float(cv["dir"]))
+		var local_basis := Basis(Vector3.UP, float(cv["yaw_off"])) * Basis(Vector3.RIGHT, pitch)
+		var pos := _bridge_xform * Vector3(float(cv["x"]), _deck_y(z) + 0.64, z)
+		var mm := cv["mm"] as MultiMesh
+		mm.set_instance_transform(int(cv["idx"]), Transform3D(bridge_rot * local_basis, pos))
+
+
+func _update_boats(delta: float) -> void:
+	for s: Dictionary in _boat_specs:
+		var mm := s["mm"] as MultiMesh
+		var idx := int(s["idx"])
+		var scale := float(s["scale"])
+		var phase := float(s["phase"])
+		var scale_basis := Basis.from_scale(Vector3.ONE * scale)
+		if bool(s["moored"]):
+			var p2: Vector2 = s["pos"]
+			var bob := sin(_anim_time * 0.85 + phase) * float(s["bob_amp"])
+			var roll := sin(_anim_time * 0.62 + phase * 1.7) * 0.022
+			var basis := Basis(Vector3.UP, float(s["yaw"])) * Basis(Vector3(0.0, 0.0, 1.0), roll) * scale_basis
+			mm.set_instance_transform(idx, Transform3D(basis, Vector3(p2.x, WATER_Y + 0.02 + bob, p2.y)))
+		else:
+			var omega := float(s["omega"])
+			var a := float(s["angle"]) + omega * delta
+			s["angle"] = a
+			var cx := float(s["cx"])
+			var cz := float(s["cz"])
+			var rx := float(s["rx"])
+			var rz := float(s["rz"])
+			var px := cx + rx * cos(a)
+			var pz := cz + rz * sin(a)
+			var hx := -rx * sin(a) * omega
+			var hz := rz * cos(a) * omega
+			var yaw := atan2(-hx, -hz)
+			var bob2 := sin(_anim_time * 1.15 + phase) * float(s["bob_amp"])
+			var roll2 := sin(_anim_time * 0.9 + phase * 1.3) * 0.03
+			var pitch := sin(_anim_time * 1.3 + phase * 0.7) * 0.012
+			var basis2 := Basis(Vector3.UP, yaw) * Basis(Vector3(0.0, 0.0, 1.0), roll2) * Basis(Vector3.RIGHT, pitch) * scale_basis
+			mm.set_instance_transform(idx, Transform3D(basis2, Vector3(px, WATER_Y + 0.02 + bob2, pz)))
 
 
 func _build_reflection_and_water() -> void:

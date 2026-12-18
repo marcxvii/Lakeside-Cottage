@@ -69,6 +69,7 @@ void fragment() {
 	// and hides the half-resolution reflection buffer, instead of reading as a
 	// noisy flipped photograph at night.
 	float far_smear = smoothstep(120.0, 520.0, dist) * 0.0045;
+	float night_on = smoothstep(0.12, 0.80, nf);
 	vec2 uv0 = clamp(SCREEN_UV + off, vec2(0.002), vec2(0.998));
 	vec3 refl = texture(u_reflection_tex, uv0).rgb * 0.34;
 	refl += texture(u_reflection_tex, clamp(SCREEN_UV + off * 0.55 + vec2(0.0012, -0.0022 - far_smear), vec2(0.002), vec2(0.998))).rgb * 0.22;
@@ -76,11 +77,37 @@ void fragment() {
 	refl += texture(u_reflection_tex, clamp(SCREEN_UV + off * 0.80 + vec2(0.0, -0.0055), vec2(0.002), vec2(0.998))).rgb * 0.14;
 	refl += texture(u_reflection_tex, clamp(SCREEN_UV + off * 1.15 + vec2(0.0, 0.0065), vec2(0.002), vec2(0.998))).rgb * 0.12;
 
+	// Night light pillars: bright emitters near the shoreline reflections
+	// (skyline windows, boat festoons, neon rims) are pulled down toward the
+	// viewer along broken vertical columns, like real rippled harbour water.
+	vec3 pillar_store = vec3(0.0);
+	if (night_on > 0.01) {
+		vec3 pillar_col = vec3(0.0);
+		float pillar_w = 0.0;
+		float sway = slope.x * 0.0026 * night_on;
+		float step_y = 0.0042 * (1.0 + far_smear * 160.0);
+		for (int i = 1; i <= 7; i++) {
+			float fi = float(i);
+			vec2 uvp = clamp(SCREEN_UV + vec2(off.x * (0.9 + fi * 0.10) + sway * fi, -off.y * 0.55 - step_y * fi), vec2(0.002), vec2(0.998));
+			vec3 s = texture(u_reflection_tex, uvp).rgb;
+			float lum = dot(s, vec3(0.30, 0.56, 0.14));
+			float bright = smoothstep(0.30, 0.95, lum);
+			float w = 1.0 - fi / 8.6;
+			pillar_col += s * bright * w;
+			pillar_w += w;
+		}
+		pillar_col /= max(pillar_w, 0.001);
+		float column = 0.45 + 0.55 * sin(p.x * 0.62 + p.x * 0.14 * sin(p.y * 0.11 + t * 0.35) + slope.y * 1.6 + t * 0.45);
+		float gate = smoothstep(-0.15, 0.55, column);
+		pillar_store = pillar_col * night_on * gate * (1.0 - 0.25 * rain);
+	}
+
 	// Physically motivated Fresnel: mirror-like near the horizon, transparent
-	// and deep when looking down at nearby water.
+	// and deep when looking down at nearby water. At night the curve is relaxed
+	// so the skyline, boats and light pillars read clearly from the high-rise.
 	vec3 view_vec = normalize(CAMERA_POSITION_WORLD - world_pos);
 	float grazing = 1.0 - clamp(view_vec.y, 0.0, 1.0);
-	float fresnel = 0.035 + 0.965 * pow(grazing, 4.2);
+	float fresnel = 0.035 + 0.965 * pow(grazing, mix(4.2, 2.75, night_on));
 
 	vec3 deep_day = vec3(0.012, 0.040, 0.056);
 	vec3 deep_night = vec3(0.0035, 0.0080, 0.0180);
@@ -88,10 +115,14 @@ void fragment() {
 
 	// Slight ripple shading: crests catch more sky light.
 	float ripple_shade = 0.92 + 0.08 * clamp(slope.x * 0.45 + slope.y * 0.55, -1.0, 1.0);
-	vec3 refl_col = refl * mix(vec3(0.92, 0.94, 0.96), vec3(0.84, 0.88, 0.98), nf) * ripple_shade;
+	vec3 refl_col = refl * mix(vec3(0.92, 0.94, 0.96), vec3(0.92, 0.97, 1.12), nf) * ripple_shade;
+	refl_col *= mix(1.0, 1.24, night_on);
+	refl_col += pillar_store * 1.05 * ripple_shade;
 
-	float mirror_mix = clamp(fresnel * u_reflection_strength + 0.028, 0.0, 0.965);
+	float mirror_mix = clamp(fresnel * u_reflection_strength + 0.028 + night_on * 0.20, 0.0, 0.975);
 	vec3 col = mix(deep_col, refl_col, mirror_mix);
+	// The light pillars should survive even where the surface is a little steeper.
+	col += pillar_store * 0.30 * night_on;
 
 	// Broken glints: small moving crest highlights, not random noise sparkle.
 	float crest = pow(max(0.0, fine_slope.x * 0.55 + fine_slope.y * 0.65), 5.0);
