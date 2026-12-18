@@ -9,6 +9,15 @@
 >
 > **产品愿景红线**：在设计任何新玩法、新地形或新 UI 之前，必须先阅读 [VISION.md](./VISION.md)。核心定位：末世余生 / 主动隐居体验（白天出门拾荒与搭建房屋外部结构，晚上关门在温暖隔音的室内装修）；**零门槛「许愿 → 发布任务 → 出门收集 → 一键打造摆放」循环**（严禁引入繁琐的配方记忆或九宫格合成表）；未来同时拓展更多自然生态地形与传统大城市生活场景。
 
+## 视觉改动必做：实际 GPU 渲染截图验证
+凡涉及画质、模型、材质、灯光、天气、场景或 UI 的修改，**必须用 `tools/capture/` 实际渲染截图并查看图片验证**，不能只靠 headless 日志或主观推断（逻辑/脚本校验仍可用 `godot --headless --quit`）。
+1. 使用 Godot 4.8 Forward+ 实际 GPU 渲染：`godot --path godot-lakeside --script ...`，**严禁用 `--headless` 截图**（`--audio-driver Dummy` 仅用于音频）。
+2. 统一入口：`.\tools\capture\capture.ps1 [-Scenario <json>] [-Hud] [-Output <新目录>]`；默认输出到 `%TEMP%\Lakeside-<guid>\` 并打印路径。自定义机位/时间/天气/画质写在 Scenario JSON（见 [tools/capture/README.md](./tools/capture/README.md)）。
+3. 脚本通过 `reset_pose` 控制玩家位置/朝向，修改 `time_of_day`、`set_weather`、画质与 HUD；等待 `RenderingServer.frame_post_draw` 12 帧后用 `root.get_texture().get_image().save_png()` 存盘；不覆盖玩家真实存档（`user://save_data.json` 的读写/重置均被覆盖为空操作）。
+4. **修改前后用同一机位各跑一次**，用图片读取工具逐张查看 PNG，检查遮挡、穿插、亮度、边缘、倒影、雾效与 UI；发现问题就改，改完重截，循环至符合预期。只有全部 PNG 生成且日志无脚本/着色器错误才算完成。
+5. 涉及操作交互的功能（按键、拾荒、摆放、菜单、门、访客等）另做真实交互测试。
+6. 交付时展示实际渲染截图路径、机位、画质与验证结论。
+
 ## Godot 4.8 主工程（`godot-lakeside/`）
 - **引擎**：Godot 4.8 stable（Forward+，MSAA 4x，ACES 色调映射，Glow 泛光，VolumetricFog 体积雾）
 - **语言**：GDScript 2.0（`scripts/**/*.gd`）+ Godot 空间着色器（`shaders/*.gdshader`）

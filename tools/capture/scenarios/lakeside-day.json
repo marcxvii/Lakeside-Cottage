@@ -1,0 +1,13 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "cabinStage": 2,
+  "weather": "clear",
+  "timeOfDay": 0.42,
+  "gameMode": "free_build",
+  "graphicsQuality": "high",
+  "shots": [
+    {"name": "01-cabin-day", "pos": [0.0, 1.4, 9.5], "yaw": 0.0, "pitch": 0.02},
+    {"name": "02-cabin-dusk-hud", "time": 0.78, "hud": true}
+  ]
+}
