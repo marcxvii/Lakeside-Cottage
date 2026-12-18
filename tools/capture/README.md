@@ -2,6 +2,12 @@
 
 在 Windows 图形桌面运行，使用 PowerShell 5.1 或 7、Python 3.10+ 标准库和 Godot 4.8 stable 标准版。首次克隆先用编辑器导入资源。命令均从仓库根目录执行。找不到引擎时用 `-Godot 'D:\...\Godot_v4.8-stable_win64_console.exe'` 指定控制台版。需要其他工程副本时传 `-Project`。PNG 对比使用系统自带的 Windows PowerShell 5.1 子进程和 System.Drawing，兼容 PowerShell 7 调用，未移植到 macOS。
 
+## 后台桌面
+
+Windows 下 `capture.ps1` 和 `review.py run` 默认把每个 Godot 进程放在独立的 Win32 桌面，不切换用户桌面。原有命令、画质、真实 GPU 渲染和存档隔离保持不变。直接运行 `capture.gd` 或编辑器 F5 不经过此入口。指定官方 `_console.exe` 时会直接启动同目录的同名引擎 `.exe`，请保留两个文件。
+
+桌面创建或启动失败会报错退出。检查当前 Windows 图形会话、权限、引擎路径和输出旁的日志，不要自动改用前台。后台仍占用显卡，性能对比应避开重负载。交互场景使用游戏内部事件，无法验证操作系统级焦点、真实鼠标锁定和全局按键。报告可用后台 Chrome 读取，无需自动打开前台窗口。
+
 ## 一次修改怎么验证
 
 ```powershell

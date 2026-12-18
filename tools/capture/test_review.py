@@ -4,11 +4,34 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+import subprocess
+import sys
+from tempfile import TemporaryFile
 
 import review
 
 
 class ReviewTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows desktop isolation')
+    def test_background_desktop(self):
+        import desktop
+        probe = """
+import ctypes as c
+user = c.windll.user32
+user.GetThreadDesktop.restype = c.c_void_p
+handle = user.GetThreadDesktop(c.windll.kernel32.GetCurrentThreadId())
+name = c.create_unicode_buffer(256)
+size = c.c_ulong()
+assert user.GetUserObjectInformationW(c.c_void_p(handle), 2, name, c.sizeof(name), c.byref(size))
+print(name.value)
+"""
+        with TemporaryFile() as log:
+            self.assertEqual(desktop.run([sys.executable, '-c', probe], log, 10), 0)
+            log.seek(0)
+            self.assertRegex(log.read().strip(), rb'^Lakeside-[0-9a-f]{32}$')
+            with self.assertRaises(subprocess.TimeoutExpired):
+                desktop.run([sys.executable, '-c', 'import time; time.sleep(5)'], log, 0.1)
+
     def test_library(self):
         self.assertEqual(len(review.WORLDS), 6)
         for path in review.SUITES["all"]:

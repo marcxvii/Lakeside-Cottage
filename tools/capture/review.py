@@ -159,14 +159,19 @@ def run_case(args, project, directory, data, quality, revision):
         cmd += ['--quality', quality]
     print('Running', directory, flush=True)
     with log.open('xb') as stream:
-        result = subprocess.run(cmd, stdout=stream, stderr=subprocess.STDOUT,
-                                timeout=max(180, frames * 0.5))
+        timeout = max(180, frames * 0.5)
+        if sys.platform == 'win32':
+            import desktop
+            returncode = desktop.run(cmd, stream, timeout)
+        else:
+            returncode = subprocess.run(cmd, stdout=stream, stderr=subprocess.STDOUT,
+                                        timeout=timeout).returncode
     if directory.is_dir() and config.is_file() and not (directory/'scenario.json').exists() and not (directory/'capture.log').exists():
         config = config.rename(directory/'scenario.json')
         log = log.rename(directory/'capture.log')
     text = log.read_text(encoding='utf8', errors='replace')
     warnings = check_log(text, args.verbose)
-    require(result.returncode == 0, f'Godot failed: {log}')
+    require(returncode == 0, f'Godot failed: {log}')
     require('Godot Engine v4.8' in text and 'Forward+' in text, 'Expected Godot 4.8 Forward+')
     records = read(directory/'shots.json')
     require([r['name'] for r in records] == names and len(re.findall('^CAPTURE ', text, re.M)) == len(names),

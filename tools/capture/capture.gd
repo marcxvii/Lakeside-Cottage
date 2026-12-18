@@ -1,9 +1,7 @@
 extends SceneTree
 
 # Real-GPU visual capture tool for Lakeside Cottage (Godot 4.8 Forward+).
-# Prefer tools/capture/capture.ps1; direct usage:
-#   godot --path godot-lakeside --resolution 1280x720 --audio-driver Dummy \
-#     --script tools/capture/capture.gd --quit-after 240 -- <new_absolute_dir> [--hud] [--scenario <json>]
+# Use tools/capture/capture.ps1 for desktop isolation. Direct launches bypass it.
 
 class CaptureGame extends "res://scripts/main.gd":
 	var save_override: Dictionary = {}
