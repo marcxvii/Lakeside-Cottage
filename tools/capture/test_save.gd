@@ -5,7 +5,7 @@ const Game := preload("res://scripts/main.gd")
 
 
 func _initialize() -> void:
-	create_timer(30.0).timeout.connect(func() -> void: quit(1))
+	create_timer(60.0).timeout.connect(func() -> void: quit(1))
 	call_deferred("_run")
 
 
@@ -116,7 +116,92 @@ func _run() -> void:
 	await process_frame
 	assert(store.reset() == OK)
 	print("PASS input, autosave while moving, cancel, confirm, lamp state and window close")
+	if not await _test_wildflowers(store):
+		quit(1)
+		return
 	quit()
+
+
+func _test_wildflowers(store: RefCounted) -> bool:
+	assert(store.save({"version": 2, "gameMode": "story", "biomeId": "lakeside", "cabinStage": 1,
+		"dayCount": 4, "weather": "mist", "tutorialDone": true}) == OK)
+	var game := Game.new()
+	game._save_store = store
+	root.add_child(game)
+	game.hud.set_start_overlay_visible(false)
+	game.player.set_physics_process(false)
+	game.player.is_pointer_locked = true
+	game.player.camera.current = true
+	game.hud.catalog_item_selected.emit("cat_window_wildflowers")
+	var spot := game.scavenge.wildflowers.global_position
+	game.player.reset_pose(spot + Vector3(0, 0, 1.3), 0, -0.8)
+	_key(KEY_E)
+	assert(game._flower_sample().day == 4 and game._flower_sample().weather == "mist")
+	assert(not game.scavenge.wildflowers.visible)
+	game.hud.catalog_item_selected.emit("cat_window_wildflowers")
+	assert(game.flower_wish.is_empty())
+	game.hud.catalog_item_selected.emit("cat_wildflower_vase")
+	game.player.reset_pose(game.cabin.get_workbench_world_pos_for(spot))
+	_key(KEY_E)
+	assert(game.placement.is_active)
+	_click(MOUSE_BUTTON_RIGHT)
+	assert(not game.placement.is_active and game.journal_stats.flowers.vase.size() == 1)
+	game.queue_free()
+	await process_frame
+	await process_frame
+	game = Game.new()
+	game._save_store = store
+	root.add_child(game)
+	game.hud.set_start_overlay_visible(false)
+	game.player.set_physics_process(false)
+	game.player.is_pointer_locked = true
+	game.player.camera.current = true
+	assert(game.flower_wish.flowerForm == "vase" and not game.scavenge.wildflowers.visible)
+	game.player.reset_pose(game.cabin.get_workbench_world_pos_for(spot))
+	_key(KEY_E)
+	game.player.reset_pose(Vector3(0, 0.45, 1.5), 0, -0.85)
+	await physics_frame
+	await physics_frame
+	game.placement.update_preview()
+	_click(MOUSE_BUTTON_LEFT)
+	assert(game.placed_items.size() == 1 and game.journal_stats.flowers.vase.is_empty())
+	var vase: Dictionary = store.load_state().placedItems[0]
+	game.hud.catalog_item_selected.emit("cat_wildflower_vase")
+	assert(not game.scavenge.wildflowers.visible and game._flower_sample().is_empty())
+	game.queue_free()
+	await process_frame
+	await process_frame
+	game = Game.new()
+	game._save_store = store
+	root.add_child(game)
+	assert(game.time_weather.day_count == 4 and not game.scavenge.wildflowers.visible)
+	assert(game.placed_items[0].position == vase.position and game.placed_items[0].blueprint.petals == "#ffa9c7")
+	var memory: Dictionary = game.placed_items[0].blueprint.flowerMemory
+	assert(memory.source == "松林倒木堆" and memory.weather == "mist" and memory.day == 4)
+	assert(game.journal_stats.flowers.box.size() == 1 and game.journal_stats.flowers.vase.is_empty())
+	game.hud.set_start_overlay_visible(false)
+	game.time_weather.day_count += 1
+	await process_frame
+	await process_frame
+	assert(game.scavenge.wildflowers.visible)
+	game._clear_world_progress()
+	assert(game.time_weather.day_count == 0 and game.flower_wish.is_empty())
+	game.game_mode = "free_build"
+	game.player.set_physics_process(false)
+	game.player.is_pointer_locked = true
+	game.player.camera.current = true
+	game.player.reset_pose(Vector3(0, 0.45, 1.5), 0, -0.85)
+	game.hud.catalog_item_selected.emit("cat_window_wildflowers")
+	await physics_frame
+	await physics_frame
+	game.placement.update_preview()
+	_click(MOUSE_BUTTON_LEFT)
+	assert(game.placed_items.size() == 1 and not game.placed_items[0].blueprint.has("flowerMemory"))
+	game.queue_free()
+	await process_frame
+	assert(store.reset() == OK)
+	print("PASS flower pause, cancel, reload, provenance, single harvest, next day and free build")
+	return true
 
 
 func _click(button: MouseButton) -> void:

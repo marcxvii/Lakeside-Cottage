@@ -271,66 +271,8 @@ func apply_plant_growth(instance_id: String, stage: int) -> void:
 	var small := blueprint_id == "cat_herb_box"
 	var scale_factor := 0.52 if small else 1.0
 	var base_y := 0.23 if small else (0.32 if blueprint_id == "cat_herb_planter" else 0.48)
-	var colors: Array[Color] = [Color("#ff97ab"), Color("#ffca52"), Color("#b8a2ff")]
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for idx in range(3):
-		var base := Vector3((idx - 1) * 0.33 * scale_factor, base_y - 0.01, 0.0)
-		var height := (0.09 * clamped + 0.025 * (idx % 2)) * scale_factor
-		var tip := base + Vector3(0.018 * (idx - 1) * scale_factor, height, 0)
-		for axis: Vector3 in [Vector3.RIGHT, Vector3.BACK]:
-			var w := axis * 0.006 * scale_factor
-			_plant_triangle(surface, base - w, base + w, tip + w, Color("#528237"))
-			_plant_triangle(surface, base - w, tip + w, tip - w, Color("#528237"))
-		for j in range(2 if clamped == 1 else 8):
-			var start := base.lerp(tip, 0.68 if clamped == 1 else 0.14 + j * 0.105)
-			var length := (0.073 if clamped == 1 else 0.162 - j * 0.01) * scale_factor
-			var angle := idx * 0.8 + j * (PI if clamped == 1 else 2.4)
-			var green := Color("#367341").lerp(Color("#a7cd57"), start.distance_to(base) / height)
-			_plant_blade(surface, start, angle, length, green, false)
-		if clamped == 3:
-			for j in range(9):
-				_plant_blade(surface, tip, idx + j * TAU / 9.0, 0.092 * scale_factor, colors[idx], true)
-			for j in range(8):
-				var a := j * TAU / 8.0
-				var r := 0.023 * scale_factor
-				_plant_triangle(surface, tip + Vector3.UP * r, tip + Vector3(cos(a), 0, sin(a)) * r,
-					tip + Vector3(cos(a + PI / 4), 0, sin(a + PI / 4)) * r, Color("#f5a328"))
-	var mat := StandardMaterial3D.new()
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true
-	mat.roughness = 0.78
-	surface.set_material(mat)
-	surface.generate_normals()
-	var foliage := MeshInstance3D.new()
-	foliage.mesh = surface.commit()
-	growth.add_child(foliage)
+	growth.add_child(MeshBuilder.plant_mesh(clamped, base_y, scale_factor))
 	node.add_child(growth)
-
-
-# Fold the two halves along a raised midrib. All three plants share one mesh.
-func _plant_blade(surface: SurfaceTool, start: Vector3, angle: float, length: float, color: Color, petal: bool) -> void:
-	var direction := Vector3(cos(angle), 0, sin(angle))
-	var side := direction.cross(Vector3.UP) * length * 0.24
-	var center := start + (direction * (0.68 if petal else 0.48) + Vector3.UP * (0.19 if petal else 0.42)) * length
-	var end := start + (direction + Vector3.UP * (0.32 if petal else 0.26)) * length
-	var ridge := center + Vector3.UP * length * 0.09
-	for sign_x: float in [-1.0, 1.0]:
-		var edge := center + side * sign_x
-		var shoulder := start.lerp(edge, 0.5) + side * sign_x * 0.32
-		var lip := edge.lerp(end, 0.65) + side * sign_x * (0.42 if petal else 0.12)
-		_plant_triangle(surface, start, shoulder, ridge, color.darkened(0.25))
-		_plant_triangle(surface, shoulder, edge, ridge, color.darkened(0.08))
-		_plant_triangle(surface, ridge, edge, lip, color)
-		_plant_triangle(surface, ridge, lip, end, color.lightened(0.12))
-
-
-func _plant_triangle(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, color: Color) -> void:
-	surface.set_color(color)
-	surface.add_vertex(a)
-	surface.add_vertex(b)
-	surface.add_vertex(c)
 
 
 func update_placed_animations(dt: float, vinyl_playing: bool) -> void:

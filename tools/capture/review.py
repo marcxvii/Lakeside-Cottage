@@ -27,7 +27,7 @@ ENUMS = {
     'weather': 'clear rain heavy_rain snow mist'.split(),
     'houseStyle': 'classic_log nordic_glass wabi_tea modern_villa nyc_penthouse sky_loft sky_attic european_manor'.split(),
     'gameMode': ['story', 'free_build', 'decorate'],
-    'action': 'play settings inventory help catalog open close place gather up down surface_apply surface_tab dye_place plant_box water_box mywishes firstday_collapse firstday_expand tutorial_pick_wish tutorial_pick tutorial_complete comfort_reduced settings_reduced comfort_reset'.split(),
+    'action': 'play settings inventory help catalog open close place gather up down surface_apply surface_tab dye_place plant_box water_box flower_wish flower_find flower_pick flower_box flower_note flower_vase mywishes firstday_collapse firstday_expand tutorial_pick_wish tutorial_pick tutorial_complete comfort_reduced settings_reduced comfort_reset'.split(),
 }
 
 

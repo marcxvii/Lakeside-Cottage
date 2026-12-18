@@ -28,6 +28,31 @@ const CATEGORY_LABELS: Dictionary = {
 
 static func get_all_items() -> Array[Dictionary]:
 	return [
+		{
+			"id": "cat_window_wildflowers", "name": "窗边野花", "flowerForm": "box",
+			"petals": "#ffa9c7", "catalogCategory": "decor", "category": "decor",
+			"tags": ["湖畔散步", "窗边花箱"], "placement": "floor",
+			"boundingSize": [0.84, 0.52, 0.32],
+			"quest": {"flavorText": "去晴雨湖畔的松林倒木旁，带一株野花回家。还可留一枝插瓶。", "requirements": []},
+			"parts": [
+				{"shape":"box", "args":[0.82,0.20,0.30], "position":[0,0.10,0], "color":"#ad7043", "tex":"wood_planks"},
+				{"shape":"box", "args":[0.85,0.045,0.33], "position":[0,0.185,0], "color":"#da9659", "tex":"wood_planks"},
+				{"shape":"box", "args":[0.77,0.025,0.26], "position":[0,0.205,0], "color":"#42291c"},
+			],
+		},
+		{
+			"id": "cat_wildflower_vase", "name": "一枝野花", "flowerForm": "vase",
+			"petals": "#ffa9c7", "catalogCategory": "decor", "category": "decor",
+			"tags": ["湖畔散步", "桌上花瓶"], "placement": "surface",
+			"boundingSize": [0.26, 0.52, 0.26],
+			"quest": {"flavorText": "把倒木旁留的一枝插进青瓷瓶。靠近读一读那天的天气。", "requirements": []},
+			"parts": [
+				{"shape":"cylinder", "args":[0.10,0.065,0.115,28], "position":[0,0.0575,0], "color":"#68aaa7", "roughness":0.25},
+				{"shape":"cylinder", "args":[0.035,0.10,0.075,28], "position":[0,0.1525,0], "color":"#92c5bc", "roughness":0.25},
+				{"shape":"cylinder", "args":[0.035,0.035,0.05,28], "position":[0,0.215,0], "color":"#92c5bc"},
+				{"shape":"cylinder", "args":[0.043,0.043,0.014,28], "position":[0,0.238,0], "color":"#f4cd89"},
+			],
+		},
 		# ===================== 1. 暖光灯饰 (lighting) =====================
 		{
 			"id": "cat_floor_lamp",

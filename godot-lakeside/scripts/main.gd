@@ -42,6 +42,8 @@ var current_festival_id: String = "none"
 var graphics_quality: String = "balanced"
 var inventory: Dictionary = {}
 var active_wish: Dictionary = {}
+# A walk temporarily takes priority without replacing the current story blueprint.
+var flower_wish: Dictionary = {}
 var active_expansion_id: String = ""
 var active_house_style_wish: String = ""
 var placed_items: Array = []
@@ -414,6 +416,13 @@ func _ready() -> void:
 			for item in placed_items:
 				if item is Dictionary:
 					placement.spawn_placed_item(item)
+		time_weather.day_count = maxi(0, int(saved.get("dayCount", 0)))
+		_last_day_seen = time_weather.day_count
+		scavenge.set_day(_last_day_seen)
+		var flower_id := str(saved.get("flowerWish", ""))
+		if flower_id in ["cat_window_wildflowers", "cat_wildflower_vase"] and game_mode == "story":
+			flower_wish = CraftCatalog.get_by_id(flower_id)
+			flower_wish["catalogId"] = flower_id
 		time_weather.time_of_day = float(saved.get("timeOfDay", current_biome["default_time_of_day"]))
 		var saved_weather := str(saved.get("weather", current_biome["default_weather"]))
 		if BiomeConfig.is_valid_weather(saved_weather):
@@ -1427,6 +1436,9 @@ func _get_current_interact_target() -> Dictionary:
 	if mailbox and mailbox.is_player_near(p) and not in_penthouse:
 		return {"kind": "mailbox"}
 
+	if scavenge.wildflowers and scavenge.wildflowers.is_visible_in_tree() and p.distance_to(scavenge.wildflowers.global_position) < 2.15:
+		return {"kind": "wildflower"}
+
 	var node := scavenge.get_nearest_interactable(p, cam_forward)
 	if not node.is_empty():
 		return {"kind": "scavenge", "node": node}
@@ -1483,7 +1495,9 @@ func _update_interaction_prompt() -> void:
 			else:
 				hud.set_prompt("E", "关上木门" if cabin.door_open else "打开木门")
 		"workbench":
-			if not active_house_style_wish.is_empty() and JourneyProfile.HOUSE_STYLE_DEFS.has(active_house_style_wish):
+			if not flower_wish.is_empty():
+				hud.set_prompt("E", _flower_hint())
+			elif not active_house_style_wish.is_empty() and JourneyProfile.HOUSE_STYLE_DEFS.has(active_house_style_wish):
 				var sdef: Dictionary = JourneyProfile.HOUSE_STYLE_DEFS[active_house_style_wish]
 				var s_reqs: Array = sdef.get("requirements", [])
 				var s_name := str(sdef.get("name", "小屋"))
@@ -1523,6 +1537,8 @@ func _update_interaction_prompt() -> void:
 			var f_name := str(f_item.get("blueprint", {}).get("name", "家具"))
 			var action_kind := _get_furniture_action_kind(f_item)
 			match action_kind:
+				"flower":
+					hud.set_prompt("E", "读野花手记 · [F] 重摆 · [X] 拆解")
 				"rest":
 					var pose := _get_furniture_rest_pose(f_name)
 					var act := "躺下休息" if pose == "lie" else "坐下观景"
@@ -1599,6 +1615,8 @@ func _update_interaction_prompt() -> void:
 				hud.set_prompt(str(int(tdef["slot"])), "需按 %d 切换【%s】才能%s %s" % [int(tdef["slot"]), str(tdef["name"]), wverb, str(entry["name"])])
 			else:
 				hud.set_prompt("左键 / E", "用%s%s %s（耐久 %d/%d）" % [str(tdef["name"]), wverb, str(entry["name"]), int(entry["hp"]), int(entry["max_hp"])])
+		"wildflower":
+			hud.set_prompt("E", "采下窗边野花 · 留一枝插瓶")
 		"scavenge":
 			var node: Dictionary = target["node"]
 			var req_tool := str(node.get("required_tool", ""))
@@ -1675,6 +1693,13 @@ func _handle_interact() -> void:
 			var inst_id := str(f_item.get("instanceId", ""))
 			var action_kind := _get_furniture_action_kind(f_item)
 			match action_kind:
+				"flower":
+					var memory: Dictionary = f_item.blueprint.get("flowerMemory", {})
+					if memory.is_empty():
+						hud.show_toast("把湖畔的春天，留在这间小屋里。")
+					else:
+						hud.show_toast("第 %d 天 · %s。那天在%s旁，我带回了一点粉色的春天。" % [
+							int(memory.day) + 1, BiomeConfig.get_weather_label(memory.weather), memory.source])
 				"rest":
 					var pose := _get_furniture_rest_pose(f_name)
 					var pos_arr: Array = f_item.get("position", [0.0, Cabin.FLOOR_Y, 0.0])
@@ -1824,11 +1849,61 @@ func _handle_interact() -> void:
 			_handle_cat_interact()
 		"wild_harvest":
 			_handle_wild_harvest_hit(target["entry"])
+		"wildflower":
+			_pick_wildflower()
 		"scavenge":
 			_handle_scavenge_hit(target["node"])
 
 
+func _flower_sample() -> Dictionary:
+	var samples: Array = journal_stats.get("flowers", {}).get(flower_wish.get("flowerForm", ""), [])
+	return samples.back() if not samples.is_empty() else {}
+
+
+func _keep_flower(form: String, sample: Dictionary) -> void:
+	var flowers: Dictionary = journal_stats.get("flowers", {})
+	var samples: Array = flowers.get(form, [])
+	samples.append(sample.duplicate())
+	flowers[form] = samples
+	journal_stats["flowers"] = flowers
+
+
+func _flower_hint() -> String:
+	if not _flower_sample().is_empty():
+		return "在工作台种进花箱" if flower_wish.flowerForm == "box" else "在工作台插入青瓷瓶"
+	if current_biome_id != "lakeside":
+		return "按 [%s] 切换到晴雨湖畔" % Keybindings.label("cycle_biome")
+	if int(journal_stats.get("flowerDay", -1)) == time_weather.day_count:
+		return "今天已采过，明天再去倒木旁看看"
+	return "去松林倒木旁采一株粉色野花"
+
+
+func _pick_wildflower() -> void:
+	if flower_wish.is_empty() or not _flower_sample().is_empty() or int(journal_stats.get("flowerDay", -1)) == time_weather.day_count:
+		return
+	var sample := {"day": time_weather.day_count, "weather": time_weather.weather, "petals": "#ffa9c7",
+		"source": scavenge.get_node_by_id("pine_logs")["name"]}
+	# Use the newest cutting first, preserving older keepsakes.
+	_keep_flower("box", sample)
+	_keep_flower("vase", sample)
+	journal_stats["flowerDay"] = time_weather.day_count
+	audio.play_pickup()
+	_persist_state()
+	_refresh_quest_and_inventory()
+	hud.show_toast("带回一株野花 · 图鉴「一枝野花」可将留枝插瓶")
+
+
 func _handle_workbench_interact() -> void:
+	if not flower_wish.is_empty():
+		var sample := _flower_sample()
+		if sample.is_empty():
+			hud.show_toast(_flower_hint())
+			return
+		var bp := flower_wish.duplicate(true)
+		bp["flowerMemory"] = sample.duplicate()
+		bp["petals"] = sample.petals
+		_start_furniture_placement(bp)
+		return
 	# Free Build house construction / style remodel
 	if not active_house_style_wish.is_empty() and JourneyProfile.HOUSE_STYLE_DEFS.has(active_house_style_wish):
 		var sdef: Dictionary = JourneyProfile.HOUSE_STYLE_DEFS[active_house_style_wish]
@@ -1958,7 +2033,11 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 	var item_name := str(_pending_placement_bp.get("name", "家具"))
 	_today_placed_names.append(item_name)
 	var item_id := str(_pending_placement_bp.get("id", ""))
-	active_wish = {}
+	if _pending_placement_bp.has("flowerMemory"):
+		journal_stats["flowers"][_pending_placement_bp.flowerForm].pop_back()
+		flower_wish = {}
+	else:
+		active_wish = {}
 	_pending_placement_bp = {}
 	audio.play_build()
 	hud.set_placement_mode(false)
@@ -2032,6 +2111,7 @@ func _on_my_wish_selected(wish_id: String) -> void:
 		return
 	active_house_style_wish = ""
 	active_expansion_id = ""
+	flower_wish = {}
 	active_wish = bp
 	_persist_state()
 	_refresh_quest_and_inventory()
@@ -2126,6 +2206,8 @@ func _handle_dismantle_furniture() -> void:
 		return
 	placement.remove_placed_item(aimed_id)
 	var bp: Dictionary = removed.get("blueprint", {})
+	if bp.has("flowerMemory"):
+		_keep_flower(bp.flowerForm, bp.flowerMemory)
 	var reqs: Array = bp.get("quest", {}).get("requirements", [])
 	for r in reqs:
 		var mat_id := str(r.get("materialId", ""))
@@ -2137,7 +2219,10 @@ func _handle_dismantle_furniture() -> void:
 	audio.play_pickup()
 	_persist_state()
 	_refresh_quest_and_inventory()
-	hud.show_toast("已拆解「%s」，材料已全额退还背包" % str(bp.get("name", "家具")))
+	if bp.has("flowerMemory"):
+		hud.show_toast("野花和手记已收好，可从图鉴重新摆放")
+	else:
+		hud.show_toast("已拆解「%s」，材料已全额退还背包" % str(bp.get("name", "家具")))
 
 
 func _on_start_clicked() -> void:
@@ -2250,6 +2335,7 @@ func _on_expansion_wished(exp_id: String) -> void:
 		hud.show_toast("已免费建成「%s」" % exp_name)
 		return
 	active_house_style_wish = ""
+	flower_wish = {}
 	active_expansion_id = exp_id
 	active_wish = {}
 	_persist_state()
@@ -2285,6 +2371,7 @@ func _on_house_style_selected(style_id: String) -> void:
 		hud.finish_wish_submission()
 		hud.show_toast("已切换并进入「%s」" % s_name if Cabin.is_highrise_style_id(style_id) else "已建成「%s」" % s_name)
 		return
+	flower_wish = {}
 	active_house_style_wish = style_id
 	active_expansion_id = ""
 	active_wish = {}
@@ -2297,6 +2384,22 @@ func _on_house_style_selected(style_id: String) -> void:
 func _on_catalog_item_selected(item_id: String) -> void:
 	var bp := CraftCatalog.get_by_id(item_id)
 	if bp.is_empty():
+		return
+	if flower_wish.get("catalogId", "") == item_id:
+		flower_wish = {}
+		_persist_state()
+		_refresh_quest_and_inventory()
+		hud.finish_wish_submission()
+		hud.show_toast("散步已暂停，采过的花会为你留着")
+		return
+	flower_wish = {}
+	if bp.has("flowerForm") and game_mode == "story":
+		flower_wish = bp
+		flower_wish["catalogId"] = item_id
+		_persist_state()
+		_refresh_quest_and_inventory()
+		hud.finish_wish_submission()
+		hud.show_toast(_flower_hint())
 		return
 	if game_mode == "free_build":
 		active_house_style_wish = ""
@@ -2329,6 +2432,7 @@ func _on_blueprint_generated(blueprint: Dictionary, source: String) -> void:
 		return
 	active_house_style_wish = ""
 	active_expansion_id = ""
+	flower_wish = {}
 	active_wish = blueprint
 	_persist_state()
 	_refresh_quest_and_inventory()
@@ -2354,6 +2458,8 @@ func _is_water_blocked_for_player(x: float, z: float) -> bool:
 
 func _get_furniture_action_kind(f_item: Dictionary) -> String:
 	var bp: Dictionary = f_item.get("blueprint", {})
+	if bp.has("flowerForm"):
+		return "flower"
 	var f_name := str(bp.get("name", ""))
 	var lower := (f_name + " " + str(bp.get("id", ""))).to_lower()
 	if lower.contains("xmas_tree") or lower.contains("圣诞树"):
@@ -2530,6 +2636,17 @@ func _update_guide_hint() -> void:
 	if app_phase != "playing" or not scavenge.visible or photo_mode or hud.is_wish_open or hud.is_mailbox_open or hud.is_backpack_open or hud.is_help_open or hud.is_reading_open or hud.is_radio_open or hud.is_visitor_open:
 		hud.update_guide_hint("")
 		return
+	if not flower_wish.is_empty():
+		var hint := "打开图鉴可暂停散步"
+		var p := player.global_position
+		if scavenge.wildflowers and scavenge.wildflowers.visible:
+			var pos := scavenge.wildflowers.global_position
+			hint = "松林倒木 · %d 米 · %s" % [roundi(_flat_dist(p, pos)), _compass_dir(p, pos)]
+		elif not _flower_sample().is_empty():
+			var bench := cabin.get_workbench_world_pos_for(p)
+			hint = "工作台 · %d 米 · %s" % [roundi(_flat_dist(p, bench)), _compass_dir(p, bench)]
+		hud.update_guide_hint(hint)
+		return
 	if mailbox:
 		var mstatus := mailbox.get_order_status(journal_stats)
 		if bool(mstatus.get("ready", false)):
@@ -2574,10 +2691,16 @@ func _refresh_quest_and_inventory() -> void:
 	var is_stream: bool = current_biome.get("water_mode", "lake") == "stream"
 	var glass_hint := "江畔旧渡栈 / 老巷旧窗料堆" if current_biome_id == "rainy_rooftop" else ("溪畔旧木棚" if is_stream else "湖边废弃船屋")
 	var chapters := JourneyProfile.get_story_chapters(journey_profile, current_biome)
+	hud.tracked_flower_id = flower_wish.get("catalogId", "")
 	hud.update_story_journal(chapters, story_chapter)
 
+	if scavenge.wildflowers:
+		scavenge.wildflowers.visible = not flower_wish.is_empty() and _flower_sample().is_empty() and int(journal_stats.get("flowerDay", -1)) != time_weather.day_count
 	var view := {}
-	if not active_house_style_wish.is_empty() and JourneyProfile.HOUSE_STYLE_DEFS.has(active_house_style_wish):
+	if not flower_wish.is_empty():
+		view = {"label": "湖畔散步", "title": flower_wish.name, "flavor": _flower_hint(),
+			"requirements": [], "footerNote": "靠近后按 [%s] 互动" % Keybindings.label("interact")}
+	elif not active_house_style_wish.is_empty() and JourneyProfile.HOUSE_STYLE_DEFS.has(active_house_style_wish):
 		var sdef: Dictionary = JourneyProfile.HOUSE_STYLE_DEFS[active_house_style_wish]
 		var s_reqs: Array = sdef.get("requirements", [])
 		var ready := _has_requirements(s_reqs)
@@ -2873,6 +2996,8 @@ func _persist_state() -> void:
 		"equippedTool": equipped_tool,
 		"mailbox": mailbox.serialize() if mailbox else {},
 		"timeOfDay": time_weather.time_of_day,
+		"dayCount": time_weather.day_count,
+		"flowerWish": flower_wish.get("catalogId", ""),
 		"isRaining": time_weather.weather == "rain" or time_weather.weather == "heavy_rain",
 	}
 	var status := _save_store.save(data)
@@ -2902,6 +3027,9 @@ func _reset_save() -> void:
 
 
 func _clear_world_progress() -> void:
+	time_weather.day_count = 0
+	_last_day_seen = 0
+	scavenge.set_day(0)
 	cabin.visible = true
 	cabin.set_stage(0)
 	cabin.set_house_style("classic_log")
@@ -2915,6 +3043,7 @@ func _clear_world_progress() -> void:
 	for exp_id: String in Cabin.EXPANSION_ORDER:
 		cabin.set_expansion_built(exp_id, false)
 	inventory = CraftApi.create_empty_inventory()
+	flower_wish = {}
 	active_wish = {}
 	active_expansion_id = ""
 	active_house_style_wish = ""
@@ -3317,6 +3446,7 @@ func _advance_story_if_matching(completed_kind: String, target_id: String = "") 
 
 
 func _on_story_switch_to_decorate() -> void:
+	flower_wish = {}
 	game_mode = "free_build"
 	journey_profile["mode"] = "free_build"
 	active_wish = {}
@@ -3578,6 +3708,7 @@ func _confirm_cabin_edit() -> void:
 	player.set_pointer_locked(true)
 	audio.play_build()
 	_persist_state()
+	_refresh_quest_and_inventory()
 	hud.show_toast("房屋位置与朝向已更新（朝向 %d°，屋内家具已同步搬迁）" % int(roundf(rad_to_deg(cabin_yaw))))
 
 

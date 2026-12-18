@@ -172,6 +172,7 @@ var _wish_submit_btn: Button
 var _wish_status_label: Label
 var _wish_import_box: PanelContainer
 var _wish_import_input: LineEdit
+var tracked_flower_id := ""
 var _catalog_tab_buttons: Dictionary = {}
 var _catalog_grid: GridContainer
 var _active_catalog_tab: String = "houses"
@@ -3406,7 +3407,7 @@ func _rebuild_catalog_grid() -> void:
 	for child in _catalog_grid.get_children():
 		child.queue_free()
 
-	if game_mode == "story" and not story_completed and _active_catalog_tab != "journal" and _active_catalog_tab != "festival":
+	if game_mode == "story" and not story_completed and _active_catalog_tab not in ["journal", "festival", "decor"]:
 		_catalog_grid.columns = 1
 		for ch_v in _cached_story_chapters:
 			var ch: Dictionary = ch_v
@@ -3489,6 +3490,8 @@ func _rebuild_catalog_grid() -> void:
 
 	var items := CraftCatalog.get_by_category(_active_catalog_tab, current_festival)
 	for item: Dictionary in items:
+		if game_mode == "story" and not story_completed and _active_catalog_tab == "decor" and not item.has("flowerForm"):
+			continue
 		var item_id := str(item.get("id", ""))
 		var item_name := str(item.get("name", "家具"))
 		var tags: Array = item.get("tags", [])
@@ -3499,8 +3502,8 @@ func _rebuild_catalog_grid() -> void:
 			item_name,
 			tags,
 			flavor,
-			req_str,
-			"立即摆放" if is_decorate else "选定建造",
+			"松林倒木旁 · 野花一株" if item.has("flowerForm") and not is_decorate else req_str,
+			"立即摆放" if is_decorate else ("暂停散步" if tracked_flower_id == item_id else "选定建造"),
 			false,
 			func() -> void: catalog_item_selected.emit(item_id)
 		)
@@ -3743,6 +3746,9 @@ func open_wish() -> void:
 		if tab_id == "festival":
 			btn.visible = has_festival
 			btn.text = fest_tab_label if not fest_tab_label.is_empty() else "节日限定"
+		elif tab_id == "decor":
+			btn.visible = true
+			btn.text = "绿植墙饰" if full_catalog else "湖畔散步"
 		elif full_catalog:
 			btn.visible = true
 		else:

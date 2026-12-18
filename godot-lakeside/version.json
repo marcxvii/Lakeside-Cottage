@@ -1,10 +1,10 @@
 {
-  "version": "0.20.0",
-  "buildNumber": 42,
+  "version": "0.21.0",
+  "buildNumber": 43,
   "commit": "local",
   "date": "2026-12-18",
   "engine": "4.8",
-  "notes": "v0.20.0 窗边花事。花箱浇水可见发芽、长叶和开花，采摘后重新播种。瞄准可互动家具时优先操作家具。重摆保留朝向、灯光开关和植物长势，搬动中自动保存仍记录原位置。新增上一份存档备份与损坏恢复，正常游戏中关闭窗口时补存进度。",
+  "notes": "v0.21.0 把散步带回家。打开图鉴，去晴雨湖畔的松林倒木旁采野花，回工作台种进花箱，或留一枝插进青瓷瓶。靠近按互动键，重读采花那天的天气与地点。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

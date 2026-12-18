@@ -82,6 +82,37 @@ func _key(code: Key) -> void:
 	event.pressed = true
 	game._input(event)
 
+func _press_button(button: Button) -> void:
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = button.get_global_rect().get_center()
+	click.pressed = true
+	root.push_input(click, true)
+	click.pressed = false
+	root.push_input(click, true)
+
+
+func _select_flower(index: int) -> bool:
+	_key(KEY_TAB)
+	if not game.hud.is_wish_open:
+		return false
+	await process_frame
+	await process_frame
+	var tab: Button = game.hud._catalog_tab_buttons["decor"]
+	if not tab.visible:
+		return false
+	_press_button(tab)
+	await process_frame
+	await process_frame
+	var card := game.hud._catalog_grid.get_child(index)
+	var buttons := card.find_children("*", "Button", true, false)
+	if buttons.is_empty():
+		return false
+	_press_button(buttons.back())
+	game.player.is_pointer_locked = true
+	return not game.flower_wish.is_empty() and not game.hud.is_wish_open
+
+
 func _exercise(action: String) -> bool:
 	var hud := game.hud
 	hud.set_start_overlay_visible(false)
@@ -120,6 +151,46 @@ func _exercise(action: String) -> bool:
 			await physics_frame
 			game.placement.update_preview()
 			return game.placement.confirm() and game.placed_items.size() == count + 1
+		"flower_wish":
+			return await _select_flower(0)
+		"flower_find":
+			return game._get_current_interact_target().get("kind") == "wildflower"
+		"flower_pick":
+			_key(KEY_E)
+			return not game._flower_sample().is_empty() and not game.scavenge.wildflowers.visible
+		"flower_box", "flower_vase":
+			if action == "flower_vase" and not await _select_flower(1):
+				return false
+			var pos := game.player.global_position
+			if action == "flower_vase":
+				var table := {"blueprint": CraftCatalog.get_by_id("cat_dining_table"), "instanceId": "test_table",
+					"position": [1.25, Cabin.FLOOR_Y, 0.625], "rotationY": 0.0}
+				game.placed_items.append(table)
+				game.placement.spawn_placed_item(table)
+				await physics_frame
+			var count := game.placed_items.size()
+			game.player.reset_pose(game.cabin.get_workbench_world_pos_for(pos))
+			if game._get_current_interact_target().get("kind") != "workbench":
+				return false
+			_key(KEY_E)
+			game.player.reset_pose(pos, 0, -0.85)
+			await physics_frame
+			game.placement.update_preview()
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.pressed = true
+			game._input(click)
+			if game.placed_items.size() != count + 1:
+				return false
+			if action == "flower_vase":
+				game.player.reset_pose(Vector3(1.25, 0.45, 2.1), 0.0, -0.46)
+			var placed: Dictionary = game.placed_items.back()
+			return placed.blueprint.flowerMemory.weather == "clear" and (action != "flower_vase" or placed.position[1] > 1.0)
+		"flower_note":
+			if game._get_current_interact_target().get("kind") != "furniture":
+				return false
+			_key(KEY_E)
+			return game.time_weather.weather == "rain" and hud._toast_label.text.contains("晴朗") and hud._toast_label.text.contains("松林倒木堆")
 		"plant_box":
 			hud.catalog_item_selected.emit("cat_rooftop_planter")
 			await physics_frame

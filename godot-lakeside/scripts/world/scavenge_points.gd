@@ -121,6 +121,9 @@ func get_biome_landmark_id() -> String:
 	return ""
 
 
+var wildflowers: MeshInstance3D
+
+
 func rebuild(terrain: TerrainLake, biome: Dictionary, trail_origin: Vector2 = Vector2.ZERO) -> void:
 	for child in _root.get_children():
 		child.queue_free()
@@ -133,6 +136,13 @@ func rebuild(terrain: TerrainLake, biome: Dictionary, trail_origin: Vector2 = Ve
 	var is_stream: bool = biome.get("water_mode", "lake") == "stream"
 	var biome_id := str(biome.get("id", "lakeside"))
 	_create_pine_logs(terrain, coords["pine_logs"], biome_id)
+	wildflowers = null
+	if biome_id == "lakeside":
+		var spot: Vector2 = coords["pine_logs"] + Vector2(-0.12, 1.25)
+		wildflowers = MeshBuilder.plant_mesh(3, 0.0, 1.24, Color("#ffa9c7"))
+		wildflowers.position = Vector3(spot.x, terrain.get_height_at(spot.x, spot.y), spot.y)
+		wildflowers.visible = false
+		_root.add_child(wildflowers)
 	_create_stone_vein(terrain, _find_safe_land_spot(terrain, Vector2(-6.8, 12.2)), biome_id)
 	_create_boathouse(terrain, coords["boathouse"], is_stream, biome_id)
 	_create_old_tent(terrain, coords["old_tent"], biome_id)
