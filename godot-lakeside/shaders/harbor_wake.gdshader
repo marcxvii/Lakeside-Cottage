@@ -34,11 +34,11 @@ void fragment() {
 	float n1 = vnoise(vec2(across * 5.0, along * 9.0 - TIME * 0.85));
 	float n2 = vnoise(vec2(across * 12.0 + 3.7, along * 21.0 - TIME * 1.65));
 	float foam = edge * fade * (0.50 + 0.50 * n1) * (0.70 + 0.30 * n2);
-	foam *= 1.0 + rain * 0.22;
+	foam *= (1.0 + rain * 0.22) * mix(1.0, 0.68, night_on);
 	vec3 day_col = mix(vec3(0.93, 0.96, 0.98), vec3(0.60, 0.73, 0.83), smoothstep(0.10, 1.0, along));
 	day_col = mix(day_col, vec3(0.96, 0.84, 0.72), 0.18 * dusk);
-	vec3 night_col = mix(vec3(0.42, 0.50, 0.62), vec3(0.13, 0.19, 0.30), smoothstep(0.05, 1.0, along));
-	night_col += vec3(0.20, 0.12, 0.06) * 0.38;
+	vec3 night_col = mix(vec3(0.26, 0.31, 0.40), vec3(0.06, 0.09, 0.16), smoothstep(0.05, 1.0, along));
+	night_col += vec3(0.12, 0.07, 0.035) * 0.35;
 	vec3 col = mix(day_col, night_col, night_on) * COLOR.rgb;
 	ALBEDO = col;
 	ALPHA = clamp(foam * COLOR.a, 0.0, 1.0);

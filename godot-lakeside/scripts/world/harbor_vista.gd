@@ -256,12 +256,12 @@ func _build_materials() -> void:
 	_materials["land"] = land
 
 	var roofgear := StandardMaterial3D.new()
-	roofgear.albedo_color = Color(0.30, 0.31, 0.35)
+	roofgear.albedo_color = Color(0.25, 0.26, 0.29)
 	roofgear.roughness = 0.88
 	# Subtle city-ambient luminance at night so rooftop plant never reads as a
 	# dead black cut-out floating in front of the lit skyline.
 	roofgear.emission_enabled = true
-	roofgear.emission = Color(0.105, 0.115, 0.145)
+	roofgear.emission = Color(0.075, 0.084, 0.108)
 	roofgear.emission_energy_multiplier = 0.0
 	_materials["roofgear"] = roofgear
 	_emissive_base[roofgear] = 1.0
@@ -606,23 +606,30 @@ func _add_city_tower(st: SurfaceTool, cx: float, cz: float, w: float, d: float, 
 
 
 func _add_rooftop_gear(cx: float, cz: float, w: float, d: float, top_y: float, tiered: bool, h: float, rng: RandomNumberGenerator) -> void:
-	# Mechanical penthouse, vent boxes and slim masts break up the flat roofs.
+	# Mechanical penthouses and slim masts break up flat roofs. Only tall
+	# towers get plant boxes so low roofs never read as blocks floating in
+	# front of the brighter skyline behind them.
 	var st := _get_st("roofgear")
-	var fw := w * (0.40 if tiered else 1.0)
-	var fd := d * (0.40 if tiered else 1.0)
-	var gw := maxf(3.0, fw * rng.randf_range(0.34, 0.50))
-	var gd := maxf(3.0, fd * rng.randf_range(0.34, 0.50))
-	var gh := rng.randf_range(2.2, 4.4) + h * 0.012
-	var ox := rng.randf_range(-0.16, 0.16) * fw
-	var oz := rng.randf_range(-0.16, 0.16) * fd
-	_push_box_color(st, Vector3(cx + ox - gw * 0.5, top_y, cz + oz - gd * 0.5), Vector3(cx + ox + gw * 0.5, top_y + gh, cz + oz + gd * 0.5), Color(1, 1, 1))
-	if rng.randf() < 0.55:
-		var vw := gw * rng.randf_range(0.32, 0.50)
-		var vd := gd * rng.randf_range(0.32, 0.50)
-		var vh := gh * rng.randf_range(0.45, 0.80)
-		var vx := cx - ox * 1.4
-		var vz := cz - oz * 1.4
-		_push_box_color(st, Vector3(vx - vw * 0.5, top_y, vz - vd * 0.5), Vector3(vx + vw * 0.5, top_y + vh, vz + vd * 0.5), Color(1, 1, 1))
+	var ox := 0.0
+	var oz := 0.0
+	var gw := 0.0
+	var gh := 0.0
+	if h >= 85.0 and rng.randf() < 0.85:
+		var fw := w * (0.40 if tiered else 1.0)
+		var fd := d * (0.40 if tiered else 1.0)
+		gw = maxf(2.2, fw * rng.randf_range(0.20, 0.30))
+		var gd := maxf(2.2, fd * rng.randf_range(0.20, 0.30))
+		gh = rng.randf_range(1.5, 2.7) + h * 0.006
+		ox = rng.randf_range(-0.16, 0.16) * fw
+		oz = rng.randf_range(-0.16, 0.16) * fd
+		_push_box_color(st, Vector3(cx + ox - gw * 0.5, top_y, cz + oz - gd * 0.5), Vector3(cx + ox + gw * 0.5, top_y + gh, cz + oz + gd * 0.5), Color(1, 1, 1))
+		if rng.randf() < 0.35:
+			var vw := gw * rng.randf_range(0.32, 0.46)
+			var vd := gd * rng.randf_range(0.32, 0.46)
+			var vh := gh * rng.randf_range(0.40, 0.65)
+			var vx := cx - ox * 1.4
+			var vz := cz - oz * 1.4
+			_push_box_color(st, Vector3(vx - vw * 0.5, top_y, vz - vd * 0.5), Vector3(vx + vw * 0.5, top_y + vh, vz + vd * 0.5), Color(1, 1, 1))
 	if h > 130.0 and rng.randf() < 0.55:
 		var mh := rng.randf_range(10.0, 24.0)
 		var mx := cx + ox + gw * 0.25
@@ -1224,9 +1231,9 @@ func _build_ferris_wheel() -> void:
 	var steel_dark := Color(0.16, 0.18, 0.22)
 	var concrete := Color(0.40, 0.42, 0.46)
 	var gold := Color(1.0, 0.66, 0.24)
-	var magenta := Color(1.0, 0.16, 0.58)
-	var violet := Color(0.60, 0.28, 1.0)
-	var cyan := Color(0.14, 0.78, 1.0)
+	var magenta := Color(1.0, 0.07, 0.48)
+	var violet := Color(0.50, 0.14, 0.96)
+	var cyan := Color(0.12, 0.76, 1.0)
 	# Pier platform, under-deck gold wash, piles and waterfront rail.
 	_prop_box(st, at, Vector3(58.0, 0.9, 15.0), Vector3(0.0, plat_y, 0.0), concrete, false)
 	_prop_box(st, at, Vector3(58.6, 0.24, 15.6), Vector3(0.0, deck_y - 0.02, 0.0), Color(0.52, 0.54, 0.58), false)
@@ -1357,7 +1364,7 @@ func _build_ferris_wheel() -> void:
 			var grad := 0.5 + 0.5 * sin(am * 2.0 + ring_side * 0.8)
 			var rcol := magenta.lerp(violet, grad)
 			rcol = rcol.lerp(cyan, 0.32 * maxf(0.0, sin(am * 4.0 + 0.4)) * (0.55 + 0.45 * ring_side))
-			_prop_box(wst, PROP_XF, Vector3(seg_len * 1.08, 0.42, 0.42), nn * (r + 0.05) + Vector3(0.0, 0.0, nz), rcol, true, 2.8, 0.035 * float(i) + 0.2 * ring_side, Vector3(0.0, 0.0, am + PI * 0.5), MODE_NEON)
+			_prop_box(wst, PROP_XF, Vector3(seg_len * 1.08, 0.42, 0.42), nn * (r + 0.05) + Vector3(0.0, 0.0, nz), rcol, true, 2.15, 0.035 * float(i) + 0.2 * ring_side, Vector3(0.0, 0.0, am + PI * 0.5), MODE_NEON)
 	# Dotted marquee bulbs riding on the outer edge.
 	var bulb_n := 104
 	for b_i in range(bulb_n):
@@ -1397,10 +1404,10 @@ func _build_ferris_wheel() -> void:
 			_prop_prism(wst, PROP_XF, hub_pt, rim_pt, 0.09, 0.075, 4, Color(0.90, 0.95, 1.0), true, 1.15, 0.04 * float(i) + 0.05 * float(side_i), MODE_NEON)
 	# Hub drum and glowing decorative rings.
 	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, -3.0), Vector3(0.0, 0.0, 3.0), 4.5, 4.5, 20, steel_light, false)
-	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, 2.95), Vector3(0.0, 0.0, 3.35), 5.4, 5.4, 24, magenta, true, 2.8, 0.0, MODE_NEON)
-	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, -3.35), Vector3(0.0, 0.0, -2.95), 5.4, 5.4, 24, cyan, true, 2.6, 0.5, MODE_NEON)
-	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, 3.36), Vector3(0.0, 0.0, 3.62), 2.6, 2.6, 16, Color(0.95, 0.97, 1.0), true, 2.6, 0.1, MODE_NEON)
-	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, -3.62), Vector3(0.0, 0.0, -3.36), 2.6, 2.6, 16, Color(0.95, 0.97, 1.0), true, 2.4, 0.3, MODE_NEON)
+	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, 2.95), Vector3(0.0, 0.0, 3.35), 5.4, 5.4, 24, magenta, true, 2.2, 0.0, MODE_NEON)
+	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, -3.35), Vector3(0.0, 0.0, -2.95), 5.4, 5.4, 24, cyan, true, 2.0, 0.5, MODE_NEON)
+	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, 3.36), Vector3(0.0, 0.0, 3.62), 2.6, 2.6, 16, Color(0.95, 0.97, 1.0), true, 2.2, 0.1, MODE_NEON)
+	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, -3.62), Vector3(0.0, 0.0, -3.36), 2.6, 2.6, 16, Color(0.95, 0.97, 1.0), true, 2.0, 0.3, MODE_NEON)
 	for hk in range(12):
 		var ha := TAU * float(hk) / 12.0
 		_prop_sphere(wst, PROP_XF, Vector3(cos(ha) * 5.4, sin(ha) * 5.4, 3.40), 0.36, Color(1.0, 0.90, 0.72), true, 3.0, 0.1 * float(hk), 6, 4)
@@ -2146,8 +2153,8 @@ func _boat_sailboat(st: SurfaceTool, sails_up: bool) -> void:
 	_prop_prism(st, PROP_XF, Vector3(0.0, 7.6, -0.6), Vector3(2.6, 7.6, -0.6), 0.05, 0.04, 4, steel)
 	if sails_up:
 		# Cream canvas by day, softly glowing warm canvas at night.
-		_prop_tri(st, PROP_XF, Vector3(0.0, mast_top - 0.4, -0.55), Vector3(0.0, 2.9, 4.45), Vector3(0.0, 2.9, -0.5), Color(0.93, 0.89, 0.80), true, 0.62, 0.15, MODE_SOFT)
-		_prop_tri(st, PROP_XF, Vector3(0.0, mast_top - 1.1, -0.75), Vector3(0.0, 1.3, -5.6), Vector3(0.0, 1.55, -1.1), Color(0.93, 0.89, 0.80), true, 0.56, 0.45, MODE_SOFT)
+		_prop_tri(st, PROP_XF, Vector3(0.0, mast_top - 0.4, -0.55), Vector3(0.0, 2.9, 4.45), Vector3(0.0, 2.9, -0.5), Color(0.93, 0.89, 0.80), true, 0.32, 0.15, MODE_SOFT)
+		_prop_tri(st, PROP_XF, Vector3(0.0, mast_top - 1.1, -0.75), Vector3(0.0, 1.3, -5.6), Vector3(0.0, 1.55, -1.1), Color(0.93, 0.89, 0.80), true, 0.29, 0.45, MODE_SOFT)
 		_boat_wake(st, 5.9, 7.0, 3.3)
 	else:
 		_prop_prism(st, PROP_XF, Vector3(0.0, 2.68, -0.4), Vector3(0.0, 2.68, 4.2), 0.16, 0.13, 5, navy)
@@ -2213,7 +2220,7 @@ func _boat_sampan(st: SurfaceTool, with_wake: bool) -> void:
 	_prop_box(st, PROP_XF, Vector3(0.1, 0.1, 5.2), Vector3(0.0, 2.66, 0.4), red, true, 4.4, 0.1, Vector3.ZERO, MODE_NEON)
 	# Short battened junk sail: red canvas by day, lantern-lit at night.
 	_prop_prism(st, PROP_XF, Vector3(0.0, 2.3, -1.6), Vector3(0.0, 8.6, -1.6), 0.09, 0.06, 5, dark)
-	_prop_tri(st, PROP_XF, Vector3(0.0, 8.2, -1.55), Vector3(0.0, 3.2, 2.9), Vector3(0.0, 3.4, -1.45), sail_col, true, 0.55, 0.2, MODE_SOFT)
+	_prop_tri(st, PROP_XF, Vector3(0.0, 8.2, -1.55), Vector3(0.0, 3.2, 2.9), Vector3(0.0, 3.4, -1.45), sail_col, true, 0.30, 0.2, MODE_SOFT)
 	for b_i in range(4):
 		var bt := float(b_i) / 3.0
 		var by := lerpf(7.4, 3.8, bt)

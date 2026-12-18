@@ -95,7 +95,7 @@ void fragment() {
 			// Neon hardware by day (pale unlit tubes), glowing tube at night.
 			// Lower alphas (~0.72) keep their canvas colour as lit cloth.
 			float desat = smoothstep(0.68, 0.82, v_col.a);
-			vec3 fixture = mix(v_col.rgb, vec3(0.74, 0.76, 0.80), 0.58 * desat);
+			vec3 fixture = mix(v_col.rgb, vec3(0.76, 0.78, 0.82), 0.68 * desat);
 			vec3 day_paint = fixture * day_light * (0.86 + 0.14 * (1.0 - ndv));
 			day_paint = mix(day_paint, day_paint * vec3(1.12, 0.88, 0.72), dusk * 0.30);
 			float e = v_uv.x * u_emission_boost;
@@ -125,13 +125,13 @@ void fragment() {
 		day += sun_tint * (spec_hi * 0.55 + spec_lo * 0.07) * (1.0 - night_on) * (0.55 + 0.45 * rain);
 		// Night: cool moonlit tops, warm harbour glow on hull sides and undersides.
 		vec3 night_light = vec3(0.085, 0.100, 0.145) * up * 0.85;
-		night_light += vec3(0.205, 0.100, 0.046) * side * 0.92;
-		night_light += vec3(0.145, 0.072, 0.034) * clamp(-wn.y, 0.0, 1.0);
-		night_light += vec3(0.060, 0.075, 0.110) * 0.55;
+		night_light += vec3(0.215, 0.102, 0.044) * side * 0.95;
+		night_light += vec3(0.150, 0.073, 0.032) * clamp(-wn.y, 0.0, 1.0);
+		night_light += vec3(0.060, 0.075, 0.110) * 0.38;
 		vec3 night = alb * night_light;
 		// City lights glinting off wet glossy paint.
-		night += vec3(0.55, 0.32, 0.16) * fres * 0.16 * (0.35 + 0.65 * side) * (0.60 + 0.40 * rain);
-		night += vec3(0.10, 0.14, 0.22) * fres * up * 0.22;
+		night += vec3(0.55, 0.32, 0.16) * fres * 0.15 * (0.35 + 0.65 * side) * (0.60 + 0.40 * rain);
+		night += vec3(0.10, 0.14, 0.22) * fres * up * 0.13;
 		col = mix(day, night, night_on);
 	}
 
