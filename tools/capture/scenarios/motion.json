@@ -1,0 +1,11 @@
+{
+  "biome": "rainy_rooftop",
+  "houseStyle": "nyc_penthouse",
+  "gameMode": "free_build",
+  "graphicsQuality": "balanced",
+  "hud": false,
+  "timeOfDay": 0.92,
+  "shots": [
+    {"name": "harbor", "pos": [1.4, 42.2, -5.4], "pitch": -0.17}
+  ]
+}

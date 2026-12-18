@@ -1,0 +1,15 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "gameMode": "free_build",
+  "graphicsQuality": "balanced",
+  "hud": false,
+  "shots": [
+    {"name": "open", "action": "open"},
+    {"name": "close", "action": "close"},
+    {"name": "gather", "action": "gather"},
+    {"name": "place", "action": "place", "pos": [0, 0.45, 1.5], "pitch": -0.85},
+    {"name": "up", "action": "up", "houseStyle": "nyc_penthouse", "biome": "rainy_rooftop"},
+    {"name": "down", "action": "down"}
+  ]
+}

@@ -4,7 +4,7 @@
   "cabinStage": 2,
   "weather": "clear",
   "timeOfDay": 0.5,
-  "gameMode": "decorate",
+  "gameMode": "free_build",
   "graphicsQuality": "high",
   "shots": [
     {"name": "01-apartment-day", "pos": [1.4, 42.2, -5.4], "yaw": 0.0, "pitch": 0.0},

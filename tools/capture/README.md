@@ -1,103 +1,68 @@
-# Lakeside Cottage 自动截图验证工具
+# Lakeside Cottage 画面与交互回归指南
 
-基于 Godot 4.8 Forward+ 实际 GPU 渲染的截图工具（**禁止 `--headless` 截图**；`Dummy` 只用于音频）。脚本继承 `res://scripts/main.gd`，覆盖存档读写/重置方法，因此不会覆盖玩家的 `user://save_data.json`。
+在 Windows 图形桌面运行，使用 PowerShell 5.1 或 7、Python 3.10+ 标准库和 Godot 4.8 stable 标准版。首次克隆先用编辑器导入资源。命令均从仓库根目录执行。找不到引擎时用 `-Godot 'D:\...\Godot_v4.8-stable_win64_console.exe'` 指定控制台版。需要其他工程副本时传 `-Project`。PNG 对比使用系统自带的 Windows PowerShell 5.1 子进程和 System.Drawing，兼容 PowerShell 7 调用，未移植到 macOS。
 
-## 快速开始
-
-在仓库根目录或任意目录执行（PowerShell）：
+## 一次修改怎么验证
 
 ```powershell
-.\tools\capture\capture.ps1 -Output "$env:TEMP\Lakeside-run1"
+$run = Join-Path $env:TEMP ("LC-" + [guid]::NewGuid())
+$scene = 'scenarios/biomes/lakeside.json'
+.\tools\capture\capture.ps1 -Fixed -Scenario $scene -Resolution 960x540 -Output "$run\before"
+# 修改画面后，保持机位、分辨率和画质一致
+.\tools\capture\capture.ps1 -Fixed -Scenario $scene -Resolution 960x540 -Output "$run\after" -Before "$run\before"
 ```
 
-- 默认输出到系统临时目录下独立的 `Lakeside-<guid>` 目录，最后一行打印截图路径。
-- 默认生成 4 张：`01-apartment`（公寓内看港）、`02-quay-day`（岸边白天）、`03-quay-night`（岸边夜晚）、`04-quay-rain`（岸边雨夜）。
-- `-Scenario <json>`：使用自定义机位/场景。直接写相对 `tools/capture/` 的路径即可，例如 `-Scenario scenarios/biomes/lakeside.json`。
-- `-Resolution 960x540`：快速预览用低分辨率（默认 `1280x720`）；`-Quality low|balanced|high`：覆盖 Scenario 里的画质档位，迭代时可先 `-Resolution 960x540 -Quality balanced` 快速看效果，定稿再用默认 720p/high 复拍。
-- `-Hud` 显示游戏 HUD；`-Output <绝对路径>` 指定全新输出目录（已存在会报错）；`-Project` 可覆盖工程路径；`-Frames` 可覆盖 `--quit-after` 帧数预算。
-- 校验规则：Godot 退出码为 0、所有 PNG 非空、`CAPTURE` 行数与镜头数一致、日志无 `SCRIPT ERROR` / `Parse Error` / `Shader compilation failed` / `ERROR:`，否则脚本直接抛错。日志副本保存在输出目录的 `capture.log`。
-- 已知无害噪声会被自动折叠（加 `-ShowKnownWarnings` 可看原样）：`addons/cosmo_tree_gen` 的 `invalid UID ... using text path instead` 警告块、退出时的 `ObjectDB instances were leaked` 警告，以及退出时的 `ERROR: N resources still in use at exit`。
+打开 `$run\after-comparison.html` 拖动滑块，单击图片全屏，查看原图和放大四倍的 RGB 差异拼图。单次运行也会生成 `index.html`。报告使用本地链接，保留前后目录与报告的相对位置。报告位于本机临时目录，长期保留时请指定自己的新目录。截图后请用图片工具实际查看，尤其要检查树枝挡镜头、暗部、反射、字体裁切和弹窗。统计值无法判断美术是否合格。
 
-## 固定机位库（`scenarios/`）
+| 改动 | 追加参数 | 验证内容 |
+|---|---|---|
+| 单个场景 | `-Scenario scenarios/biomes/rainy_rooftop.json` | 公寓、江边、黄昏、夜晚、雨夜 |
+| 局部迭代 | `-Suite quick -Resolution 960x540 -Quality balanced` | 湖畔和城市夜景，共 5 张 |
+| 公共材质和天气 | `-Suite world` | 六个生态，共 25 张 |
+| 房屋 | `-Scenario scenarios/house-styles.json` 或 `-Scenario scenarios/orbit.json` | 五种房型或八个外观角度 |
+| 室内光照 | `-Scenario scenarios/apartment.json` | 公寓日暮、雨夜与岸边 |
+| 界面 | `-Scenario scenarios/ui.json` | 设置、任务 HUD、手册、背包、装修图鉴 |
+| 操作逻辑 | `-Scenario scenarios/interactions.json` | 门与碰撞、拾荒入包、家具放置、电梯往返 |
+| 跨系统验收 | `-Suite all -Fixed` | 当前 13 组 58 张，包含默认四张和动态场景的静帧 |
 
-改公共材质、灯光、天气、着色器时，用同一套机位跑前后对比，一条命令回归多个生态：
+不指定场景时运行 `scenarios/default.json`。场景与套件二选一，批量串行运行，每组使用独立 Godot 进程。任一组失败会继续其他组，最终返回失败。每个场景等待 12 帧后截图。`-Frames` 指定整个场景的退出帧数上限，太小会导致截图缺失。默认输出到新建的临时目录，`-Output` 拒绝已有目录。
 
-| Scenario | 内容 |
-| --- | --- |
-| `scenarios/biomes/lakeside.json` | 晴雨湖畔：白天晴朗 / 黄昏 / 夜晚 / 白天细雨 |
-| `scenarios/biomes/snowy_mountain.json` | 雪山溪畔：白天飘雪 / 黄昏飘雪 / 夜晚晴 / 雨天 |
-| `scenarios/biomes/autumn_valley.json` | 秋日枫谷：白天暖雾 / 黄昏晴 / 夜晚晴 / 雨天 |
-| `scenarios/biomes/coastal_lighthouse.json` | 海崖灯塔：白天 / 黄昏 / 夜晚 / 雨天 |
-| `scenarios/biomes/bamboo_valley.json` | 雾竹山谷：白天薄雾 / 黄昏晴 / 夜晚晴 / 雨天 |
-| `scenarios/biomes/rainy_rooftop.json` | 雨夜老城：公寓白天 / 岸边白天 / 黄昏 / 夜晚 / 雨夜 |
-| `scenarios/apartment.json` | 摩天大平层内景：白天 / 黄昏 / 雨夜 + 岸边雨夜 |
-| `scenarios/house-styles.json` | 湖畔原木屋外立面：经典原木 / 北欧玻璃 / 侘寂茶寮 / 现代别墅 / 欧式庄园 |
-
-自然生态的场景机位统一在木屋正前方朝湖/溪方向，用 `"pos": [x, 离地高度偏移, z]` + `"ground": true` 自动贴地，切生态无需改坐标。示例：
+## 对比、性能和录像
 
 ```powershell
-.\tools\capture\capture.ps1 -Scenario scenarios/biomes/lakeside.json -Output "$env:TEMP\before"
-# 修改画面后
-.\tools\capture\capture.ps1 -Scenario scenarios/biomes/lakeside.json -Output "$env:TEMP\after"
-.\tools\capture\compare.ps1 -Before "$env:TEMP\before" -After "$env:TEMP\after"
+# 已有目录可直接对比，支持单场景及同一套件
+.\tools\capture\compare.ps1 -Before "$run\before" -After "$run\after" -CellWidth 480
+
+# 真实时间采样，单独运行，避免其他 GPU 任务竞争
+.\tools\capture\capture.ps1 -Scenario scenarios/motion.json -Samples 180 -AllQualities
+
+# Godot 原生 AVI，30 FPS，每个镜头在预热帧后额外保留 4 秒
+.\tools\capture\capture.ps1 -Scenario scenarios/motion.json -VideoSeconds 4
 ```
 
-## 前后对比与差异摘要（`compare.ps1`）
+- `-Fixed` 固定模拟步长、日时、随机种子、粒子种子和港湾动画起点。相同机器同配置复拍时能减少噪声。水波、粒子、着色器时间仍按帧演进，跨设备或更换场景顺序不保证逐像素相同。录像输出 `motion.avi`，包含预热及切镜头过程。
+- `-Samples N` 关闭垂直同步，在读回 PNG 前采集 N 个渲染帧间隔，记录平均 FPS、均值和 P95 毫秒、平均绘制调用数和末帧 Godot 报告的显存 MiB。测试禁用玩家物理移动和音频输出，数据适合同机同场景对照，不能代表完整游玩帧率。禁止同时指定固定步长或录像。`-AllQualities` 依次跑流畅、均衡、精致，不能与 `-Quality` 合用。
+- 默认按镜头集合、尺寸、机位、视角、房型、生态、画质、HUD、天气、时间及动作核对。旧版纯 PNG 目录只能核对文件和尺寸。刻意比较不同画质时在 `compare.ps1` 加 `-AllowSettingsChange`，仍不允许缺图或尺寸不一致。`-Output` 指定新拼图 PNG 路径，放在截图目录之外。批量模式按组输出拼图，另有 HTML、TXT 和逐行 RMSE 数据。
+- 需要硬阈值时，根据同机重复采样确定 `-MaxRmse`（亮度差，0–255）或 `-MinFps`。超标返回非零。默认不设通用阈值。查看 `run.json` 的版本、工作区状态、渲染器及告警，`shots.json` 的实际参数、`scenario.json` 的输入及 `capture.log` 的完整日志。`-ShowKnownWarnings` 展开全部日志。树木插件 UID 回退和退出清理消息默认折叠，退出告警单独列在报告中。脚本、着色器和其他错误不会放行。
 
-```powershell
-.\tools\capture\compare.ps1 -Before <基线截图目录> -After <新截图目录> [-Output <对比图.png>] [-CellWidth 512]
-```
+## 自定义镜头
 
-- 按同名 PNG 配对，输出一张拼图：每行 `BEFORE | AFTER | DIFF x4`（三列并排，带镜头名、平均亮度变化与 RMSE 标题），用图片读取工具直接看这一张即可。
-- 同时打印/保存同名 `.txt` 报告：每个镜头的平均亮度、RGB 均值、亮度标准差、亮度 RMSE。
-- 默认输出到 `%TEMP%\Lakeside-compare-<guid>.png` + `.txt`。
-- 注意：水波、船只、粒子、昼夜时间在推进，动态元素会产生像素差，RMSE 与 DIFF 图只做定位参考，**以实际肉眼检查拼图为准**。
-
-## 自定义镜头（Scenario JSON）
-
-顶层字段（都可省略，默认值即默认 4 镜头）：
-
-| 字段 | 说明 |
-| --- | --- |
-| `biome` | `lakeside` / `snowy_mountain` / `autumn_valley` / `coastal_lighthouse` / `bamboo_valley` / `rainy_rooftop` |
-| `houseStyle` | `classic_log`、`nordic_glass`、`wabi_tea`、`modern_villa`、`nyc_penthouse`、`sky_loft`、`sky_attic`、`european_manor` |
-| `cabinStage` | `0` 骨架 / `1` 外墙屋顶 / `2` 完整 |
-| `weather` | `clear` / `rain` / `heavy_rain` / `snow` / `mist` |
-| `timeOfDay` | `0.0–1.0`（小时 / 24），`0.42` 上午，`0.5` 正午，`0.76` 黄昏，`0.92` 夜晚 |
-| `gameMode` | `decorate`（默认截图模式）或 `free_build` / `story` |
-| `graphicsQuality` | `high` / `balanced` / `low` |
-| `hud` | 顶层或单镜头 `true` 显示 HUD |
-| `shots` | 镜头数组，见下 |
-
-每个镜头 `shots[]` 字段：
-
-- `name`（必填）：英文唯一名，输出 `<name>.png`。
-- `pos`: `[x, y, z]` 玩家**脚底**世界坐标（相机会自动加眼高）；省略则沿用上一镜头机位。
-- `ground`: `true` 时 `pos[1]` 视为离地高度偏移，自动叠加 `terrain.get_height_at(x, z)`（跨生态复用机位）。
-- `yaw` / `pitch`：弧度；`yaw=0` 朝 `-Z`（朝湖）。
-- `time` / `weather` / `rainIntensity` / `hud` / `quality` / `biome` / `houseStyle`：单镜头覆盖，不写则沿用上一个镜头状态（**后续镜头会继承前一个镜头的覆盖值**）。
-- 每个镜头等待 `RenderingServer.frame_post_draw` 12 帧后调用 `root.get_texture().get_image().save_png()`。
+复制最接近的 JSON。`-Scenario` 支持绝对路径、当前目录或 `tools/capture` 下的相对路径。每份文件都需要非空 `shots`。命令行 `-Hud` 强制显示 HUD，`-Quality high|balanced|low` 覆盖所有镜头。默认分辨率 1280×720。
 
 ```json
 {
-  "biome": "lakeside", "houseStyle": "classic_log", "cabinStage": 2,
-  "weather": "clear", "timeOfDay": 0.42, "gameMode": "free_build", "graphicsQuality": "high",
+  "biome": "lakeside", "houseStyle": "classic_log", "gameMode": "free_build",
+  "cabinStage": 2, "graphicsQuality": "balanced", "hud": false,
+  "weather": "clear", "timeOfDay": 0.5,
   "shots": [
-    {"name": "01-cabin-day", "pos": [0.0, 0.05, 9.5], "ground": true, "yaw": 0.0, "pitch": 0.02},
-    {"name": "02-cabin-dusk", "time": 0.76}
+    {"name": "day", "pos": [0, 0.05, 9.5], "ground": true, "yaw": 0, "pitch": 0.02},
+    {"name": "rain", "weather": "rain", "time": 0.92, "rainIntensity": 0.72}
   ]
 }
 ```
 
-日志会打印 `CAPTURE <path> (w, h) camera=(...) biome=... weather=... time=...`，记录引擎版本、渲染器、画质与机位。
+- 名称只允许 1–80 个英文字母、数字、下划线或短横线，忽略大小写后必须唯一。`pos` 是脚底世界坐标，`ground` 会叠加地形高度。朝向使用弧度，`yaw=0` 朝 -Z。可只修改朝向。`time` 为小时除以 24。`rainIntensity` 是起始湿度，后续仍按天气插值。单镜头可覆盖 `biome`、`houseStyle`、`hud`、`quality`、`weather`，未覆盖时延续前一个镜头。完整值域见 `review.py` 的 `ENUMS`。
+- UI 和交互的 `action` 示例见 `ui.json`、`interactions.json`。脚本使用临时游戏数据、预设站位及游戏输入处理，家具通过目录信号和摆放确认接口执行。动作断言失败会终止该组。它不验证实际鼠标命中、操作系统焦点或玩家能否完整走到目标，相关改动须补测真实操作。
+- 测试入口继承主游戏，屏蔽主存档读取、持久化和重置。其他系统仍会初始化。禁止把 `capture.gd` 设成发布入口，禁止用 `--headless` 截图。`--audio-driver Dummy` 只关闭音频。
 
-## Agent 强制验证流程（画质 / 模型 / 材质 / 灯光 / 天气 / 场景 / UI 改动）
-
-1. 修改前先用相同 Scenario/机位跑一次留作基线；修改后用同一机位再跑，保存到不同输出目录。
-2. 用图片读取工具逐张查看 PNG（或直接用 `compare.ps1` 生成拼图一眼看前后差异），主动检查遮挡、穿插、亮度、边缘、倒影、雾效、UI 与文字溢出。
-3. 发现问题 → 修改 → 重新截图，循环直到画面符合预期；不要只看日志就宣布完成。
-4. 涉及操作交互（按键、拾荒、摆放、菜单、门、NPC 等）时，另跑真实交互测试，不能只靠静态截图。
-5. 交付时展示实际渲染截图/拼图路径、机位与验证结论。
-6. 需要调整临时镜头时优先改/新增 Scenario JSON；只有新增能力时才改 `capture.gd` 并同步 `capture.ps1` 的校验逻辑。
-7. 新克隆工程需先用编辑器打开一次等待资源导入完成。
-8. 注意：`gameMode: "free_build"` 时开局会弹出地形/天气/画质面板，`-Hud` 截图会包含该面板；想拍纯场景请去掉 `hud`，想看该面板则保留。
+维护脚本后先运行 `python -B tools/capture/test_review.py`，再跑有关 GPU 场景。存档测试只比较运行前后文件哈希，不打印用户存档内容。

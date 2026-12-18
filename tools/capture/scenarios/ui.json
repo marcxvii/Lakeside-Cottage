@@ -1,0 +1,14 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "gameMode": "free_build",
+  "graphicsQuality": "balanced",
+  "hud": true,
+  "shots": [
+    {"name": "settings", "action": "settings", "pos": [0, 0.05, 9.5], "ground": true},
+    {"name": "play", "action": "play", "pos": [0, 0.05, 9.5], "ground": true},
+    {"name": "help", "action": "help", "pos": [0, 0.05, 9.5], "ground": true},
+    {"name": "inventory", "action": "inventory", "pos": [0, 0.05, 9.5], "ground": true},
+    {"name": "catalog", "action": "catalog", "pos": [0, 0.05, 9.5], "ground": true}
+  ]
+}

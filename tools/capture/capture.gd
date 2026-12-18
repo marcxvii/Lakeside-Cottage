@@ -5,24 +5,15 @@ extends SceneTree
 #   godot --path godot-lakeside --resolution 1280x720 --audio-driver Dummy \
 #     --script tools/capture/capture.gd --quit-after 240 -- <new_absolute_dir> [--hud] [--scenario <json>]
 
-const DEFAULT_CONFIG := {
-	"biome": "rainy_rooftop",
-	"houseStyle": "nyc_penthouse",
-	"cabinStage": 2,
-	"weather": "clear",
-	"timeOfDay": 0.5,
-	"gameMode": "decorate",
-	"graphicsQuality": "balanced",
-	"shots": [
-		{"name": "01-apartment", "pos": [1.4, 42.2, -5.4], "yaw": 0.0, "pitch": 0.0},
-		{"name": "02-quay-day", "pos": [1.0, 0.4, -4.2], "yaw": 0.0, "pitch": 0.16},
-		{"name": "03-quay-night", "time": 0.92},
-		{"name": "04-quay-rain", "weather": "rain", "rainIntensity": 0.72},
-	],
-}
-
 class CaptureGame extends "res://scripts/main.gd":
 	var save_override: Dictionary = {}
+	var locked_time := -1.0
+
+	func _process(delta: float) -> void:
+		if locked_time >= 0.0:
+			# Compensate for the same clock tick main.gd passes to TimeWeather.
+			time_weather.time_of_day = locked_time - minf(delta, 0.05) / TimeWeather.DAY_DURATION_SECONDS
+		super(delta)
 
 	func _load_save_data() -> Dictionary:
 		return save_override.duplicate(true)
@@ -38,21 +29,121 @@ var game: CaptureGame
 var output: String
 var failed := false
 
+var samples := 0
+var hold_frames := 0
+var fixed := false
+var records: Array[Dictionary] = []
+
 func _initialize() -> void:
 	call_deferred("run_capture")
 
 func capture(label: String) -> void:
 	for frame in range(12):
 		await RenderingServer.frame_post_draw
-	var path := output.path_join(label + ".png")
+	var stats := {}
+	if samples > 0:
+		var times: Array[float] = []
+		var start := Time.get_ticks_usec()
+		var last := start
+		var calls := 0.0
+		for frame in range(samples):
+			await RenderingServer.frame_post_draw
+			var now := Time.get_ticks_usec()
+			times.append((now - last) / 1000.0)
+			last = now
+			calls += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+		times.sort()
+		var mean_ms := (last - start) / (1000.0 * samples)
+		stats = {"frames": samples, "fps": 1000.0 / mean_ms, "mean_ms": mean_ms,
+			"p95_ms": times[ceili(samples * 0.95) - 1], "draw_calls": calls / samples,
+			"video_mib": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0}
 	var image := root.get_texture().get_image()
-	if image == null or image.is_empty() or image.save_png(path) != OK:
-		push_error("Capture failed: " + path)
+	if image == null or image.is_empty() or image.save_png(output.path_join(label + ".png")) != OK:
+		push_error("Capture failed: " + label)
 		failed = true
 		return
-	print("CAPTURE ", path, " ", image.get_size(), " camera=", game.player.camera.global_position,
-		" biome=", game.current_biome_id, " weather=", game.time_weather.weather,
-		" time=", snappedf(game.time_weather.time_of_day, 0.001))
+	var camera := game.player.camera
+	var pos := camera.global_position
+	var rot := camera.global_rotation
+	var record := {"name": label, "size": [image.get_width(), image.get_height()],
+		"camera": [pos.x, pos.y, pos.z], "rotation_rad": [rot.x, rot.y, rot.z], "fov": camera.fov,
+		"biome": game.current_biome_id, "house": game.cabin.house_style, "stage": game.cabin.stage,
+		"quality": game.graphics_quality, "scale": root.scaling_3d_scale, "hud": game.hud.visible,
+		"weather": game.time_weather.weather, "time": game.time_weather.time_of_day,
+		"rain": game.time_weather.get_rain_intensity(), "performance": stats}
+	records.append(record)
+	print("CAPTURE ", JSON.stringify(record))
+	for frame in range(hold_frames):
+		await RenderingServer.frame_post_draw
+
+func _key(code: Key) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.pressed = true
+	game._input(event)
+
+func _exercise(action: String) -> bool:
+	var hud := game.hud
+	hud.set_start_overlay_visible(false)
+	game.player.is_pointer_locked = true  # Simulate gameplay without capturing the desktop mouse.
+	match action:
+		"settings":
+			hud.set_start_overlay_visible(true)
+			return hud._start_overlay.visible
+		"play":
+			return game.app_phase == "playing" and not hud._start_overlay.visible
+		"help":
+			_key(KEY_F1)
+			return hud.is_help_open
+		"inventory":
+			_key(KEY_B)
+			return hud.is_backpack_open
+		"catalog":
+			_key(KEY_TAB)
+			return hud.is_wish_open
+		"open", "close", "up", "down":
+			var target := "penthouse_elevator" if action == "down" else "door"
+			var point := game.cabin.get_penthouse_elevator_world_pos() if action == "down" else game.cabin.get_door_world_pos()
+			game.player.reset_pose(point + Vector3(0, -0.85, 1.2))
+			if game._get_current_interact_target().get("kind") != target:
+				return false
+			var previous := game.cabin.door_open
+			_key(KEY_E)
+			if action in ["up", "down"]:
+				return game.cabin.is_in_penthouse(game.player.global_position) == (action == "up")
+			return previous != game.cabin.door_open and game.cabin.door_open == (action == "open") and game.cabin._door_collider.disabled == game.cabin.door_open
+		"place":
+			var count := game.placed_items.size()
+			hud.catalog_item_selected.emit("cat_floor_lamp")
+			if not game.placement.is_active:
+				return false
+			await physics_frame
+			game.placement.update_preview()
+			return game.placement.confirm() and game.placed_items.size() == count + 1
+		"gather":
+			var inventory := game.inventory.duplicate()
+			for node: Dictionary in game.scavenge.nodes:
+				var point: Vector3 = node["position"]
+				game.player.reset_pose(point + Vector3(0, 0, 2.1), 0.0, -0.35)
+				if game._get_current_interact_target().get("kind") != "scavenge":
+					continue
+				for hit in range(10):
+					_key(KEY_E)
+					if game.inventory != inventory:
+						return true
+	return false
+
+func _valid_shots(shots: Array) -> bool:
+	var names := {}
+	var pattern := RegEx.create_from_string("^[a-zA-Z0-9_-]{1,80}$")
+	for shot in shots:
+		if not shot is Dictionary or not shot.get("name") is String:
+			return false
+		var key := str(shot.name).to_lower()
+		if pattern.search(key) == null or names.has(key):
+			return false
+		names[key] = true
+	return not names.is_empty()
 
 func _merge_scenario(path: String) -> bool:
 	if not FileAccess.file_exists(path):
@@ -89,7 +180,15 @@ func run_capture() -> void:
 	var quality_override := ""
 	var i := 1
 	while i < args.size():
-		if args[i] == "--hud":
+		if args[i] == "--fixed":
+			fixed = true
+		elif args[i] == "--samples" and i + 1 < args.size():
+			i += 1
+			samples = int(args[i])
+		elif args[i] == "--hold" and i + 1 < args.size():
+			i += 1
+			hold_frames = int(args[i])
+		elif args[i] == "--hud":
 			show_hud = true
 		elif args[i] == "--scenario" and i + 1 < args.size():
 			scenario_path = args[i + 1]
@@ -99,8 +198,9 @@ func run_capture() -> void:
 			i += 1
 		i += 1
 
-	config = DEFAULT_CONFIG.duplicate(true)
-	if not scenario_path.is_empty() and not _merge_scenario(scenario_path):
+	if scenario_path.is_empty():
+		scenario_path = get_script().resource_path.get_base_dir().path_join("scenarios/default.json")
+	if not _merge_scenario(scenario_path):
 		quit(2)
 		return
 	if show_hud:
@@ -109,19 +209,24 @@ func run_capture() -> void:
 		config["graphicsQuality"] = quality_override
 
 	var shots: Array = config.get("shots", [])
-	if shots.is_empty():
-		push_error("Scenario has no shots: " + scenario_path)
+	if not _valid_shots(shots):
+		push_error("Invalid or duplicate shot names: " + scenario_path)
 		quit(2)
 		return
 
+	if fixed:
+		seed(93284)
 	game = CaptureGame.new()
 	game.save_override = {
+		"journeyProfile": {"biome": config.get("biome", "rainy_rooftop"),
+			"house_style": config.get("houseStyle", "nyc_penthouse"),
+			"weather": config.get("weather", "clear"), "mode": config.get("gameMode", "free_build")},
 		"biomeId": str(config.get("biome", "rainy_rooftop")),
 		"houseStyle": str(config.get("houseStyle", "nyc_penthouse")),
 		"cabinStage": int(config.get("cabinStage", 2)),
 		"weather": str(config.get("weather", "clear")),
 		"timeOfDay": float(config.get("timeOfDay", 0.5)),
-		"gameMode": str(config.get("gameMode", "decorate")),
+		"gameMode": str(config.get("gameMode", "free_build")),
 		"graphicsQuality": str(config.get("graphicsQuality", "balanced")),
 	}
 	root.add_child(game)
@@ -129,9 +234,12 @@ func run_capture() -> void:
 	game.player.set_physics_process(false)
 	game.player.camera.current = true
 
-	for idx in range(shots.size()):
-		var shot: Dictionary = shots[idx]
-		var label := str(shot.get("name", "shot_%02d" % (idx + 1)))
+	var yaw := 0.0
+	var pitch := 0.0
+	var tod := game.time_weather.time_of_day
+	var rain_override := -1.0
+	for shot: Dictionary in shots:
+		var label: String = shot["name"]
 		if shot.has("biome") and str(shot["biome"]) != game.current_biome_id:
 			game._apply_biome(str(shot["biome"]), false)
 		if shot.has("houseStyle"):
@@ -140,16 +248,26 @@ func run_capture() -> void:
 				game._on_house_style_selected(style)
 			else:
 				game.cabin.set_house_style(style)
-		if shot.has("quality"):
+		if shot.has("biome") or shot.has("houseStyle"):
+			game.journey_profile["biome"] = game.current_biome_id
+			game.journey_profile["house_style"] = game.cabin.house_style
+			game._sync_hud_journey_mode()
+		if shot.has("quality") and quality_override.is_empty():
 			game._apply_graphics_quality(str(shot["quality"]), false)
-		if shot.has("hud"):
+		if shot.has("hud") and not show_hud:
 			game.hud.visible = bool(shot["hud"])
-		if shot.has("time"):
-			game.time_weather.time_of_day = float(shot["time"])
+		tod = float(shot.get("time", tod))
+		game.time_weather.time_of_day = tod
+		game.locked_time = tod if fixed else -1.0
 		if shot.has("weather"):
 			game.time_weather.set_weather(str(shot["weather"]))
-		if shot.has("rainIntensity"):
-			game.time_weather._rain_intensity = float(shot["rainIntensity"])
+			rain_override = -1.0
+		var rain := 1.0 if game.time_weather.weather == "heavy_rain" else (0.72 if game.time_weather.weather == "rain" else 0.0)
+		rain_override = float(shot.get("rainIntensity", rain_override))
+		game.time_weather._rain_intensity = rain if rain_override < 0.0 else rain_override
+		yaw = float(shot.get("yaw", yaw))
+		pitch = float(shot.get("pitch", pitch))
+		var position := game.player.global_position
 		if shot.has("pos"):
 			var p: Array = shot["pos"]
 			var px := float(p[0])
@@ -157,11 +275,37 @@ func run_capture() -> void:
 			var pz := float(p[2])
 			if bool(shot.get("ground", false)):
 				py = game.terrain.get_height_at(px, pz) + py
-			game.player.reset_pose(
-				Vector3(px, py, pz),
-				float(shot.get("yaw", 0.0)),
-				float(shot.get("pitch", 0.0))
-			)
+			position = Vector3(px, py, pz)
+		if shot.has("pos") or shot.has("yaw") or shot.has("pitch"):
+			game.player.reset_pose(position, yaw, pitch)
+		if fixed:
+			game.harbor_vista._anim_time = 0.0
+			var particle_id := 0
+			for particles: GPUParticles3D in game.find_children("*", "GPUParticles3D", true, false):
+				particle_id += 1
+				particles.use_fixed_seed = true
+				particles.seed = particle_id
+				if particles.emitting:
+					particles.restart(true)
+		var action := str(shot.get("action", ""))
+		if not action.is_empty():
+			if not await _exercise(action):
+				push_error("Interaction failed: " + action)
+				quit(1)
+				return
+			print("CHECK ", action)
 		await capture(label)
+		if failed:
+			quit(1)
+			return
+		records.back()["action"] = action
+		records.back()["target_time"] = tod
+		match action:
+			"help": game.hud.close_help()
+			"catalog": game.hud.close_wish()
+			"inventory": game.hud.close_backpack()
 
+	var file := FileAccess.open(output.path_join("shots.json"), FileAccess.WRITE)
+	file.store_string(JSON.stringify(records, "\t"))
+	file.close()
 	quit(1 if failed else 0)

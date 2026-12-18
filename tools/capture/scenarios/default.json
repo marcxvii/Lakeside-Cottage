@@ -1,0 +1,15 @@
+{
+  "biome": "rainy_rooftop",
+  "houseStyle": "nyc_penthouse",
+  "cabinStage": 2,
+  "weather": "clear",
+  "timeOfDay": 0.5,
+  "gameMode": "free_build",
+  "graphicsQuality": "balanced",
+  "shots": [
+    {"name": "01-apartment", "pos": [1.4, 42.2, -5.4], "yaw": 0.0, "pitch": 0.0},
+    {"name": "02-quay-day", "pos": [1.0, 0.4, -4.2], "yaw": 0.0, "pitch": 0.16},
+    {"name": "03-quay-night", "time": 0.92},
+    {"name": "04-quay-rain", "weather": "rain", "rainIntensity": 0.72}
+  ]
+}
