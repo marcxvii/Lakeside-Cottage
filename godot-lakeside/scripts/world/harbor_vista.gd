@@ -18,6 +18,9 @@ const HARBOR_FAR := 1380.0
 # city ground ring runs outward to the horizon silhouette.
 const SHORE_RADIUS := 240.0
 const CITY_GROUND_RADIUS := 1378.0
+# Ground mesh extends well past the water plane so no sliver of far water can
+# reflect the bright horizon sky as a white band between the towers.
+const GROUND_OUTER_RADIUS := 3600.0
 
 const BRIDGE_DECK_Y := 19.0
 const BRIDGE_RAMP_START := 300.0
@@ -212,6 +215,11 @@ func _build_materials() -> void:
 	land.roughness = 0.95
 	land.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_materials["land"] = land
+
+	var roofgear := StandardMaterial3D.new()
+	roofgear.albedo_color = Color(0.21, 0.22, 0.23)
+	roofgear.roughness = 0.95
+	_materials["roofgear"] = roofgear
 
 	_building_mat = ShaderMaterial.new()
 	_building_mat.shader = HARBOR_BUILDING_SHADER
@@ -464,7 +472,7 @@ func _build_harbor_shore() -> void:
 	# wraps the whole 360° so no viewing angle ever shows the end of the world.
 	# The city ground ring behind it runs out to the horizon silhouette.
 	var r_in := SHORE_RADIUS
-	var r_out := CITY_GROUND_RADIUS
+	var r_out := GROUND_OUTER_RADIUS
 	var segs := 176
 	var st_land := _get_st("land")
 	var st_trim := _get_st("trim")
@@ -540,6 +548,46 @@ func _add_city_tower(st: SurfaceTool, cx: float, cz: float, w: float, d: float, 
 	return top_y
 
 
+func _add_rooftop_gear(cx: float, cz: float, w: float, d: float, top_y: float, tiered: bool, h: float, rng: RandomNumberGenerator) -> void:
+	# Mechanical penthouse, vent boxes and slim masts break up the flat roofs.
+	var st := _get_st("roofgear")
+	var fw := w * (0.40 if tiered else 1.0)
+	var fd := d * (0.40 if tiered else 1.0)
+	var gw := maxf(3.0, fw * rng.randf_range(0.34, 0.50))
+	var gd := maxf(3.0, fd * rng.randf_range(0.34, 0.50))
+	var gh := rng.randf_range(2.2, 4.4) + h * 0.012
+	var ox := rng.randf_range(-0.16, 0.16) * fw
+	var oz := rng.randf_range(-0.16, 0.16) * fd
+	_push_box_color(st, Vector3(cx + ox - gw * 0.5, top_y, cz + oz - gd * 0.5), Vector3(cx + ox + gw * 0.5, top_y + gh, cz + oz + gd * 0.5), Color(1, 1, 1))
+	if rng.randf() < 0.55:
+		var vw := gw * rng.randf_range(0.32, 0.50)
+		var vd := gd * rng.randf_range(0.32, 0.50)
+		var vh := gh * rng.randf_range(0.45, 0.80)
+		var vx := cx - ox * 1.4
+		var vz := cz - oz * 1.4
+		_push_box_color(st, Vector3(vx - vw * 0.5, top_y, vz - vd * 0.5), Vector3(vx + vw * 0.5, top_y + vh, vz + vd * 0.5), Color(1, 1, 1))
+	if h > 130.0 and rng.randf() < 0.55:
+		var mh := rng.randf_range(10.0, 24.0)
+		var mx := cx + ox + gw * 0.25
+		var mz := cz + oz
+		_push_box_color(st, Vector3(mx - 0.3, top_y + gh, mz - 0.3), Vector3(mx + 0.3, top_y + gh + mh, mz + 0.3), Color(1, 1, 1))
+		_st_sphere("lights_red", Vector3(mx, top_y + gh + mh + 0.6, mz), 0.9)
+
+
+func _add_tower_sign(cx: float, cz: float, w: float, d: float, top_y: float, rng: RandomNumberGenerator) -> void:
+	# A thin lit blade sign on the inward face of a few waterfront towers.
+	var keys: Array[String] = ["neon_pink", "neon_cyan", "neon_amber"]
+	var key: String = keys[rng.randi_range(0, keys.size() - 1)]
+	var inward := Vector2(-cx, -cz).normalized()
+	var reach := absf(inward.x) * w * 0.5 + absf(inward.y) * d * 0.5 + 0.35
+	var yaw := atan2(inward.x, inward.y)
+	var sw := rng.randf_range(1.4, 2.6)
+	var sh := rng.randf_range(3.4, 6.2)
+	var sign_y := rng.randf_range(0.30, 0.50) * top_y
+	var pos := Vector3(cx + inward.x * reach, sign_y, cz + inward.y * reach)
+	_st_box(key, Vector3(sw, sh, 0.45), pos, yaw)
+
+
 func _add_landmark(st: SurfaceTool, rng: RandomNumberGenerator, tints: Array[Color], landmarks: Array[Vector2], occupied: Array[Rect2], a: float, r: float, h: float, w: float, d: float, spire_h: float, tint_idx: int, crown_key: String) -> void:
 	var cx := cos(a) * r
 	var cz := sin(a) * r
@@ -558,6 +606,7 @@ func _add_landmark(st: SurfaceTool, rng: RandomNumberGenerator, tints: Array[Col
 		for bi in range(3):
 			var by := lerpf(tier_y0, tier_y1, 0.18 + 0.34 * float(bi))
 			_st_box(crown_key, Vector3(crown_w, band_h, crown_d), Vector3(cx, by, cz))
+	_add_rooftop_gear(cx, cz, w, d, top, true, h, rng)
 	if spire_h > 0.0:
 		var sw := maxf(1.4, w * 0.055)
 		var scol := Color(tint.r, tint.g, tint.b, seed)
@@ -612,7 +661,20 @@ func _add_city_band(st: SurfaceTool, rng: RandomNumberGenerator, tints: Array[Co
 		var tint: Color = tints[rng.randi_range(0, tints.size() - 1)]
 		var seed := rng.randf()
 		var tiered := rng.randf() < tiered_chance
+		var near_waterfront := r0 < 400.0
+		if near_waterfront:
+			# Low street-level podium with its own storefront rhythm so the
+			# waterfront blocks do not spring straight out of the ground.
+			var pw := w + rng.randf_range(5.0, 9.0)
+			var pd := d + rng.randf_range(5.0, 9.0)
+			var ph := rng.randf_range(6.5, 10.5)
+			var pcol := Color(tint.r * 0.80, tint.g * 0.78, tint.b * 0.74, fposmod(seed + 0.37, 1.0))
+			_push_box_color(st, Vector3(cx - pw * 0.5, SHORE_Y, cz - pd * 0.5), Vector3(cx + pw * 0.5, SHORE_Y + ph, cz + pd * 0.5), pcol)
 		var top := _add_city_tower(st, cx, cz, w, d, h, tint, seed, tiered)
+		if h > 34.0:
+			_add_rooftop_gear(cx, cz, w, d, top, tiered, h, rng)
+		if near_waterfront and rng.randf() < 0.24:
+			_add_tower_sign(cx, cz, w, d, top, rng)
 		if top > 185.0:
 			_st_sphere("lights_red", Vector3(cx, top + 1.6, cz), 1.15)
 		placed += 1
@@ -627,20 +689,32 @@ func _build_city() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261217
 	var tints: Array[Color] = [
-		# Warm masonry: limestone, sandstone, brick, concrete
-		Color(0.80, 0.72, 0.58),
-		Color(0.68, 0.57, 0.44),
-		Color(0.56, 0.41, 0.31),
-		Color(0.43, 0.28, 0.22),
-		Color(0.66, 0.58, 0.50),
-		Color(0.52, 0.50, 0.46),
-		Color(0.34, 0.30, 0.27),
-		# Cool modern glass towers: deep blue, teal, smoke, steel, navy
-		Color(0.17, 0.29, 0.40),
-		Color(0.14, 0.32, 0.36),
-		Color(0.22, 0.28, 0.37),
-		Color(0.27, 0.35, 0.43),
-		Color(0.16, 0.24, 0.33),
+		# Warm masonry (0..14): limestone, sandstone, brick, terracotta, brownstone
+		Color(0.86, 0.78, 0.62),
+		Color(0.78, 0.64, 0.45),
+		Color(0.70, 0.52, 0.34),
+		Color(0.62, 0.35, 0.25),
+		Color(0.47, 0.28, 0.21),
+		Color(0.74, 0.66, 0.55),
+		Color(0.82, 0.72, 0.56),
+		Color(0.66, 0.40, 0.28),
+		Color(0.58, 0.46, 0.34),
+		Color(0.38, 0.31, 0.26),
+		Color(0.76, 0.60, 0.42),
+		Color(0.52, 0.42, 0.33),
+		Color(0.80, 0.74, 0.64),
+		Color(0.56, 0.30, 0.22),
+		Color(0.84, 0.70, 0.50),
+		# Cool modern glass towers (15..19): deep blue, teal, navy, slate, smoke
+		Color(0.10, 0.25, 0.36),
+		Color(0.08, 0.27, 0.30),
+		Color(0.13, 0.22, 0.34),
+		Color(0.09, 0.19, 0.28),
+		Color(0.18, 0.28, 0.38),
+		# Extra warm masonry weights so the skyline leans sun-baked stone / brick
+		Color(0.68, 0.56, 0.42),
+		Color(0.60, 0.44, 0.33),
+		Color(0.76, 0.70, 0.58),
 	]
 	var avoid: Array[Vector2] = []
 	# Keep the bridge approach corridor on both headlands clear of towers.
@@ -651,13 +725,13 @@ func _build_city() -> void:
 		avoid.append(Vector2(bp.x, bp.z))
 	var occupied: Array[Rect2] = []
 	_add_landmark(st, rng, tints, avoid, occupied, 0.16, 560.0, 360.0, 40.0, 38.0, 55.0, 3, "lights_warm")
-	_add_landmark(st, rng, tints, avoid, occupied, -0.10, 660.0, 300.0, 36.0, 34.0, 32.0, 1, "lights_cool")
+	_add_landmark(st, rng, tints, avoid, occupied, -0.10, 660.0, 300.0, 36.0, 34.0, 32.0, 15, "lights_cool")
 	_add_landmark(st, rng, tints, avoid, occupied, 0.36, 620.0, 260.0, 34.0, 30.0, 18.0, 4, "")
 	_add_landmark(st, rng, tints, avoid, occupied, 0.58, 760.0, 310.0, 34.0, 30.0, 40.0, 3, "lights_warm")
 	_add_landmark(st, rng, tints, avoid, occupied, -0.38, 700.0, 240.0, 34.0, 30.0, 0.0, 0, "neon_cyan")
 	_add_landmark(st, rng, tints, avoid, occupied, 0.76, 540.0, 190.0, 30.0, 28.0, 0.0, 2, "")
 	_add_landmark(st, rng, tints, avoid, occupied, -0.70, 640.0, 180.0, 30.0, 26.0, 0.0, 5, "")
-	_add_landmark(st, rng, tints, avoid, occupied, 1.48, 680.0, 230.0, 30.0, 28.0, 24.0, 1, "lights_cool")
+	_add_landmark(st, rng, tints, avoid, occupied, 1.48, 680.0, 230.0, 30.0, 28.0, 24.0, 16, "lights_cool")
 	_add_landmark(st, rng, tints, avoid, occupied, 1.90, 600.0, 180.0, 28.0, 26.0, 0.0, 4, "")
 	_add_landmark(st, rng, tints, avoid, occupied, 2.45, 700.0, 250.0, 32.0, 30.0, 28.0, 3, "lights_warm")
 	_add_landmark(st, rng, tints, avoid, occupied, -1.88, 650.0, 230.0, 30.0, 28.0, 20.0, 0, "lights_cool")
