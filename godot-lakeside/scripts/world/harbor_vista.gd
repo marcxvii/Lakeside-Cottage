@@ -48,6 +48,10 @@ const BRIDGE_HALF_LEN := 500.0
 const BRIDGE_END_Y := 1.2
 const BRIDGE_HALF_SPAN := 112.0
 const BRIDGE_ANCHOR_Z := 335.0
+# Positive side terminates at its waterfront anchorage just past pylon B;
+# the old inland viaduct corridor is handed back to the city infill instead.
+const BRIDGE_CITY_ANCHOR_Z := 146.0
+const BRIDGE_TRAFFIC_Z_MIN := -372.0
 const BRIDGE_CABLE_TOP := 82.0
 const BRIDGE_CABLE_MID := 34.0
 const BRIDGE_ANCHOR_Y := 18.0
@@ -905,6 +909,67 @@ func _build_city() -> void:
 	_add_city_band(st, rng, tints, avoid, occupied, 130, 530.0, 765.0, 80.0, 210.0, 20.0, 34.0, 18.0, 30.0, 0.50)
 	_add_city_band(st, rng, tints, avoid, occupied, 70, 770.0, 1045.0, 130.0, 280.0, 22.0, 38.0, 20.0, 32.0, 0.70)
 	_add_city_band(st, rng, tints, avoid, occupied, 170, 1050.0, 1335.0, 70.0, 190.0, 22.0, 36.0, 20.0, 32.0, 0.35)
+	_add_corridor_infill(st, tints, occupied)
+
+
+func _add_corridor_infill(st: SurfaceTool, tints: Array[Color], occupied: Array[Rect2]) -> void:
+	# The bridge now lands at its waterfront anchorage, so the old inland
+	# viaduct corridor is free again. Fill it with mid-rise towers using a
+	# dedicated RNG so every block placed by the original bands stays put.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261218
+	var plan: Array[Vector4] = [
+		Vector4(208.0, -18.0, 84.0, 5.0),
+		Vector4(238.0, 16.0, 112.0, 14.0),
+		Vector4(272.0, 20.0, 96.0, 1.0),
+		Vector4(304.0, -14.0, 132.0, 11.0),
+		Vector4(336.0, 10.0, 118.0, 0.0),
+		Vector4(372.0, -15.0, 148.0, 8.0),
+		Vector4(410.0, 14.0, 126.0, 6.0),
+		Vector4(452.0, -14.0, 156.0, 2.0),
+		Vector4(498.0, 14.0, 140.0, 21.0),
+		Vector4(548.0, -14.0, 162.0, 10.0),
+		Vector4(600.0, 14.0, 148.0, 12.0),
+		Vector4(656.0, -14.0, 138.0, 22.0),
+	]
+	for i in range(plan.size()):
+		var e: Vector4 = plan[i]
+		var lz := e.x
+		var off := e.y
+		var cx := 130.0 + 0.1652 * lz + off * 0.9928
+		var cz := -8.0 + 1.3701 * lz - off * 0.1197
+		var w := 24.0 + float(i % 3) * 3.0
+		var d := 20.0 + float(i % 2) * 4.0
+		var half_diag := sqrt(w * w + d * d) * 0.5
+		var r := sqrt(cx * cx + cz * cz)
+		if r - half_diag < SHORE_RADIUS + 12.0 or r + half_diag > CITY_GROUND_RADIUS - 8.0:
+			continue
+		var fp := Rect2(cx - w * 0.5 - 2.5, cz - d * 0.5 - 2.5, w + 5.0, d + 5.0)
+		var hit := false
+		for other: Rect2 in occupied:
+			if fp.intersects(other):
+				hit = true
+				break
+		if hit:
+			continue
+		occupied.append(fp)
+		var tint: Color = tints[int(e.w)]
+		var seed := rng.randf()
+		for _k in range(4):
+			if fposmod(seed * 19.37, 1.0) < 0.42:
+				seed = rng.randf()
+		if r < 400.0:
+			var pw := w + rng.randf_range(5.0, 9.0)
+			var pd := d + rng.randf_range(5.0, 9.0)
+			var ph := rng.randf_range(6.5, 10.5)
+			var pcol := Color(tint.r * 0.80, tint.g * 0.78, tint.b * 0.74, fposmod(seed + 0.37, 1.0))
+			_push_box_color(st, Vector3(cx - pw * 0.5, SHORE_Y, cz - pd * 0.5), Vector3(cx + pw * 0.5, SHORE_Y + ph, cz + pd * 0.5), pcol)
+		var h := e.z
+		var tiered := h > 70.0
+		var top := _add_city_tower(st, cx, cz, w, d, h, tint, seed, tiered)
+		_add_rooftop_gear(cx, cz, w, d, top, tiered, h, rng)
+		if top > 185.0:
+			_st_sphere("lights_red", Vector3(cx, top + 1.6, cz), 1.15)
 
 
 func _deck_y(z: float) -> float:
@@ -920,7 +985,8 @@ func _cable_height(z: float) -> float:
 	if az <= BRIDGE_HALF_SPAN:
 		var t := az / BRIDGE_HALF_SPAN
 		return BRIDGE_CABLE_MID + (BRIDGE_CABLE_TOP - BRIDGE_CABLE_MID) * t * t
-	var side_t := clampf((az - BRIDGE_HALF_SPAN) / (BRIDGE_ANCHOR_Z - BRIDGE_HALF_SPAN), 0.0, 1.0)
+	var anchor := BRIDGE_ANCHOR_Z if z < 0.0 else BRIDGE_CITY_ANCHOR_Z
+	var side_t := clampf((az - BRIDGE_HALF_SPAN) / (anchor - BRIDGE_HALF_SPAN), 0.0, 1.0)
 	return lerpf(BRIDGE_CABLE_TOP, BRIDGE_ANCHOR_Y, side_t) + sin(side_t * PI) * 1.6
 
 
@@ -942,19 +1008,17 @@ func _build_bridge() -> void:
 	var anchor_z := BRIDGE_ANCHOR_Z
 	var tower_top := 86.0
 
-	# Structural spans: flat main/approach deck plus eased ramps down to the
-	# headlands at ±500 m so the bridge lands cleanly on real ground.
+	# Structural spans: flat main deck from the far-headland ramp to the city
+	# anchorage, plus eased ramp chunks down to the -500 m headland on the
+	# far (negative) side. The positive side stops at the waterfront anchor so
+	# the deck never threads through the skyline.
 	var spans: Array[Vector2] = []
 	var ramp_chunks := 16
 	for i in range(ramp_chunks):
 		spans.append(Vector2(
 			lerpf(-BRIDGE_HALF_LEN, -BRIDGE_RAMP_START, float(i) / float(ramp_chunks)),
 			lerpf(-BRIDGE_HALF_LEN, -BRIDGE_RAMP_START, float(i + 1) / float(ramp_chunks))))
-	spans.append(Vector2(-BRIDGE_RAMP_START, BRIDGE_RAMP_START))
-	for i in range(ramp_chunks):
-		spans.append(Vector2(
-			lerpf(BRIDGE_RAMP_START, BRIDGE_HALF_LEN, float(i) / float(ramp_chunks)),
-			lerpf(BRIDGE_RAMP_START, BRIDGE_HALF_LEN, float(i + 1) / float(ramp_chunks))))
+	spans.append(Vector2(-BRIDGE_RAMP_START, BRIDGE_CITY_ANCHOR_Z))
 
 	# Piers, towers and tower-footing plinths (legs run into the water).
 	for zi: float in [-half_span, half_span]:
@@ -976,24 +1040,22 @@ func _build_bridge() -> void:
 		_b_sphere("lights_red", Vector3(-6.5, tower_top + 1.1, zi), 0.9)
 		_b_sphere("lights_red", Vector3(6.5, tower_top + 1.1, zi), 0.9)
 
-	# Concrete anchorage caissons at the end of the side spans.
-	for sz: float in [-1.0, 1.0]:
-		var az := BRIDGE_ANCHOR_Z * sz
+	# Concrete anchorage caissons: far end of the big side span (-335 m) and
+	# the waterfront anchorage that terminates the bridge on the city side.
+	for az: float in [-BRIDGE_ANCHOR_Z, BRIDGE_CITY_ANCHOR_Z]:
 		_b_box("concrete", Vector3(22.0, 20.4, 20.0), Vector3(0.0, 7.6, az))
 		_b_box("concrete", Vector3(24.0, 1.2, 22.0), Vector3(0.0, 17.6, az))
 
-	# Approach-ramp piers in the water and abutments on the headlands.
+	# Far-headland approach-ramp piers and abutment (negative side only).
 	for pz_abs: float in [365.0, 410.0, 455.0]:
-		for sz2: float in [-1.0, 1.0]:
-			var pz := pz_abs * sz2
-			var top_y := _deck_y(pz) - 1.7
-			var bottom_y := WATER_Y - 1.5
-			var ph := top_y - bottom_y
-			_b_box("concrete", Vector3(11.5, ph, 3.6), Vector3(0.0, (top_y + bottom_y) * 0.5, pz))
-	for sz3: float in [-1.0, 1.0]:
-		_b_box("concrete", Vector3(18.0, 4.2, 16.0), Vector3(0.0, 1.4, 498.0 * sz3))
-		for ex: float in [-4.4, 4.4]:
-			_b_sphere("lights_red", Vector3(ex, BRIDGE_END_Y + 3.4, 494.0 * sz3), 0.55)
+		var pz := -pz_abs
+		var top_y := _deck_y(pz) - 1.7
+		var bottom_y := WATER_Y - 1.5
+		var ph := top_y - bottom_y
+		_b_box("concrete", Vector3(11.5, ph, 3.6), Vector3(0.0, (top_y + bottom_y) * 0.5, pz))
+	_b_box("concrete", Vector3(18.0, 4.2, 16.0), Vector3(0.0, 1.4, -498.0))
+	for ex: float in [-4.4, 4.4]:
+		_b_sphere("lights_red", Vector3(ex, BRIDGE_END_Y + 3.4, -494.0), 0.55)
 
 	# Deck slab, truss underside, guard rails, edge lines and lane dashes.
 	for span_v: Vector2 in spans:
@@ -1008,18 +1070,20 @@ func _build_bridge() -> void:
 			_b_seg("stripe", ex2, 0.12, 0.03, a, b, 0.65)
 	for pz_i in range(-35, 36):
 		var pz2 := float(pz_i) * 14.0
+		if pz2 > BRIDGE_CITY_ANCHOR_Z - 12.0:
+			continue
 		for sx2: float in [-6.7, 6.7]:
 			_b_box("steel_red", Vector3(0.26, 1.7, 0.26), Vector3(sx2, _deck_y(pz2) + 1.65, pz2))
 	for dz_i in range(-55, 56):
 		var dz := float(dz_i) * 9.0
-		if absf(dz) > BRIDGE_HALF_LEN - 4.0:
+		if absf(dz) > BRIDGE_HALF_LEN - 4.0 or dz > BRIDGE_CITY_ANCHOR_Z - 4.0:
 			continue
 		_b_seg("stripe", 0.0, 0.24, 0.035, dz - 2.0, dz + 2.0, 0.66)
 
 	# Double rows of warm road lamps running the whole bridge length.
 	for lz_i in range(-30, 31):
 		var lz := float(lz_i) * 16.0
-		if absf(lz) > BRIDGE_HALF_LEN - 6.0:
+		if absf(lz) > BRIDGE_HALF_LEN - 6.0 or lz > BRIDGE_CITY_ANCHOR_Z - 6.0:
 			continue
 		var ly := _deck_y(lz)
 		for lx: float in [-5.6, 5.6]:
@@ -1028,23 +1092,24 @@ func _build_bridge() -> void:
 			_b_sphere("lights_warm", Vector3(lx - signf(lx) * 0.85, ly + 3.62, lz), 0.45)
 
 	# Main suspension cables, glowing bulbs and vertical suspenders, both sides.
+	var city_anchor_z := BRIDGE_CITY_ANCHOR_Z
 	for sx3: float in [-6.5, 6.5]:
 		var prev_pt := Vector3(sx3, _cable_height(-anchor_z), -anchor_z)
 		var seg_n := 120
 		for si in range(1, seg_n + 1):
-			var z0 := lerpf(-anchor_z, anchor_z, float(si) / float(seg_n))
+			var z0 := lerpf(-anchor_z, city_anchor_z, float(si) / float(seg_n))
 			var cur_pt := Vector3(sx3, _cable_height(z0), z0)
 			_b_cyl("steel_dark", prev_pt, cur_pt, 0.44)
 			prev_pt = cur_pt
 		for bi in range(-40, 41):
 			var bz := float(bi) * 8.2
-			if absf(bz) > anchor_z - 4.0:
+			if absf(bz) > anchor_z - 4.0 or bz > city_anchor_z - 4.0:
 				continue
 			var by := _cable_height(bz)
 			_b_sphere("lights_cool", Vector3(sx3, by + 0.72, bz), 0.42)
 		for hi in range(-40, 41):
 			var hz := float(hi) * 8.2
-			if absf(hz) > anchor_z - 6.0:
+			if absf(hz) > anchor_z - 6.0 or hz > city_anchor_z - 6.0:
 				continue
 			var hy := _cable_height(hz)
 			var dzy := _deck_y(hz)
@@ -1564,7 +1629,7 @@ func _build_bridge_traffic() -> void:
 		var per_lane := float(items.size())
 		for slot in range(items.size()):
 			var item: Vector2i = items[slot]
-			var z := lerpf(-364.0, 364.0, (float(slot) + 0.5) / per_lane) + rng.randf_range(-3.2, 3.2)
+			var z := lerpf(BRIDGE_TRAFFIC_Z_MIN + 8.0, BRIDGE_CITY_ANCHOR_Z - 20.0, (float(slot) + 0.5) / per_lane) + rng.randf_range(-3.2, 3.2)
 			var dir := lane_dir[li]
 			_car_specs.append({
 				"mm": mms[item.x],
@@ -2249,9 +2314,11 @@ func _update_traffic(delta: float) -> void:
 	if _car_specs.is_empty():
 		return
 	var bridge_rot := _bridge_xform.basis.orthonormalized()
+	var z_min := BRIDGE_TRAFFIC_Z_MIN
+	var z_max := BRIDGE_CITY_ANCHOR_Z - 4.0
 	for cv: Dictionary in _car_specs:
 		var z := float(cv["z"]) + float(cv["speed"]) * float(cv["dir"]) * delta
-		z = fposmod(z + 372.0, 744.0) - 372.0
+		z = fposmod(z - z_min, z_max - z_min) + z_min
 		cv["z"] = z
 		var slope := (_deck_y(z + 0.6) - _deck_y(z - 0.6)) / 1.2
 		var pitch := atan(slope * float(cv["dir"]))
