@@ -193,6 +193,7 @@ void fragment() {
 	haze = clamp(haze * (1.0 + rain * 0.30), 0.0, 0.70);
 	col = mix(col, haze_col, haze);
 
+	// Keep the batched towers in the opaque pass. Even ALPHA = 1.0
+	// selects transparent rendering, where distant faces can cover near ones.
 	ALBEDO = col;
-	ALPHA = 1.0;
 }
