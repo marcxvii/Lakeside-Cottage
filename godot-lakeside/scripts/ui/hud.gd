@@ -9,6 +9,7 @@ signal weather_selected(weather: String)
 signal festival_selected(festival_id: String)
 signal quality_selected(preset_id: String)
 signal comfort_changed(comfort: Dictionary)
+signal keybindings_changed()
 signal wish_submitted(wish_text: String)
 signal wish_closed()
 signal expansion_wished(exp_id: String)
@@ -145,6 +146,9 @@ var _comfort_motion: String = "full"
 var _comfort_sensitivity: float = 1.0
 var _comfort_invert_y: bool = false
 var _comfort_syncing: bool = false
+var _keybind_buttons: Dictionary = {}
+var _keybind_capture_action: String = ""
+var _keybind_status_lbl: Label
 
 var _firstday_panel: PanelContainer
 var _firstday_step_lbl: Label
@@ -967,37 +971,37 @@ func _build_help_overlay() -> void:
 	left.add_child(cat_grid)
 
 	_build_help_category(cat_grid, "行动  /  MOVE", [
-		[["W", "A", "S", "D"], "移动"],
+		[[Keybindings.label("move_forward"), Keybindings.label("move_left"), Keybindings.label("move_backward"), Keybindings.label("move_right")], "移动"],
 		[["Shift"], "奔跑"],
-		[["Space"], "跳跃"],
+		[[Keybindings.label("jump")], "跳跃"],
 		[["鼠标"], "环顾四周"],
 	])
 	_build_help_category(cat_grid, "采集  /  GATHER", [
 		[["1", "2", "3", "4"], "选择手斧 / 矿镐 / 撬棍 / 手电"],
 		[["5"], "空手，收起所有工具"],
 		[["左键"], "用当前工具敲采，连续敲至拆完"],
-		[["E"], "拾取潮线旧物、开关门与使用工作台"],
-		[["B"], "背囊、材料来源与工具说明"],
+		[[Keybindings.label("interact")], "拾取潮线旧物、开关门与使用工作台"],
+		[[Keybindings.label("open_backpack")], "背囊、材料来源与工具说明"],
 	])
 	_build_help_category(cat_grid, "修造  /  BUILD", [
-		[["Tab"], "图鉴、许愿与旅人手记"],
-		[["F"], "重摆准星指向的家具"],
-		[["X"], "拆解家具并返还全部材料"],
-		[["H"], "移动并旋转整座房屋"],
-		[["Q", "E"], "摆放时旋转 45°；左键确认、右键取消"],
-		[["Shift", "Q", "E"], "摆放时 15° 微调旋转"],
-		[["C"], "摆放或准星指向家具时循环换色"],
+		[[Keybindings.label("open_wish")], "图鉴、许愿与旅人手记"],
+		[[Keybindings.label("relocate")], "重摆准星指向的家具"],
+		[[Keybindings.label("dismantle")], "拆解家具并返还全部材料"],
+		[[Keybindings.label("cabin_edit")], "移动并旋转整座房屋"],
+		[[Keybindings.label("rotate_left"), Keybindings.label("rotate_right")], "摆放时旋转 45°；左键确认、右键取消"],
+		[["Shift", Keybindings.label("rotate_left"), Keybindings.label("rotate_right")], "摆放时 15° 微调旋转"],
+		[[Keybindings.label("recolor")], "摆放或准星指向家具时循环换色"],
 	])
 	_build_help_category(cat_grid, "世界  /  WORLD", [
-		[["T"], "昼夜切换"],
-		[["R"], "天气：晴 / 雨 / 雪 / 雾"],
-		[["M"], "切换生态地形"],
-		[["P"], "纯净摄影模式，再按 P 退出"],
+		[[Keybindings.label("toggle_time")], "昼夜切换"],
+		[[Keybindings.label("cycle_weather")], "天气：晴 / 雨 / 雪 / 雾"],
+		[[Keybindings.label("cycle_biome")], "切换生态地形"],
+		[[Keybindings.label("photo_mode")], "纯净摄影模式，再按一次退出"],
 		[["F3"], "收起 / 展开第一日环境引导手记"],
 		[["Esc"], "暂停游戏或关闭当前界面"],
 	])
 
-	var label_note := _hud_label("不用背配方，也不用记复杂数值。顺着眼前的东西，选对工具，慢慢来。镜头晃动、鼠标灵敏度与 Y 轴反转可在 Esc 面板里随时调整。", 11, Color(0.68, 0.74, 0.76, 0.74))
+	var label_note := _hud_label("不用背配方，也不用记复杂数值。改键、镜头灵敏度与手柄说明可在 Esc 面板查看。", 11, Color(0.68, 0.74, 0.76, 0.74))
 	label_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left.add_child(_make_hud_rule())
 	left.add_child(label_note)
@@ -1566,6 +1570,75 @@ func _build_start_overlay() -> void:
 	_comfort_sensitivity_lbl.add_theme_color_override("font_color", TEXT_GOLD)
 	comfort_row_b.add_child(_comfort_sensitivity_lbl)
 	_refresh_comfort_controls()
+
+	var keybind_lbl := Label.new()
+	keybind_lbl.text = "快捷键与手柄（点击键位后按下新按键 · 自动保存）"
+	keybind_lbl.add_theme_font_size_override("font_size", 13)
+	keybind_lbl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
+	vbox.add_child(keybind_lbl)
+
+	var keybind_panel := PanelContainer.new()
+	keybind_panel.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.06, 0.09, 0.14, 0.68), Color(1.0, 1.0, 1.0, 0.10), 10, 12, 9)
+	)
+	vbox.add_child(keybind_panel)
+
+	var keybind_v := VBoxContainer.new()
+	keybind_v.add_theme_constant_override("separation", 8)
+	keybind_panel.add_child(keybind_v)
+
+	var keybind_grid := GridContainer.new()
+	keybind_grid.columns = 3
+	keybind_grid.add_theme_constant_override("h_separation", 10)
+	keybind_grid.add_theme_constant_override("v_separation", 6)
+	keybind_v.add_child(keybind_grid)
+	for meta: Dictionary in Keybindings.get_rebindable_actions():
+		var aid := str(meta["id"])
+		var cell := HBoxContainer.new()
+		cell.add_theme_constant_override("separation", 6)
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		keybind_grid.add_child(cell)
+		var albl := Label.new()
+		albl.text = str(meta["label"])
+		albl.add_theme_font_size_override("font_size", 12)
+		albl.add_theme_color_override("font_color", TEXT_BRIGHT)
+		albl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		albl.clip_text = true
+		cell.add_child(albl)
+		var kbtn := Button.new()
+		kbtn.custom_minimum_size = Vector2(76, 28)
+		kbtn.add_theme_font_size_override("font_size", 12)
+		kbtn.focus_mode = Control.FOCUS_NONE
+		kbtn.pressed.connect(func() -> void: _begin_keybind_capture(aid))
+		cell.add_child(kbtn)
+		_keybind_buttons[aid] = kbtn
+
+	var keybind_footer := HBoxContainer.new()
+	keybind_footer.add_theme_constant_override("separation", 10)
+	keybind_v.add_child(keybind_footer)
+	_keybind_status_lbl = Label.new()
+	_keybind_status_lbl.text = "按键冲突时会自动与原动作互换；Esc / Enter / F1–F3 为系统保留键。"
+	_keybind_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_keybind_status_lbl.clip_text = true
+	_keybind_status_lbl.add_theme_font_size_override("font_size", 11)
+	_keybind_status_lbl.add_theme_color_override("font_color", Color(0.76, 0.81, 0.82, 0.84))
+	keybind_footer.add_child(_keybind_status_lbl)
+	var keybind_reset_btn := Button.new()
+	keybind_reset_btn.text = "恢复默认键位"
+	keybind_reset_btn.custom_minimum_size = Vector2(112, 28)
+	keybind_reset_btn.add_theme_font_size_override("font_size", 12)
+	keybind_reset_btn.focus_mode = Control.FOCUS_NONE
+	keybind_reset_btn.pressed.connect(_on_keybind_reset_pressed)
+	keybind_footer.add_child(keybind_reset_btn)
+	var pad_note := Label.new()
+	pad_note.text = "手柄：左摇杆移动 · 右摇杆视角 · RT/LT 奔跑 · A 跳跃 · X 交互 · Y 图鉴 · Back 背囊 · LB/RB 旋转 · B/Start 暂停返回"
+	pad_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pad_note.add_theme_font_size_override("font_size", 11)
+	pad_note.add_theme_color_override("font_color", Color(0.68, 0.74, 0.76, 0.74))
+	keybind_v.add_child(pad_note)
+	_refresh_keybind_buttons()
 
 	var biome_lbl := Label.new()
 	biome_lbl.text = "切换地形（实时生效）"
@@ -3807,8 +3880,80 @@ func close_wish() -> void:
 
 
 func set_start_overlay_visible(visible_state: bool) -> void:
+	if not visible_state:
+		cancel_keybind_capture()
 	_start_overlay.visible = visible_state
 	_refresh_first_day_visibility()
+
+
+func _input(event: InputEvent) -> void:
+	if _keybind_capture_action.is_empty():
+		return
+	if event is InputEventKey:
+		var key := event as InputEventKey
+		if not key.pressed or key.echo:
+			return
+		get_viewport().set_input_as_handled()
+		if key.keycode == KEY_ESCAPE:
+			cancel_keybind_capture()
+			_set_keybind_status("已取消改键")
+			return
+		var action := _keybind_capture_action
+		var result := Keybindings.rebind(action, key.keycode)
+		if bool(result.get("ok", false)):
+			_keybind_capture_action = ""
+			refresh_keybindings()
+			_set_keybind_status(str(result.get("message", "")))
+			keybindings_changed.emit()
+		else:
+			_set_keybind_status(str(result.get("message", "该键位不可用")))
+		return
+	if event is InputEventMouseButton and event.pressed:
+		get_viewport().set_input_as_handled()
+		cancel_keybind_capture()
+		_set_keybind_status("已取消改键")
+
+
+func is_capturing_key() -> bool:
+	return not _keybind_capture_action.is_empty()
+
+
+func cancel_keybind_capture() -> void:
+	if _keybind_capture_action.is_empty():
+		return
+	_keybind_capture_action = ""
+	_refresh_keybind_buttons()
+
+
+func refresh_keybindings() -> void:
+	_refresh_keybind_buttons()
+
+
+func _refresh_keybind_buttons() -> void:
+	for action: String in _keybind_buttons:
+		var btn: Button = _keybind_buttons[action]
+		var capturing := action == _keybind_capture_action
+		btn.text = "请按新键…" if capturing else Keybindings.label(action)
+		_apply_choice_button_style(btn, capturing, 12, 5)
+
+
+func _begin_keybind_capture(action: String) -> void:
+	_keybind_capture_action = action
+	_refresh_keybind_buttons()
+	_set_keybind_status("正在为「%s」改键，请按下新按键（Esc 取消）" % Keybindings.action_label(action))
+
+
+func _set_keybind_status(text: String) -> void:
+	if _keybind_status_lbl:
+		_keybind_status_lbl.text = text
+
+
+func _on_keybind_reset_pressed() -> void:
+	_keybind_capture_action = ""
+	Keybindings.reset_defaults()
+	refresh_keybindings()
+	_set_keybind_status("已恢复默认键位")
+	keybindings_changed.emit()
 
 
 func get_comfort_settings() -> Dictionary:

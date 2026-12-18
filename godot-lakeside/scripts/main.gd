@@ -106,6 +106,8 @@ func _ready() -> void:
 		Engine.max_fps = 30 if is_mobile_web else 60
 
 	var saved := _load_save_data()
+	Keybindings.load_from_save(saved.get("keybinds", null))
+	Keybindings.apply()
 	journey_profile = JourneyProfile.create_default_profile()
 	if not saved.is_empty():
 		var saved_prof: Variant = saved.get("journeyProfile", null)
@@ -270,6 +272,7 @@ func _ready() -> void:
 	hud.visitor_trade_clicked.connect(_on_visitor_trade)
 	hud.visitor_closed.connect(_on_modal_closed)
 	hud.comfort_changed.connect(_on_comfort_changed)
+	hud.keybindings_changed.connect(_on_keybindings_changed)
 
 	touch_controls = TouchControls.new()
 	add_child(touch_controls)
@@ -912,9 +915,153 @@ func _show_weather_switched_toast(weather: String) -> void:
 			hud.show_toast("天气已切换为：%s" % BiomeConfig.get_weather_label(weather))
 
 
+func _is_action_key(key: InputEventKey, action: String) -> bool:
+	return key.keycode == Keybindings.get_key(action)
+
+
+func _handle_pause_action() -> void:
+	if photo_mode:
+		_set_photo_mode(false)
+	elif fishing and fishing.is_fishing:
+		fishing.cancel("已收起鱼竿")
+	elif hud.is_backpack_open:
+		hud.close_backpack()
+	elif hud.is_mailbox_open:
+		hud.close_mailbox()
+	elif hud.is_wish_open:
+		hud.close_wish()
+	elif placement.is_active:
+		placement.cancel(true)
+	elif player.is_pointer_locked:
+		player.set_pointer_locked(false)
+	else:
+		player.set_pointer_locked(true)
+
+
+func _toggle_backpack_from_input() -> void:
+	if player.is_resting:
+		player.exit_rest(true)
+	if placement.is_active:
+		placement.cancel(true)
+	if hud.is_backpack_open:
+		hud.close_backpack()
+	else:
+		player.movement_enabled = false
+		player.set_pointer_locked(false)
+		hud.set_start_overlay_visible(false)
+		hud.update_inventory(inventory)
+		hud.update_backpack_relics(journal_stats.get("relics", []))
+		hud.open_backpack()
+
+
+func _toggle_wish_from_input() -> void:
+	if hud.is_backpack_open:
+		hud.close_backpack()
+	if hud.is_mailbox_open:
+		hud.close_mailbox()
+	if player.is_resting:
+		player.exit_rest(true)
+	if placement.is_active:
+		placement.cancel(true)
+	if hud.is_wish_open:
+		hud.close_wish()
+	else:
+		hud.update_expansions_ui(cabin.expansions, cabin.stage)
+		player.movement_enabled = false
+		player.set_pointer_locked(false)
+		hud.set_start_overlay_visible(false)
+		hud.open_wish()
+		_advance_tutorial(0)
+
+
+func _handle_joypad_pressed(btn: InputEventJoypadButton) -> void:
+	if hud.is_capturing_key():
+		return
+	var action := Keybindings.action_for_joypad_button(btn.button_index)
+	if action.is_empty() or action == "jump":
+		return
+	get_viewport().set_input_as_handled()
+	if hud.is_evening_summary_open:
+		if action == "pause" or action == "interact":
+			hud.close_evening_summary()
+		return
+	if hud.is_reading_open:
+		if action == "pause" or action == "interact":
+			hud.close_reading()
+		return
+	if hud.is_radio_open:
+		if action == "pause" or action == "interact":
+			hud.close_radio()
+		return
+	if hud.is_visitor_open:
+		if action == "pause" or action == "interact":
+			hud.close_visitor()
+		return
+	if hud.is_help_open:
+		if action == "pause":
+			hud.close_help()
+		return
+	if app_phase == "onboarding" or app_phase == "site_aerial":
+		return
+	if app_phase == "cabin_edit":
+		if action == "rotate_left":
+			_rotate_cabin_edit(15.0)
+		elif action == "rotate_right":
+			_rotate_cabin_edit(-15.0)
+		elif action == "pause":
+			_cancel_cabin_edit()
+		return
+	if app_phase == "site_walking":
+		if action == "pause" or action == "open_wish":
+			_enter_site_aerial()
+		elif action == "interact":
+			if _walk_candidate_valid:
+				_confirm_camp_site(_walk_candidate_pos)
+			else:
+				hud.show_toast("此处靠近水域或拾荒地标，请换一处平地按 [%s] 扎营" % Keybindings.label("interact"))
+		return
+	if hud.is_story_complete_open:
+		return
+	if action == "pause":
+		_handle_pause_action()
+		return
+	if action == "open_backpack":
+		if not hud.is_wish_open and not hud.is_mailbox_open:
+			_toggle_backpack_from_input()
+		return
+	if action == "open_wish":
+		_toggle_wish_from_input()
+		return
+	if hud.is_wish_open or hud.is_backpack_open or hud.is_mailbox_open or not player.is_pointer_locked:
+		return
+	if photo_mode:
+		if action == "interact" and not placement.is_active:
+			_capture_photo()
+		return
+	if player.is_resting:
+		if action == "interact":
+			player.exit_rest(true)
+		return
+	if placement.is_active:
+		if action == "rotate_left":
+			placement.rotate_left()
+		elif action == "rotate_right":
+			placement.rotate_right()
+		elif action == "interact":
+			placement.confirm()
+		return
+	if action == "interact":
+		_handle_interact()
+
+
 func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and event.pressed:
+		_handle_joypad_pressed(event as InputEventJoypadButton)
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := event as InputEventKey
+		if hud.is_capturing_key():
+			return
 
 		# F2: toggle Always-on-Top (great for keeping the cozy cabin in a corner while working)
 		if key.keycode == KEY_F2:
@@ -936,17 +1083,17 @@ func _input(event: InputEvent) -> void:
 				hud.close_evening_summary()
 			return
 		if hud.is_reading_open:
-			if key.keycode == KEY_ESCAPE or key.keycode == KEY_E or key.keycode == KEY_SPACE or key.keycode == KEY_ENTER:
+			if key.keycode == KEY_ESCAPE or _is_action_key(key, "interact") or key.keycode == KEY_SPACE or key.keycode == KEY_ENTER:
 				get_viewport().set_input_as_handled()
 				hud.close_reading()
 			return
 		if hud.is_radio_open:
-			if key.keycode == KEY_ESCAPE or key.keycode == KEY_E:
+			if key.keycode == KEY_ESCAPE or _is_action_key(key, "interact"):
 				get_viewport().set_input_as_handled()
 				hud.close_radio()
 			return
 		if hud.is_visitor_open:
-			if key.keycode == KEY_ESCAPE or key.keycode == KEY_E:
+			if key.keycode == KEY_ESCAPE or _is_action_key(key, "interact"):
 				get_viewport().set_input_as_handled()
 				hud.close_visitor()
 			return
@@ -985,10 +1132,10 @@ func _input(event: InputEvent) -> void:
 
 		# House move & rotate editor keys
 		if app_phase == "cabin_edit":
-			if key.keycode == KEY_Q:
+			if _is_action_key(key, "rotate_left"):
 				_rotate_cabin_edit(15.0)
 				get_viewport().set_input_as_handled()
-			elif key.keycode == KEY_E:
+			elif _is_action_key(key, "rotate_right"):
 				_rotate_cabin_edit(-15.0)
 				get_viewport().set_input_as_handled()
 			elif key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER:
@@ -1001,78 +1148,35 @@ func _input(event: InputEvent) -> void:
 
 		# Walking site-selection mode keys
 		if app_phase == "site_walking":
-			if key.keycode == KEY_TAB or key.keycode == KEY_ESCAPE:
+			if _is_action_key(key, "open_wish") or key.keycode == KEY_ESCAPE:
 				get_viewport().set_input_as_handled()
 				_enter_site_aerial()
 				return
-			if key.keycode == KEY_E:
+			if _is_action_key(key, "interact"):
 				get_viewport().set_input_as_handled()
 				if _walk_candidate_valid:
 					_confirm_camp_site(_walk_candidate_pos)
 				else:
-					hud.show_toast("此处靠近水域或拾荒地标，请换一处平地按 [E] 扎营")
+					hud.show_toast("此处靠近水域或拾荒地标，请换一处平地按 [%s] 扎营" % Keybindings.label("interact"))
 				return
 			return
 
 		# Tab / B: toggle Wish or Backpack modal
 		if hud.is_story_complete_open:
 			return
-		if (key.keycode == KEY_B or key.keycode == KEY_I) and not hud.is_wish_open and not hud.is_mailbox_open:
+		if (_is_action_key(key, "open_backpack") or (Keybindings.get_key("open_backpack") == KEY_B and key.keycode == KEY_I)) and not hud.is_wish_open and not hud.is_mailbox_open:
 			get_viewport().set_input_as_handled()
-			if player.is_resting:
-				player.exit_rest(true)
-			if placement.is_active:
-				placement.cancel(true)
-			if hud.is_backpack_open:
-				hud.close_backpack()
-			else:
-				player.movement_enabled = false
-				player.set_pointer_locked(false)
-				hud.set_start_overlay_visible(false)
-				hud.update_inventory(inventory)
-				hud.update_backpack_relics(journal_stats.get("relics", []))
-				hud.open_backpack()
+			_toggle_backpack_from_input()
 			return
-		if key.keycode == KEY_TAB:
-			if hud.is_backpack_open:
-				hud.close_backpack()
-			if hud.is_mailbox_open:
-				hud.close_mailbox()
+		if _is_action_key(key, "open_wish"):
 			get_viewport().set_input_as_handled()
-			if player.is_resting:
-				player.exit_rest(true)
-			if placement.is_active:
-				placement.cancel(true)
-			if hud.is_wish_open:
-				hud.close_wish()
-			else:
-				hud.update_expansions_ui(cabin.expansions, cabin.stage)
-				player.movement_enabled = false
-				player.set_pointer_locked(false)
-				hud.set_start_overlay_visible(false)
-				hud.open_wish()
-				_advance_tutorial(0)
+			_toggle_wish_from_input()
 			return
 
 		# Escape: exit photo mode, close wish, cancel placement/fishing, or toggle pause overlay
 		if key.keycode == KEY_ESCAPE:
 			get_viewport().set_input_as_handled()
-			if photo_mode:
-				_set_photo_mode(false)
-			elif fishing and fishing.is_fishing:
-				fishing.cancel("已收起鱼竿")
-			elif hud.is_backpack_open:
-				hud.close_backpack()
-			elif hud.is_mailbox_open:
-				hud.close_mailbox()
-			elif hud.is_wish_open:
-				hud.close_wish()
-			elif placement.is_active:
-				placement.cancel(true)
-			elif player.is_pointer_locked:
-				player.set_pointer_locked(false)
-			else:
-				player.set_pointer_locked(true)
+			_handle_pause_action()
 			return
 
 		if hud.is_wish_open or hud.is_backpack_open or hud.is_mailbox_open or hud.is_reading_open or hud.is_radio_open or hud.is_visitor_open or not player.is_pointer_locked:
@@ -1097,7 +1201,7 @@ func _input(event: InputEvent) -> void:
 				return
 
 		# P: toggle clean Photo Mode
-		if key.keycode == KEY_P:
+		if _is_action_key(key, "photo_mode"):
 			get_viewport().set_input_as_handled()
 			if not placement.is_active:
 				_set_photo_mode(not photo_mode)
@@ -1109,45 +1213,45 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				_capture_photo()
 				return
-			if key.keycode != KEY_T and key.keycode != KEY_R:
+			if not _is_action_key(key, "toggle_time") and not _is_action_key(key, "cycle_weather"):
 				return
 
-		# Resting mode: Space or E stands up gracefully
+		# Resting mode: Space or interact stands up gracefully
 		if player.is_resting:
-			if key.keycode == KEY_E or key.keycode == KEY_SPACE:
+			if _is_action_key(key, "interact") or key.keycode == KEY_SPACE:
 				player.exit_rest(true)
 				return
 			# Allow T/R while resting to enjoy changing time & weather from your chair!
-			if key.keycode != KEY_T and key.keycode != KEY_R:
+			if not _is_action_key(key, "toggle_time") and not _is_action_key(key, "cycle_weather"):
 				return
 
 		# Placement mode keys
 		if placement.is_active:
-			if key.keycode == KEY_Q:
+			if _is_action_key(key, "rotate_left"):
 				if key.shift_pressed:
 					placement.rotate_fine_left()
 				else:
 					placement.rotate_left()
-			elif key.keycode == KEY_E:
+			elif _is_action_key(key, "rotate_right"):
 				if key.shift_pressed:
 					placement.rotate_fine_right()
 				else:
 					placement.rotate_right()
-			elif key.keycode == KEY_C:
+			elif _is_action_key(key, "recolor"):
 				var dye_id := placement.cycle_dye()
 				audio.play_switch_click(true)
 				hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")), CraftCatalog.get_dye_name(dye_id))
 			return
 
 		# T: toggle day/night
-		if key.keycode == KEY_T:
+		if _is_action_key(key, "toggle_time"):
 			var now_night := time_weather.toggle_day_night()
 			_persist_state()
 			hud.show_toast("星夜降临，门廊与室内暖灯亮起" if now_night else "阳光洒满山谷与水岸")
 			return
 
 		# R: cycle weather (clear -> rain -> snow -> mist)
-		if key.keycode == KEY_R:
+		if _is_action_key(key, "cycle_weather"):
 			var next_w := time_weather.cycle_weather()
 			hud.highlight_weather(next_w)
 			_persist_state()
@@ -1155,7 +1259,7 @@ func _input(event: InputEvent) -> void:
 			return
 
 		# M: cycle biome pack live (B is now Backpack!)
-		if key.keycode == KEY_M:
+		if _is_action_key(key, "cycle_biome"):
 			var idx := BiomeConfig.BIOME_ORDER.find(current_biome_id)
 			var next_id := BiomeConfig.BIOME_ORDER[(idx + 1) % BiomeConfig.BIOME_ORDER.size()]
 			_apply_biome(next_id, true)
@@ -1166,33 +1270,33 @@ func _input(event: InputEvent) -> void:
 			return
 
 		# H: enter live house move & rotate editor
-		if key.keycode == KEY_H:
+		if _is_action_key(key, "cabin_edit"):
 			get_viewport().set_input_as_handled()
 			_enter_cabin_edit()
 			return
 
 		# E: interact
-		if key.keycode == KEY_E:
+		if _is_action_key(key, "interact"):
 			_handle_interact()
 			return
 
 		# F: pick up & relocate aimed placed furniture
-		if key.keycode == KEY_F:
+		if _is_action_key(key, "relocate"):
 			_handle_relocate_furniture()
 			return
 
 		# X: dismantle aimed placed furniture & refund 100% materials
-		if key.keycode == KEY_X:
+		if _is_action_key(key, "dismantle"):
 			_handle_dismantle_furniture()
 			return
 
 		# C: cycle the dye of the aimed placed furniture
-		if key.keycode == KEY_C:
+		if _is_action_key(key, "recolor"):
 			_handle_recolor_furniture()
 			return
 
 		# G: stoke a nearby campfire or aimed fireplace with one driftwood
-		if key.keycode == KEY_G:
+		if _is_action_key(key, "stoke"):
 			_handle_stoke_interact()
 			return
 
@@ -2730,6 +2834,7 @@ func _persist_state() -> void:
 		"tutorialActive": tutorial_active,
 		"tutorialStep": tutorial_step,
 		"comfort": {"motion": comfort_motion, "sensitivity": comfort_sensitivity, "invertY": comfort_invert_y},
+		"keybinds": Keybindings.to_dict(),
 		"weather": time_weather.weather,
 		"cabinStage": cabin.stage,
 		"doorOpen": cabin.door_open,
@@ -2773,6 +2878,11 @@ func _load_save_data() -> Dictionary:
 func _reset_save() -> void:
 	if FileAccess.file_exists(SAVE_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	Keybindings.reset_defaults()
+	Keybindings.apply()
+	if hud:
+		hud.cancel_keybind_capture()
+		hud.refresh_keybindings()
 	_clear_world_progress()
 	_enter_onboarding()
 	hud.show_toast("存档已重置，重新开启你的隐居问卷")
@@ -2911,6 +3021,12 @@ func _update_tutorial_tick() -> void:
 			_advance_tutorial(3)
 	elif tutorial_step == 0 and hud.is_wish_open:
 		_advance_tutorial(0)
+
+
+func _on_keybindings_changed() -> void:
+	Keybindings.apply()
+	hud.refresh_keybindings()
+	_persist_state()
 
 
 func _on_comfort_changed(comfort: Dictionary) -> void:

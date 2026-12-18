@@ -17,6 +17,8 @@ const AIR_CONTROL := 2.8
 const MOUSE_SENSITIVITY := 0.0021
 const TOUCH_YAW_RAD_PER_SPAN := 1.95
 const TOUCH_PITCH_RAD_PER_SPAN := 1.20
+const JOY_LOOK_RAD_PER_SEC := 2.7
+const JOY_LOOK_DEADZONE := 0.18
 const WORLD_LIMIT := 52.0
 
 var movement_enabled: bool = true
@@ -195,10 +197,8 @@ func exit_rest(restore_pos: bool = true) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo:
-		var k := event as InputEventKey
-		if k.keycode == KEY_SPACE and is_pointer_locked and movement_enabled and not is_resting and _jump_lockout <= 0.0:
-			_jump_buffer_timer = JUMP_BUFFER_TIME
+	if event.is_action_pressed("jump") and is_pointer_locked and movement_enabled and not is_resting and _jump_lockout <= 0.0:
+		_jump_buffer_timer = JUMP_BUFFER_TIME
 	if event is InputEventMouseMotion and is_pointer_locked and movement_enabled:
 		if touch_mode or event.device == InputEvent.DEVICE_ID_EMULATION:
 			return
@@ -217,8 +217,28 @@ func _unhandled_input(event: InputEvent) -> void:
 				_tool_sway.y = clampf(_tool_sway.y + mm.relative.y * 0.00045 * look_sensitivity_scale, -0.035, 0.035)
 
 
+func _apply_gamepad_look(dt: float) -> void:
+	if touch_mode or not is_pointer_locked or not movement_enabled:
+		return
+	var raw := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	var strength := raw.length()
+	if strength <= JOY_LOOK_DEADZONE:
+		return
+	var look := raw / strength * ((strength - JOY_LOOK_DEADZONE) / (1.0 - JOY_LOOK_DEADZONE))
+	var sens := JOY_LOOK_RAD_PER_SEC * look_sensitivity_scale * dt
+	var look_y := -look.y if invert_y else look.y
+	if is_resting:
+		_rest_yaw_offset = clampf(_rest_yaw_offset - look.x * sens, -1.65, 1.65)
+		_pitch = clampf(_pitch - look_y * sens, -0.78, 0.88)
+	else:
+		rotate_y(-look.x * sens)
+		_pitch = clampf(_pitch - look_y * sens, -PI * 0.47, PI * 0.47)
+		head.rotation.x = _pitch
+
+
 func _physics_process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
+	_apply_gamepad_look(dt)
 
 	if is_resting:
 		if is_pointer_locked and movement_enabled:
@@ -259,7 +279,7 @@ func _physics_process(delta: float) -> void:
 		_last_air_vy = velocity.y
 
 	# WoW-style snappy jump: supports jump buffer, coyote time, and holding Space to bunny-hop!
-	var want_jump := _jump_buffer_timer > 0.0 or (on_floor_now and is_pointer_locked and movement_enabled and _jump_lockout <= 0.0 and Input.is_key_pressed(KEY_SPACE))
+	var want_jump := _jump_buffer_timer > 0.0 or (on_floor_now and is_pointer_locked and movement_enabled and _jump_lockout <= 0.0 and Input.is_action_pressed("jump"))
 	if want_jump and _coyote_timer > 0.0 and is_pointer_locked and movement_enabled and _jump_lockout <= 0.0:
 		velocity.y = JUMP_VELOCITY
 		_coyote_timer = 0.0

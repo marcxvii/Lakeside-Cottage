@@ -23,11 +23,11 @@
 
   let activeRoute = "ghproxy";
   let manifest = {
-    version: "0.6.0",
+    version: "0.19.0",
     commit: "latest",
     date: "自动同步中",
     engine: "4.8",
-    notes: "• 新增雾竹山谷与雨夜老城两大生态（总计 6 大风景）\n• 52 套手作造物图鉴 · 水畔垂钓 · 3 阶段浇水种花 · 吉他弹奏 · P 键纯净摄影\n• macOS 升级原生签名可视化 .dmg 安装包（拖入 Applications 即可，无需终端命令）",
+    notes: "• 新增快捷改键与基础手柄适配（左摇杆移动、右摇杆视角）\n• 热更新包新增 SHA-256 完整性校验，加载失败自动安全回退\n• 暂停菜单可调整动作晃动、鼠标灵敏度与反转 Y 轴",
     winFile: "LakesideCottage-Windows.zip",
     macFile: "LakesideCottage-macOS.dmg",
   };
@@ -39,6 +39,7 @@
     buildSha: document.getElementById("buildSha"),
     btnWin: document.getElementById("btnWin"),
     btnMac: document.getElementById("btnMac"),
+    // 手机网页版入口已注释，保留 null 引用并做好空值保护，后续恢复时自动生效
     btnMobile: document.getElementById("btnMobile"),
     cardWin: document.getElementById("cardWin"),
     cardMac: document.getElementById("cardMac"),
@@ -65,6 +66,7 @@
     [els.pillWin, els.pillMac, els.pillMobile].forEach((p) => { if (p) p.hidden = true; });
     [els.btnWin, els.btnMac, els.btnMobile].forEach((b) => b && b.classList.remove("primary"));
 
+    // 手机网页版入口已暂停支持：移动端访问时不再推荐 Web 版，仅展示桌面客户端下载
     if (os === "mobile" && els.cardMobile) {
       els.cardMobile.classList.add("recommended");
       if (els.pillMobile) els.pillMobile.hidden = false;

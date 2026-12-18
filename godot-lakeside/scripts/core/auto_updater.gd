@@ -357,6 +357,14 @@ func _on_download_completed(result: int, response_code: int, _headers: PackedStr
 		_switch_to_next_mirror("更新包不完整（%.1f MB）" % (float(size) / 1048576.0))
 		return
 
+	var expected_sha := str(remote_info.get("pckSha256", "")).strip_edges().to_lower()
+	if not expected_sha.is_empty():
+		var actual_sha := FileAccess.get_sha256(UPDATE_TMP_PATH).to_lower()
+		if actual_sha != expected_sha:
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(UPDATE_TMP_PATH))
+			_switch_to_next_mirror("更新包校验失败（SHA-256 不匹配）")
+			return
+
 	var abs_tmp := ProjectSettings.globalize_path(UPDATE_TMP_PATH)
 	var abs_dst := ProjectSettings.globalize_path(UPDATE_PCK_PATH)
 	if FileAccess.file_exists(UPDATE_PCK_PATH):
