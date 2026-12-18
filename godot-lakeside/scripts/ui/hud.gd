@@ -8,6 +8,7 @@ signal biome_selected(biome_id: String)
 signal weather_selected(weather: String)
 signal festival_selected(festival_id: String)
 signal quality_selected(preset_id: String)
+signal comfort_changed(comfort: Dictionary)
 signal wish_submitted(wish_text: String)
 signal wish_closed()
 signal expansion_wished(exp_id: String)
@@ -136,6 +137,23 @@ var _biome_buttons: Dictionary = {}
 var _weather_buttons: Dictionary = {}
 var _festival_buttons: Dictionary = {}
 var _quality_buttons: Dictionary = {}
+var _comfort_motion_buttons: Dictionary = {}
+var _comfort_sensitivity_slider: HSlider
+var _comfort_sensitivity_lbl: Label
+var _comfort_invert_btn: Button
+var _comfort_motion: String = "full"
+var _comfort_sensitivity: float = 1.0
+var _comfort_invert_y: bool = false
+var _comfort_syncing: bool = false
+
+var _firstday_panel: PanelContainer
+var _firstday_step_lbl: Label
+var _firstday_steps_box: VBoxContainer
+var _firstday_active: bool = false
+var _firstday_mode: String = "story"
+var _firstday_step: int = 0
+var _firstday_user_collapsed: bool = false
+var _firstday_compact: bool = false
 
 var _wish_overlay: ColorRect
 var _wish_panel: PanelContainer
@@ -258,6 +276,7 @@ func _ready() -> void:
 	_build_status_and_inventory()
 	_build_quest_card()
 	_build_controls_hint()
+	_build_first_day_guide()
 	_build_placement_banner()
 	_build_rest_banner()
 	_build_photo_banner()
@@ -729,7 +748,7 @@ func _build_controls_hint() -> void:
 	_controls_panel = PanelContainer.new()
 	_controls_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_controls_panel.offset_left = 26.0
-	_controls_panel.offset_right = 260.0
+	_controls_panel.offset_right = 430.0
 	_controls_panel.offset_top = -46.0
 	_controls_panel.offset_bottom = -16.0
 	_controls_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
@@ -744,6 +763,145 @@ func _build_controls_hint() -> void:
 	hbox.add_child(_make_keycap("F1", 10, true))
 	var lbl := _hud_label("键位与采集手册", 11, Color(0.72, 0.77, 0.78, 0.72))
 	hbox.add_child(lbl)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(14.0, 0.0)
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hbox.add_child(gap)
+	hbox.add_child(_make_keycap("F3", 10, false))
+	hbox.add_child(_hud_label("第一日手记", 11, Color(0.72, 0.77, 0.78, 0.72)))
+
+
+func _build_first_day_guide() -> void:
+	_firstday_panel = PanelContainer.new()
+	_firstday_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_firstday_panel.add_theme_stylebox_override(
+		"panel",
+		_make_hud_panel_style(Color(0.010, 0.018, 0.028, 0.62), Color(0.66, 0.82, 0.74, 0.82), 16, 13)
+	)
+	_firstday_panel.visible = false
+	add_child(_firstday_panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 7)
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_firstday_panel.add_child(vbox)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(head)
+	_firstday_step_lbl = _hud_label("第一日手记  ·  1 / 4", 10, TEXT_GOLD)
+	_firstday_step_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_firstday_step_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(_firstday_step_lbl)
+	head.add_child(_make_keycap("F3 收起", 9, false))
+
+	_firstday_steps_box = VBoxContainer.new()
+	_firstday_steps_box.add_theme_constant_override("separation", 5)
+	_firstday_steps_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(_firstday_steps_box)
+
+	vbox.add_child(_make_hud_rule(Color(1.0, 1.0, 1.0, 0.10)))
+	var foot := _hud_label("跟着眼前的状态走就好，不必赶时间", 10, Color(0.70, 0.76, 0.77, 0.82))
+	foot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(foot)
+
+
+func _first_day_step_defs(mode: String) -> Array[Dictionary]:
+	if mode == "free_build":
+		return [
+			{"title": "许愿", "text": "按 Tab 打开图鉴，把此刻想要的家什或木屋外观告诉它。", "key": "Tab"},
+			{"title": "挑选", "text": "选一件心仪家具，材料够就进入摆放；不够会自动记进任务。", "key": "左键"},
+			{"title": "摆放", "text": "准星对准地面或桌面，左键放下；Q / E 旋转，Shift+Q / E 微调 15°。", "key": "左键 / Q / E"},
+			{"title": "安顿", "text": "回到木屋里把门关上，或坐下歇一会儿，让这里真正变成家。", "key": "E / 坐下"},
+		]
+	return [
+		{"title": "许愿", "text": "按 Tab 打开图鉴，说出此刻想要的家什，系统会把它拆成几样材料。", "key": "Tab"},
+		{"title": "收集", "text": "按 B 看材料来源。对准枯木、矿石或旧物，用 1-4 换工具敲采，按 E 拾取水岸旧物。", "key": "1-4 / 左键 / E"},
+		{"title": "打造", "text": "材料齐了回到木屋中央的工作台，按 E 一键打造。", "key": "E"},
+		{"title": "摆放", "text": "准星对准地面或桌面，左键放下；Q / E 旋转，Shift+Q / E 微调 15°，右键取消。", "key": "左键 / Q / E"},
+	]
+
+
+func _render_first_day_guide() -> void:
+	if _firstday_steps_box == null:
+		return
+	for child in _firstday_steps_box.get_children():
+		_firstday_steps_box.remove_child(child)
+		child.queue_free()
+	var defs := _first_day_step_defs(_firstday_mode)
+	var total := defs.size()
+	var mode_name := "自由建造" if _firstday_mode == "free_build" else "末世隐居"
+	_firstday_step_lbl.text = "第一日手记  ·  %s  %d / %d" % [mode_name, clampi(_firstday_step + 1, 1, total), total]
+	for i in range(total):
+		var def: Dictionary = defs[i]
+		var done := i < _firstday_step
+		var current := i == _firstday_step
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_firstday_steps_box.add_child(row)
+		var mark_col := TEXT_MINT if done else (TEXT_GOLD if current else Color(0.62, 0.68, 0.70, 0.60))
+		var mark := _hud_label("✓" if done else ("●" if current else "○"), 12, mark_col)
+		mark.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(mark)
+		var col_v := VBoxContainer.new()
+		col_v.add_theme_constant_override("separation", 3)
+		col_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(col_v)
+		var title_col := TEXT_WHITE if current else (Color(0.76, 0.86, 0.82, 0.92) if done else Color(0.72, 0.77, 0.79, 0.70))
+		col_v.add_child(_hud_label(str(def.get("title", "")), 13 if current else 12, title_col))
+		if current:
+			var body := _hud_label(str(def.get("text", "")), 11, Color(0.84, 0.87, 0.88, 0.94))
+			body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			col_v.add_child(body)
+			var keys := str(def.get("key", "")).split(" / ", false)
+			if keys.size() > 0:
+				var key_row := HBoxContainer.new()
+				key_row.add_theme_constant_override("separation", 4)
+				key_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				col_v.add_child(key_row)
+				for k_v in keys:
+					key_row.add_child(_make_keycap(str(k_v), 9, true))
+
+
+func _refresh_first_day_visibility() -> void:
+	if _firstday_panel == null:
+		return
+	var blocked := is_photo_mode or is_onboarding_open or is_help_open
+	if _start_overlay != null and _start_overlay.visible:
+		blocked = true
+	_firstday_panel.visible = _firstday_active and not _firstday_user_collapsed and not _firstday_compact and not blocked
+
+
+func update_first_day_guide(active: bool, mode: String = "story", step: int = 0) -> void:
+	var clean_mode := "free_build" if mode == "free_build" else "story"
+	var clean_step := clampi(step, 0, 3)
+	var changed := active != _firstday_active or clean_mode != _firstday_mode or clean_step != _firstday_step
+	_firstday_active = active
+	_firstday_mode = clean_mode
+	_firstday_step = clean_step
+	if changed:
+		_render_first_day_guide()
+	_refresh_first_day_visibility()
+
+
+func set_first_day_user_collapsed(collapsed: bool) -> void:
+	_firstday_user_collapsed = collapsed
+	_refresh_first_day_visibility()
+
+
+func toggle_first_day_guide() -> void:
+	if not _firstday_active:
+		show_toast("第一日手记已完成 · 按 F1 可查看键位手册")
+		return
+	_firstday_user_collapsed = not _firstday_user_collapsed
+	_refresh_first_day_visibility()
+	if _firstday_user_collapsed:
+		show_toast("第一日手记已收起 · 按 F3 可随时展开")
+	else:
+		show_toast("第一日手记已展开")
 
 
 func _build_help_overlay() -> void:
@@ -835,10 +993,11 @@ func _build_help_overlay() -> void:
 		[["R"], "天气：晴 / 雨 / 雪 / 雾"],
 		[["M"], "切换生态地形"],
 		[["P"], "纯净摄影模式，再按 P 退出"],
+		[["F3"], "收起 / 展开第一日环境引导手记"],
 		[["Esc"], "暂停游戏或关闭当前界面"],
 	])
 
-	var label_note := _hud_label("不用背配方，也不用记复杂数值。顺着眼前的东西，选对工具，慢慢来。", 11, Color(0.68, 0.74, 0.76, 0.74))
+	var label_note := _hud_label("不用背配方，也不用记复杂数值。顺着眼前的东西，选对工具，慢慢来。镜头晃动、鼠标灵敏度与 Y 轴反转可在 Esc 面板里随时调整。", 11, Color(0.68, 0.74, 0.76, 0.74))
 	label_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left.add_child(_make_hud_rule())
 	left.add_child(label_note)
@@ -935,6 +1094,7 @@ func open_help() -> void:
 	_start_overlay.visible = false
 	_crosshair.visible = false
 	_prompt_panel.visible = false
+	_refresh_first_day_visibility()
 
 
 func close_help() -> void:
@@ -942,6 +1102,7 @@ func close_help() -> void:
 		return
 	is_help_open = false
 	_help_overlay.visible = false
+	_refresh_first_day_visibility()
 	if not is_photo_mode and not is_onboarding_open and not is_wish_open and not is_backpack_open and not is_mailbox_open and not is_story_complete_open:
 		_crosshair.visible = true
 	help_closed.emit()
@@ -1283,6 +1444,129 @@ func _build_start_overlay() -> void:
 	_start_desc_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
 	vbox.add_child(_start_desc_lbl)
 
+	var action_row := HBoxContainer.new()
+	action_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(action_row)
+
+	var enter_btn := Button.new()
+	enter_btn.text = "继续当前旅程"
+	enter_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	enter_btn.custom_minimum_size = Vector2(0, 46)
+	enter_btn.add_theme_font_size_override("font_size", 15)
+	enter_btn.add_theme_stylebox_override(
+		"normal",
+		_make_glass_style(Color(0.86, 0.62, 0.30, 0.95), Color(1.0, 0.88, 0.62, 0.8), 10, 16, 10)
+	)
+	enter_btn.add_theme_color_override("font_color", Color(0.10, 0.07, 0.03))
+	enter_btn.pressed.connect(func() -> void: start_clicked.emit())
+	action_row.add_child(enter_btn)
+
+	var edit_house_btn := Button.new()
+	edit_house_btn.text = "编辑房屋 (H)"
+	edit_house_btn.custom_minimum_size = Vector2(124, 46)
+	edit_house_btn.add_theme_font_size_override("font_size", 13)
+	_style_action_button(edit_house_btn, Color(0.16, 0.25, 0.36, 0.95), Color(0.72, 0.90, 1.0, 0.52), TEXT_WHITE, 10, 12, 10)
+	edit_house_btn.pressed.connect(func() -> void: cabin_edit_requested.emit())
+	action_row.add_child(edit_house_btn)
+
+	var new_journey_btn := Button.new()
+	new_journey_btn.text = "开启新旅程（问卷/切模式）"
+	new_journey_btn.custom_minimum_size = Vector2(215, 46)
+	new_journey_btn.add_theme_font_size_override("font_size", 13)
+	new_journey_btn.add_theme_stylebox_override(
+		"normal",
+		_make_glass_style(Color(0.14, 0.22, 0.32, 0.92), Color(0.58, 0.82, 0.98, 0.45), 10, 12, 10)
+	)
+	new_journey_btn.add_theme_color_override("font_color", Color(0.88, 0.95, 1.0))
+	new_journey_btn.pressed.connect(func() -> void: new_journey_clicked.emit())
+	action_row.add_child(new_journey_btn)
+
+	var quit_btn := Button.new()
+	quit_btn.text = "退出游戏"
+	quit_btn.custom_minimum_size = Vector2(115, 46)
+	quit_btn.add_theme_font_size_override("font_size", 14)
+	quit_btn.add_theme_stylebox_override(
+		"normal",
+		_make_glass_style(Color(0.20, 0.14, 0.15, 0.88), Color(0.95, 0.48, 0.48, 0.45), 10, 14, 10)
+	)
+	quit_btn.add_theme_color_override("font_color", Color(0.98, 0.82, 0.82))
+	quit_btn.pressed.connect(func() -> void: quit_clicked.emit())
+	action_row.add_child(quit_btn)
+
+	var comfort_lbl := Label.new()
+	comfort_lbl.text = "舒适与可访问性（实时生效 · 自动保存）"
+	comfort_lbl.add_theme_font_size_override("font_size", 13)
+	comfort_lbl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
+	vbox.add_child(comfort_lbl)
+
+	var comfort_panel := PanelContainer.new()
+	comfort_panel.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.06, 0.09, 0.14, 0.68), Color(1.0, 1.0, 1.0, 0.10), 10, 12, 9)
+	)
+	vbox.add_child(comfort_panel)
+
+	var comfort_v := VBoxContainer.new()
+	comfort_v.add_theme_constant_override("separation", 8)
+	comfort_panel.add_child(comfort_v)
+
+	var comfort_row_a := HBoxContainer.new()
+	comfort_row_a.add_theme_constant_override("separation", 8)
+	comfort_v.add_child(comfort_row_a)
+	var motion_lbl := Label.new()
+	motion_lbl.text = "镜头晃动"
+	motion_lbl.add_theme_font_size_override("font_size", 12)
+	motion_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
+	motion_lbl.custom_minimum_size = Vector2(70, 0)
+	comfort_row_a.add_child(motion_lbl)
+	for m_def: Array in [["full", "标准"], ["reduced", "减弱"]]:
+		var mid := str(m_def[0])
+		var mbtn := Button.new()
+		mbtn.text = str(m_def[1])
+		mbtn.custom_minimum_size = Vector2(74, 32)
+		mbtn.add_theme_font_size_override("font_size", 12)
+		mbtn.pressed.connect(func() -> void: _on_comfort_motion_pressed(mid))
+		comfort_row_a.add_child(mbtn)
+		_comfort_motion_buttons[mid] = mbtn
+	var comfort_spacer := Control.new()
+	comfort_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	comfort_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	comfort_row_a.add_child(comfort_spacer)
+	_comfort_invert_btn = Button.new()
+	_comfort_invert_btn.text = "反转 Y 轴"
+	_comfort_invert_btn.custom_minimum_size = Vector2(112, 32)
+	_comfort_invert_btn.add_theme_font_size_override("font_size", 12)
+	_comfort_invert_btn.pressed.connect(_on_comfort_invert_pressed)
+	comfort_row_a.add_child(_comfort_invert_btn)
+
+	var comfort_row_b := HBoxContainer.new()
+	comfort_row_b.add_theme_constant_override("separation", 8)
+	comfort_v.add_child(comfort_row_b)
+	var sens_lbl := Label.new()
+	sens_lbl.text = "鼠标灵敏度"
+	sens_lbl.add_theme_font_size_override("font_size", 12)
+	sens_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
+	sens_lbl.custom_minimum_size = Vector2(70, 0)
+	comfort_row_b.add_child(sens_lbl)
+	_comfort_sensitivity_slider = HSlider.new()
+	_comfort_sensitivity_slider.min_value = 0.5
+	_comfort_sensitivity_slider.max_value = 2.0
+	_comfort_sensitivity_slider.step = 0.1
+	_comfort_sensitivity_slider.value = 1.0
+	_comfort_sensitivity_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_comfort_sensitivity_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_comfort_sensitivity_slider.custom_minimum_size = Vector2(0, 24)
+	_comfort_sensitivity_slider.value_changed.connect(_on_comfort_slider_changed)
+	comfort_row_b.add_child(_comfort_sensitivity_slider)
+	_comfort_sensitivity_lbl = Label.new()
+	_comfort_sensitivity_lbl.text = "1.0×"
+	_comfort_sensitivity_lbl.custom_minimum_size = Vector2(44, 0)
+	_comfort_sensitivity_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_comfort_sensitivity_lbl.add_theme_font_size_override("font_size", 12)
+	_comfort_sensitivity_lbl.add_theme_color_override("font_color", TEXT_GOLD)
+	comfort_row_b.add_child(_comfort_sensitivity_lbl)
+	_refresh_comfort_controls()
+
 	var biome_lbl := Label.new()
 	biome_lbl.text = "切换地形（实时生效）"
 	biome_lbl.add_theme_font_size_override("font_size", 14)
@@ -1386,55 +1670,6 @@ func _build_start_overlay() -> void:
 		)
 		qual_row.add_child(qbtn)
 		_quality_buttons[qid] = qbtn
-
-	var action_row := HBoxContainer.new()
-	action_row.add_theme_constant_override("separation", 10)
-	vbox.add_child(action_row)
-
-	var enter_btn := Button.new()
-	enter_btn.text = "继续当前旅程"
-	enter_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	enter_btn.custom_minimum_size = Vector2(0, 46)
-	enter_btn.add_theme_font_size_override("font_size", 15)
-	enter_btn.add_theme_stylebox_override(
-		"normal",
-		_make_glass_style(Color(0.86, 0.62, 0.30, 0.95), Color(1.0, 0.88, 0.62, 0.8), 10, 16, 10)
-	)
-	enter_btn.add_theme_color_override("font_color", Color(0.10, 0.07, 0.03))
-	enter_btn.pressed.connect(func() -> void: start_clicked.emit())
-	action_row.add_child(enter_btn)
-
-	var edit_house_btn := Button.new()
-	edit_house_btn.text = "编辑房屋 (H)"
-	edit_house_btn.custom_minimum_size = Vector2(124, 46)
-	edit_house_btn.add_theme_font_size_override("font_size", 13)
-	_style_action_button(edit_house_btn, Color(0.16, 0.25, 0.36, 0.95), Color(0.72, 0.90, 1.0, 0.52), TEXT_WHITE, 10, 12, 10)
-	edit_house_btn.pressed.connect(func() -> void: cabin_edit_requested.emit())
-	action_row.add_child(edit_house_btn)
-
-	var new_journey_btn := Button.new()
-	new_journey_btn.text = "开启新旅程（问卷/切模式）"
-	new_journey_btn.custom_minimum_size = Vector2(215, 46)
-	new_journey_btn.add_theme_font_size_override("font_size", 13)
-	new_journey_btn.add_theme_stylebox_override(
-		"normal",
-		_make_glass_style(Color(0.14, 0.22, 0.32, 0.92), Color(0.58, 0.82, 0.98, 0.45), 10, 12, 10)
-	)
-	new_journey_btn.add_theme_color_override("font_color", Color(0.88, 0.95, 1.0))
-	new_journey_btn.pressed.connect(func() -> void: new_journey_clicked.emit())
-	action_row.add_child(new_journey_btn)
-
-	var quit_btn := Button.new()
-	quit_btn.text = "退出游戏"
-	quit_btn.custom_minimum_size = Vector2(115, 46)
-	quit_btn.add_theme_font_size_override("font_size", 14)
-	quit_btn.add_theme_stylebox_override(
-		"normal",
-		_make_glass_style(Color(0.20, 0.14, 0.15, 0.88), Color(0.95, 0.48, 0.48, 0.45), 10, 14, 10)
-	)
-	quit_btn.add_theme_color_override("font_color", Color(0.98, 0.82, 0.82))
-	quit_btn.pressed.connect(func() -> void: quit_clicked.emit())
-	action_row.add_child(quit_btn)
 
 	# Compact In-Game Auto-Update bar
 	var upd_panel := PanelContainer.new()
@@ -3573,6 +3808,55 @@ func close_wish() -> void:
 
 func set_start_overlay_visible(visible_state: bool) -> void:
 	_start_overlay.visible = visible_state
+	_refresh_first_day_visibility()
+
+
+func get_comfort_settings() -> Dictionary:
+	return {"motion": _comfort_motion, "sensitivity": _comfort_sensitivity, "invertY": _comfort_invert_y}
+
+
+func set_comfort_settings(comfort: Dictionary) -> void:
+	_comfort_motion = "reduced" if str(comfort.get("motion", "full")) == "reduced" else "full"
+	_comfort_sensitivity = clampf(snappedf(float(comfort.get("sensitivity", 1.0)), 0.1), 0.5, 2.0)
+	_comfort_invert_y = bool(comfort.get("invertY", false))
+	_refresh_comfort_controls()
+
+
+func _refresh_comfort_controls() -> void:
+	_comfort_syncing = true
+	for level: String in _comfort_motion_buttons:
+		var btn: Button = _comfort_motion_buttons[level]
+		var selected := level == _comfort_motion
+		btn.text = ("✓ " if selected else "") + ("标准" if level == "full" else "减弱")
+		_apply_choice_button_style(btn, selected, 12, 5)
+	if _comfort_sensitivity_slider:
+		_comfort_sensitivity_slider.value = _comfort_sensitivity
+	if _comfort_sensitivity_lbl:
+		_comfort_sensitivity_lbl.text = "%.1f×" % _comfort_sensitivity
+	if _comfort_invert_btn:
+		_comfort_invert_btn.text = "✓ 反转 Y 轴" if _comfort_invert_y else "反转 Y 轴"
+		_apply_choice_button_style(_comfort_invert_btn, _comfort_invert_y, 12, 5)
+	_comfort_syncing = false
+
+
+func _on_comfort_motion_pressed(level: String) -> void:
+	_comfort_motion = "reduced" if level == "reduced" else "full"
+	_refresh_comfort_controls()
+	comfort_changed.emit(get_comfort_settings())
+
+
+func _on_comfort_slider_changed(value: float) -> void:
+	if _comfort_syncing:
+		return
+	_comfort_sensitivity = clampf(snappedf(value, 0.1), 0.5, 2.0)
+	_refresh_comfort_controls()
+	comfort_changed.emit(get_comfort_settings())
+
+
+func _on_comfort_invert_pressed() -> void:
+	_comfort_invert_y = not _comfort_invert_y
+	_refresh_comfort_controls()
+	comfort_changed.emit(get_comfort_settings())
 
 
 func highlight_biome(biome_id: String) -> void:
@@ -3773,6 +4057,7 @@ func set_photo_mode(active: bool) -> void:
 	if active:
 		_prompt_panel.visible = false
 		_crosshair_ring.visible = false
+	_refresh_first_day_visibility()
 
 
 func set_photo_banner_hidden_for_capture(hidden: bool) -> void:
@@ -3848,6 +4133,15 @@ func _update_responsive_layout() -> void:
 		_start_card.custom_minimum_size = Vector2(sw, sh)
 	if _biome_grid:
 		_biome_grid.columns = 1 if vp.x < 560.0 else 2
+	if _firstday_panel:
+		_firstday_compact = is_compact or is_portrait
+		var fd_left := 12.0 if is_compact else 24.0
+		var fd_width := clampf(vp.x * 0.32, 268.0, 320.0)
+		_firstday_panel.offset_left = fd_left
+		_firstday_panel.offset_right = fd_left + fd_width
+		_firstday_panel.offset_top = clampf(vp.y * 0.5 - 130.0, 140.0, 360.0)
+		_firstday_panel.offset_bottom = _firstday_panel.offset_top + 120.0
+		_refresh_first_day_visibility()
 
 	if _wish_panel:
 		var ww := minf(820.0, maxf(300.0, vp.x - 24.0))

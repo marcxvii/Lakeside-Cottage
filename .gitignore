@@ -21,3 +21,6 @@ godot-lakeside/build/
 __pycache__/
 **/__pycache__/
 *.pyc
+
+# Capture screenshots and reports (regenerated locally)
+tools/capture/output/

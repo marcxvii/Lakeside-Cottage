@@ -164,6 +164,55 @@ func _exercise(action: String) -> bool:
 					_key(KEY_E)
 					if game.inventory != inventory:
 						return true
+		"firstday_collapse":
+			_key(KEY_F3)
+			return hud._firstday_user_collapsed and not hud._firstday_panel.visible
+		"firstday_expand":
+			_key(KEY_F3)
+			return not hud._firstday_user_collapsed and hud._firstday_panel.visible
+		"tutorial_pick_wish":
+			_key(KEY_TAB)
+			return hud.is_wish_open and game.tutorial_active and game.tutorial_step == 1 and hud._firstday_panel.visible
+		"tutorial_pick":
+			if not await _exercise("tutorial_pick_wish"):
+				return false
+			hud.catalog_item_selected.emit("cat_floor_lamp")
+			return game.tutorial_active and game.tutorial_step == 2 and game.placement.is_active and not hud.is_wish_open and hud._firstday_panel.visible
+		"tutorial_complete":
+			if game.tutorial_active and game.tutorial_step == 0:
+				_key(KEY_TAB)
+				if not hud.is_wish_open or game.tutorial_step != 1:
+					return false
+			if game.tutorial_active and game.tutorial_step == 1:
+				hud.catalog_item_selected.emit("cat_floor_lamp")
+				if not game.tutorial_active or game.tutorial_step != 2 or not game.placement.is_active:
+					return false
+			if not game.tutorial_active or game.tutorial_step != 2:
+				return false
+			if not game.placement.is_active:
+				hud.catalog_item_selected.emit("cat_floor_lamp")
+				if not game.placement.is_active:
+					return false
+			await physics_frame
+			game.placement.update_preview()
+			if not game.placement.confirm() or game.tutorial_step != 3:
+				return false
+			game._on_rest_state_changed(true, "歇息")
+			var settled := game.tutorial_done and not game.tutorial_active and not hud._firstday_panel.visible
+			game._on_rest_state_changed(false, "")
+			return settled
+		"comfort_reduced":
+			game._on_comfort_changed({"motion": "reduced", "sensitivity": 1.5, "invertY": true})
+			return game.player.motion_comfort == "reduced" and is_equal_approx(game.player.look_sensitivity_scale, 1.5) and game.player.invert_y and hud._comfort_motion == "reduced" and is_equal_approx(hud._comfort_sensitivity, 1.5) and hud._comfort_invert_y and hud._comfort_motion_buttons["reduced"].text.begins_with("✓")
+		"settings_reduced":
+			if not await _exercise("comfort_reduced"):
+				return false
+			hud.set_start_overlay_visible(true)
+			return hud._start_overlay.visible and is_equal_approx(hud._comfort_sensitivity_slider.value, 1.5) and hud._comfort_invert_btn.text.begins_with("✓")
+		"comfort_reset":
+			game._on_comfort_changed({"motion": "full", "sensitivity": 1.0, "invertY": false})
+			hud.set_start_overlay_visible(false)
+			return game.player.motion_comfort == "full" and not game.player.invert_y
 	return false
 
 func _valid_shots(shots: Array) -> bool:
@@ -261,6 +310,10 @@ func run_capture() -> void:
 		"timeOfDay": float(config.get("timeOfDay", 0.5)),
 		"gameMode": str(config.get("gameMode", "free_build")),
 		"graphicsQuality": str(config.get("graphicsQuality", "balanced")),
+		"tutorialDone": not bool(config.get("tutorial", false)),
+		"tutorialActive": bool(config.get("tutorial", false)),
+		"tutorialStep": int(config.get("tutorialStep", 0)),
+		"comfort": config.get("comfort", {}),
 	}
 	root.add_child(game)
 	game.hud.visible = bool(config.get("hud", false))
@@ -339,6 +392,8 @@ func run_capture() -> void:
 			"inventory": game.hud.close_backpack()
 			"surface_tab": game.hud.close_wish()
 			"mywishes": game.hud.close_wish()
+			"tutorial_pick": game.placement.cancel(true)
+			"settings_reduced": game.hud.set_start_overlay_visible(false)
 
 	var file := FileAccess.open(output.path_join("shots.json"), FileAccess.WRITE)
 	file.store_string(JSON.stringify(records, "\t"))

@@ -27,6 +27,9 @@ var water_blocker_callable: Callable
 var touch_mode: bool = false
 var touch_move_input: Vector2 = Vector2.ZERO
 var touch_sprint: bool = false
+var motion_comfort: String = "full"
+var look_sensitivity_scale: float = 1.0
+var invert_y: bool = false
 
 var head: Node3D
 var camera: Camera3D
@@ -107,11 +110,27 @@ func set_pointer_locked(locked: bool) -> void:
 	pointer_lock_changed.emit(locked)
 
 
+func apply_comfort(motion_level: String, sensitivity_scale: float, invert_y_axis: bool) -> void:
+	motion_comfort = "reduced" if motion_level == "reduced" else "full"
+	look_sensitivity_scale = clampf(sensitivity_scale, 0.4, 2.5)
+	invert_y = invert_y_axis
+	if motion_comfort == "reduced":
+		_land_dip = 0.0
+		_land_dip_vel = 0.0
+		_tool_sway = Vector2.ZERO
+
+
+func _motion_scale() -> float:
+	return 0.0 if motion_comfort == "reduced" else 1.0
+
+
 func apply_touch_look(norm_delta: Vector2) -> void:
 	if not is_pointer_locked or not movement_enabled:
 		return
 	var dx := clampf(norm_delta.x, -0.14, 0.14)
 	var dy := clampf(norm_delta.y, -0.14, 0.14)
+	if invert_y:
+		dy = -dy
 	if is_resting:
 		_rest_yaw_offset = clampf(_rest_yaw_offset - dx * TOUCH_YAW_RAD_PER_SPAN, -1.65, 1.65)
 		_pitch = clampf(_pitch - dy * TOUCH_PITCH_RAD_PER_SPAN, -0.78, 0.88)
@@ -184,15 +203,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		if touch_mode or event.device == InputEvent.DEVICE_ID_EMULATION:
 			return
 		var mm := event as InputEventMouseMotion
+		var sens := MOUSE_SENSITIVITY * look_sensitivity_scale
+		var look_y := -mm.relative.y if invert_y else mm.relative.y
 		if is_resting:
-			_rest_yaw_offset = clampf(_rest_yaw_offset - mm.relative.x * MOUSE_SENSITIVITY, -1.65, 1.65)
-			_pitch = clampf(_pitch - mm.relative.y * MOUSE_SENSITIVITY, -0.78, 0.88)
+			_rest_yaw_offset = clampf(_rest_yaw_offset - mm.relative.x * sens, -1.65, 1.65)
+			_pitch = clampf(_pitch - look_y * sens, -0.78, 0.88)
 		else:
-			rotate_y(-mm.relative.x * MOUSE_SENSITIVITY)
-			_pitch = clampf(_pitch - mm.relative.y * MOUSE_SENSITIVITY, -PI * 0.47, PI * 0.47)
+			rotate_y(-mm.relative.x * sens)
+			_pitch = clampf(_pitch - look_y * sens, -PI * 0.47, PI * 0.47)
 			head.rotation.x = _pitch
-			_tool_sway.x = clampf(_tool_sway.x - mm.relative.x * 0.00055, -0.045, 0.045)
-			_tool_sway.y = clampf(_tool_sway.y + mm.relative.y * 0.00045, -0.035, 0.035)
+			if motion_comfort != "reduced":
+				_tool_sway.x = clampf(_tool_sway.x - mm.relative.x * 0.00055 * look_sensitivity_scale, -0.045, 0.045)
+				_tool_sway.y = clampf(_tool_sway.y + mm.relative.y * 0.00045 * look_sensitivity_scale, -0.035, 0.035)
 
 
 func _physics_process(delta: float) -> void:
@@ -209,9 +231,10 @@ func _physics_process(delta: float) -> void:
 		global_position = global_position.lerp(_rest_target_pos, minf(1.0, dt * 6.0))
 		var target_yaw := _rest_base_yaw + _rest_yaw_offset
 		rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, dt * 8.0))
-		var breath := sin(_rest_phase * 1.15) * 0.016
-		var rock_pitch := sin(_rest_phase * 1.55) * 0.032 if _rest_pose_type == "rock" else 0.0
-		var rock_z := sin(_rest_phase * 1.55) * 0.045 if _rest_pose_type == "rock" else 0.0
+		var rest_motion := _motion_scale()
+		var breath := sin(_rest_phase * 1.15) * 0.016 * rest_motion
+		var rock_pitch := (sin(_rest_phase * 1.55) * 0.032 if _rest_pose_type == "rock" else 0.0) * rest_motion
+		var rock_z := (sin(_rest_phase * 1.55) * 0.045 if _rest_pose_type == "rock" else 0.0) * rest_motion
 		head.position = head.position.lerp(Vector3(0.0, _rest_eye_height + breath, rock_z), minf(1.0, dt * 6.0))
 		head.rotation.x = lerpf(head.rotation.x, _pitch + rock_pitch, minf(1.0, dt * 10.0))
 		return
@@ -226,7 +249,7 @@ func _physics_process(delta: float) -> void:
 		_coyote_timer = COYOTE_TIME
 		if not _was_on_floor and _last_air_vy < -2.2:
 			var impact := clampf(absf(_last_air_vy) / 11.0, 0.25, 1.0)
-			_land_dip_vel = -impact * 1.65
+			_land_dip_vel = -impact * 1.65 * _motion_scale()
 			landed.emit(impact)
 		if velocity.y < 0.0:
 			velocity.y = 0.0
@@ -241,7 +264,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y = JUMP_VELOCITY
 		_coyote_timer = 0.0
 		_jump_buffer_timer = 0.0
-		_land_dip_vel = 0.72
+		_land_dip_vel = 0.72 * _motion_scale()
 		on_floor_now = false
 		jumped.emit()
 
@@ -290,10 +313,15 @@ func _physics_process(delta: float) -> void:
 	global_position.z = clampf(global_position.z, -WORLD_LIMIT, WORLD_LIMIT)
 
 	# Springy landing / takeoff camera offset + head bobbing
-	_land_dip_vel += (-_land_dip * 115.0 - _land_dip_vel * 16.0) * dt
-	_land_dip = clampf(_land_dip + _land_dip_vel * dt, -0.14, 0.09)
-	var bob_y := sin(_bob_phase) * 0.042 * _bob_amount
-	var bob_x := cos(_bob_phase * 0.5) * 0.018 * _bob_amount
+	var motion := _motion_scale()
+	if motion > 0.0:
+		_land_dip_vel += (-_land_dip * 115.0 - _land_dip_vel * 16.0) * dt
+		_land_dip = clampf(_land_dip + _land_dip_vel * dt, -0.14, 0.09)
+	else:
+		_land_dip = 0.0
+		_land_dip_vel = 0.0
+	var bob_y := sin(_bob_phase) * 0.042 * _bob_amount * motion
+	var bob_x := cos(_bob_phase * 0.5) * 0.018 * _bob_amount * motion
 	head.position = Vector3(bob_x, EYE_HEIGHT + bob_y + _land_dip, 0.0)
 	_update_held_tool_anim(dt)
 
@@ -465,23 +493,29 @@ func _update_held_tool_anim(dt: float) -> void:
 		_tool_swing_t = maxf(0.0, _tool_swing_t - dt * 4.2)
 	if _tool_equip_t > 0.0:
 		_tool_equip_t = maxf(0.0, _tool_equip_t - dt * 4.6)
-	_tool_sway = _tool_sway.lerp(Vector2.ZERO, minf(1.0, dt * 10.0))
+	var motion := _motion_scale()
+	if motion > 0.0:
+		_tool_sway = _tool_sway.lerp(Vector2.ZERO, minf(1.0, dt * 10.0))
+	else:
+		_tool_sway = Vector2.ZERO
 
 	# Clean Minecraft-style low-held tool swing: handle stays anchored at bottom-right, only tool swings!
 	var swing_arc := sin(_tool_swing_t * PI)
 	var chop_snap := pow(swing_arc, 0.72)
-	var bob_x := cos(_bob_phase * 0.5) * 0.015 * _bob_amount
-	var bob_y := sin(_bob_phase) * 0.013 * _bob_amount
+	var bob_x := cos(_bob_phase * 0.5) * 0.015 * _bob_amount * motion
+	var bob_y := sin(_bob_phase) * 0.013 * _bob_amount * motion
 	var equip_drop := _tool_equip_t * _tool_equip_t * 0.24
+	var sway_x := _tool_sway.x * motion
+	var sway_y := _tool_sway.y * motion
 
 	_tool_pivot.position = Vector3(
-		0.34 + bob_x + _tool_sway.x - chop_snap * 0.09,
-		-0.34 + bob_y + _tool_sway.y - equip_drop - chop_snap * 0.02,
+		0.34 + bob_x + sway_x - chop_snap * 0.09,
+		-0.34 + bob_y + sway_y - equip_drop - chop_snap * 0.02,
 		-0.46 - chop_snap * 0.11
 	)
 	_tool_pivot.rotation = Vector3(
-		-chop_snap * 0.88 - _tool_equip_t * 0.52 + _tool_sway.y * 1.2,
-		chop_snap * 0.28 + _tool_sway.x * 1.4,
+		-chop_snap * 0.88 - _tool_equip_t * 0.52 + sway_y * 1.2,
+		chop_snap * 0.28 + sway_x * 1.4,
 		chop_snap * 0.22
 	)
 

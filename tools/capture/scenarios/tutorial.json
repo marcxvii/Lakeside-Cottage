@@ -1,0 +1,19 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "gameMode": "free_build",
+  "cabinStage": 2,
+  "graphicsQuality": "balanced",
+  "hud": true,
+  "tutorial": true,
+  "tutorialStep": 0,
+  "shots": [
+    {"name": "firstday_step1", "action": "play", "pos": [0, 0.05, 9.5], "ground": true},
+    {"name": "firstday_collapsed", "action": "firstday_collapse", "pos": [0, 0.05, 9.5], "ground": true},
+    {"name": "firstday_expanded", "action": "firstday_expand", "pos": [0, 0.05, 9.5], "ground": true},
+    {"name": "firstday_step2", "action": "tutorial_pick", "pos": [0, 0.05, 9.5], "ground": true},
+    {"name": "firstday_done", "action": "tutorial_complete", "pos": [0, 0.05, 9.5], "ground": true},
+    {"name": "settings_reduced", "action": "settings_reduced", "pos": [0, 0.05, 9.5], "ground": true},
+    {"name": "settings_restored", "action": "comfort_reset", "pos": [0, 0.05, 9.5], "ground": true}
+  ]
+}

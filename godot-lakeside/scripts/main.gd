@@ -49,8 +49,16 @@ var photo_mode: bool = false
 var equipped_tool: String = "axe"
 
 # Dual-mode journey & onboarding state
+const TUTORIAL_TOTAL_STEPS := 4
+
 var app_phase: String = "playing" # "onboarding" | "site_aerial" | "site_walking" | "cabin_edit" | "playing"
 var game_mode: String = "story" # "story" | "free_build"
+var tutorial_done: bool = true
+var tutorial_active: bool = false
+var tutorial_step: int = 0
+var comfort_motion: String = "full"
+var comfort_sensitivity: float = 1.0
+var comfort_invert_y: bool = false
 var journey_profile: Dictionary = {}
 var story_chapter: int = 0
 var camp_center: Vector2 = Vector2(0.0, 0.5)
@@ -261,6 +269,7 @@ func _ready() -> void:
 	hud.radio_closed.connect(_on_modal_closed)
 	hud.visitor_trade_clicked.connect(_on_visitor_trade)
 	hud.visitor_closed.connect(_on_modal_closed)
+	hud.comfort_changed.connect(_on_comfort_changed)
 
 	touch_controls = TouchControls.new()
 	add_child(touch_controls)
@@ -300,6 +309,7 @@ func _ready() -> void:
 			player.set_pointer_locked(false)
 			hud.set_start_overlay_visible(false)
 			hud.open_wish()
+			_advance_tutorial(0)
 	)
 	touch_controls.menu_pressed.connect(func() -> void:
 		if placement.is_active:
@@ -409,6 +419,11 @@ func _ready() -> void:
 
 		var saved_qual := str(saved.get("graphicsQuality", "balanced"))
 		_apply_graphics_quality(saved_qual, false)
+		tutorial_done = bool(saved.get("tutorialDone", true))
+		tutorial_active = bool(saved.get("tutorialActive", false)) and not tutorial_done
+		tutorial_step = clampi(int(saved.get("tutorialStep", 0)), 0, TUTORIAL_TOTAL_STEPS)
+		_load_comfort(saved.get("comfort", {}))
+		_sync_first_day_guide()
 
 		if cabin.stage < 0:
 			player.reset_pose(cabin.global_position + Vector3(0.0, 0.12, 0.4), 0.0, -0.05)
@@ -440,6 +455,11 @@ func _ready() -> void:
 	else:
 		# Brand new journey -> launch atmospheric 4-question onboarding quiz!
 		_apply_graphics_quality("balanced", false)
+		tutorial_done = true
+		tutorial_active = false
+		tutorial_step = 0
+		_load_comfort({})
+		_sync_first_day_guide()
 		var saved_tool := str(saved.get("equippedTool", "axe"))
 		if saved_tool == "none" or BackpackData.TOOL_DEFS.has(saved_tool):
 			equipped_tool = saved_tool
@@ -539,6 +559,7 @@ func _process(delta: float) -> void:
 	if _guide_timer <= 0.0:
 		_guide_timer = 0.35
 		_update_guide_hint()
+		_update_tutorial_tick()
 	if mailbox:
 		mailbox.update_mailbox(dt, _elapsed, journal_stats)
 	if story_relics:
@@ -947,6 +968,11 @@ func _input(event: InputEvent) -> void:
 					player.movement_enabled = false
 					player.set_pointer_locked(false)
 			return
+		if key.keycode == KEY_F3:
+			get_viewport().set_input_as_handled()
+			if app_phase == "playing" and not photo_mode and player.is_pointer_locked and not hud.is_wish_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open and not hud.is_reading_open and not hud.is_radio_open and not hud.is_visitor_open and not hud.is_story_complete_open and not hud.is_evening_summary_open:
+				hud.toggle_first_day_guide()
+			return
 		if hud.is_help_open:
 			if key.keycode == KEY_ESCAPE:
 				get_viewport().set_input_as_handled()
@@ -1025,6 +1051,7 @@ func _input(event: InputEvent) -> void:
 				player.set_pointer_locked(false)
 				hud.set_start_overlay_visible(false)
 				hud.open_wish()
+				_advance_tutorial(0)
 			return
 
 		# Escape: exit photo mode, close wish, cancel placement/fishing, or toggle pause overlay
@@ -1504,6 +1531,8 @@ func _handle_interact() -> void:
 				_persist_state()
 				if not opened and cabin.stage == 2 and cabin.is_inside(player.global_position):
 					hud.show_toast("木门合上，屋内暖灯轻摇，屋外风声瞬间温柔下来")
+					if game_mode == "free_build":
+						_advance_tutorial(3)
 		"workbench":
 			_handle_workbench_interact()
 		"wind_chime":
@@ -1706,6 +1735,8 @@ func _handle_workbench_interact() -> void:
 			player.reset_pose(cabin.get_penthouse_spawn_world_pos(), 0.0, -0.05)
 		audio.play_build()
 		_sync_hud_journey_mode()
+		_advance_tutorial(1)
+		_advance_tutorial(2)
 		_persist_state()
 		_refresh_quest_and_inventory()
 		if Cabin.is_highrise_style_id(built_style):
@@ -1732,6 +1763,7 @@ func _handle_workbench_interact() -> void:
 		_consume_requirements(MAIN_QUEST_1_REQS)
 		cabin.set_stage(1)
 		audio.play_build()
+		_advance_tutorial(2)
 		_advance_story_if_matching("cabin_stage_1")
 		_persist_state()
 		_refresh_quest_and_inventory()
@@ -1744,6 +1776,7 @@ func _handle_workbench_interact() -> void:
 		_consume_requirements(MAIN_QUEST_2_REQS)
 		cabin.set_stage(2)
 		audio.play_build()
+		_advance_tutorial(2)
 		_advance_story_if_matching("cabin_stage_2")
 		_persist_state()
 		_refresh_quest_and_inventory()
@@ -1761,6 +1794,7 @@ func _handle_workbench_interact() -> void:
 		var exp_name := str(exp_def.get("name", "扩建"))
 		active_expansion_id = ""
 		audio.play_build()
+		_advance_tutorial(2)
 		var advanced := _advance_story_if_matching("build_expansion", built_exp_id)
 		_persist_state()
 		_refresh_quest_and_inventory()
@@ -1809,6 +1843,10 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 	_pending_placement_bp = {}
 	audio.play_build()
 	hud.set_placement_mode(false)
+	if game_mode == "free_build":
+		_advance_tutorial(2)
+	else:
+		_advance_tutorial(3)
 	var advanced := _advance_story_if_matching("craft_item", item_id)
 	_persist_state()
 	_refresh_quest_and_inventory()
@@ -1833,6 +1871,10 @@ func _on_placement_cancelled() -> void:
 
 func _start_furniture_placement(bp: Dictionary, dye_id: String = "") -> void:
 	_pending_placement_bp = bp.duplicate(true)
+	if game_mode == "free_build":
+		_advance_tutorial(1)
+	else:
+		_advance_tutorial(2)
 	hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")), CraftCatalog.get_dye_name(dye_id))
 	placement.start_placement(_pending_placement_bp, dye_id)
 
@@ -2117,6 +2159,8 @@ func _on_house_style_selected(style_id: String) -> void:
 		active_house_style_wish = ""
 		audio.play_build()
 		_sync_hud_journey_mode()
+		_advance_tutorial(1)
+		_advance_tutorial(2)
 		_persist_state()
 		_refresh_quest_and_inventory()
 		hud.finish_wish_submission()
@@ -2177,6 +2221,8 @@ func _on_blueprint_generated(blueprint: Dictionary, source: String) -> void:
 func _on_rest_state_changed(resting: bool, label: String) -> void:
 	hud.set_rest_mode(resting, label)
 	audio.play_sit_down(resting)
+	if resting and game_mode == "free_build":
+		_advance_tutorial(3)
 
 
 func _is_water_blocked_for_player(x: float, z: float) -> bool:
@@ -2680,6 +2726,10 @@ func _persist_state() -> void:
 		"biomeId": current_biome_id,
 		"festivalId": current_festival_id,
 		"graphicsQuality": graphics_quality,
+		"tutorialDone": tutorial_done,
+		"tutorialActive": tutorial_active,
+		"tutorialStep": tutorial_step,
+		"comfort": {"motion": comfort_motion, "sensitivity": comfort_sensitivity, "invertY": comfort_invert_y},
 		"weather": time_weather.weather,
 		"cabinStage": cabin.stage,
 		"doorOpen": cabin.door_open,
@@ -2765,6 +2815,10 @@ func _clear_world_progress() -> void:
 	_today_catches = 0
 	_today_scavenges = 0
 	_day_start_cozy = -1
+	tutorial_done = true
+	tutorial_active = false
+	tutorial_step = 0
+	_sync_first_day_guide()
 	if footprints:
 		footprints.clear_all()
 	if fishing:
@@ -2813,6 +2867,79 @@ func _sync_hud_journey_mode() -> void:
 	var title := JourneyProfile.generate_cabin_title(journey_profile)
 	var completed := story_chapter >= 5
 	hud.set_journey_mode(game_mode, title, cabin.house_style, completed)
+
+
+func _start_tutorial() -> void:
+	tutorial_done = false
+	tutorial_active = true
+	tutorial_step = 0
+	if hud:
+		hud.set_first_day_user_collapsed(false)
+		_sync_first_day_guide()
+
+
+func _sync_first_day_guide() -> void:
+	if hud:
+		hud.update_first_day_guide(tutorial_active and not tutorial_done, game_mode, tutorial_step)
+
+
+func _advance_tutorial(expected_step: int) -> void:
+	if tutorial_done or not tutorial_active or tutorial_step != expected_step:
+		return
+	tutorial_step += 1
+	if tutorial_step >= TUTORIAL_TOTAL_STEPS:
+		_finish_tutorial()
+	else:
+		_sync_first_day_guide()
+
+
+func _finish_tutorial() -> void:
+	tutorial_done = true
+	tutorial_active = false
+	tutorial_step = TUTORIAL_TOTAL_STEPS
+	_persist_state()
+	_sync_first_day_guide()
+	if hud:
+		hud.show_chapter_banner("第一日手记完成", "你已经摸清了门道。接下来跟着自己的节奏慢慢住下来吧，按 F3 可收起或展开手记，按 F1 随时查看键位手册。")
+
+
+func _update_tutorial_tick() -> void:
+	if tutorial_done or not tutorial_active or app_phase != "playing":
+		return
+	if game_mode == "free_build":
+		if tutorial_step == 3 and (player.is_resting or (cabin.stage == 2 and not cabin.door_open and cabin.is_inside(player.global_position))):
+			_advance_tutorial(3)
+	elif tutorial_step == 0 and hud.is_wish_open:
+		_advance_tutorial(0)
+
+
+func _on_comfort_changed(comfort: Dictionary) -> void:
+	comfort_motion = "reduced" if str(comfort.get("motion", "full")) == "reduced" else "full"
+	comfort_sensitivity = clampf(snappedf(float(comfort.get("sensitivity", 1.0)), 0.1), 0.5, 2.0)
+	comfort_invert_y = bool(comfort.get("invertY", false))
+	_apply_comfort()
+	_persist_state()
+
+
+func _apply_comfort() -> void:
+	if player:
+		player.apply_comfort(comfort_motion, comfort_sensitivity, comfort_invert_y)
+	if hud:
+		hud.set_comfort_settings({"motion": comfort_motion, "sensitivity": comfort_sensitivity, "invertY": comfort_invert_y})
+
+
+func _load_comfort(data: Variant) -> void:
+	comfort_motion = "full"
+	comfort_sensitivity = 1.0
+	comfort_invert_y = false
+	if data is Dictionary:
+		var d: Dictionary = data
+		comfort_motion = "reduced" if str(d.get("motion", "full")) == "reduced" else "full"
+		var sens_v: Variant = d.get("sensitivity", 1.0)
+		if sens_v is float or sens_v is int:
+			comfort_sensitivity = clampf(snappedf(float(sens_v), 0.1), 0.5, 2.0)
+		comfort_invert_y = bool(d.get("invertY", false))
+	_apply_comfort()
 
 
 func _enter_onboarding() -> void:
@@ -2890,6 +3017,7 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 		app_phase = "playing"
 		player.movement_enabled = true
 		player.set_pointer_locked(true)
+		_start_tutorial()
 		_sync_hud_journey_mode()
 		_persist_state()
 		_refresh_quest_and_inventory()
@@ -3013,6 +3141,7 @@ func _confirm_camp_site(world_pos: Vector3) -> void:
 	player.movement_enabled = true
 	player.set_pointer_locked(true)
 	audio.play_build()
+	_start_tutorial()
 	_sync_hud_journey_mode()
 	_persist_state()
 	_refresh_quest_and_inventory()
@@ -3468,6 +3597,8 @@ func _handle_scavenge_hit(node: Dictionary) -> void:
 
 	_persist_state()
 	_refresh_quest_and_inventory()
+	if game_mode == "story":
+		_advance_tutorial(1)
 
 	if bool(res.get("handPickup", false)):
 		if str(res.get("kind", "")) == "weather_relic":
@@ -3552,6 +3683,8 @@ func _handle_wild_harvest_hit(entry: Dictionary) -> void:
 	audio.play_pickup()
 	_persist_state()
 	_refresh_quest_and_inventory()
+	if game_mode == "story":
+		_advance_tutorial(1)
 	hud.show_toast("砍倒「%s」！已存入背包 [B]：%s+%d" % [str(res["name"]), CraftApi.get_material_name(mat_id), cnt] if req_tool == "axe" else "敲碎「%s」！已存入背包 [B]：%s+%d" % [str(res["name"]), CraftApi.get_material_name(mat_id), cnt])
 
 

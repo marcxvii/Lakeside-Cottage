@@ -27,7 +27,7 @@ ENUMS = {
     'weather': 'clear rain heavy_rain snow mist'.split(),
     'houseStyle': 'classic_log nordic_glass wabi_tea modern_villa nyc_penthouse sky_loft sky_attic european_manor'.split(),
     'gameMode': ['story', 'free_build', 'decorate'],
-    'action': 'play settings inventory help catalog open close place gather up down surface_apply surface_tab dye_place mywishes'.split(),
+    'action': 'play settings inventory help catalog open close place gather up down surface_apply surface_tab dye_place mywishes firstday_collapse firstday_expand tutorial_pick_wish tutorial_pick tutorial_complete comfort_reduced settings_reduced comfort_reset'.split(),
 }
 
 
@@ -58,14 +58,23 @@ def validate(data):
                 require(number(value) and 0 <= value <= 1, f'Invalid {key}')
             elif key in ('yaw', 'pitch'):
                 require(number(value), f'Invalid {key}')
-            elif key in ('ground', 'hud'):
+            elif key in ('ground', 'hud', 'tutorial', 'invertY'):
                 require(type(value) is bool, f'Invalid {key}')
+            elif key == 'tutorialStep':
+                require(type(value) is int and value in range(5), 'Invalid tutorialStep')
+            elif key == 'motion':
+                require(value in ('full', 'reduced'), f'Invalid motion: {value}')
+            elif key == 'sensitivity':
+                require(number(value) and 0.4 <= value <= 2.5, 'Invalid sensitivity')
+            elif key == 'comfort':
+                require(isinstance(value, dict) and not set(value).difference({'motion', 'sensitivity', 'invertY'}), 'Invalid comfort')
+                fields(value, 'motion sensitivity invertY')
             elif key == 'cabinStage':
                 require(type(value) is int and value in range(3), 'Invalid cabinStage')
             elif key == 'pos':
                 require(isinstance(value, list) and len(value) == 3 and all(map(number, value)), 'Invalid pos')
 
-    fields(data, 'shots biome houseStyle cabinStage weather timeOfDay gameMode graphicsQuality hud')
+    fields(data, 'shots biome houseStyle cabinStage weather timeOfDay gameMode graphicsQuality hud tutorial tutorialStep comfort')
     shots = data.get('shots')
     require(isinstance(shots, list) and shots, 'Expected nonempty shots array')
     names = []
