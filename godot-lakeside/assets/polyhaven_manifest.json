@@ -123,7 +123,8 @@
       "name": "Fabric Pattern 05",
       "files": {
         "nor_gl": "res://assets/textures/fabric/nor_gl.jpg",
-        "rough": "res://assets/textures/fabric/rough.jpg"
+        "rough": "res://assets/textures/fabric/rough.jpg",
+        "albedo": "res://assets/textures/fabric/albedo.jpg"
       }
     }
   },

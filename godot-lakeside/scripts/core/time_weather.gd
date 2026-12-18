@@ -109,47 +109,66 @@ func _build_environment() -> void:
 	env.ambient_light_sky_contribution = 0.72
 	env.ambient_light_energy = 0.78
 
-	# Cost-effective filmic ACES Filmic tonemapping (Mac / iGPU / Web friendly)
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.04
+	# AgX filmic tonemapping: preserves warm highlights & deep shadows without the ACES plasticky contrast
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.22
 	env.tonemap_white = 6.0
 
 	# Restrained Glow affecting only bright lights, campfire flames & water highlights
 	env.glow_enabled = not is_web
-	env.glow_intensity = 0.36
-	env.glow_strength = 0.78
-	env.glow_bloom = 0.14
-	env.glow_hdr_threshold = 1.25
+	env.glow_intensity = 0.32
+	env.glow_strength = 0.74
+	env.glow_bloom = 0.10
+	env.glow_hdr_threshold = 1.35
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 
-	# Grounded contact shadows via SSAO; keep SDFGI & SSIL disabled to protect Mac & iGPU FPS
+	# Grounded contact shadows via SSAO + bounce fill via SSIL; SDFGI GI enabled per quality preset
 	env.ssao_enabled = not is_web
-	env.ssao_radius = 0.95
-	env.ssao_intensity = 1.35
-	env.ssao_power = 1.45
-	env.ssil_enabled = false
+	env.ssao_radius = 1.05
+	env.ssao_intensity = 1.55
+	env.ssao_power = 1.55
+	env.ssil_enabled = not is_web
+	env.ssil_radius = 4.0
+	env.ssil_intensity = 0.65
+	env.ssil_normal_rejection = 1.0
 	env.sdfgi_enabled = false
+	env.sdfgi_cascades = 4
+	env.sdfgi_min_cell_size = 0.20
+	env.sdfgi_use_occlusion = true
+	env.sdfgi_bounce_feedback = 0.55
+	env.sdfgi_read_sky_light = true
+	env.sdfgi_energy = 1.0
+	env.sdfgi_max_distance = 100.0
 
-	# Subtle natural contrast & saturation
+	# Screen-space reflections for wet ground, water & glossy interior floors
+	env.ssr_enabled = false
+	env.ssr_max_steps = 56
+	env.ssr_fade_in = 0.15
+	env.ssr_fade_out = 2.0
+	env.ssr_depth_tolerance = 0.2
+
+	# Filmic grade: deeper contrast, natural saturation
 	env.adjustment_enabled = not is_web
-	env.adjustment_contrast = 1.06
-	env.adjustment_saturation = 1.04
+	env.adjustment_contrast = 1.10
+	env.adjustment_saturation = 1.06
+	env.adjustment_brightness = 1.0
 
-	# Distance exponential fog + optional light Volumetric Fog (toggled by quality preset)
+	# Aerial-perspective distance fog (kept light; weather & volumetric fog carry the mood)
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_density = 0.0082
-	env.fog_light_color = Color.hex(0xdfedf8ff)
-	env.fog_sky_affect = 0.38
+	env.fog_density = 0.0028
+	env.fog_light_color = Color.hex(0xd8e6f0ff)
+	env.fog_sky_affect = 0.25
 
 	env.volumetric_fog_enabled = false
-	env.volumetric_fog_density = 0.009
+	env.volumetric_fog_density = 0.0045
 	env.volumetric_fog_albedo = Color.hex(0xe8f2faff)
 	env.volumetric_fog_emission = Color(0.03, 0.04, 0.06)
-	env.volumetric_fog_emission_energy = 0.25
-	env.volumetric_fog_gi_inject = 0.35
-	env.volumetric_fog_length = 68.0
-	env.volumetric_fog_sky_affect = 0.30
+	env.volumetric_fog_emission_energy = 0.15
+	env.volumetric_fog_gi_inject = 0.6
+	env.volumetric_fog_length = 72.0
+	env.volumetric_fog_sky_affect = 0.20
+	env.volumetric_fog_anisotropy = 0.55
 
 	world_env = WorldEnvironment.new()
 	world_env.name = "WorldEnvironment"
@@ -185,45 +204,63 @@ func apply_quality_preset(preset: String) -> void:
 	match preset:
 		"high":
 			env.ssao_enabled = not is_web
-			env.ssao_radius = 1.15
-			env.ssao_intensity = 1.65
-			env.ssao_power = 1.55
+			env.ssao_radius = 1.25
+			env.ssao_intensity = 1.85
+			env.ssao_power = 1.60
+			env.ssil_enabled = not is_web
+			env.sdfgi_enabled = not is_web
+			env.ssr_enabled = not is_web
 			env.volumetric_fog_enabled = not is_web
 			env.glow_enabled = not is_web
 			sun_light.shadow_enabled = not is_web
+			sun_light.light_angular_distance = 0.7
 			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 			sun_light.directional_shadow_max_distance = 115.0
+			sun_light.directional_shadow_split_1 = 0.06
+			sun_light.directional_shadow_split_2 = 0.18
+			sun_light.directional_shadow_split_3 = 0.42
 		"low":
 			env.ssao_enabled = false
+			env.ssil_enabled = false
+			env.sdfgi_enabled = false
+			env.ssr_enabled = false
 			env.volumetric_fog_enabled = false
 			env.glow_enabled = false
 			sun_light.shadow_enabled = not is_web
+			sun_light.light_angular_distance = 0.0
 			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 			sun_light.directional_shadow_max_distance = 55.0
 		_:
 			# "balanced" (default for Mac / thin-and-light laptops)
 			env.ssao_enabled = not is_web
-			env.ssao_radius = 0.92
-			env.ssao_intensity = 1.25
-			env.ssao_power = 1.40
+			env.ssao_radius = 1.05
+			env.ssao_intensity = 1.55
+			env.ssao_power = 1.55
+			env.ssil_enabled = not is_web
+			env.sdfgi_enabled = false
+			env.ssr_enabled = false
 			env.volumetric_fog_enabled = false
 			env.glow_enabled = not is_web
 			sun_light.shadow_enabled = not is_web
+			sun_light.light_angular_distance = 0.45
 			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 			sun_light.directional_shadow_max_distance = 85.0
 	if _harbor_sky_active:
 		env.fog_enabled = true
 		env.volumetric_fog_enabled = false
+		env.sdfgi_enabled = false
+		env.ssr_enabled = false
 
 
 func _build_sun_light() -> void:
 	sun_light = DirectionalLight3D.new()
 	sun_light.name = "SunMoonLight"
 	sun_light.light_color = DAY_SUN_COLOR
-	sun_light.light_energy = 1.75
+	sun_light.light_energy = 2.35
 	sun_light.shadow_enabled = not OS.has_feature("web")
 	sun_light.shadow_bias = 0.03
 	sun_light.shadow_normal_bias = 1.4
+	sun_light.light_angular_distance = 0.6
 	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if OS.has_feature("web") else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun_light.directional_shadow_max_distance = 75.0 if OS.has_feature("web") else 110.0
 	sun_light.directional_shadow_blend_splits = true
@@ -678,7 +715,9 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 	var night_now := night_factor > 0.55
 
 	var elev := maxf(0.32, -sun_height * 0.7 + 0.28) if night_now else maxf(0.24, sun_height)
-	var orbit_pos := Vector3(cos(angle) * 44.0, elev * 46.0, -26.0)
+	# Sun rises behind the cabin (+Z, east) and arcs over the yard to set over the lake (-Z, west),
+	# so the front facade gets warm side-light in the morning/evening instead of sitting in flat backlight all day.
+	var orbit_pos := Vector3(cos(angle) * 44.0, elev * 46.0, 26.0 * sin(angle))
 	_sun_direction = orbit_pos.normalized()
 
 	sun_light.position = orbit_pos
@@ -743,21 +782,21 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 	_current_fog_color = fog_col
 	env.fog_light_color = fog_col
 
-	var base_fog := 0.0068
-	var vol_fog := 0.0075
+	var base_fog := 0.0024
+	var vol_fog := 0.0036
 	match weather:
 		"mist":
-			base_fog = 0.0145
-			vol_fog = 0.020
+			base_fog = 0.0095
+			vol_fog = 0.014
 		"rain":
-			base_fog = 0.0112
-			vol_fog = 0.013
+			base_fog = 0.0052
+			vol_fog = 0.0072
 		"heavy_rain":
-			base_fog = 0.0152
-			vol_fog = 0.019
+			base_fog = 0.0080
+			vol_fog = 0.011
 		"snow":
-			base_fog = 0.0105
-			vol_fog = 0.012
+			base_fog = 0.0060
+			vol_fog = 0.0085
 
 	if _harbor_sky_active:
 		# Aerial perspective for the 150–520 m vista, not the heavy landscape
@@ -785,9 +824,13 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 	sun_light.light_color = sun_col
 
 	var weather_sun_scale := 0.56 if weather == "heavy_rain" else (0.72 if weather == "rain" else (0.86 if weather == "snow" else 1.0))
-	sun_light.light_energy = lerpf(1.82, 0.18, night_factor) * weather_sun_scale
-	env.ambient_light_energy = lerpf(0.78, 0.13, night_factor) * lerpf(1.0, 0.85, 1.0 - weather_sun_scale)
-	env.ambient_light_sky_contribution = lerpf(0.75, 0.55, night_factor)
+	sun_light.light_energy = lerpf(3.1, 0.22, night_factor) * weather_sun_scale
+	env.ambient_light_energy = lerpf(0.62, 0.10, night_factor) * lerpf(1.0, 0.86, 1.0 - weather_sun_scale)
+	env.ambient_light_sky_contribution = lerpf(0.66, 0.50, night_factor)
+
+	# Fireflies are a night-only spectacle; hide them in daylight so they don't read as floating orbs
+	_firefly_particles.visible = not _harbor_sky_active and night_factor > 0.42
+	_firefly_particles.emitting = _firefly_particles.visible
 
 	# Hide low-poly sphere clouds & dot stars when realistic HDRI sky is active
 	if _use_hdri or _harbor_sky_active:
@@ -821,7 +864,7 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 		var sp_col := Color(0.86, 0.93, 1.0, sp_alpha).lerp(Color(0.48, 0.60, 0.76, sp_alpha * 0.68), night_factor)
 		_rain_splash_mat.albedo_color = sp_col
 	if _mist_mat != null:
-		var m_alpha := 0.75 if weather == "mist" else 0.42
+		var m_alpha := 0.34 if weather == "mist" else 0.20
 		var m_col := fog_col.lightened(0.14)
 		_mist_mat.albedo_color = Color(m_col.r, m_col.g, m_col.b, m_alpha * lerpf(1.0, 0.52, night_factor))
 	if _snow_mat != null:

@@ -95,6 +95,47 @@ TEXTURE_SPECS = [
         ["fabric_pattern", "grey_fabric", "linen_fabric", "denim_fabric", "wool", "fabric"],
         ["leather", "carpet_dirty", "metal", "wood"],
     ),
+    # v0.26 quality push: building shells, wet ground & organic surfaces
+    (
+        "wood_shingles",
+        ["wood_shingles", "shingles", "cedar_shingles", "weathered_shingles"],
+        ["roof_tiles", "terracotta", "plastic", "metal"],
+    ),
+    (
+        "roof_tiles",
+        ["roof_tiles_03", "roof_tiles_04", "roof_tiles_05", "clay_roof", "roof_slates_04"],
+        ["metal", "plastic", "interior"],
+    ),
+    (
+        "moss",
+        ["moss_ground", "mossy_rock", "forest_floor", "moss_01", "moss"],
+        ["wall", "brick", "asphalt"],
+    ),
+    (
+        "mud",
+        ["mud_ground", "dirt_ground", "brown_mud", "ground_mud", "wet_mud", "mud"],
+        ["grass", "asphalt", "snow", "concrete"],
+    ),
+    (
+        "sand",
+        ["sand_01", "sand_02", "sand_03", "beach_sand", "coast_sand_01", "sand"],
+        ["asphalt", "concrete", "tiles"],
+    ),
+    (
+        "stone_wall",
+        ["stone_wall_04", "stone_wall_05", "dry_stone", "cobblestone_wall", "medieval_wall"],
+        ["brick", "plaster", "floor"],
+    ),
+    (
+        "bark_birch",
+        ["bark_birch", "birch_bark", "bark_willow", "pine_bark", "tree_bark"],
+        ["wood_plank", "floor"],
+    ),
+    (
+        "window_glass_dirt",
+        ["dirty_window", "smudged_glass", "plastic_window", "window_frame"],
+        ["building", "facade"],
+    ),
 ]
 
 HDRI_SPECS = [
@@ -130,6 +171,37 @@ MODEL_SPECS = [
         "fallen_log.glb",
         ["dead_tree_trunk", "fallen_log", "tree_stump"],
         ["pot", "vase", "indoor", "planter"],
+    ),
+    # v0.26 quality push: trees, rocks & props for the nature overhaul
+    (
+        "tree_oak.glb",
+        ["oak", "oak_tree", "old_tree", "tree_oak", "big_tree"],
+        ["low_poly", "cartoon", "stylized", "indoor", "potted"],
+    ),
+    (
+        "tree_pine.glb",
+        ["pine", "pine_tree", "fir", "spruce", "conifer", "scots_pine"],
+        ["low_poly", "cartoon", "stylized", "indoor", "potted", "bush"],
+    ),
+    (
+        "tree_birch.glb",
+        ["birch", "birch_tree", "willow", "willow_tree"],
+        ["low_poly", "cartoon", "stylized", "indoor", "potted"],
+    ),
+    (
+        "rock_cliff.glb",
+        ["cliff", "rock_face", "stone_rock", "boulder_03", "rock_09"],
+        ["low_poly", "cartoon", "stylized", "indoor"],
+    ),
+    (
+        "rock_pebble.glb",
+        ["pebble", "small_rock", "gravel", "stone_pebble", "rock_10"],
+        ["low_poly", "cartoon", "stylized", "indoor"],
+    ),
+    (
+        "grass_clump.glb",
+        ["grass", "wild_grass", "grass_plant", "meadow_grass"],
+        ["low_poly", "cartoon", "stylized", "indoor", "potted"],
     ),
 ]
 
@@ -204,6 +276,7 @@ def pick_best_asset(catalog: dict, keywords: list[str], excludes: list[str], use
 
 
 def find_map_url(files_json: dict, map_candidates: list[str], res_order=("1k", "2k"), fmt_order=("jpg", "png")) -> tuple[str | None, str | None]:
+    # Exact-name match first, then prefix match (e.g. Poly Haven's col_01 / col_02 variants).
     for map_key in map_candidates:
         if map_key not in files_json:
             continue
@@ -216,6 +289,21 @@ def find_map_url(files_json: dict, map_candidates: list[str], res_order=("1k", "
             for fmt in fmt_order:
                 if fmt in node[res] and isinstance(node[res][fmt], dict) and "url" in node[res][fmt]:
                     return node[res][fmt]["url"], fmt
+    for candidate in map_candidates:
+        if len(candidate) < 3:
+            continue
+        for map_key in sorted(files_json.keys()):
+            if not map_key.lower().startswith(candidate.lower()):
+                continue
+            node = files_json[map_key]
+            if not isinstance(node, dict):
+                continue
+            for res in res_order:
+                if res not in node or not isinstance(node[res], dict):
+                    continue
+                for fmt in fmt_order:
+                    if fmt in node[res] and isinstance(node[res][fmt], dict) and "url" in node[res][fmt]:
+                        return node[res][fmt]["url"], fmt
     return None, None
 
 

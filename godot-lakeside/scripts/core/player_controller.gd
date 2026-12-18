@@ -91,6 +91,15 @@ func _ready() -> void:
 	camera.near = 0.08
 	camera.far = 260.0
 	camera.current = true
+	var cam_attrs := CameraAttributesPractical.new()
+	cam_attrs.auto_exposure_enabled = true
+	cam_attrs.auto_exposure_scale = 0.42
+	cam_attrs.auto_exposure_min_sensitivity = 60.0
+	cam_attrs.auto_exposure_max_sensitivity = 420.0
+	cam_attrs.dof_blur_far_enabled = false
+	cam_attrs.dof_blur_near_enabled = false
+	cam_attrs.dof_blur_amount = 0.06
+	camera.attributes = cam_attrs
 	head.add_child(camera)
 
 	interact_ray = RayCast3D.new()

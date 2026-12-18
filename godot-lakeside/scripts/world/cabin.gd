@@ -252,6 +252,18 @@ func _ready() -> void:
 	add_child(_stage1_group)
 	add_child(_stage2_group)
 
+	# Indoor reflection probe: gives polished floors, glass & brass real warm-light reflections
+	var interior_probe := ReflectionProbe.new()
+	interior_probe.name = "CabinInteriorProbe"
+	interior_probe.size = Vector3((HALF_W + 0.3) * 2.0, WALL_H + 0.4, (HALF_D + 0.3) * 2.0)
+	interior_probe.position = Vector3(0.0, FLOOR_Y + WALL_H * 0.5, 0.0)
+	interior_probe.intensity = 1.0
+	interior_probe.ambient_mode = ReflectionProbe.AMBIENT_ENVIRONMENT
+	interior_probe.update_mode = ReflectionProbe.UPDATE_ONCE
+	interior_probe.box_projection = true
+	interior_probe.interior = true
+	_stage1_group.add_child(interior_probe)
+
 	set_house_style("classic_log")
 	set_stage(0)
 	set_roof_snow(false)
