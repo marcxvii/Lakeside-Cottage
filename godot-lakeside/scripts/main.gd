@@ -56,6 +56,9 @@ var _edit_target_pos: Vector3 = Vector3.ZERO
 var _edit_target_yaw: float = 0.0
 var _edit_valid: bool = true
 var _edit_dragging: bool = false
+var _last_day_seen: int = 0
+var _guide_timer: float = 0.0
+var _active_requirements: Array = []
 
 var _preview_camera: Camera3D
 var _site_marker: MeshInstance3D
@@ -433,6 +436,15 @@ func _process(delta: float) -> void:
 	var has_roof := cabin.visible and cabin.stage >= 1
 	var weather_focus_pos := _preview_camera.global_position if (app_phase == "onboarding" or app_phase == "site_aerial") else player.global_position
 	time_weather.update_weather(dt, weather_focus_pos, has_roof)
+	var day_now := time_weather.get_day_count()
+	if day_now != _last_day_seen:
+		var wrapped := day_now > _last_day_seen
+		_last_day_seen = day_now
+		if scavenge:
+			scavenge.set_day(day_now)
+		if wrapped and app_phase == "playing":
+			hud.show_toast("新的一天 · 野外各处旧迹重新出现了")
+			_refresh_quest_and_inventory()
 
 	var inside := cabin.visible and cabin.is_inside(player.global_position)
 	var in_penthouse := cabin.visible and cabin.is_in_penthouse(player.global_position)
@@ -474,6 +486,10 @@ func _process(delta: float) -> void:
 		-player.camera.global_basis.z,
 		player.is_flashlight_active()
 	)
+	_guide_timer -= dt
+	if _guide_timer <= 0.0:
+		_guide_timer = 0.35
+		_update_guide_hint()
 	if mailbox:
 		mailbox.update_mailbox(dt, _elapsed, journal_stats)
 	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor, time_weather.get_rain_intensity())
@@ -1201,6 +1217,7 @@ func _handle_interact() -> void:
 		"mailbox":
 			if mailbox:
 				var mstatus := mailbox.get_order_status(journal_stats)
+				mstatus["targetHint"] = _order_target_hint(mstatus.get("order", {}))
 				player.movement_enabled = false
 				player.set_pointer_locked(false)
 				hud.set_start_overlay_visible(false)
@@ -1723,6 +1740,116 @@ func _consume_requirements(reqs: Array) -> void:
 		inventory[mat_id] = maxi(0, int(inventory.get(mat_id, 0)) - needed)
 
 
+func _flat_dist(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+func _compass_dir(from_pos: Vector3, to_pos: Vector3) -> String:
+	var dx := to_pos.x - from_pos.x
+	var dz := to_pos.z - from_pos.z
+	if absf(dx) < 0.001 and absf(dz) < 0.001:
+		return "脚下"
+	# North is -Z (toward the lake), south is +Z.
+	var ang := atan2(dx, -dz)
+	var idx := int(round(ang / (PI * 0.25))) % 8
+	if idx < 0:
+		idx += 8
+	var dirs: Array[String] = ["正北", "东北", "正东", "东南", "正南", "西南", "正西", "西北"]
+	return dirs[idx] + "方向"
+
+
+func _scavenge_target_for_material(mat_id: String) -> Dictionary:
+	if scavenge == null or player == null:
+		return {}
+	var p := player.global_position
+	var best: Dictionary = {}
+	var best_d := 1.0e9
+	for node: Dictionary in scavenge.nodes:
+		if not scavenge.is_node_available(node):
+			continue
+		var drops: Array = node.get("drops", [])
+		if not drops.has(mat_id):
+			continue
+		var np: Vector3 = node["position"]
+		var d := _flat_dist(p, np)
+		if d < best_d:
+			best_d = d
+			best = node
+	return best
+
+
+func _resolve_order_target_node(order: Dictionary) -> Dictionary:
+	if scavenge == null:
+		return {}
+	var target_id := str(order.get("targetNodeId", ""))
+	if target_id.is_empty():
+		return {}
+	if target_id == "biome_landmark":
+		target_id = scavenge.get_biome_landmark_id()
+	return scavenge.get_node_by_id(target_id)
+
+
+func _order_target_hint(order: Dictionary) -> String:
+	var node := _resolve_order_target_node(order)
+	if node.is_empty() or player == null:
+		return ""
+	var np: Vector3 = node["position"]
+	var state := "待拆解" if scavenge.is_node_available(node) else "今日已拾完，明日刷新"
+	return "「%s」· 约 %d 米 · %s（%s）" % [str(node["name"]), int(_flat_dist(player.global_position, np)), _compass_dir(player.global_position, np), state]
+
+
+func _material_hint(mat_id: String, fallback: String) -> String:
+	var node := _scavenge_target_for_material(mat_id)
+	if not node.is_empty():
+		var np: Vector3 = node["position"]
+		return "%s · 约 %d 米" % [str(node["name"]), int(_flat_dist(player.global_position, np))]
+	return fallback
+
+
+func _update_guide_hint() -> void:
+	if hud == null or scavenge == null or player == null:
+		return
+	if app_phase != "playing" or not scavenge.visible or photo_mode or hud.is_wish_open or hud.is_mailbox_open or hud.is_backpack_open or hud.is_help_open:
+		hud.update_guide_hint("")
+		return
+	if mailbox:
+		var mstatus := mailbox.get_order_status(journal_stats)
+		if bool(mstatus.get("ready", false)):
+			hud.update_guide_hint("◆ 旅人回礼已就绪 · 回门前旧木信箱领取")
+			return
+		var order: Dictionary = mstatus.get("order", {})
+		var target_node := _resolve_order_target_node(order)
+		if not target_node.is_empty():
+			var p := player.global_position
+			var np: Vector3 = target_node["position"]
+			if scavenge.is_node_available(target_node):
+				hud.update_guide_hint("◆ 信箱委托目标 · 「%s」· 约 %d 米 · %s" % [str(target_node["name"]), int(_flat_dist(p, np)), _compass_dir(p, np)])
+			else:
+				hud.update_guide_hint("◆ 信箱委托目标「%s」今日已拾完 · 明日刷新" % str(target_node["name"]))
+			return
+	var missing_mat := ""
+	for r_v in _active_requirements:
+		if not (r_v is Dictionary):
+			continue
+		var req: Dictionary = r_v
+		if int(req.get("current", 0)) < int(req.get("required", 1)):
+			missing_mat = str(req.get("materialId", ""))
+			break
+	if missing_mat.is_empty():
+		if not _active_requirements.is_empty():
+			hud.update_guide_hint("◆ 材料已齐备 · 回木屋工作台打造")
+		else:
+			hud.update_guide_hint("")
+		return
+	var node := _scavenge_target_for_material(missing_mat)
+	if node.is_empty():
+		hud.update_guide_hint("◆ %s今日已拾完 · 明日刷新，或砍伐野生树木补充" % CraftApi.get_material_name(missing_mat))
+		return
+	var p2 := player.global_position
+	var np2: Vector3 = node["position"]
+	hud.update_guide_hint("◆ 拾荒指引 · 去「%s」%s · 约 %d 米 · %s" % [str(node["name"]), str(node.get("action_verb", "采集")), int(_flat_dist(p2, np2)), _compass_dir(p2, np2)])
+
+
 func _refresh_quest_and_inventory() -> void:
 	hud.update_inventory(inventory)
 
@@ -1742,7 +1869,7 @@ func _refresh_quest_and_inventory() -> void:
 				"materialId": r["materialId"],
 				"required": int(r["count"]),
 				"current": int(inventory.get(r["materialId"], 0)),
-				"hint": glass_hint if r["materialId"] == "salvaged_glass" else str(r.get("locationHint", "")),
+				"hint": _material_hint(str(r["materialId"]), glass_hint if r["materialId"] == "salvaged_glass" else str(r.get("locationHint", ""))),
 			})
 		view = {
 			"label": "房屋蓝图建造",
@@ -1761,7 +1888,7 @@ func _refresh_quest_and_inventory() -> void:
 				"materialId": r["materialId"],
 				"required": int(r["count"]),
 				"current": int(inventory.get(r["materialId"], 0)),
-				"hint": str(r.get("locationHint", "")),
+				"hint": _material_hint(str(r.get("materialId", "")), str(r.get("locationHint", ""))),
 			})
 		view = {
 			"label": "圣诞限定装扮任务",
@@ -1782,7 +1909,7 @@ func _refresh_quest_and_inventory() -> void:
 					"materialId": r["materialId"],
 					"required": int(r["count"]),
 					"current": int(inventory.get(r["materialId"], 0)),
-					"hint": str(r.get("locationHint", "")),
+					"hint": _material_hint(str(r.get("materialId", "")), str(r.get("locationHint", ""))),
 				})
 			view = {
 				"label": str(ch["label"]),
@@ -1800,7 +1927,7 @@ func _refresh_quest_and_inventory() -> void:
 					"materialId": r["materialId"],
 					"required": int(r["count"]),
 					"current": int(inventory.get(r["materialId"], 0)),
-					"hint": str(r.get("locationHint", "")),
+					"hint": _material_hint(str(r.get("materialId", "")), str(r.get("locationHint", ""))),
 				})
 			view = {
 				"label": str(ch["label"]),
@@ -1819,7 +1946,7 @@ func _refresh_quest_and_inventory() -> void:
 					"materialId": r["materialId"],
 					"required": int(r["count"]),
 					"current": int(inventory.get(r["materialId"], 0)),
-					"hint": str(r.get("locationHint", "")),
+					"hint": _material_hint(str(r.get("materialId", "")), str(r.get("locationHint", ""))),
 				})
 			view = {
 				"label": str(ch["label"]),
@@ -1838,7 +1965,7 @@ func _refresh_quest_and_inventory() -> void:
 				"materialId": r["materialId"],
 				"required": int(r["count"]),
 				"current": int(inventory.get(r["materialId"], 0)),
-				"hint": str(r.get("locationHint", "")),
+				"hint": _material_hint(str(r.get("materialId", "")), str(r.get("locationHint", ""))),
 			})
 		view = {
 			"label": "外观套件建造",
@@ -1857,7 +1984,7 @@ func _refresh_quest_and_inventory() -> void:
 				"materialId": r["materialId"],
 				"required": int(r["count"]),
 				"current": int(inventory.get(r["materialId"], 0)),
-				"hint": str(r.get("locationHint", "")),
+				"hint": _material_hint(str(r.get("materialId", "")), str(r.get("locationHint", ""))),
 			})
 		view = {
 			"label": "手作造物任务",
@@ -1892,6 +2019,7 @@ func _refresh_quest_and_inventory() -> void:
 			"footerNote": "已摆放 %d 件家具，按 Tab 打开图鉴或 AI 许愿" % placed_items.size(),
 		}
 
+	_active_requirements = view.get("requirements", [])
 	hud.update_quest(view)
 	hud.update_expansions_ui(cabin.expansions, cabin.stage)
 	_evaluate_and_sync_journal()

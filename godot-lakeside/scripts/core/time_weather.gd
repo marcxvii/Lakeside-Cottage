@@ -3,6 +3,7 @@ extends Node3D
 
 ## Normalized time of day in [0, 1): 0.25 = sunrise, 0.5 = noon, 0.75 = sunset, 0.0 = midnight
 var time_of_day: float = 0.44
+var day_count: int = 0
 var weather: String = "snow"
 
 var _biome: Dictionary = {}
@@ -679,6 +680,10 @@ func toggle_day_night() -> bool:
 	return is_night()
 
 
+func get_day_count() -> int:
+	return day_count
+
+
 func get_time_label() -> String:
 	var total_hours := time_of_day * 24.0
 	var hours := int(floor(total_hours)) % 24
@@ -701,7 +706,10 @@ func get_rain_intensity() -> float:
 
 
 func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
+	var prev_tod := time_of_day
 	time_of_day = fposmod(time_of_day + dt / DAY_DURATION_SECONDS, 1.0)
+	if time_of_day < prev_tod:
+		day_count += 1
 
 	var night_factor := get_night_factor()
 	var angle := (time_of_day - 0.25) * TAU

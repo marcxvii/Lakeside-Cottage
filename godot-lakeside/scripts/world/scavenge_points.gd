@@ -2,9 +2,73 @@ class_name ScavengePoints
 extends Node3D
 
 var nodes: Array[Dictionary] = []
+var current_day: int = 0
 var _root: Node3D
 var _fx_root: Node3D
 var _debris_chunks: Array[Dictionary] = []
+
+const BIOME_LANDMARK_DEFS: Dictionary = {
+	"lakeside": {
+		"id": "old_pier",
+		"name": "湖湾旧木栈桥",
+		"relic_id": "relic_boat_ticket",
+		"tool": "crowbar",
+		"verb": "拆解",
+		"drops": ["driftwood", "driftwood", "rough_fabric"],
+		"debris": Color(0.70, 0.56, 0.38),
+		"pos": Vector2(-19.0, 20.5),
+	},
+	"snowy_mountain": {
+		"id": "frozen_kiosk",
+		"name": "雪道旧邮亭",
+		"relic_id": "relic_frozen_key",
+		"tool": "crowbar",
+		"verb": "拆解",
+		"drops": ["rough_fabric", "salvaged_glass", "copper_wire"],
+		"debris": Color(0.78, 0.88, 0.94),
+		"pos": Vector2(19.5, 19.5),
+	},
+	"autumn_valley": {
+		"id": "orchard_cart",
+		"name": "枫林旧果园推车",
+		"relic_id": "relic_maple_jar",
+		"tool": "axe",
+		"verb": "劈拆",
+		"drops": ["driftwood", "driftwood", "rough_fabric"],
+		"debris": Color(0.72, 0.50, 0.30),
+		"pos": Vector2(20.0, 19.0),
+	},
+	"coastal_lighthouse": {
+		"id": "shipwreck",
+		"name": "礁岸搁浅木船",
+		"relic_id": "relic_compass",
+		"tool": "crowbar",
+		"verb": "拆解",
+		"drops": ["driftwood", "salvaged_glass", "rough_fabric"],
+		"debris": Color(0.68, 0.74, 0.78),
+		"pos": Vector2(-19.5, 20.5),
+	},
+	"bamboo_valley": {
+		"id": "stone_lantern_pavilion",
+		"name": "竹径石灯废亭",
+		"relic_id": "relic_bamboo_chime",
+		"tool": "pickaxe",
+		"verb": "敲采",
+		"drops": ["weathered_stone", "weathered_stone", "scrap_metal"],
+		"debris": Color(0.64, 0.68, 0.64),
+		"pos": Vector2(19.5, 20.0),
+	},
+	"rainy_rooftop": {
+		"id": "rooftop_water_tank",
+		"name": "天台旧水塔",
+		"relic_id": "relic_neon_tube",
+		"tool": "crowbar",
+		"verb": "拆解",
+		"drops": ["scrap_metal", "copper_wire", "salvaged_glass"],
+		"debris": Color(0.66, 0.50, 0.40),
+		"pos": Vector2(-19.0, 20.5),
+	},
+}
 
 
 func _ready() -> void:
@@ -16,6 +80,39 @@ func _ready() -> void:
 	_fx_root = Node3D.new()
 	_fx_root.name = "GatherFX"
 	add_child(_fx_root)
+
+
+func is_node_available(node: Dictionary) -> bool:
+	if not bool(node.get("active", true)):
+		return false
+	if float(node.get("cooldown", 0.0)) > 0.0:
+		return false
+	return int(node.get("collected_day", -1)) != current_day
+
+
+func set_day(day: int) -> void:
+	if day == current_day:
+		return
+	current_day = day
+	for node: Dictionary in nodes:
+		node["collected_day"] = -1
+		node["cooldown"] = 0.0
+		node["hits_done"] = 0
+		node["active"] = true
+
+
+func get_node_by_id(node_id: String) -> Dictionary:
+	for node: Dictionary in nodes:
+		if str(node.get("id", "")) == node_id:
+			return node
+	return {}
+
+
+func get_biome_landmark_id() -> String:
+	for node: Dictionary in nodes:
+		if str(node.get("kind", "")) == "biome_landmark":
+			return str(node["id"])
+	return ""
 
 
 func rebuild(terrain: TerrainLake, biome: Dictionary) -> void:
@@ -51,6 +148,11 @@ func rebuild(terrain: TerrainLake, biome: Dictionary) -> void:
 	var wind_xz := _find_open_land_spot(terrain, Vector2(-20.5, -13.5) if is_stream else Vector2(-21.5, 9.5))
 	_create_tide_wrack(terrain, wrack_xz, biome_id)
 	_create_windfall_tangle(terrain, wind_xz, biome_id)
+
+	# One biome-exclusive relic landmark per map.
+	var landmark_def: Dictionary = BIOME_LANDMARK_DEFS.get(biome_id, BIOME_LANDMARK_DEFS["lakeside"])
+	var landmark_xz := _find_landmark_spot(terrain, landmark_def["pos"])
+	_create_biome_landmark(terrain, landmark_xz, landmark_def)
 
 
 func _find_safe_land_spot(terrain: TerrainLake, preferred: Vector2) -> Vector2:
@@ -864,6 +966,289 @@ func _create_windfall_tangle(terrain: TerrainLake, coord: Vector2, _biome_id: St
 	})
 
 
+func _find_landmark_spot(terrain: TerrainLake, preferred: Vector2) -> Vector2:
+	var offsets: Array[Vector2] = [
+		Vector2.ZERO,
+		Vector2(6.0, 0.0),
+		Vector2(-6.0, 0.0),
+		Vector2(0.0, 6.0),
+		Vector2(0.0, -6.0),
+		Vector2(6.0, 6.0),
+		Vector2(-6.0, -6.0),
+	]
+	for off: Vector2 in offsets:
+		var c := _find_open_land_spot(terrain, preferred + off, 3.2)
+		var too_close := false
+		for node: Dictionary in nodes:
+			var np: Vector3 = node["position"]
+			if Vector2(np.x - c.x, np.z - c.y).length() < 6.5:
+				too_close = true
+				break
+		if not too_close:
+			return c
+	return _find_safe_land_spot(terrain, preferred)
+
+
+func _create_biome_landmark(terrain: TerrainLake, coord: Vector2, def: Dictionary) -> void:
+	var y := terrain.get_height_at(coord.x, coord.y)
+	var root := Node3D.new()
+	root.position = Vector3(coord.x, y, coord.y)
+	_root.add_child(root)
+	var breakaway: Array = []
+	match str(def["id"]):
+		"old_pier":
+			breakaway = _build_old_pier(root)
+		"frozen_kiosk":
+			breakaway = _build_frozen_kiosk(root)
+		"orchard_cart":
+			breakaway = _build_orchard_cart(root)
+		"shipwreck":
+			breakaway = _build_shipwreck(root)
+		"stone_lantern_pavilion":
+			breakaway = _build_stone_lantern_pavilion(root)
+		"rooftop_water_tank":
+			breakaway = _build_rooftop_water_tank(root)
+	var ring := _create_glow_ring(Vector3(coord.x, y, coord.y), 2.35, Color(1.0, 0.82, 0.52, 0.42))
+	var drops: Array = def["drops"]
+	nodes.append({
+		"id": str(def["id"]),
+		"kind": "biome_landmark",
+		"name": str(def["name"]),
+		"required_tool": str(def["tool"]),
+		"action_verb": str(def["verb"]),
+		"hits_needed": 3,
+		"hits_done": 0,
+		"debris_color": def["debris"],
+		"position": Vector3(coord.x, y + 1.0, coord.y),
+		"base_pos": root.position,
+		"visual_root": root,
+		"breakaway_parts": breakaway,
+		"shake_timer": 0.0,
+		"drops": drops,
+		"drop_count": drops.size(),
+		"relic_id": str(def["relic_id"]),
+		"journal_stat": "biomeLandmarksCleared",
+		"next_drop_idx": 0,
+		"ring_mesh": ring["mesh"],
+		"ring_mat": ring["mat"],
+		"ring_color": Color(1.0, 0.82, 0.52),
+		"cooldown_on_complete": 0.0,
+		"cooldown": 0.0,
+		"collected_day": -1,
+		"active": true,
+	})
+
+
+func _build_old_pier(root: Node3D) -> Array:
+	var wood := ProceduralTextures.make_material("wood_planks", Color(0.60, 0.52, 0.43), 0.90, 0.0, Vector3(2.0, 2.0, 2.0), "wood_planks_normal", 0.55)
+	var dark := ProceduralTextures.make_material("wood_planks", Color(0.42, 0.35, 0.28), 0.94, 0.0, Vector3(2.0, 2.0, 2.0), "wood_planks_normal", 0.6)
+	var rope_mat := StandardMaterial3D.new()
+	rope_mat.albedo_color = Color(0.72, 0.62, 0.44)
+	rope_mat.roughness = 0.95
+	var lamp_mat := StandardMaterial3D.new()
+	lamp_mat.albedo_color = Color(1.0, 0.86, 0.56, 0.9)
+	lamp_mat.emission_enabled = true
+	lamp_mat.emission = Color(1.0, 0.74, 0.36)
+	lamp_mat.emission_energy_multiplier = 1.4
+	root.rotation.y = 0.35
+	for i in range(6):
+		var plank := _make_box(Vector3(1.5, 0.08, 0.42), wood, Vector3(0.0, 0.44, float(i) * 0.46))
+		plank.rotation.z = 0.045 * sin(float(i) * 1.4)
+		root.add_child(plank)
+	for p: Vector2 in [Vector2(-0.62, 0.1), Vector2(0.62, 0.1), Vector2(-0.62, 1.35), Vector2(0.62, 1.35), Vector2(0.15, 2.45)]:
+		_make_cyl(root, 0.09, 0.075, 1.0, dark, Vector3(p.x, 0.38, p.y), Vector3(0.05 * sin(p.y * 3.0), 0.0, 0.06 * cos(p.y * 5.0)))
+	root.add_child(_make_box(Vector3(1.7, 0.10, 0.12), dark, Vector3(0.0, 0.34, 0.35)))
+	root.add_child(_make_box(Vector3(1.7, 0.10, 0.12), dark, Vector3(0.0, 0.34, 1.9)))
+	var broken := _make_box(Vector3(0.78, 0.08, 0.42), dark, Vector3(0.44, 0.50, 2.62))
+	broken.rotation = Vector3(0.12, 0.28, -0.34)
+	root.add_child(broken)
+	_make_cyl(root, 0.20, 0.20, 0.10, rope_mat, Vector3(-0.72, 0.99, 1.9), Vector3.ZERO, 12)
+	root.add_child(_make_box(Vector3(0.14, 1.15, 0.14), dark, Vector3(0.70, 1.0, 1.55)))
+	root.add_child(_make_box(Vector3(0.20, 0.24, 0.20), lamp_mat, Vector3(0.70, 1.66, 1.55)))
+	return [broken]
+
+
+func _build_frozen_kiosk(root: Node3D) -> Array:
+	var wood := ProceduralTextures.make_material("wood_planks", Color(0.47, 0.44, 0.42), 0.92, 0.0, Vector3(1.8, 1.8, 1.8), "wood_planks_normal", 0.6)
+	var roof := ProceduralTextures.make_material("roof_shingles", Color(0.44, 0.56, 0.60), 0.72, 0.25, Vector3(2.0, 2.0, 2.0))
+	var snow := StandardMaterial3D.new()
+	snow.albedo_color = Color(0.93, 0.96, 0.99)
+	snow.roughness = 0.72
+	var ice := StandardMaterial3D.new()
+	ice.albedo_color = Color(0.74, 0.90, 0.98, 0.72)
+	ice.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ice.roughness = 0.08
+	ice.metallic = 0.2
+	root.rotation.y = -0.42
+	root.add_child(_make_box(Vector3(1.7, 0.14, 1.15), wood, Vector3(0.0, 0.07, 0.0)))
+	for x: float in [-0.72, 0.72]:
+		root.add_child(_make_box(Vector3(0.13, 2.05, 0.13), wood, Vector3(x, 1.08, -0.42)))
+		root.add_child(_make_box(Vector3(0.11, 1.55, 0.11), wood, Vector3(x, 0.85, 0.36)))
+	root.add_child(_make_box(Vector3(1.55, 0.10, 0.95), wood, Vector3(0.0, 2.12, 0.0)))
+	var awning := _make_box(Vector3(1.95, 0.09, 1.35), roof, Vector3(0.0, 2.30, 0.08))
+	awning.rotation.x = 0.16
+	root.add_child(awning)
+	var snow_cap := _make_box(Vector3(1.90, 0.11, 1.22), snow, Vector3(0.0, 2.40, 0.08))
+	snow_cap.rotation.x = 0.16
+	root.add_child(snow_cap)
+	root.add_child(_make_box(Vector3(1.05, 0.72, 0.06), wood, Vector3(0.0, 1.42, -0.38)))
+	for i in range(3):
+		var note := _make_box(Vector3(0.20, 0.26, 0.02), snow, Vector3(-0.32 + float(i) * 0.30, 1.44 + 0.04 * sin(float(i) * 2.0), -0.34))
+		note.rotation.z = 0.08 * (float(i) - 1.0)
+		root.add_child(note)
+	for i in range(5):
+		var ic := _make_cyl(root, 0.012, 0.045, 0.34 + 0.08 * float(i % 3), ice, Vector3(-0.72 + float(i) * 0.36, 2.10, 0.68), Vector3(PI, 0.0, 0.0), 5)
+		ic.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var crate := _make_box(Vector3(0.62, 0.46, 0.46), wood, Vector3(0.36, 0.38, 0.12))
+	crate.rotation.y = 0.32
+	root.add_child(crate)
+	return [crate, snow_cap]
+
+
+func _build_orchard_cart(root: Node3D) -> Array:
+	var wood := ProceduralTextures.make_material("wood_planks", Color(0.62, 0.42, 0.26), 0.88, 0.0, Vector3(1.8, 1.8, 1.8), "wood_planks_normal", 0.55)
+	var dark := ProceduralTextures.make_material("bark", Color(0.40, 0.30, 0.22), 0.92, 0.0, Vector3(1.6, 1.6, 1.6), "bark_normal", 0.5)
+	var leaf_mat := StandardMaterial3D.new()
+	leaf_mat.albedo_color = Color(0.86, 0.42, 0.18)
+	leaf_mat.roughness = 0.78
+	var jar_mat := StandardMaterial3D.new()
+	jar_mat.albedo_color = Color(0.74, 0.40, 0.24)
+	jar_mat.roughness = 0.42
+	root.rotation.y = 0.55
+	root.add_child(_make_box(Vector3(1.55, 0.10, 0.92), wood, Vector3(0.0, 0.62, 0.0)))
+	root.add_child(_make_box(Vector3(1.55, 0.36, 0.07), wood, Vector3(0.0, 0.80, 0.46)))
+	root.add_child(_make_box(Vector3(1.55, 0.36, 0.07), wood, Vector3(0.0, 0.80, -0.46)))
+	for x: float in [-0.74, 0.74]:
+		root.add_child(_make_box(Vector3(0.07, 0.36, 0.92), wood, Vector3(x, 0.80, 0.0)))
+	for z: float in [-0.56, 0.56]:
+		_make_cyl(root, 0.42, 0.42, 0.09, dark, Vector3(0.18, 0.43, z), Vector3(PI * 0.5, 0.0, 0.0), 14)
+		_make_cyl(root, 0.11, 0.11, 0.12, wood, Vector3(0.18, 0.43, z), Vector3(PI * 0.5, 0.0, 0.0), 10)
+	for z: float in [-0.32, 0.32]:
+		var shaft := _make_box(Vector3(1.45, 0.07, 0.07), wood, Vector3(-1.28, 0.38, z))
+		shaft.rotation.z = 0.24
+		root.add_child(shaft)
+	var crate_a := _make_box(Vector3(0.52, 0.44, 0.52), wood, Vector3(-0.42, 0.90, 0.08))
+	crate_a.rotation.y = 0.22
+	root.add_child(crate_a)
+	var crate_b := _make_box(Vector3(0.46, 0.38, 0.46), dark, Vector3(0.22, 0.86, -0.12))
+	crate_b.rotation = Vector3(0.08, -0.34, 0.14)
+	root.add_child(crate_b)
+	_make_cyl(root, 0.13, 0.10, 0.24, jar_mat, Vector3(0.56, 0.82, 0.20), Vector3(0.22, 0.0, -0.30), 10)
+	for i in range(9):
+		var a := float(i) * 0.71
+		var r := 0.85 + 0.35 * float(i % 3)
+		var leaf := _make_box(Vector3(0.16, 0.025, 0.11), leaf_mat, Vector3(cos(a) * r, 0.04, sin(a) * r))
+		leaf.rotation.y = a * 1.7
+		root.add_child(leaf)
+	return [crate_b, crate_a]
+
+
+func _build_shipwreck(root: Node3D) -> Array:
+	var hull := ProceduralTextures.make_material("wood_planks", Color(0.42, 0.36, 0.30), 0.92, 0.0, Vector3(2.0, 2.0, 2.0), "wood_planks_normal", 0.65)
+	var pale := ProceduralTextures.make_material("wood_planks", Color(0.62, 0.57, 0.48), 0.90, 0.0, Vector3(2.0, 2.0, 2.0), "wood_planks_normal", 0.55)
+	var cloth := ProceduralTextures.make_material("woven_rug", Color(0.82, 0.78, 0.68), 0.95, 0.0, Vector3(1.5, 1.5, 1.5), "woven_rug_normal", 0.5, true)
+	var rope_mat := StandardMaterial3D.new()
+	rope_mat.albedo_color = Color(0.66, 0.56, 0.40)
+	rope_mat.roughness = 0.95
+	root.rotation = Vector3(0.10, -0.62, 0.16)
+	root.add_child(_make_box(Vector3(3.1, 0.18, 0.9), hull, Vector3(0.0, 0.28, 0.0)))
+	for i in range(5):
+		var t := float(i) - 2.0
+		var x := t * 0.62
+		var h := 1.25 - absf(t) * 0.18
+		var rib_a := _make_box(Vector3(0.12, h, 0.12), pale, Vector3(x, 0.30 + h * 0.42, -0.52))
+		rib_a.rotation.x = -0.32
+		root.add_child(rib_a)
+		var rib_b := _make_box(Vector3(0.12, h * 0.85, 0.12), hull, Vector3(x, 0.30 + h * 0.36, 0.52))
+		rib_b.rotation.x = 0.30
+		root.add_child(rib_b)
+	root.add_child(_make_box(Vector3(2.8, 0.34, 0.09), hull, Vector3(-0.05, 0.88, -0.74)))
+	root.add_child(_make_box(Vector3(2.6, 0.30, 0.09), pale, Vector3(0.1, 0.60, 0.80)))
+	var fallen := _make_box(Vector3(1.5, 0.32, 0.09), hull, Vector3(1.05, 0.30, 1.18))
+	fallen.rotation = Vector3(0.25, 0.4, -0.12)
+	root.add_child(fallen)
+	_make_cyl(root, 0.11, 0.08, 2.6, pale, Vector3(-0.35, 1.9, 0.0), Vector3(0.0, 0.0, 0.42), 10)
+	var sail := _make_box(Vector3(1.15, 0.95, 0.04), cloth, Vector3(0.28, 1.82, 0.12))
+	sail.rotation = Vector3(0.18, 0.12, -0.32)
+	root.add_child(sail)
+	_make_cyl(root, 0.09, 0.07, 1.45, hull, Vector3(1.5, 0.98, 0.0), Vector3(0.0, 0.0, -0.18), 8)
+	_make_cyl(root, 0.22, 0.22, 0.12, rope_mat, Vector3(-1.1, 0.50, 0.36), Vector3.ZERO, 12)
+	_wire_between(root, Vector3(1.5, 1.62, 0.0), Vector3(-0.35, 2.55, 0.0), rope_mat, 0.022)
+	return [sail, fallen]
+
+
+func _build_stone_lantern_pavilion(root: Node3D) -> Array:
+	var stone := ProceduralTextures.make_material("stone_wall", Color(0.52, 0.56, 0.50), 0.92, 0.04, Vector3(1.6, 1.6, 1.6), "stone_wall_normal", 0.78)
+	var tile := ProceduralTextures.make_material("roof_shingles", Color(0.30, 0.34, 0.36), 0.80, 0.08, Vector3(2.0, 2.0, 2.0))
+	var bamboo := StandardMaterial3D.new()
+	bamboo.albedo_color = Color(0.50, 0.64, 0.38)
+	bamboo.roughness = 0.62
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = Color(1.0, 0.86, 0.56)
+	glow.emission_enabled = true
+	glow.emission = Color(1.0, 0.74, 0.38)
+	glow.emission_energy_multiplier = 1.6
+	root.rotation.y = 0.28
+	root.add_child(_make_box(Vector3(2.3, 0.2, 2.1), stone, Vector3(0.0, 0.10, 0.0)))
+	for x: float in [-0.82, 0.82]:
+		root.add_child(_make_box(Vector3(0.46, 0.22, 0.46), stone, Vector3(x, 0.31, 0.0)))
+		_make_cyl(root, 0.14, 0.12, 0.78, stone, Vector3(x, 0.80, 0.0), Vector3.ZERO, 8)
+		root.add_child(_make_box(Vector3(0.42, 0.10, 0.42), stone, Vector3(x, 1.23, 0.0)))
+		root.add_child(_make_box(Vector3(0.30, 0.30, 0.30), glow, Vector3(x, 1.43, 0.0)))
+		_make_cyl(root, 0.40, 0.08, 0.26, tile, Vector3(x, 1.72, 0.0), Vector3(0.0, PI * 0.25, 0.0), 4)
+	root.add_child(_make_box(Vector3(2.4, 0.13, 0.24), tile, Vector3(0.0, 2.02, 0.0)))
+	var roof_a := _make_box(Vector3(2.6, 0.09, 1.0), tile, Vector3(0.0, 2.22, 0.32))
+	roof_a.rotation.x = 0.42
+	root.add_child(roof_a)
+	var roof_b := _make_box(Vector3(2.6, 0.09, 1.0), tile, Vector3(0.0, 2.22, -0.32))
+	roof_b.rotation.x = -0.42
+	root.add_child(roof_b)
+	_make_cyl(root, 0.012, 0.012, 0.34, bamboo, Vector3(0.42, 1.86, 0.44), Vector3.ZERO, 5)
+	for i in range(3):
+		var tube := _make_cyl(root, 0.022, 0.022, 0.20 + 0.05 * float(i), bamboo, Vector3(0.30 + float(i) * 0.12, 1.60, 0.44), Vector3(0.0, 0.0, 0.08 * (float(i) - 1.0)), 6)
+		tube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var block := _make_box(Vector3(0.52, 0.36, 0.44), stone, Vector3(-0.95, 0.40, 0.86))
+	block.rotation = Vector3(0.2, 0.5, 0.12)
+	root.add_child(block)
+	return [block, roof_a, roof_b]
+
+
+func _build_rooftop_water_tank(root: Node3D) -> Array:
+	var steel := ProceduralTextures.make_material("roof_shingles", Color(0.46, 0.52, 0.56), 0.68, 0.42, Vector3(2.0, 2.0, 2.0))
+	var rust := ProceduralTextures.make_material("concrete", Color(0.58, 0.38, 0.28), 0.78, 0.36, Vector3(1.6, 1.6, 1.6), "concrete_normal", 0.7, true, "concrete_rough")
+	var wood := ProceduralTextures.make_material("wood_planks", Color(0.48, 0.42, 0.36), 0.92, 0.0, Vector3(1.8, 1.8, 1.8), "wood_planks_normal", 0.6)
+	var neon := StandardMaterial3D.new()
+	neon.albedo_color = Color(1.0, 0.48, 0.32)
+	neon.emission_enabled = true
+	neon.emission = Color(1.0, 0.42, 0.26)
+	neon.emission_energy_multiplier = 1.8
+	root.rotation.y = -0.5
+	for p: Vector2 in [Vector2(-0.72, -0.72), Vector2(0.72, -0.72), Vector2(-0.72, 0.72), Vector2(0.72, 0.72)]:
+		root.add_child(_make_box(Vector3(0.12, 1.25, 0.12), rust, Vector3(p.x, 0.62, p.y)))
+	root.add_child(_make_box(Vector3(1.75, 0.10, 1.75), rust, Vector3(0.0, 1.24, 0.0)))
+	for i in range(5):
+		var slat := _make_box(Vector3(0.16, 1.05, 0.05), wood, Vector3(-0.56 + float(i) * 0.28, 1.86, 0.86))
+		slat.rotation.x = -0.09
+		root.add_child(slat)
+	_make_cyl(root, 0.84, 0.84, 1.55, steel, Vector3(0.0, 2.05, 0.0), Vector3.ZERO, 14)
+	_make_cyl(root, 0.86, 0.86, 0.10, rust, Vector3(0.0, 1.44, 0.0), Vector3.ZERO, 14)
+	_make_cyl(root, 0.14, 0.78, 0.42, steel, Vector3(0.0, 3.02, 0.0), Vector3.ZERO, 14)
+	_make_cyl(root, 0.07, 0.07, 1.15, rust, Vector3(0.96, 1.42, 0.2), Vector3.ZERO, 8)
+	_make_cyl(root, 0.07, 0.07, 0.55, rust, Vector3(0.99, 0.86, 0.48), Vector3(PI * 0.5, 0.0, 0.0), 8)
+	var sign_frame := _make_box(Vector3(0.10, 1.15, 0.86), wood, Vector3(-1.18, 0.62, 0.30))
+	sign_frame.rotation = Vector3(0.0, 0.0, 0.18)
+	root.add_child(sign_frame)
+	for i in range(3):
+		var tube := _make_box(Vector3(0.05, 0.72, 0.06), neon, Vector3(-1.06 - 0.04 * float(i), 0.66 + 0.02 * float(i), 0.02 + float(i) * 0.28))
+		tube.rotation.z = 0.18
+		tube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(tube)
+	var ladder := _make_box(Vector3(0.08, 1.65, 0.30), rust, Vector3(0.88, 1.35, -0.78))
+	ladder.rotation.z = -0.16
+	root.add_child(ladder)
+	return [ladder, sign_frame]
+
+
 func _make_old_window(parent: Node3D, frame_mat: Material, glass_mat: Material) -> Node3D:
 	var win := Node3D.new()
 	var w := 1.08
@@ -928,9 +1313,7 @@ func get_nearest_interactable(player_pos: Vector3, cam_forward: Vector3 = Vector
 	else:
 		fwd_xz = Vector2.ZERO
 	for node: Dictionary in nodes:
-		if not bool(node.get("active", true)):
-			continue
-		if float(node.get("cooldown", 0.0)) > 0.0:
+		if not is_node_available(node):
 			continue
 		if tools_only and str(node.get("required_tool", "")).is_empty():
 			continue
@@ -949,7 +1332,7 @@ func get_nearest_interactable(player_pos: Vector3, cam_forward: Vector3 = Vector
 
 
 func hit_node(node: Dictionary, tool_id: String) -> Dictionary:
-	if not bool(node.get("active", true)) or float(node.get("cooldown", 0.0)) > 0.0:
+	if not is_node_available(node):
 		return {}
 
 	var used_tool := tool_id if not tool_id.is_empty() else "hand"
@@ -996,7 +1379,10 @@ func hit_node(node: Dictionary, tool_id: String) -> Dictionary:
 	node["next_drop_idx"] = idx
 
 	var relic_id := str(node.get("relic_id", ""))
-	node["cooldown"] = maxf(1.0, float(node.get("cooldown_on_complete", 30.0)))
+	# Each landmark yields once per in-game day and returns at dawn.
+	node["collected_day"] = current_day
+	node["cooldown"] = 0.0
+	node["active"] = false
 
 	return {
 		"completed": true,
@@ -1051,7 +1437,7 @@ func update_points(
 		if cd > 0.0:
 			cd = maxf(0.0, cd - dt)
 			node["cooldown"] = cd
-		var ready_vis: bool = cd <= 0.0
+		var ready_vis: bool = is_node_available(node)
 		node["active"] = ready_vis
 
 		var vis_root: Node3D = node.get("visual_root", null)

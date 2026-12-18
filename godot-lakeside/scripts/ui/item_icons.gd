@@ -43,6 +43,18 @@ static func get_icon(item_id: String) -> Texture2D:
 			_draw_relic_stained(img)
 		"relic_postcard":
 			_draw_relic_postcard(img)
+		"relic_boat_ticket":
+			_draw_relic_boat_ticket(img)
+		"relic_frozen_key":
+			_draw_relic_frozen_key(img)
+		"relic_maple_jar":
+			_draw_relic_maple_jar(img)
+		"relic_compass":
+			_draw_relic_compass(img)
+		"relic_bamboo_chime":
+			_draw_relic_bamboo_chime(img)
+		"relic_neon_tube":
+			_draw_relic_neon_tube(img)
 		_:
 			_draw_box(img, 18, 18, 28, 28, Color(0.72, 0.78, 0.86), Color(0.30, 0.36, 0.44))
 
@@ -244,3 +256,52 @@ static func _draw_relic_postcard(img: Image) -> void:
 	_draw_line(img, 17, 26, 32, 26, 2.0, Color(0.48, 0.54, 0.62))
 	_draw_line(img, 17, 33, 34, 33, 2.0, Color(0.48, 0.54, 0.62))
 	_draw_line(img, 17, 40, 28, 40, 2.0, Color(0.48, 0.54, 0.62))
+
+
+static func _draw_relic_boat_ticket(img: Image) -> void:
+	_draw_box(img, 10, 20, 44, 24, Color(0.90, 0.80, 0.58), Color(0.58, 0.46, 0.30))
+	_draw_line(img, 22, 20, 22, 44, 1.6, Color(0.58, 0.46, 0.30))
+	_draw_disc(img, 36, 32, 6.0, Color(0.36, 0.56, 0.64, 0.85))
+	_draw_line(img, 27, 28, 48, 28, 2.0, Color(0.52, 0.42, 0.30))
+	_draw_line(img, 27, 36, 44, 36, 2.0, Color(0.52, 0.42, 0.30))
+
+
+static func _draw_relic_frozen_key(img: Image) -> void:
+	_draw_disc(img, 32, 32, 22.0, Color(0.76, 0.90, 0.98, 0.40))
+	_draw_disc(img, 24, 24, 9.0, Color(0.88, 0.68, 0.36))
+	_draw_disc(img, 24, 24, 4.2, Color(0.20, 0.22, 0.26, 0.90))
+	_draw_line(img, 30, 30, 48, 48, 4.0, Color(0.88, 0.68, 0.36))
+	_draw_line(img, 40, 38, 45, 33, 3.0, Color(0.88, 0.68, 0.36))
+	_draw_line(img, 46, 44, 51, 39, 3.0, Color(0.88, 0.68, 0.36))
+
+
+static func _draw_relic_maple_jar(img: Image) -> void:
+	_draw_box(img, 18, 24, 28, 30, Color(0.76, 0.42, 0.24), Color(0.40, 0.20, 0.12))
+	_draw_box(img, 22, 16, 20, 8, Color(0.92, 0.80, 0.56), Color(0.60, 0.48, 0.30))
+	_draw_box(img, 20, 38, 24, 10, Color(0.92, 0.62, 0.26), Color(0.60, 0.34, 0.14))
+	_draw_line(img, 26, 30, 38, 30, 2.0, Color(0.96, 0.86, 0.66))
+
+
+static func _draw_relic_compass(img: Image) -> void:
+	_draw_disc(img, 32, 32, 22.0, Color(0.86, 0.68, 0.36))
+	_draw_disc(img, 32, 32, 17.0, Color(0.94, 0.92, 0.86))
+	_draw_line(img, 32, 18, 32, 46, 2.0, Color(0.56, 0.48, 0.38))
+	_draw_line(img, 18, 32, 46, 32, 2.0, Color(0.56, 0.48, 0.38))
+	_draw_line(img, 32, 32, 42, 24, 3.6, Color(0.82, 0.30, 0.24))
+	_draw_disc(img, 32, 32, 3.2, Color(0.32, 0.26, 0.20))
+
+
+static func _draw_relic_bamboo_chime(img: Image) -> void:
+	_draw_line(img, 32, 10, 32, 22, 2.4, Color(0.72, 0.62, 0.44))
+	_draw_box(img, 22, 20, 20, 8, Color(0.52, 0.70, 0.38), Color(0.26, 0.40, 0.20))
+	_draw_box(img, 20, 30, 7, 22, Color(0.56, 0.74, 0.42), Color(0.26, 0.40, 0.20))
+	_draw_box(img, 29, 32, 7, 26, Color(0.52, 0.70, 0.38), Color(0.26, 0.40, 0.20))
+	_draw_box(img, 38, 30, 7, 20, Color(0.56, 0.74, 0.42), Color(0.26, 0.40, 0.20))
+
+
+static func _draw_relic_neon_tube(img: Image) -> void:
+	_draw_box(img, 14, 16, 36, 26, Color(0.28, 0.26, 0.30), Color(0.12, 0.12, 0.14))
+	_draw_line(img, 20, 38, 20, 22, 4.0, Color(1.0, 0.56, 0.34))
+	_draw_line(img, 20, 22, 44, 22, 4.0, Color(1.0, 0.56, 0.34))
+	_draw_line(img, 44, 22, 44, 36, 4.0, Color(1.0, 0.74, 0.44))
+	_draw_disc(img, 30, 30, 14.0, Color(1.0, 0.50, 0.30, 0.18))

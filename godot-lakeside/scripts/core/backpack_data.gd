@@ -95,6 +95,12 @@ const RELIC_ORDER: Array[String] = [
 	"relic_tube",
 	"relic_stained_glass",
 	"relic_postcard",
+	"relic_boat_ticket",
+	"relic_frozen_key",
+	"relic_maple_jar",
+	"relic_compass",
+	"relic_bamboo_chime",
+	"relic_neon_tube",
 ]
 
 const RELIC_DEFS: Dictionary = {
@@ -116,6 +122,42 @@ const RELIC_DEFS: Dictionary = {
 		"desc": "夹在潮线漂木与旧渔网之间的明信片，背面写着：「风再大，回家关上门就暖和了。」",
 		"color": Color(0.92, 0.68, 0.72),
 	},
+	"relic_boat_ticket": {
+		"id": "relic_boat_ticket",
+		"name": "褪色的旧船票",
+		"desc": "湖湾旧木栈桥的木板缝里夹着半张旧船票，目的地一栏被雨水晕开了，只看得清「归航」二字。",
+		"color": Color(0.86, 0.74, 0.52),
+	},
+	"relic_frozen_key": {
+		"id": "relic_frozen_key",
+		"name": "冰封铜钥匙",
+		"desc": "冻在雪道旧邮亭窗台上的铜钥匙，齿痕被摩挲得发亮，像是有人每天都会回来开一次门。",
+		"color": Color(0.72, 0.86, 0.94),
+	},
+	"relic_maple_jar": {
+		"id": "relic_maple_jar",
+		"name": "枫糖旧陶罐",
+		"desc": "果园推车上的小陶罐，封口的蜡还完好，轻轻摇晃能听见细碎的糖粒声。",
+		"color": Color(0.82, 0.46, 0.28),
+	},
+	"relic_compass": {
+		"id": "relic_compass",
+		"name": "铜壳航海罗盘",
+		"desc": "搁浅木船残骸里的黄铜罗盘，指针不再指北，却总稳稳地朝着小屋的方向。",
+		"color": Color(0.88, 0.68, 0.36),
+	},
+	"relic_bamboo_chime": {
+		"id": "relic_bamboo_chime",
+		"name": "竹刻风铃签",
+		"desc": "石灯废亭檐下的竹签，正面刻着「风来听风」，背面刻着「雨落听雨」。",
+		"color": Color(0.56, 0.78, 0.52),
+	},
+	"relic_neon_tube": {
+		"id": "relic_neon_tube",
+		"name": "旧霓虹灯管",
+		"desc": "天台旧水塔旁拆下的细灯管，通电后还会亮起半截暖橘色的「晚安」。",
+		"color": Color(0.98, 0.58, 0.36),
+	},
 }
 
 const MAILBOX_ORDERS: Array[Dictionary] = [
@@ -130,6 +172,20 @@ const MAILBOX_ORDERS: Array[Dictionary] = [
 		"rewards": [
 			{"materialId": "salvaged_glass", "count": 3},
 			{"materialId": "copper_wire", "count": 2},
+		],
+	},
+	{
+		"id": "mail_landmark_1",
+		"sender": "进山送信的邮差老吴",
+		"title": "这片地方独有的那处旧迹，替我去看看",
+		"body": "每片山谷都留着一处别人搬走时没带走的旧地方——栈桥、邮亭、推车、木船、石灯亭或是天台水塔。带上趁手的工具去拆开它，里面多半还藏着一点旧主人的念想。",
+		"goalText": "拆解本地图专属旧迹 1 次",
+		"stat": "biomeLandmarksCleared",
+		"deltaTarget": 1,
+		"targetNodeId": "biome_landmark",
+		"rewards": [
+			{"materialId": "driftwood", "count": 3},
+			{"materialId": "copper_wire", "count": 3},
 		],
 	},
 	{
@@ -153,6 +209,7 @@ const MAILBOX_ORDERS: Array[Dictionary] = [
 		"goalText": "拆解 1 处旧中继线杆或旧屋窗框料堆",
 		"stat": "expeditionsCleared",
 		"deltaTarget": 1,
+		"targetNodeId": "old_relay_pole",
 		"rewards": [
 			{"materialId": "weathered_stone", "count": 4},
 			{"materialId": "rough_fabric", "count": 3},
@@ -166,6 +223,7 @@ const MAILBOX_ORDERS: Array[Dictionary] = [
 		"goalText": "在潮线拾遗处拾取 1 次",
 		"stat": "stormCratesOpened",
 		"deltaTarget": 1,
+		"targetNodeId": "tide_wrack",
 		"rewards": [
 			{"materialId": "salvaged_glass", "count": 2},
 			{"materialId": "copper_wire", "count": 3},

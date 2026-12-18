@@ -1,10 +1,10 @@
 {
-  "version": "0.11.6",
-  "buildNumber": 32,
+  "version": "0.12.0",
+  "buildNumber": 33,
   "commit": "local",
-  "date": "2026-12-17",
+  "date": "2026-12-18",
   "engine": "4.8",
-  "notes": "夜景楼群质感重做：楼体改为深色实体砖石/玻璃立面（加入朝向明暗与近街暖光），取消泛白半透明感；大部分窗格熄灯、成层成片亮起暖黄/暖白窗光并加强发光对比；约三分之一楼宇采用稀疏熄灯模式形成明暗剪影，地标超高层新增楼冠灯带。",
+  "notes": "v0.12 出门的意义：拾荒 2.0——6 张地图各新增 1 处专属旧世界遗迹与专属遗物；所有拾荒点改为每日刷新，跨日自动复原；任务提示指向附近地标与距离，HUD 新增实时拾荒指引条（目标地标 / 距离 / 方位），信箱新增专属旧迹委托并标注目标位置。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

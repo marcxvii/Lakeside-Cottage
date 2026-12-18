@@ -81,6 +81,7 @@ var _quest_flavor: Label
 var _quest_rule: ColorRect
 var _quest_reqs_box: VBoxContainer
 var _quest_footer: Label
+var _guide_lbl: Label
 var _quest_toggle_btn: Button
 var _quest_collapsed: bool = false
 
@@ -644,6 +645,21 @@ func _build_quest_card() -> void:
 	_quest_footer = _hud_label("", 11, TEXT_GOLD)
 	_quest_footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(_quest_footer)
+
+	_guide_lbl = _hud_label("", 11, TEXT_MINT)
+	_guide_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_guide_lbl.visible = false
+	vbox.add_child(_guide_lbl)
+
+
+func update_guide_hint(text: String) -> void:
+	if _guide_lbl == null:
+		return
+	if _guide_lbl.text == text:
+		return
+	_guide_lbl.text = text
+	_guide_lbl.visible = not text.is_empty()
+	call_deferred("_fit_quest_panel_to_content")
 
 
 func _fit_quest_panel_to_content() -> void:
@@ -2288,6 +2304,9 @@ func open_mailbox(status: Dictionary) -> void:
 	_mailbox_title_lbl.text = str(order.get("title", "旅人来信"))
 	_mailbox_body_lbl.text = str(order.get("body", ""))
 	_mailbox_goal_lbl.text = "委托目标：%s（当前进度 %d / %d）" % [str(order.get("goalText", "")), prog, tgt]
+	var target_hint := str(status.get("targetHint", ""))
+	if not target_hint.is_empty():
+		_mailbox_goal_lbl.text += "\n目标旧迹：%s" % target_hint
 
 	var rew_parts: PackedStringArray = []
 	for r_v in order.get("rewards", []):
