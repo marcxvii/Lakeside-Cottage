@@ -165,88 +165,27 @@ jobs:
           path: dist/
           retention-days: 1
 
+  # 双架构 macOS runner 冗余：主用 Intel（4 核、排队少），失败/被取消时自动切 arm64。
+  # 任一成功即可发布 DMG；两者都不可用时，发布 job 仍会沿用 latest 中上一个 DMG，避免阻塞 Windows 与热更新包。
   package-macos-dmg:
-    name: Ad-hoc Sign & Package macOS Visual DMG
+    name: Package macOS DMG (Intel primary)
     needs: build-core
-    runs-on: macos-latest
+    uses: ./.github/workflows/package-macos-dmg.yml
+    with:
+      runner: macos-15-intel
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Download core artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: core-dist
-          path: dist
-
-      - name: Install Pillow and create-dmg
-        run: |
-          set -e
-          python3 -m venv /tmp/dmg-venv
-          /tmp/dmg-venv/bin/pip install --quiet pillow
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install create-dmg
-
-      - name: Ad-hoc sign macOS app bundle (fixes Apple Silicon 'damaged' error)
-        run: |
-          set -e
-          mkdir -p dmg-staging
-          unzip -q dist/LakesideCottage-macOS-raw.zip -d dmg-staging
-          APP_PATH=$(find dmg-staging -maxdepth 2 -name "*.app" -print -quit)
-          echo "Found app bundle: ${APP_PATH}"
-          if [ -z "${APP_PATH}" ]; then
-            echo "::error::No .app bundle found inside LakesideCottage-macOS-raw.zip"
-            exit 1
-          fi
-          # Normalize bundle name to LakesideCottage.app
-          if [ "$(basename "${APP_PATH}")" != "LakesideCottage.app" ]; then
-            mv "${APP_PATH}" "dmg-staging/LakesideCottage.app"
-            APP_PATH="dmg-staging/LakesideCottage.app"
-          fi
-          chmod +x "${APP_PATH}/Contents/MacOS/"* || true
-          xattr -cr "${APP_PATH}"
-          codesign --force --deep --sign - --timestamp=none "${APP_PATH}"
-          codesign --verify --deep --strict --verbose=2 "${APP_PATH}"
-          echo "Ad-hoc signature verified successfully!"
-
-      - name: Generate Retina visual DMG background
-        run: |
-          /tmp/dmg-venv/bin/python .github/scripts/make_dmg_bg.py dmg-bg.png
-          ls -lh dmg-bg.png
-
-      - name: Create visual drag-to-Applications DMG
-        run: |
-          set -e
-          rm -f dist/LakesideCottage-macOS.dmg
-          if ! create-dmg \
-            --volname "Lakeside Cottage" \
-            --background "dmg-bg.png" \
-            --window-pos 200 120 \
-            --window-size 680 440 \
-            --icon-size 104 \
-            --text-size 13 \
-            --icon "LakesideCottage.app" 175 175 \
-            --hide-extension "LakesideCottage.app" \
-            --app-drop-link 505 175 \
-            --no-internet-enable \
-            "dist/LakesideCottage-macOS.dmg" \
-            "dmg-staging/LakesideCottage.app"; then
-            echo "create-dmg Finder styling unavailable, falling back to clean hdiutil DMG..."
-            ln -s /Applications dmg-staging/Applications
-            hdiutil create -volname "Lakeside Cottage" -srcfolder dmg-staging -ov -format UDZO dist/LakesideCottage-macOS.dmg
-          fi
-          ls -lh dist/LakesideCottage-macOS.dmg
-
-      - name: Upload macOS DMG artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: macos-dmg
-          path: dist/LakesideCottage-macOS.dmg
-          retention-days: 1
+  package-macos-dmg-fallback:
+    name: Package macOS DMG (arm64 fallback)
+    needs: [build-core, package-macos-dmg]
+    if: ${{ !cancelled() && needs.build-core.result == 'success' && needs.package-macos-dmg.result != 'success' }}
+    uses: ./.github/workflows/package-macos-dmg.yml
+    with:
+      runner: macos-latest
 
   publish-release:
     name: Publish Rolling 'latest' GitHub Release
-    needs: [build-core, package-macos-dmg]
+    needs: [build-core, package-macos-dmg, package-macos-dmg-fallback]
+    if: ${{ !cancelled() && needs.build-core.result == 'success' }}
     runs-on: ubuntu-latest
 
     steps:
@@ -261,9 +200,15 @@ jobs:
           path: release-files
           merge-multiple: true
 
-      - name: List final release assets
+      - name: Ensure macOS DMG exists (reuse previous latest if packaging runners were unavailable)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           rm -f release-files/LakesideCottage-macOS-raw.zip
+          if [ ! -f release-files/LakesideCottage-macOS.dmg ]; then
+            echo "::warning::本次 macOS 打包 runner 未就绪，沿用 latest Release 中的上一个 DMG 资产。"
+            gh release download latest --pattern LakesideCottage-macOS.dmg --dir release-files || true
+          fi
           ls -lh release-files/
 
       - name: Publish rolling 'latest' GitHub Release
@@ -277,6 +222,7 @@ jobs:
             - **官网下载（含国内高速线路）**：https://lakeside-cottage-bk9.pages.dev
             - **macOS 安装**：下载 `.dmg` 镜像双击打开，直接将图标拖入右侧「Applications」文件夹即可（已完成 Apple 原生签名，不再报「已损坏」）。
             - **已安装玩家**：直接打开游戏，按 `ESC` 点击 **「一键热更新」** 即可在线升级，无需重新下载完整安装包！
+            ${{ needs.package-macos-dmg.result != 'success' && needs.package-macos-dmg-fallback.result != 'success' && '> ⚠️ 本次 macOS 打包 runner 未就绪，DMG 暂沿用上一版本；Windows 安装包与热更新 PCK 已更新。' || '' }}
           make_latest: true
           overwrite_files: true
           files: |

@@ -1,0 +1,87 @@
+name: Package macOS Visual DMG
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: GitHub-hosted macOS runner label
+        required: true
+        type: string
+
+jobs:
+  package:
+    runs-on: ${{ inputs.runner }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download core artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: core-dist
+          path: dist
+
+      - name: Install Pillow and create-dmg
+        run: |
+          set -e
+          python3 -m venv /tmp/dmg-venv
+          /tmp/dmg-venv/bin/pip install --quiet pillow
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install create-dmg
+
+      - name: Ad-hoc sign macOS app bundle (fixes Apple Silicon 'damaged' error)
+        run: |
+          set -e
+          mkdir -p dmg-staging
+          unzip -q dist/LakesideCottage-macOS-raw.zip -d dmg-staging
+          APP_PATH=$(find dmg-staging -maxdepth 2 -name "*.app" -print -quit)
+          echo "Found app bundle: ${APP_PATH}"
+          if [ -z "${APP_PATH}" ]; then
+            echo "::error::No .app bundle found inside LakesideCottage-macOS-raw.zip"
+            exit 1
+          fi
+          # Normalize bundle name to LakesideCottage.app
+          if [ "$(basename "${APP_PATH}")" != "LakesideCottage.app" ]; then
+            mv "${APP_PATH}" "dmg-staging/LakesideCottage.app"
+            APP_PATH="dmg-staging/LakesideCottage.app"
+          fi
+          chmod +x "${APP_PATH}/Contents/MacOS/"* || true
+          xattr -cr "${APP_PATH}"
+          codesign --force --deep --sign - --timestamp=none "${APP_PATH}"
+          codesign --verify --deep --strict --verbose=2 "${APP_PATH}"
+          echo "Ad-hoc signature verified successfully!"
+
+      - name: Generate Retina visual DMG background
+        run: |
+          /tmp/dmg-venv/bin/python .github/scripts/make_dmg_bg.py dmg-bg.png
+          ls -lh dmg-bg.png
+
+      - name: Create visual drag-to-Applications DMG
+        run: |
+          set -e
+          rm -f dist/LakesideCottage-macOS.dmg
+          if ! create-dmg \
+            --volname "Lakeside Cottage" \
+            --background "dmg-bg.png" \
+            --window-pos 200 120 \
+            --window-size 680 440 \
+            --icon-size 104 \
+            --text-size 13 \
+            --icon "LakesideCottage.app" 175 175 \
+            --hide-extension "LakesideCottage.app" \
+            --app-drop-link 505 175 \
+            --no-internet-enable \
+            "dist/LakesideCottage-macOS.dmg" \
+            "dmg-staging/LakesideCottage.app"; then
+            echo "create-dmg Finder styling unavailable, falling back to clean hdiutil DMG..."
+            ln -s /Applications dmg-staging/Applications
+            hdiutil create -volname "Lakeside Cottage" -srcfolder dmg-staging -ov -format UDZO dist/LakesideCottage-macOS.dmg
+          fi
+          ls -lh dist/LakesideCottage-macOS.dmg
+
+      - name: Upload macOS DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: dist/LakesideCottage-macOS.dmg
+          retention-days: 1
