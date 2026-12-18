@@ -287,7 +287,7 @@ jobs:
 
   # 官网（Cloudflare Pages）自动部署：配置仓库 Secrets 后每次 push 自动同步 website/。
   # 需要 Secrets：CLOUDFLARE_API_TOKEN（含 Cloudflare Pages:Edit 权限）、CLOUDFLARE_ACCOUNT_ID；
-  # 可选仓库 Variable：CLOUDFLARE_PAGES_PROJECT（默认 lakeside-cottage-bk9，与线上域名一致）。
+  # 可选仓库 Variable：CLOUDFLARE_PAGES_PROJECT（默认 lakeside-cottage，其线上域名为 lakeside-cottage-bk9.pages.dev）。
   deploy-website:
     name: Deploy Official Website to Cloudflare Pages
     runs-on: ubuntu-latest
@@ -314,7 +314,7 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy website --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT || 'lakeside-cottage-bk9' }} --branch=main
+          command: pages deploy website --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT || 'lakeside-cottage' }} --branch=main
 
   # Web / 手机 PWA 已暂停支持：停止向 GitHub Pages 部署。
   # deploy-web-pwa:
