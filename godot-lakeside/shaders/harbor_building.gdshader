@@ -105,35 +105,40 @@ void fragment() {
 	// rather than glowing pastel sheets.
 	vec3 refl_dir = reflect(-view_dir, wn);
 	float refl_up = clamp(refl_dir.y, -1.0, 1.0);
-	vec3 sky_hor = mix(vec3(0.17, 0.30, 0.55), vec3(0.72, 0.50, 0.36), dusk * 0.50);
-	vec3 sky_zen = mix(vec3(0.030, 0.085, 0.24), vec3(0.17, 0.20, 0.42), dusk * 0.45);
+	vec3 sky_hor = mix(vec3(0.085, 0.165, 0.34), vec3(0.72, 0.50, 0.36), dusk * 0.50);
+	vec3 sky_zen = mix(vec3(0.022, 0.060, 0.17), vec3(0.17, 0.20, 0.42), dusk * 0.45);
 	vec3 sky_refl = mix(sky_hor, sky_zen, pow(clamp(refl_up, 0.0, 1.0), 0.55));
-	sky_refl = mix(sky_refl, vec3(0.09, 0.11, 0.14), smoothstep(0.0, 0.4, -refl_up) * 0.78);
+	sky_refl = mix(sky_refl, vec3(0.06, 0.075, 0.10), smoothstep(0.0, 0.4, -refl_up) * 0.78);
 	float sun_glint = pow(max(dot(refl_dir, sun_dir), 0.0), 10.0);
-	sky_refl += light_tint * sun_glint * 0.30;
+	sky_refl += light_tint * sun_glint * 0.22;
 	float fresnel = 0.06 + 0.94 * pow(1.0 - ndv, 3.0);
 
 	// Masonry windows: deep recessed panes with a restrained sky sheen so the
 	// warm stone and dark glazing read as clear contrast.
-	vec3 interior_dark = vec3(0.010, 0.016, 0.026) + base * 0.035;
+	vec3 interior_dark = vec3(0.010, 0.016, 0.026) + base * 0.028;
 	// Keep the head-on pane reflection low so the sky sheen does not wash
 	// pale stone tints into flat blue-grey slabs at distance; grazing panes
 	// still pick up the sky through the Fresnel term.
-	float refl_m = clamp(0.055 + 0.34 * fresnel + glassiness * 0.07 + pane_roll * 0.06 + sun_glint * 0.42, 0.0, 0.62);
+	float refl_m = clamp(0.045 + 0.28 * fresnel + glassiness * 0.06 + pane_roll * 0.05 + sun_glint * 0.34, 0.0, 0.55);
 	refl_m *= mix(0.70, 1.06, lit_f);
 	refl_m = mix(refl_m, min(refl_m + 0.20, 0.78), rain * 0.5);
 	vec3 glass_masonry = mix(interior_dark, sky_refl * 0.70, refl_m);
 	float blind = step(0.86, pane_roll) * 0.38;
-	glass_masonry = mix(glass_masonry, vec3(0.30, 0.27, 0.22) * mix(0.55, 1.0, lit_f), blind);
+	glass_masonry = mix(glass_masonry, vec3(0.17, 0.155, 0.13) * mix(0.55, 1.0, lit_f), blind);
 
 	// Curtain-wall glass: deep tinted glazing with a saturated blue / teal
 	// sky reflection and slight per-pane variation.
-	vec3 interior_glass = vec3(0.008, 0.018, 0.032) + base * 0.10;
-	float refl_g = clamp(0.12 + 0.48 * fresnel + glassiness * 0.12, 0.0, 0.80);
+	// The interior term stays a dark, cool void for every tint: multiplying it
+	// by a pale wall colour turned warm-tinted curtain walls into bright grey
+	// pastel sheets at distance, because mipmaps blend them into flat slabs.
+	vec3 interior_glass = vec3(0.010, 0.018, 0.032) + base * 0.022;
+	float refl_g = clamp(0.07 + 0.34 * fresnel + glassiness * 0.08, 0.0, 0.58);
 	refl_g *= mix(0.74, 1.08, lit_f);
-	vec3 tint_mul = mix(vec3(1.0), base * 2.4 + vec3(0.12), 0.65);
-	vec3 glass_curtain = mix(interior_glass, sky_refl * tint_mul * 0.80, refl_g);
-	glass_curtain *= mix(0.84, 1.12, glassiness * 0.35 + pane_roll * 0.65);
+	// Tint the reflected sky with the glazing colour (transmittance), never
+	// brighter than unity, so warm-tinted towers cannot mirror pastel skies.
+	vec3 tint_mul = mix(vec3(1.0), clamp(base * 1.15, 0.0, 1.0) + vec3(0.05), 0.55);
+	vec3 glass_curtain = mix(interior_glass, sky_refl * tint_mul * 0.78, refl_g);
+	glass_curtain *= mix(0.82, 1.12, glassiness * 0.35 + pane_roll * 0.65);
 	// Curtain-wall bays are nearly all glazing, so once mipmaps average out the
 	// thin atlas frames the face flattens into a plain blue slab. Draw the storey
 	// grid (mullions + spandrel band) analytically; the coverage fades to its
@@ -182,9 +187,9 @@ void fragment() {
 	col = mix(col, vec3(dot(col, vec3(0.299, 0.587, 0.114))), rain * 0.08);
 
 	// Same atmospheric haze as the harbour water, matched to the sky horizon.
-	vec3 haze_col = mix(vec3(0.44, 0.58, 0.74), vec3(0.020, 0.026, 0.046), nf);
+	vec3 haze_col = mix(vec3(0.24, 0.35, 0.55), vec3(0.020, 0.026, 0.046), nf);
 	haze_col = mix(haze_col, vec3(0.56, 0.42, 0.38), dusk * 0.30);
-	float haze = smoothstep(650.0, 1400.0, dist) * mix(0.18, 0.32, nf);
+	float haze = smoothstep(700.0, 1400.0, dist) * mix(0.09, 0.32, nf);
 	haze = clamp(haze * (1.0 + rain * 0.30), 0.0, 0.70);
 	col = mix(col, haze_col, haze);
 
