@@ -162,7 +162,7 @@ func reset_pose(pos: Vector3, yaw_rad: float = 0.0, pitch_rad: float = -0.05) ->
 		head.position = Vector3(0.0, EYE_HEIGHT, 0.0)
 
 
-func enter_rest(seat_pos: Vector3, look_yaw: float, pose_type: String = "sit", label: String = "休憩观景") -> void:
+func enter_rest(seat_pos: Vector3, look_yaw: float, pose_type: String = "sit", label: String = "休憩观景", seated_pitch := -0.04) -> void:
 	if is_resting:
 		return
 	is_resting = true
@@ -174,7 +174,7 @@ func enter_rest(seat_pos: Vector3, look_yaw: float, pose_type: String = "sit", l
 	_rest_yaw_offset = 0.0
 	_rest_phase = 0.0
 	_rest_eye_height = 0.52 if pose_type == "lie" else 0.96
-	_pitch = 0.08 if pose_type == "lie" else -0.04
+	_pitch = 0.08 if pose_type == "lie" else seated_pitch
 	velocity = Vector3.ZERO
 	if _collider:
 		_collider.disabled = true

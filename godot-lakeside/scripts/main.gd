@@ -20,6 +20,8 @@ var scavenge: ScavengePoints
 var mailbox: MailboxSystem
 var story_relics: StoryRelics
 var visitor_system: VisitorSystem
+var _rocker: Node3D
+var _hearth_checked := false
 var radio_channel_id: String = ""
 var _radio_caption_timer: float = 0.0
 var _radio_line_idx: int = 0
@@ -593,6 +595,13 @@ func _process(delta: float) -> void:
 		story_relics.visible = not in_penthouse
 		story_relics.update_relics(dt, _elapsed)
 	if visitor_system:
+		var cozy_night := is_sheltered and not in_penthouse and night_factor >= 0.55
+		if not cozy_night or not is_instance_valid(_rocker):
+			_hearth_checked = false
+			visitor_system.leave_hearth()
+		elif not _hearth_checked and visitor_system.is_cat_adopted():
+			_hearth_checked = true
+			_invite_cat_to_hearth()
 		visitor_system.update_system(dt, _elapsed, day_now, night_factor, player.global_position, inside, in_penthouse, is_sheltered)
 	_update_radio_captions(dt)
 	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor, time_weather.get_rain_intensity())
@@ -1730,7 +1739,11 @@ func _handle_interact() -> void:
 					var yaw := float(f_item.get("rotationY", 0.0))
 					journal_stats["restCount"] = int(journal_stats.get("restCount", 0)) + 1
 					_evaluate_and_sync_journal()
-					player.enter_rest(seat_pos, yaw, pose, f_name)
+					# The catalog rocker faces local +Z, opposite the camera's forward axis.
+					if CraftCatalog.catalog_id(f_item.blueprint) == "cat_rocking_chair":
+						yaw += PI
+						_rocker = placement.get_placed_node(inst_id)
+					player.enter_rest(seat_pos, yaw, pose, f_name, -0.32 if _rocker else -0.04)
 				"bathtub":
 					var pos_arr: Array = f_item.get("position", [0.0, Cabin.FLOOR_Y, 0.0])
 					var seat_pos := Vector3(float(pos_arr[0]), float(pos_arr[1]) + 0.12, float(pos_arr[2]))
@@ -2478,7 +2491,39 @@ func _on_blueprint_generated(blueprint: Dictionary, source: String) -> void:
 	hud.show_toast("已生成%s「%s」，快去收集材料吧" % [mode_tag, blueprint.get("name", "家具")])
 
 
+func _invite_cat_to_hearth() -> void:
+	# Check the whole walking lane once per sitting, including both ends.
+	var query := PhysicsShapeQueryParameters3D.new()
+	var lane := BoxShape3D.new()
+	query.shape = lane
+	query.collision_mask = Cabin.LAYER_WORLD
+	for item: Dictionary in placed_items:
+		if not item.get("isLit", true) or CraftCatalog.catalog_id(item.blueprint) != "cat_stone_fireplace":
+			continue
+		var stove := placement.get_placed_node(item.instanceId)
+		if not stove or not cabin.is_inside(stove.global_position):
+			continue
+		var floor_y := cabin.to_global(Vector3.UP * Cabin.FLOOR_Y).y
+		if absf(stove.global_position.y - floor_y) > 0.1 or absf(_rocker.global_position.y - floor_y) > 0.1:
+			continue
+		for side: float in [1.0, -1.0]:
+			var start := _rocker.to_global(Vector3(0.95 * side, 0.0, 0.0))
+			var stove_side := -side if _rocker.global_basis.x.dot(stove.global_basis.x) < 0.0 else side
+			var end := stove.to_global(Vector3(0.48 * stove_side, 0.0, 0.94))
+			start.y = floor_y
+			end.y = floor_y
+			if not cabin.is_inside(start) or not cabin.is_inside(end) or start.distance_to(end) < 0.6:
+				continue
+			lane.size = Vector3(0.62, 0.62, start.distance_to(end) + 0.62)
+			query.transform = Transform3D(Basis.looking_at(end - start), (start + end) * 0.5 + Vector3.UP * 0.34)
+			if cabin.get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
+				visitor_system.visit_hearth(start, end)
+				return
+
+
 func _on_rest_state_changed(resting: bool, label: String) -> void:
+	if not resting:
+		_rocker = null
 	hud.set_rest_mode(resting, label)
 	audio.play_sit_down(resting)
 	if resting and game_mode == "free_build":

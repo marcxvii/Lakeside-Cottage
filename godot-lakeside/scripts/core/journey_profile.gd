@@ -291,7 +291,7 @@ static func get_story_chapters(profile: Dictionary, biome: Dictionary) -> Array[
 	var ch4_id := "cat_rocking_chair"
 	var ch4_title := "摆一把靠窗木摇椅"
 	var ch4_flavor := "有了壁炉，再在窗边添一把舒服的木摇椅，没事的时候坐下来晃一晃、看看窗外。"
-	var ch4_note := "靠窗摇椅放好了，以后下雨下雪都能窝在这里发呆。"
+	var ch4_note := "夜里关好门，点亮石壁炉，坐上摇椅。收养的橘子也会来烤火。"
 
 	var ch5_kind := "build_expansion"
 	var ch5_target_id := "yard_fence"

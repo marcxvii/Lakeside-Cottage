@@ -94,6 +94,8 @@ var _cat_body: Node3D
 var _cat_head: Node3D
 var _cat_tail_pivot: Node3D
 var _cat_legs: Array[Node3D] = []
+var _hearth_start := Vector3.INF
+var _hearth_end := Vector3.INF
 var _cat_walk_phase: float = 0.0
 var _cat_resting: bool = false
 var _cat_yaw: float = 0.0
@@ -311,6 +313,8 @@ func _build_traveler() -> void:
 
 
 func sync_to_cabin(cabin_pos: Vector3, cabin_visible: bool, cabin_yaw: float, terrain: TerrainLake) -> void:
+	_hearth_start = Vector3.INF
+	_hearth_end = Vector3.INF
 	_cabin_pos = cabin_pos
 	_cabin_visible = cabin_visible
 	_cabin_yaw = cabin_yaw
@@ -334,6 +338,8 @@ func _local_to_ground(local: Vector3) -> Vector3:
 
 
 func reset_progress() -> void:
+	_hearth_start = Vector3.INF
+	_hearth_end = Vector3.INF
 	_cat_adopted = false
 	_cat_resting = false
 	_traveler_present = false
@@ -403,7 +409,17 @@ func update_system(
 	_update_traveler(dt, elapsed, day, night_factor, player_pos, is_sheltered_cabin)
 
 
-func _move_cat_toward(target: Vector3, dt: float, speed: float) -> bool:
+func visit_hearth(start: Vector3, end: Vector3) -> void:
+	_hearth_start = start
+	_hearth_end = end
+	_cat_root.position = start
+
+
+func leave_hearth() -> void:
+	_hearth_end = Vector3.INF
+
+
+func _move_cat_toward(target: Vector3, dt: float, speed: float, indoors := false) -> bool:
 	var root_pos := _cat_root.position
 	var to := Vector3(target.x - root_pos.x, 0.0, target.z - root_pos.z)
 	var dist := to.length()
@@ -412,8 +428,8 @@ func _move_cat_toward(target: Vector3, dt: float, speed: float) -> bool:
 		return true
 	var step := minf(dist, speed * dt)
 	var next_xz := Vector2(root_pos.x, root_pos.z) + Vector2(to.x, to.z).normalized() * step
-	var next_y := root_pos.y
-	if _terrain != null:
+	var next_y := target.y if indoors else root_pos.y
+	if not indoors and _terrain != null:
 		next_y = _terrain.get_height_at(next_xz.x, next_xz.y)
 	_cat_root.position = Vector3(next_xz.x, lerpf(root_pos.y, next_y, minf(1.0, dt * 12.0)), next_xz.y)
 	var desired_yaw := atan2(to.x, to.z)
@@ -449,7 +465,17 @@ func _update_cat(dt: float, elapsed: float, player_pos: Vector3, player_indoors:
 
 	# Adopted cat: follows the player outdoors, curls up by the campfire when the player is indoors.
 	var rest_pos := _local_to_ground(CAT_REST_LOCAL)
-	if player_indoors:
+	if _hearth_start.is_finite():
+		var visiting := _hearth_end.is_finite()
+		_cat_resting = _move_cat_toward(_hearth_end if visiting else _hearth_start, dt, 1.65, true)
+		if _cat_resting and visiting:
+			var toward := player_pos - _cat_root.position
+			_cat_yaw = lerp_angle(_cat_yaw, atan2(toward.x, toward.z), minf(1.0, dt * 4.0))
+			_cat_root.rotation.y = _cat_yaw
+		elif _cat_resting:
+			_hearth_start = Vector3.INF
+			_cat_root.position = rest_pos
+	elif player_indoors:
 		var arrived := _move_cat_toward(rest_pos, dt, 4.4)
 		_cat_resting = arrived
 	else:
@@ -477,6 +503,7 @@ func _update_cat(dt: float, elapsed: float, player_pos: Vector3, player_indoors:
 		_cat_tail_pivot.rotation.y = sin(elapsed * 1.1) * 0.16
 		_cat_tail_pivot.rotation.z = 0.22
 		for leg: Node3D in _cat_legs:
+			leg.rotation.x = lerpf(leg.rotation.x, 0.0, minf(1.0, dt * 8.0))
 			leg.position.y = 0.17
 	else:
 		_cat_body.position.y = lerpf(_cat_body.position.y, 0.0, minf(1.0, dt * 6.0))

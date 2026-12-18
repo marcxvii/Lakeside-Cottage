@@ -113,11 +113,61 @@ func _select_flower(index: int) -> bool:
 	return not game.flower_wish.is_empty() and not game.hud.is_wish_open
 
 
+func _check_cold_hearth() -> bool:
+	# Allow the cat to finish its return walk, then use the normal fireplace switch.
+	await create_timer(1.6).timeout
+	var cat := game.visitor_system
+	if cat._hearth_start.is_finite():
+		return false
+	game.player.reset_pose(Vector3(0, Cabin.FLOOR_Y, 0), 0.0, -0.5)
+	await physics_frame
+	_key(KEY_E)
+	if game._find_placed_item("cat_stone_fireplace").get("isLit", true):
+		return false
+	game.player.reset_pose(Vector3(-1.5, Cabin.FLOOR_Y, 1), -PI / 2, -0.65)
+	await physics_frame
+	_key(KEY_E)
+	await process_frame
+	await process_frame
+	var alone := game.player.is_resting and game._hearth_checked and not cat._hearth_end.is_finite()
+	_key(KEY_SPACE)
+	return alone and not game.player.is_resting
+
+
 func _exercise(action: String) -> bool:
 	var hud := game.hud
 	hud.set_start_overlay_visible(false)
 	game.player.is_pointer_locked = true  # Simulate gameplay without capturing the desktop mouse.
 	match action:
+		"hearth_sit":
+			game.visitor_system.set_cat_adopted(true)
+			game._evening_summary_shown_day = game.time_weather.get_day_count()
+			for id: String in ["cat_stone_fireplace", "cat_rocking_chair"]:
+				var item := {"instanceId": id, "blueprint": CraftCatalog.get_by_id(id),
+					"rotationY": PI if id == "cat_rocking_chair" else 0.0,
+					"position": [0.0, Cabin.FLOOR_Y, -1.8 if id == "cat_stone_fireplace" else 1.0]}
+				game.placed_items.append(item)
+				game.placement.spawn_placed_item(item)
+			await physics_frame
+			await physics_frame
+			_key(KEY_E)
+			if not game.player.is_resting:
+				print("Chair target ", game._get_current_interact_target().get("kind"))
+				return false
+			for frame in range(90):
+				game.player._physics_process(1.0 / 60.0)
+				if frame % 2 == 1:
+					await physics_frame
+					await physics_frame
+			await create_timer(0.1).timeout
+			var cat := game.visitor_system
+			print("HEARTH ", cat._cat_root.position, " ", cat._hearth_end)
+			return game.player.is_resting and game.player.camera.global_basis.z.z > 0.85 \
+				and cat._cat_resting and cat._hearth_end.is_finite() \
+				and cat._cat_root.position.distance_to(cat._hearth_end) < 0.08
+		"hearth_leave":
+			_key(KEY_E)
+			return not game.player.is_resting and game._rocker == null
 		"settings":
 			hud.set_start_overlay_visible(true)
 			return hud._start_overlay.visible
@@ -491,6 +541,12 @@ func run_capture() -> void:
 		if failed:
 			quit(1)
 			return
+		if action == "hearth_leave":
+			if not await _check_cold_hearth():
+				push_error("Cold fireplace or Space exit failed")
+				quit(1)
+				return
+			print("CHECK cold fireplace and Space exit")
 		records.back()["action"] = action
 		records.back()["target_time"] = tod
 		match action:

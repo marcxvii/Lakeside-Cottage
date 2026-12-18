@@ -27,7 +27,7 @@ ENUMS = {
     'weather': 'clear rain heavy_rain snow mist'.split(),
     'houseStyle': 'classic_log nordic_glass wabi_tea modern_villa nyc_penthouse sky_loft sky_attic european_manor'.split(),
     'gameMode': ['story', 'free_build', 'decorate'],
-    'action': 'play settings inventory help catalog open close place gather up down surface_apply surface_tab dye_place plant_box water_box flower_wish flower_find flower_pick flower_box flower_note flower_vase flower_evening flower_mail flower_art mywishes firstday_collapse firstday_expand tutorial_pick_wish tutorial_pick tutorial_complete comfort_reduced settings_reduced comfort_reset'.split(),
+    'action': 'hearth_sit hearth_leave play settings inventory help catalog open close place gather up down surface_apply surface_tab dye_place plant_box water_box flower_wish flower_find flower_pick flower_box flower_note flower_vase flower_evening flower_mail flower_art mywishes firstday_collapse firstday_expand tutorial_pick_wish tutorial_pick tutorial_complete comfort_reduced settings_reduced comfort_reset'.split(),
 }
 
 
@@ -140,6 +140,9 @@ def run_case(args, project, directory, data, quality, revision):
         json.dump(data, f, indent=2, ensure_ascii=False)
     hold = args.video * 30
     frames = args.frames or 120 + (20 + args.samples + hold) * len(names)
+    if not args.frames and any(shot.get('action') == 'hearth_sit' for shot in data['shots']):
+        # Timed walks to the stove and back can span many frames at native FPS.
+        frames += 1200
     cmd = [executable(args.godot), '--path', str(project), '--resolution', args.resolution,
            '--audio-driver', 'Dummy', '--rendering-method', 'forward_plus',
            '--script', str(HERE/'capture.gd'), '--quit-after', str(frames)]

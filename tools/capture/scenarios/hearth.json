@@ -1,0 +1,8 @@
+{
+  "biome": "lakeside", "houseStyle": "classic_log", "cabinStage": 2,
+  "weather": "rain", "timeOfDay": 0.02, "hud": true,
+  "shots": [
+    {"name":"fireside","action":"hearth_sit","pos":[-1.5,0.35,1.0],"yaw":-1.570796,"pitch":-0.65},
+    {"name":"stand","action":"hearth_leave"}
+  ]
+}
