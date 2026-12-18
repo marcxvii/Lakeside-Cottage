@@ -5,6 +5,10 @@ const Game := preload("res://scripts/main.gd")
 
 
 func _initialize() -> void:
+	if OS.get_name() == "Windows" and DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("--isolated-regression"):
+		push_error("Use tools/capture/capture.ps1 -Regression save")
+		quit(2)
+		return
 	create_timer(60.0).timeout.connect(func() -> void: quit(1))
 	call_deferred("_run")
 
@@ -40,7 +44,8 @@ func _run() -> void:
 	game._save_store = store
 	root.add_child(game)
 	game.hud.set_start_overlay_visible(false)
-	game.player.is_pointer_locked = true
+	game.player.set_pointer_locked(true)
+	assert(game.player.is_pointer_locked and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE)
 	game.player.set_physics_process(false)
 	game.player.camera.current = true
 	game.player.reset_pose(Vector3(0, 0.45, 1.5), 0, -0.85)

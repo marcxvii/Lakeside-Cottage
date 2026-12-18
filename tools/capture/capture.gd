@@ -36,6 +36,10 @@ func _initialize() -> void:
 	call_deferred("run_capture")
 
 func capture(label: String) -> void:
+	if Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
+		push_error("Unexpected OS mouse mode during capture: " + label)
+		failed = true
+		return
 	for frame in range(12):
 		await RenderingServer.frame_post_draw
 	var stats := {}

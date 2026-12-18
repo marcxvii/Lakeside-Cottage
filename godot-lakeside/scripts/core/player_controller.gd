@@ -105,6 +105,11 @@ func _ready() -> void:
 
 func set_pointer_locked(locked: bool) -> void:
 	is_pointer_locked = locked
+	# Scripted SceneTree runners simulate gameplay. Never change the OS cursor
+	# from a test, even on a separate Windows desktop or via a direct --script.
+	if Engine.get_main_loop().get_script() != null or DisplayServer.get_name() == "headless":
+		pointer_lock_changed.emit(locked)
+		return
 	if touch_mode or (OS.has_feature("web") and DisplayServer.is_touchscreen_available()):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	else:

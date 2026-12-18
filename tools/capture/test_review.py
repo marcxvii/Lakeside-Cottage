@@ -9,9 +9,22 @@ import sys
 from tempfile import TemporaryFile
 
 import review
+import guard_godot
 
 
 class ReviewTests(unittest.TestCase):
+    def test_launch_guard(self):
+        for cmd in ('godot --path godot-lakeside',
+                    'godot --headless --quit; "$GODOT" --path godot-lakeside --script test_save.gd',
+                    'for i in 1 2 3; do "$GODOT" --script ../tools/capture/test_story.gd; done',
+                    '& "C:/Tools/Godot_v4.8-stable_win64_console.exe" --path godot-lakeside',
+                    'godot -s tools/capture/capture.gd'):
+            self.assertTrue(guard_godot.unsafe(cmd), cmd)
+        for cmd in ('godot --path godot-lakeside --headless --quit', 'godot --version',
+                    'cat /c/tools/godot.cmd', 'python -B tools/capture/test_review.py',
+                    'powershell -File tools/capture/capture.ps1 -Regression all -Godot C:/tools/godot.exe'):
+            self.assertFalse(guard_godot.unsafe(cmd), cmd)
+
     @unittest.skipUnless(sys.platform == 'win32', 'Windows desktop isolation')
     def test_background_desktop(self):
         import desktop

@@ -11,6 +11,7 @@
 
 ## 视觉和交互验证
 
+- 存档和剧情也会创建游戏窗口。必须从仓库根目录运行 `powershell -NoProfile -File tools/capture/capture.ps1 -Regression all`（也可单选 save 或 story），严禁直接用 Godot 执行测试脚本。Dummy 只静音。
 - Windows 自动测试默认在后台运行。所有 Agent 通过下方 capture.ps1 或 review.py 启动图形测试，每次自动创建独立 Win32 桌面。禁止绕过入口直接在用户桌面运行游戏、切换桌面、模拟系统键鼠或自动弹出报告。隔离失败时保留日志，先排查，确需占用前台须用户明确同意。网页自动化默认用独立临时配置的本机 Chrome（Playwright `channel: 'chrome', headless: true`），需要已有登录态时遵循用户指定的会话和验收条件。
 - 每次修改画质、模型、材质、灯光、天气、场景或 UI，先用同机位截基线，再复拍并用图片工具检查实际 PNG。使用 Godot 4.8 Forward+ 图形桌面，禁止用 headless 截图。玩家主存档由测试入口隔离。
 - 从仓库根目录使用 `.\tools\capture\capture.ps1 -Fixed -Scenario scenarios/biomes/lakeside.json -Output <新目录>`。把示例换成受影响的场景。修改后追加 `-Before <基线目录>`，使用另一个新输出目录。查看 HTML、拼图和关键原图，检查遮挡、穿插、亮度、边缘、倒影、雾和文字。发现问题就修复并复拍。

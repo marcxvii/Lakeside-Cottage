@@ -21,10 +21,11 @@ Lakeside Cottage 是一款第一人称 3D 隐居建造/生活模拟游戏。仓�
 # 纯逻辑脚本变更可无头启动验证（仅用于脚本逻辑，禁止用于截图）
 godot --path godot-lakeside --headless --quit
 
-# 存档/故事逻辑回归（从仓库根目录执行，检查日志中的 PASS 与无脚本错误）
-godot --path godot-lakeside --audio-driver Dummy --script "$PWD/tools/capture/test_save.gd"
-godot --path godot-lakeside --script ../tools/capture/test_story.gd
+# 存档/剧情回归（可选 save、story、all）。Git Bash 也使用这一条命令。
+powershell -NoProfile -File tools/capture/capture.ps1 -Regression all
 ```
+
+所有图形回归均走隔离桌面，包括存档和剧情。禁止用 Godot 可执行文件或变量直接运行测试脚本，Dummy 只静音。找不到引擎时给 capture.ps1 传 -Godot 绝对路径。失败先查日志，禁止循环直接拉起游戏。
 
 ### 真实 GPU 截图回归（改画面/场景/UI/交互时必须执行）
 

@@ -135,7 +135,7 @@
 - [x] 浇水三次可依次看见嫩芽、叶片和花朵，再次互动采摘并重播。修复花箱生长报错和红砖花箱覆土被遮挡的问题。每箱的茎、叶和花瓣共用一个网格。
 - [x] 准星指向可互动家具时优先操作家具。重摆延续朝向、染色、开关和生长进度，取消或中途存档保留原位置。
 - [x] 保持 v1/v2 读档兼容。临时文件回读一致后轮换上一份有效存档，主档缺失或损坏时尝试备份。普通游玩关闭窗口时补存，新版存档禁止旧版覆盖。重置同时清理备份。
-- [x] 回归入口为 `scenarios/planter.json` 和仓库根目录的 `godot --path godot-lakeside --audio-driver Dummy --script "$PWD/tools/capture/test_save.gd"`。后者使用系统临时文件，检查日志中四组 PASS 且无脚本错误。
+- [x] 回归入口为 `scenarios/planter.json` 和仓库根目录的 `powershell -NoProfile -File tools/capture/capture.ps1 -Regression save`。后者使用系统临时文件，检查日志中六组 PASS 且无脚本错误。
 
 ## v0.21 — 把散步带回家（湖畔原型已实现，待新玩家试玩）
 
@@ -156,7 +156,7 @@
 
 - [x] 主线按图鉴编号识别家具。旧档手记空白时检查已摆放的家具，接续当前房型的任务。完成临时造物后恢复主线。
 - [x] 门与工作台的交互范围重叠时，看向工作台可直接打造。手记只显示一次章标题，缩短拾荒指引。
-- [x] 从仓库根目录运行 `godot --path godot-lakeside --script ../tools/capture/test_story.gd` 检查装窗、砌壁炉、旧档恢复、节日插曲、摇椅和栅栏。用 `scenarios/story-resume.json` 复查缺失蓝图时的工作台和手记。
+- [x] 从仓库根目录运行 `powershell -NoProfile -File tools/capture/capture.ps1 -Regression story` 检查装窗、砌壁炉、旧档恢复、节日插曲、摇椅和栅栏。用 `scenarios/story-resume.json` 复查缺失蓝图时的工作台和手记。
 
 ## v0.23 — 第一次在家过夜（炉边陪伴已实现）
 

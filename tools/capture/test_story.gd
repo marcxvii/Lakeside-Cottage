@@ -5,6 +5,10 @@ const Store := preload("res://scripts/core/save_store.gd")
 
 
 func _initialize() -> void:
+	if OS.get_name() == "Windows" and DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("--isolated-regression"):
+		push_error("Use tools/capture/capture.ps1 -Regression story")
+		quit(2)
+		return
 	create_timer(35.0).timeout.connect(func() -> void: quit(1))
 	call_deferred("_run")
 
@@ -33,7 +37,8 @@ func _run() -> void:
 	root.add_child(game)
 	game.hud.set_start_overlay_visible(false)
 	game.player.set_physics_process(false)
-	game.player.is_pointer_locked = true
+	game.player.set_pointer_locked(true)
+	assert(game.player.is_pointer_locked and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE)
 	game.player.camera.current = true
 	_bench(game)
 	assert(game.story_chapter == 2 and game.active_wish.id.begins_with("cat_stone_fireplace_"))
