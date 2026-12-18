@@ -150,22 +150,42 @@ const FESTIVAL_OPTIONS: Array[Dictionary] = [
 ]
 
 
-static func get_quiz_steps(answers: Dictionary) -> Array[Dictionary]:
-	var steps: Array[Dictionary] = [
+static func get_quiz_steps(_answers: Dictionary = {}) -> Array[Dictionary]:
+	var weather_opts: Array[Dictionary] = []
+	for w_opt: Dictionary in WEATHER_OPTIONS:
+		var wid := str(w_opt["id"])
+		var desc := str(w_opt["desc"])
+		match wid:
+			"clear":
+				desc = "阳光通透，水面和远山都清晰明亮"
+			"rain":
+				desc = "淅淅沥沥下着温柔细雨，关门能听见雨打玻璃"
+			"heavy_rain":
+				desc = "倾盆大雨拍打着屋顶与天窗"
+			"snow":
+				desc = "漫天雪花飘落，雪地会留下脚印"
+			"mist":
+				desc = "薄雾绕在林间水面，远岸亮起暖灯"
+		weather_opts.append({
+			"id": wid,
+			"title": str(w_opt["title"]),
+			"desc": desc,
+		})
+	return [
 		{
 			"key": "biome",
 			"question": "选择地形",
-			"subtitle": "点选任意一张卡片，身后画面会实时切换，进游戏后随时也能换地方",
+			"subtitle": "点选任意一张卡片，身后画面会实时切换；进游戏后随时也能换地方",
 			"options": [
-				{
-					"id": "snowy_mountain",
-					"title": "雪山溪畔",
-					"desc": "这里有连绵的雪峰、清澈的山间小溪和木拱桥，适合听着落雪声慢慢生活",
-				},
 				{
 					"id": "lakeside",
 					"title": "晴雨湖畔",
 					"desc": "开阔的湖面紧挨着大片松林，晴天看水面波光，雨天听松涛和雨声",
+				},
+				{
+					"id": "snowy_mountain",
+					"title": "雪山溪畔",
+					"desc": "这里有连绵的雪峰、清澈的山间小溪和木拱桥，适合听着落雪声慢慢生活",
 				},
 				{
 					"id": "autumn_valley",
@@ -190,73 +210,35 @@ static func get_quiz_steps(answers: Dictionary) -> Array[Dictionary]:
 			],
 		},
 		{
-			"key": "season_mode",
-			"question": "选择普通模式还是节日模式",
-			"subtitle": "可以体验日常自然天气，也可以直接换上节日主题装扮",
-			"options": [
-				{
-					"id": "normal",
-					"title": "普通模式",
-					"desc": "体验日常的晴雨雪雾与昼夜变化，下面可以挑一个喜欢的初始天气",
-				},
-				{
-					"id": "festival",
-					"title": "节日模式",
-					"desc": "开启专属节日场景装饰和限定家具，目前支持圣诞节主题",
-				},
-			],
-		},
-		{
-			"key": "mode",
-			"question": "选择游玩模式",
-			"subtitle": "之后随时可以在菜单里重新选择模式",
-			"options": [
-				{
-					"id": "story",
-					"title": "主线模式",
-					"desc": "先挑选一套喜欢的房子，跟着游戏一步步把它搭起来并完成专属装修，推荐给刚上手的朋友",
-				},
-				{
-					"id": "free_build",
-					"title": "装修模式",
-					"desc": "类似无限创造模式，按 Tab 打开图鉴就能直接建造房屋、扩建庭院和摆放任意家具，不用收集材料",
-				},
-			],
+			"key": "weather",
+			"question": "选择此刻的天气",
+			"subtitle": "挑一个最合眼缘的；房型、游玩模式与节日都可以进游戏后再慢慢换",
+			"options": weather_opts,
 		},
 	]
-
-	if str(answers.get("mode", "story")) == "story":
-		var house_opts: Array[Dictionary] = []
-		for style_id: String in HOUSE_STYLE_ORDER:
-			var sdef: Dictionary = HOUSE_STYLE_DEFS[style_id]
-			house_opts.append({
-				"id": style_id,
-				"title": "%s（%s）" % [str(sdef["name"]), str(sdef.get("styleTitle", ""))],
-				"desc": str(sdef["description"]),
-			})
-		steps.append({
-			"key": "house_style",
-			"question": "选择你的初始房屋",
-			"subtitle": "每种房屋都有对应的装修风格与主线任务，选一套最合眼缘的开始吧",
-			"options": house_opts,
-		})
-
-	return steps
 
 
 static func create_default_profile() -> Dictionary:
 	return {
-		"biome": "snowy_mountain",
+		"biome": "lakeside",
 		"season_mode": "normal",
-		"weather": "snow",
+		"weather": "rain",
 		"festival": "none",
 		"mode": "story",
 		"house_style": "classic_log",
 	}
 
 
+## Only the classic log cabin is offered on a fresh journey. Other styles are
+## revealed in the catalog's house tab after the first chapter (or in free build).
+static func is_house_style_unlocked(style_id: String, mode: String, chapter_idx: int, completed: bool) -> bool:
+	if style_id == "classic_log":
+		return true
+	return mode == "free_build" or completed or chapter_idx >= 1
+
+
 static func generate_cabin_title(profile: Dictionary) -> String:
-	var biome_id := str(profile.get("biome", "snowy_mountain"))
+	var biome_id := str(profile.get("biome", "lakeside"))
 	var biome := BiomeConfig.get_biome(biome_id)
 	var biome_name := str(biome.get("name", "山谷"))
 	var style_id := str(profile.get("house_style", ""))

@@ -98,6 +98,8 @@ var _today_placed_names: Array[String] = []
 var _today_catches: int = 0
 var _today_scavenges: int = 0
 var _day_start_cozy: int = -1
+var _starter_active: bool = false
+var _starter_free_item: bool = false
 
 
 func _ready() -> void:
@@ -250,6 +252,8 @@ func _ready() -> void:
 	hud.blueprint_code_imported.connect(_on_blueprint_code_imported)
 	hud.surface_style_selected.connect(_on_surface_style_selected)
 	hud.house_style_selected.connect(_on_house_style_selected)
+	hud.starter_item_selected.connect(_on_starter_item_selected)
+	hud.mode_selected.connect(_on_mode_selected)
 	hud.onboarding_preview_biome.connect(_on_onboarding_preview_biome)
 	hud.onboarding_preview_weather.connect(_on_onboarding_preview_weather)
 	hud.onboarding_preview_festival.connect(_on_onboarding_preview_festival)
@@ -317,6 +321,7 @@ func _ready() -> void:
 			player.movement_enabled = false
 			player.set_pointer_locked(false)
 			hud.set_start_overlay_visible(false)
+			hud.set_starter_recommendations(_starter_recommended_items())
 			hud.open_wish()
 			_advance_tutorial(0)
 	)
@@ -440,8 +445,10 @@ func _ready() -> void:
 		tutorial_done = bool(saved.get("tutorialDone", true))
 		tutorial_active = bool(saved.get("tutorialActive", false)) and not tutorial_done
 		tutorial_step = clampi(int(saved.get("tutorialStep", 0)), 0, TUTORIAL_TOTAL_STEPS)
+		_starter_active = bool(saved.get("starterActive", false)) and not tutorial_done
 		_load_comfort(saved.get("comfort", {}))
 		_sync_first_day_guide()
+		_sync_starter_guide()
 
 		if cabin.stage < 0:
 			player.reset_pose(cabin.global_position + Vector3(0.0, 0.12, 0.4), 0.0, -0.05)
@@ -1009,6 +1016,7 @@ func _toggle_wish_from_input() -> void:
 		player.movement_enabled = false
 		player.set_pointer_locked(false)
 		hud.set_start_overlay_visible(false)
+		hud.set_starter_recommendations(_starter_recommended_items())
 		hud.open_wish()
 		_advance_tutorial(0)
 
@@ -1526,6 +1534,8 @@ func _update_interaction_prompt() -> void:
 		"workbench":
 			if not flower_wish.is_empty():
 				hud.set_prompt("E", _flower_hint())
+			elif _starter_active and tutorial_active and not tutorial_done:
+				hud.set_prompt("E", "打开图鉴 · 挑一件推荐小物直接摆放")
 			elif not active_house_style_wish.is_empty() and JourneyProfile.HOUSE_STYLE_DEFS.has(active_house_style_wish):
 				var sdef: Dictionary = JourneyProfile.HOUSE_STYLE_DEFS[active_house_style_wish]
 				var s_reqs: Array = sdef.get("requirements", [])
@@ -1931,6 +1941,15 @@ func _pick_wildflower() -> void:
 
 
 func _handle_workbench_interact() -> void:
+	if _starter_active and tutorial_active and not tutorial_done:
+		hud.update_expansions_ui(cabin.expansions, cabin.stage)
+		player.movement_enabled = false
+		player.set_pointer_locked(false)
+		hud.set_start_overlay_visible(false)
+		hud.set_starter_recommendations(_starter_recommended_items())
+		hud.open_wish()
+		_advance_tutorial(0)
+		return
 	if not flower_wish.is_empty():
 		var sample := _flower_sample()
 		if sample.is_empty():
@@ -2063,9 +2082,11 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 		hud.show_toast("已重新摆放「%s」并自动存档" % item_name)
 		return
 
-	if game_mode != "free_build":
+	var was_starter_free := _starter_free_item
+	if game_mode != "free_build" and not was_starter_free:
 		var reqs: Array = _pending_placement_bp.get("quest", {}).get("requirements", [])
 		_consume_requirements(reqs)
+	_starter_free_item = false
 	placed_items.append(saved_item)
 	var item_name := str(_pending_placement_bp.get("name", "家具"))
 	_today_placed_names.append(item_name)
@@ -2079,10 +2100,17 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 	_pending_placement_bp = {}
 	audio.play_build()
 	hud.set_placement_mode(false)
-	if game_mode == "free_build":
-		_advance_tutorial(2)
+	if was_starter_free:
+		# The free taste of placing must not swallow the full first-day loop.
+		if tutorial_step == 0:
+			_advance_tutorial(0)
+		else:
+			_sync_first_day_guide()
 	else:
-		_advance_tutorial(3)
+		if game_mode == "free_build":
+			_advance_tutorial(2)
+		else:
+			_advance_tutorial(3)
 	var advanced := _advance_story_if_matching("craft_item", item_id)
 	if not advanced:
 		_restore_story_target()
@@ -2104,17 +2132,28 @@ func _on_placement_cancelled() -> void:
 		hud.set_placement_mode(false)
 		hud.show_toast("已取消重摆，家具已恢复原位")
 		return
+	var starter_cancelled := _starter_free_item
+	_starter_free_item = false
 	_pending_placement_bp = {}
 	hud.set_placement_mode(false)
+	if starter_cancelled and tutorial_active and not tutorial_done and app_phase == "playing":
+		_starter_active = true
+		_sync_starter_guide()
 	hud.show_toast("已取消摆放，材料未消耗")
 
 
-func _start_furniture_placement(bp: Dictionary, dye_id: String = "") -> void:
+func _start_furniture_placement(bp: Dictionary, dye_id: String = "", free_starter: bool = false) -> void:
 	_pending_placement_bp = bp.duplicate(true)
-	if game_mode == "free_build":
-		_advance_tutorial(1)
-	else:
-		_advance_tutorial(2)
+	if not free_starter:
+		_starter_free_item = false
+		if game_mode == "free_build":
+			_advance_tutorial(1)
+		else:
+			_advance_tutorial(2)
+	if _starter_active:
+		_starter_active = false
+		_sync_starter_guide()
+	hud.hide_first_day_line(true)
 	hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")), CraftCatalog.get_dye_name(dye_id))
 	placement.start_placement(_pending_placement_bp, dye_id, _relocating_item)
 
@@ -2391,6 +2430,9 @@ func _on_expansion_wished(exp_id: String) -> void:
 func _on_house_style_selected(style_id: String) -> void:
 	if not JourneyProfile.HOUSE_STYLE_DEFS.has(style_id):
 		return
+	if game_mode == "story" and not hud.story_completed and story_chapter < 1 and style_id != "classic_log":
+		hud.show_toast("先用经典原木小屋完成第一章，更多房型会在图鉴里陆续开放")
+		return
 	var s_name := str(JourneyProfile.HOUSE_STYLE_DEFS[style_id]["name"])
 	if game_mode == "free_build":
 		var was_camp := cabin.stage < 0
@@ -2428,6 +2470,9 @@ func _on_house_style_selected(style_id: String) -> void:
 func _on_catalog_item_selected(item_id: String) -> void:
 	var bp := CraftCatalog.get_by_id(item_id)
 	if bp.is_empty():
+		return
+	if _starter_active and tutorial_active and not tutorial_done and _is_starter_recommended(item_id):
+		_on_starter_item_selected(item_id)
 		return
 	if item_id == CraftCatalog.PRESSED_FLOWER:
 		if game_mode == "free_build" or journal_stats.get("pressedFlower", false):
@@ -2589,6 +2634,7 @@ func _on_wish_closed() -> void:
 	player.movement_enabled = true
 	hud.set_start_overlay_visible(false)
 	player.set_pointer_locked(true)
+	_sync_starter_guide()
 
 
 func _apply_biome(biome_id: String, reset_weather_to_default: bool = true) -> void:
@@ -3066,6 +3112,7 @@ func _persist_state() -> void:
 		"tutorialDone": tutorial_done,
 		"tutorialActive": tutorial_active,
 		"tutorialStep": tutorial_step,
+		"starterActive": _starter_active,
 		"comfort": {"motion": comfort_motion, "sensitivity": comfort_sensitivity, "invertY": comfort_invert_y},
 		"keybinds": Keybindings.to_dict(),
 		"weather": time_weather.weather,
@@ -3213,14 +3260,79 @@ func _start_tutorial() -> void:
 	tutorial_done = false
 	tutorial_active = true
 	tutorial_step = 0
+	_starter_active = true
 	if hud:
-		hud.set_first_day_user_collapsed(false)
+		hud.set_first_day_user_collapsed(true)
 		_sync_first_day_guide()
+	_sync_starter_guide()
 
 
 func _sync_first_day_guide() -> void:
 	if hud:
 		hud.update_first_day_guide(tutorial_active and not tutorial_done, game_mode, tutorial_step)
+
+
+func _sync_starter_guide() -> void:
+	if hud == null:
+		return
+	var show_starter := _starter_active and tutorial_active and not tutorial_done and app_phase == "playing"
+	hud.set_guide_dot(show_starter, cabin.get_workbench_world_pos_for(player.global_position), show_starter)
+	if show_starter:
+		hud.show_starter_panel(_starter_recommended_items())
+	else:
+		hud.hide_starter_panel()
+
+
+func _starter_recommended_items() -> Array:
+	return [
+		{"id": "cat_floor_lamp", "name": "复古暖光落地灯", "tag": "点亮一角暖光"},
+		{"id": "cat_tea_table", "name": "湖畔暖茶矮几", "tag": "摆一张小茶桌"},
+		{"id": "cat_potted_plant", "name": "室内陶盆绿植", "tag": "添一抹新绿"},
+	]
+
+
+func _is_starter_recommended(item_id: String) -> bool:
+	for item_v in _starter_recommended_items():
+		if str((item_v as Dictionary).get("id", "")) == item_id:
+			return true
+	return false
+
+
+func _on_starter_item_selected(item_id: String) -> void:
+	if not _starter_active or tutorial_done:
+		return
+	var bp := CraftCatalog.get_by_id(item_id)
+	if bp.is_empty():
+		return
+	_starter_active = false
+	_starter_free_item = true
+	hud.hide_starter_panel()
+	hud.set_guide_dot(false)
+	hud.set_starter_recommendations([])
+	if hud.is_wish_open:
+		hud.finish_wish_submission()
+	player.movement_enabled = true
+	player.set_pointer_locked(true)
+	audio.play_pickup()
+	# New-player shortcut: the first placement is free and jumps straight to placing.
+	_start_furniture_placement(bp, "", true)
+	hud.show_toast("这件先不收材料 · 对准地面按左键放下「%s」" % str(bp.get("name", "家具")))
+
+
+func _on_mode_selected(mode: String) -> void:
+	if mode == game_mode:
+		return
+	if mode == "free_build":
+		_on_story_switch_to_decorate()
+		hud.set_start_overlay_visible(false)
+		return
+	if mode == "story" and game_mode == "free_build":
+		journey_profile["mode"] = "story"
+		game_mode = "story"
+		_sync_hud_journey_mode()
+		_persist_state()
+		_refresh_quest_and_inventory()
+		hud.show_toast("已切换回主线模式，进度都已保留")
 
 
 func _advance_tutorial(expected_step: int) -> void:
@@ -3236,11 +3348,14 @@ func _advance_tutorial(expected_step: int) -> void:
 func _finish_tutorial() -> void:
 	tutorial_done = true
 	tutorial_active = false
+	_starter_active = false
+	_starter_free_item = false
 	tutorial_step = TUTORIAL_TOTAL_STEPS
 	_persist_state()
+	_sync_starter_guide()
 	_sync_first_day_guide()
 	if hud:
-		hud.show_chapter_banner("第一日手记完成", "你已经摸清了门道。接下来跟着自己的节奏慢慢住下来吧，按 F3 可收起或展开手记，按 F1 随时查看键位手册。")
+		hud.show_chapter_banner("第一日手记完成", "你已经摸清了门道。接下来跟着自己的节奏慢慢住下来吧，按 F3 可展开完整手记，按 F1 随时查看键位手册。")
 
 
 func _update_tutorial_tick() -> void:
@@ -3251,6 +3366,16 @@ func _update_tutorial_tick() -> void:
 			_advance_tutorial(3)
 	elif tutorial_step == 0 and hud.is_wish_open:
 		_advance_tutorial(0)
+	if _starter_active and hud and hud.is_wish_open:
+		# Keep the starter offer alive while the catalog is open so a recommended
+		# pick can still jump straight into placement.
+		if hud.get_starter_recommendations().is_empty():
+			hud.set_starter_recommendations(_starter_recommended_items())
+		_advance_tutorial(0)
+	# The hint line waits for three seconds without input before it fades in.
+	var moving := Input.get_vector("move_left", "move_right", "move_forward", "move_backward").length() > 0.1
+	if moving or placement.is_active or hud.is_wish_open or hud.is_any_modal_open():
+		hud.set_first_day_idle_reset()
 
 
 func _on_keybindings_changed() -> void:
@@ -3289,6 +3414,7 @@ func _load_comfort(data: Variant) -> void:
 
 
 func _enter_onboarding() -> void:
+	journey_profile = JourneyProfile.create_default_profile()
 	app_phase = "onboarding"
 	player.movement_enabled = false
 	player.set_pointer_locked(false)
@@ -3296,6 +3422,13 @@ func _enter_onboarding() -> void:
 	hud.set_start_overlay_visible(false)
 	_site_marker.visible = false
 	_preview_camera.current = true
+	var preview_biome := str(journey_profile.get("biome", "lakeside"))
+	_apply_biome(preview_biome, true)
+	var preview_weather := str(journey_profile.get("weather", "rain"))
+	if BiomeConfig.is_valid_weather(preview_weather):
+		time_weather.set_weather(preview_weather)
+	hud.highlight_biome(preview_biome)
+	hud.highlight_weather(preview_weather)
 	hud.open_onboarding(journey_profile)
 
 
@@ -3322,9 +3455,9 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 	_clear_world_progress()
 	journey_profile = profile.duplicate(true)
 	game_mode = str(journey_profile.get("mode", "story"))
-	current_biome_id = str(journey_profile.get("biome", "snowy_mountain"))
+	current_biome_id = str(journey_profile.get("biome", "lakeside"))
 	if not BiomeConfig.is_valid_biome_id(current_biome_id):
-		current_biome_id = "snowy_mountain"
+		current_biome_id = "lakeside"
 
 	camp_center = Vector2(0.0, 0.5)
 	terrain.set_camp_center(camp_center)

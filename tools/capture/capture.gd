@@ -90,6 +90,13 @@ func _press_button(button: Button) -> void:
 	root.push_input(click, true)
 
 
+func _find_button(text_part: String) -> Button:
+	for btn in game.hud.find_children("*", "Button", true, false):
+		if btn.is_visible_in_tree() and btn.text.contains(text_part):
+			return btn
+	return null
+
+
 func _select_flower(index: int) -> bool:
 	_key(KEY_TAB)
 	if not game.hud.is_wish_open:
@@ -319,10 +326,12 @@ func _exercise(action: String) -> bool:
 					if game.inventory != inventory:
 						return true
 		"firstday_collapse":
-			_key(KEY_F3)
+			if not hud._firstday_user_collapsed:
+				_key(KEY_F3)
 			return hud._firstday_user_collapsed and not hud._firstday_panel.visible
 		"firstday_expand":
-			_key(KEY_F3)
+			if hud._firstday_user_collapsed:
+				_key(KEY_F3)
 			return not hud._firstday_user_collapsed and hud._firstday_panel.visible
 		"tutorial_pick_wish":
 			_key(KEY_TAB)
@@ -367,6 +376,94 @@ func _exercise(action: String) -> bool:
 			game._on_comfort_changed({"motion": "full", "sensitivity": 1.0, "invertY": false})
 			hud.set_start_overlay_visible(false)
 			return game.player.motion_comfort == "full" and not game.player.invert_y
+		"onboarding":
+			game._on_new_journey_clicked()
+			return game.app_phase == "onboarding" and hud.is_onboarding_open and hud._onb_questions.size() == 2 and hud._onb_questions[0].key == "biome" and hud._onb_questions[1].key == "weather" and hud._onb_skip_btn.visible and hud._onb_answers.biome == "lakeside" and hud._onb_answers.weather == "rain" and hud._onb_answers.house_style == "classic_log"
+		"onboarding_weather":
+			if not await _exercise("onboarding"):
+				return false
+			_press_button(hud._onb_next_btn)
+			await process_frame
+			await process_frame
+			var snow_btn := _find_button("飘雪")
+			if snow_btn == null:
+				return false
+			_press_button(snow_btn)
+			await process_frame
+			await process_frame
+			return hud._onb_step == 1 and str(hud._onb_answers.weather) == "snow" and game.time_weather.weather == "snow" and hud._onb_next_btn.text.contains("开始游戏")
+		"onboarding_start":
+			if not await _exercise("onboarding_weather"):
+				return false
+			_press_button(hud._onb_next_btn)
+			await process_frame
+			await process_frame
+			return game.app_phase == "playing" and not hud.is_onboarding_open and game.game_mode == "story" and game.journey_profile.house_style == "classic_log" and game.journey_profile.biome == "lakeside" and game.time_weather.weather == "snow" and game.tutorial_active and game.tutorial_step == 0 and game._starter_active and game._starter_recommended_items().size() == 3 and hud._starter_visible and hud._guide_dot_lbl.text == "E"
+		"starter_ready":
+			return game._starter_active and hud._starter_visible and hud._guide_dot_lbl.text == "E" and not hud._firstday_panel.visible
+		"starter_hint_line":
+			for i in range(130):
+				hud._process(1.0 / 30.0)
+			hud._tick_guide_dot(0.0)
+			return hud._firstday_line_shown and hud._firstday_line_alpha > 0.8 and not hud._firstday_panel.visible and hud._firstday_line_lbl.text.contains("第一日手记")
+		"starter_pick":
+			if not game._starter_active or not hud._starter_visible:
+				return false
+			hud.starter_item_selected.emit("cat_tea_table")
+			await physics_frame
+			await physics_frame
+			return game.placement.is_active and not hud._starter_visible and game._starter_free_item and game.tutorial_step == 0 and not hud.is_wish_open
+		"starter_place":
+			if not await _exercise("starter_pick"):
+				return false
+			game.player.reset_pose(Vector3(0, 0.45, 1.3), 0, -85.0 / 100.0)
+			await physics_frame
+			await physics_frame
+			game.placement.update_preview()
+			var before_inv := game.inventory.duplicate(true)
+			var confirmed := game.placement.confirm()
+			await process_frame
+			var no_decrease := true
+			for mat_id in before_inv:
+				if int(game.inventory.get(mat_id, 0)) < int(before_inv[mat_id]):
+					no_decrease = false
+			return confirmed and game.placed_items.size() == 1 and no_decrease and str(game.placed_items.back().blueprint.catalogId) == "cat_tea_table" and not game._starter_free_item and game.tutorial_step == 1 and hud._firstday_active
+		"starter_skip":
+			# After the free starter item, catalog picks follow the normal story rules.
+			if game._starter_active or game.placement.is_active:
+				return false
+			_key(KEY_TAB)
+			await process_frame
+			if not hud.is_wish_open:
+				return false
+			hud.catalog_item_selected.emit("cat_floor_lamp")
+			await process_frame
+			await process_frame
+			return str(game.active_wish.get("catalogId", "")) == "cat_floor_lamp" and not game.placement.is_active and not game._starter_active and not hud.is_wish_open
+		"house_gate":
+			_key(KEY_TAB)
+			await process_frame
+			await process_frame
+			if not hud.is_wish_open:
+				return false
+			hud._select_catalog_tab("houses")
+			await process_frame
+			await process_frame
+			var cards := hud._catalog_grid.get_children()
+			var unlocked_style_buttons := 0
+			for card in cards:
+				var buttons := card.find_children("*", "Button", true, false)
+				if buttons.is_empty():
+					continue
+				var txt := str(buttons.back().text)
+				if txt.contains("选定建造房屋") or txt.contains("改造此风格") or txt.contains("✓ 当前已建"):
+					unlocked_style_buttons += 1
+			game._on_house_style_selected("nordic_glass")
+			var ok := cards.size() > 1 and unlocked_style_buttons == 1 and hud._toast_label.text.contains("第一章") and game.active_house_style_wish == ""
+			hud._wish_scroll.scroll_vertical = 100000
+			await process_frame
+			await process_frame
+			return ok
 	return false
 
 func _valid_shots(shots: Array) -> bool:
@@ -467,6 +564,7 @@ func run_capture() -> void:
 		"tutorialDone": not bool(config.get("tutorial", false)),
 		"tutorialActive": bool(config.get("tutorial", false)),
 		"tutorialStep": int(config.get("tutorialStep", 0)),
+		"starterActive": bool(config.get("starterActive", false)),
 		"comfort": config.get("comfort", {}),
 	}
 	root.add_child(game)
@@ -552,10 +650,17 @@ func run_capture() -> void:
 		match action:
 			"help": game.hud.close_help()
 			"catalog": game.hud.close_wish()
+			"onboarding": game.hud.close_onboarding()
+			"onboarding_weather": game.hud.close_onboarding()
+			"onboarding_start": game.hud.set_start_overlay_visible(false)
+			"starter_hint_line": game.hud.set_first_day_user_collapsed(true)
+			"starter_place": game.hud.set_start_overlay_visible(false)
+			"house_gate": game.hud.close_wish()
 			"inventory": game.hud.close_backpack()
 			"surface_tab": game.hud.close_wish()
 			"mywishes": game.hud.close_wish()
 			"tutorial_pick": game.placement.cancel(true)
+			"starter_pick": game.placement.cancel(true)
 			"settings_reduced": game.hud.set_start_overlay_visible(false)
 
 	var file := FileAccess.open(output.path_join("shots.json"), FileAccess.WRITE)

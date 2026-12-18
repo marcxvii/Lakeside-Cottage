@@ -18,10 +18,12 @@ signal my_wish_selected(wish_id: String)
 signal blueprint_code_imported(code: String)
 signal surface_style_selected(kind: String, style_id: String)
 signal house_style_selected(style_id: String)
+signal starter_item_selected(item_id: String)
 signal onboarding_preview_biome(biome_id: String)
 signal onboarding_preview_weather(weather: String)
 signal onboarding_preview_festival(festival_id: String)
 signal onboarding_completed(profile: Dictionary)
+signal mode_selected(mode: String)
 signal story_switch_to_decorate_clicked()
 signal story_keep_playing_clicked()
 signal tool_selected(tool_id: String)
@@ -137,6 +139,7 @@ var _update_action_btn: Button
 var _biome_buttons: Dictionary = {}
 var _weather_buttons: Dictionary = {}
 var _festival_buttons: Dictionary = {}
+var _mode_buttons: Dictionary = {}
 var _quality_buttons: Dictionary = {}
 var _comfort_motion_buttons: Dictionary = {}
 var _comfort_sensitivity_slider: HSlider
@@ -156,8 +159,32 @@ var _firstday_steps_box: VBoxContainer
 var _firstday_active: bool = false
 var _firstday_mode: String = "story"
 var _firstday_step: int = 0
-var _firstday_user_collapsed: bool = false
+var _firstday_user_collapsed: bool = true
 var _firstday_compact: bool = false
+var _firstday_line_panel: PanelContainer
+var _firstday_line_lbl: Label
+var _firstday_idle: float = 0.0
+var _firstday_line_shown: bool = false
+var _firstday_line_alpha: float = 0.0
+var _firstday_line_fading_out: bool = false
+var _firstday_line_cache: String = ""
+var _firstday_line_key: String = ""
+
+var _guide_dot: Panel
+var _guide_dot_lbl: Label
+var _guide_dot_style: StyleBoxFlat
+var _guide_dot_target: Vector3 = Vector3.ZERO
+var _guide_dot_near: bool = false
+var _onb_begin_btn: Button
+var _onb_skip_btn: Button
+var _starter_panel: PanelContainer
+var _starter_title_lbl: Label
+var _starter_row: HBoxContainer
+var _starter_hint_lbl: Label
+var _starter_visible: bool = false
+var _starter_alpha: float = 0.0
+var _starter_recommendations: Array = []
+var _hud_elapsed: float = 0.0
 
 var _wish_overlay: ColorRect
 var _wish_panel: PanelContainer
@@ -283,6 +310,9 @@ func _ready() -> void:
 	_build_quest_card()
 	_build_controls_hint()
 	_build_first_day_guide()
+	_build_first_day_line()
+	_build_guide_dot()
+	_build_starter_panel()
 	_build_placement_banner()
 	_build_rest_banner()
 	_build_photo_banner()
@@ -325,6 +355,7 @@ func _style_action_button(btn: Button, bg: Color, border: Color, text_col: Color
 
 
 func _process(delta: float) -> void:
+	_hud_elapsed += delta
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0:
@@ -333,6 +364,9 @@ func _process(delta: float) -> void:
 		_chapter_timer -= delta
 		if _chapter_timer <= 0.0:
 			_chapter_banner.visible = false
+	_tick_first_day_line(delta)
+	_tick_starter_panel(delta)
+	_tick_guide_dot(delta)
 
 
 func _make_glass_style(bg: Color, border: Color = Color(1.0, 1.0, 1.0, 0.16), radius: int = 12, pad_h: int = 14, pad_v: int = 10) -> StyleBoxFlat:
@@ -816,16 +850,16 @@ func _build_first_day_guide() -> void:
 func _first_day_step_defs(mode: String) -> Array[Dictionary]:
 	if mode == "free_build":
 		return [
-			{"title": "许愿", "text": "按 Tab 打开图鉴，把此刻想要的家什或木屋外观告诉它。", "key": "Tab"},
-			{"title": "挑选", "text": "选一件心仪家具，材料够就进入摆放；不够会自动记进任务。", "key": "左键"},
-			{"title": "摆放", "text": "准星对准地面或桌面，左键放下；Q / E 旋转，Shift+Q / E 微调 15°。", "key": "左键 / Q / E"},
-			{"title": "安顿", "text": "回到木屋里把门关上，或坐下歇一会儿，让这里真正变成家。", "key": "E / 坐下"},
+			{"title": "许愿", "text": "按 Tab 打开图鉴，把此刻想要的家什或木屋外观告诉它。", "brief": "按 Tab 打开图鉴挑一件喜欢的", "key": "Tab"},
+			{"title": "挑选", "text": "选一件心仪家具，材料够就进入摆放；不够会自动记进任务。", "brief": "点选一件家具进入摆放", "key": "左键"},
+			{"title": "摆放", "text": "准星对准地面或桌面，左键放下；Q / E 旋转，Shift+Q / E 微调 15°。", "brief": "左键放下，Q / E 旋转", "key": "左键 / Q / E"},
+			{"title": "安顿", "text": "回到木屋里把门关上，或坐下歇一会儿，让这里真正变成家。", "brief": "关门或坐下歇一会儿", "key": "E / 坐下"},
 		]
 	return [
-		{"title": "许愿", "text": "按 Tab 打开图鉴，说出此刻想要的家什，系统会把它拆成几样材料。", "key": "Tab"},
-		{"title": "收集", "text": "按 B 看材料来源。对准枯木、矿石或旧物，用 1-4 换工具敲采，按 E 拾取水岸旧物。", "key": "1-4 / 左键 / E"},
-		{"title": "打造", "text": "材料齐了回到木屋中央的工作台，按 E 一键打造。", "key": "E"},
-		{"title": "摆放", "text": "准星对准地面或桌面，左键放下；Q / E 旋转，Shift+Q / E 微调 15°，右键取消。", "key": "左键 / Q / E"},
+		{"title": "许愿", "text": "按 Tab 打开图鉴，或走近工作台按 E 打开；说出此刻想要的家什，系统会把它拆成几样材料。", "brief": "按 Tab 打开图鉴选一件心仪物件", "key": "Tab / E"},
+		{"title": "收集", "text": "按 B 看材料来源。对准枯木、矿石或旧物，用 1-4 换工具敲采，按 E 拾取水岸旧物。", "brief": "出门收集材料，按 1-4 换工具敲采", "key": "1-4 / 左键 / E"},
+		{"title": "打造", "text": "材料齐了回到木屋中央的工作台，按 E 一键打造。", "brief": "回工作台按 E 一键打造", "key": "E"},
+		{"title": "摆放", "text": "准星对准地面或桌面，左键放下；Q / E 旋转，Shift+Q / E 微调 15°，右键取消。", "brief": "准星对准地面，左键放下", "key": "左键 / Q / E"},
 	]
 
 
@@ -890,12 +924,321 @@ func update_first_day_guide(active: bool, mode: String = "story", step: int = 0)
 	_firstday_step = clean_step
 	if changed:
 		_render_first_day_guide()
+	if active:
+		var line := _first_day_current_line()
+		var key := "%s:%d:%s" % [clean_mode, clean_step, line]
+		if key != _firstday_line_key:
+			_firstday_line_key = key
+			_firstday_line_cache = line
+			_firstday_idle = 0.0
+			_firstday_line_shown = false
+			_firstday_line_alpha = 0.0
+			_firstday_line_fading_out = false
+	else:
+		_firstday_line_key = ""
+		_firstday_line_shown = false
+		_firstday_line_fading_out = false
+	_firstday_line_lbl.text = _firstday_line_cache
+	_refresh_first_day_line_visibility()
 	_refresh_first_day_visibility()
+
+
+func _first_day_current_line() -> String:
+	var defs := _first_day_step_defs(_firstday_mode)
+	var n := clampi(_firstday_step, 0, defs.size() - 1)
+	var cur: Dictionary = defs[n]
+	var title := str(cur.get("title", ""))
+	var brief := str(cur.get("brief", ""))
+	if brief.is_empty():
+		var parts := str(cur.get("text", "")).split("。")
+		brief = str(parts[0]) if parts.size() > 0 else str(cur.get("text", ""))
+	return "第一日手记  %d / %d  ·  %s：%s" % [n + 1, defs.size(), title, brief]
+
+
+func _refresh_first_day_line_visibility() -> void:
+	if _firstday_line_panel == null:
+		return
+	var expanded_full := _firstday_active and not _firstday_user_collapsed and not _firstday_compact
+	var blocked := is_photo_mode or is_onboarding_open or is_help_open or is_wish_open or is_any_modal_open() or expanded_full or _starter_visible
+	if _start_overlay != null and _start_overlay.visible:
+		blocked = true
+	var show := _firstday_active and _firstday_line_shown and not blocked and _firstday_line_alpha > 0.01
+	_firstday_line_panel.visible = show
+	if show:
+		_firstday_line_panel.modulate.a = clampf(_firstday_line_alpha, 0.0, 1.0)
+
+
+func _tick_first_day_line(delta: float) -> void:
+	if _firstday_line_panel == null:
+		return
+	if not _firstday_active:
+		_firstday_line_shown = false
+		_firstday_line_alpha = 0.0
+		_firstday_line_fading_out = false
+		_refresh_first_day_line_visibility()
+		return
+	var paused := is_any_modal_open() or is_photo_mode or _starter_visible or (_start_overlay != null and _start_overlay.visible)
+	if paused:
+		_firstday_idle = 0.0
+		_refresh_first_day_line_visibility()
+		return
+	_firstday_idle += delta
+	if not _firstday_line_shown:
+		if _firstday_idle >= 3.0:
+			_firstday_line_shown = true
+		else:
+			_refresh_first_day_line_visibility()
+			return
+	var target := 0.0 if _firstday_line_fading_out else 1.0
+	_firstday_line_alpha = move_toward(_firstday_line_alpha, target, delta * (1.6 if target < _firstday_line_alpha else 2.6))
+	if _firstday_line_fading_out and _firstday_line_alpha <= 0.01:
+		_firstday_line_shown = false
+		_firstday_line_fading_out = false
+	_refresh_first_day_line_visibility()
+
+
+func hide_first_day_line(immediate: bool = false) -> void:
+	if _firstday_line_panel == null or not _firstday_line_shown:
+		return
+	if immediate:
+		_firstday_line_shown = false
+		_firstday_line_fading_out = false
+		_firstday_line_alpha = 0.0
+		_firstday_idle = 0.0
+		_refresh_first_day_line_visibility()
+		return
+	_firstday_line_fading_out = true
+
+
+func _build_first_day_line() -> void:
+	_firstday_line_panel = PanelContainer.new()
+	_firstday_line_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_firstday_line_panel.offset_left = -330.0
+	_firstday_line_panel.offset_right = 330.0
+	_firstday_line_panel.offset_top = -196.0
+	_firstday_line_panel.offset_bottom = -148.0
+	_firstday_line_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_firstday_line_panel.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.03, 0.05, 0.08, 0.66), Color(0.66, 0.82, 0.74, 0.48), 20, 16, 7)
+	)
+	_firstday_line_panel.visible = false
+	_firstday_line_panel.modulate.a = 0.0
+	add_child(_firstday_line_panel)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_firstday_line_panel.add_child(row)
+
+	_firstday_line_lbl = _hud_label("", 12, Color(0.92, 0.95, 0.94, 0.96))
+	_firstday_line_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_firstday_line_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_firstday_line_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_firstday_line_lbl.clip_text = true
+	_firstday_line_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	row.add_child(_firstday_line_lbl)
+
+	row.add_child(_make_keycap("F3 展开", 10, false))
+
+
+func _build_guide_dot() -> void:
+	_guide_dot = Panel.new()
+	_guide_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_guide_dot.size = Vector2(52.0, 52.0)
+	_guide_dot.pivot_offset = Vector2(26.0, 26.0)
+	_guide_dot.visible = false
+	_guide_dot_style = StyleBoxFlat.new()
+	_guide_dot_style.bg_color = Color(0.98, 0.78, 0.36, 0.16)
+	_guide_dot_style.border_color = Color(1.0, 0.86, 0.52, 0.92)
+	_guide_dot_style.set_border_width_all(2)
+	_guide_dot_style.set_corner_radius_all(26)
+	_guide_dot_style.shadow_color = Color(1.0, 0.74, 0.32, 0.36)
+	_guide_dot_style.shadow_size = 14
+	_guide_dot.add_theme_stylebox_override("panel", _guide_dot_style)
+	add_child(_guide_dot)
+
+	_guide_dot_lbl = _hud_label("E", 16, Color(1.0, 0.93, 0.74))
+	_guide_dot_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_guide_dot_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_guide_dot_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_guide_dot.add_child(_guide_dot_lbl)
+
+
+func set_guide_dot(enabled: bool, world_pos: Vector3 = Vector3.ZERO, near: bool = false) -> void:
+	_guide_dot_target = world_pos
+	_guide_dot_near = enabled or near
+	if _guide_dot == null:
+		return
+	if enabled:
+		_guide_dot_lbl.text = "E"
+	if not enabled and not near:
+		_guide_dot.visible = false
+
+
+func _tick_guide_dot(_delta: float) -> void:
+	if _guide_dot == null:
+		return
+	var enabled := _starter_visible or _guide_dot_near
+	if not enabled or is_photo_mode or is_any_modal_open() or (_start_overlay != null and _start_overlay.visible):
+		_guide_dot.visible = false
+		return
+	_guide_dot_lbl.text = "E" if _guide_dot_near else "·"
+	if _firstday_line_shown and _firstday_line_alpha > 0.05 and not _starter_visible:
+		_guide_dot.visible = false
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		_guide_dot.visible = false
+		return
+	var to := _guide_dot_target - cam.global_position
+	var fwd := -cam.global_basis.z
+	if to.dot(fwd) <= 0.2:
+		_guide_dot.visible = false
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var screen := cam.unproject_position(_guide_dot_target)
+	if screen.x < -40.0 or screen.y < -40.0 or screen.x > vp.x + 40.0 or screen.y > vp.y + 40.0:
+		_guide_dot.visible = false
+		return
+	var pulse := 0.5 + 0.5 * sin(_hud_elapsed * 3.4)
+	var scale_now := 0.92 + 0.10 * pulse
+	_guide_dot.size = Vector2(52.0, 52.0) * scale_now
+	_guide_dot.pivot_offset = _guide_dot.size * 0.5
+	_guide_dot.position = screen - _guide_dot.size * 0.5
+	_guide_dot.visible = true
+	_guide_dot_style.border_color = Color(1.0, 0.86, 0.52, 0.62 + 0.34 * pulse)
+	_guide_dot_style.bg_color = Color(0.98, 0.78, 0.36, 0.10 + 0.12 * pulse)
+	_guide_dot_style.shadow_size = int(8.0 + 12.0 * pulse)
+	_guide_dot_lbl.add_theme_font_size_override("font_size", int(15 + 2 * pulse))
+
+
+func _build_starter_panel() -> void:
+	_starter_panel = PanelContainer.new()
+	_starter_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_starter_panel.offset_left = -350.0
+	_starter_panel.offset_right = 350.0
+	_starter_panel.offset_top = -330.0
+	_starter_panel.offset_bottom = -204.0
+	_starter_panel.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.055, 0.08, 0.12, 0.92), Color(1.0, 0.84, 0.52, 0.62), 18, 18, 12)
+	)
+	_starter_panel.visible = false
+	_starter_panel.modulate.a = 0.0
+	add_child(_starter_panel)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	_starter_panel.add_child(v)
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 8)
+	v.add_child(top)
+
+	_starter_title_lbl = _hud_label("工作台旁给你留了三件小东西 · 免材料先摆一件试试", 13, TEXT_GOLD)
+	_starter_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(_starter_title_lbl)
+
+	var close_btn := Button.new()
+	close_btn.text = "收起"
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.custom_minimum_size = Vector2(54, 26)
+	close_btn.add_theme_font_size_override("font_size", 11)
+	_style_action_button(close_btn, Color(0.14, 0.19, 0.27, 0.92), Color(1.0, 1.0, 1.0, 0.24), TEXT_BRIGHT, 7, 8, 3)
+	close_btn.pressed.connect(func() -> void: hide_starter_panel())
+	top.add_child(close_btn)
+
+	_starter_row = HBoxContainer.new()
+	_starter_row.add_theme_constant_override("separation", 8)
+	_starter_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(_starter_row)
+
+	_starter_hint_lbl = _hud_label("", 11, Color(0.70, 0.76, 0.78, 0.86))
+	_starter_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_starter_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_starter_hint_lbl)
+
+
+func set_first_day_idle_reset() -> void:
+	_firstday_idle = 0.0
+	if _firstday_line_shown and not _firstday_line_fading_out:
+		_firstday_line_fading_out = true
+
+
+func show_starter_panel(items: Array) -> void:
+	if _starter_panel == null:
+		return
+	_starter_recommendations = items.duplicate(true)
+	for child in _starter_row.get_children():
+		_starter_row.remove_child(child)
+		child.queue_free()
+	if items.is_empty():
+		hide_starter_panel()
+		return
+	for item_v in items:
+		var item: Dictionary = item_v
+		var item_id := str(item.get("id", ""))
+		var btn := Button.new()
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(0, 52)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.text = "%s\n%s" % [str(item.get("name", "家具")), str(item.get("tag", "点击直接摆放"))]
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn.add_theme_font_size_override("font_size", 13)
+		_apply_choice_button_style(btn, false, 12, 7)
+		btn.pressed.connect(func() -> void: starter_item_selected.emit(item_id))
+		_starter_row.add_child(btn)
+	_starter_hint_lbl.text = "选一件，准星对准地面就能放下 · 不喜欢可按右键取消，或按 Tab 打开图鉴"
+	_starter_visible = true
+	_starter_alpha = 1.0
+	_starter_panel.modulate.a = 1.0
+	_starter_panel.visible = true
+	_refresh_first_day_line_visibility()
+
+
+func set_starter_recommendations(items: Array) -> void:
+	_starter_recommendations = items.duplicate(true)
+	if is_wish_open:
+		_rebuild_catalog_grid()
+
+
+func get_starter_recommendations() -> Array:
+	return _starter_recommendations.duplicate(true)
+
+
+func hide_starter_panel() -> void:
+	_starter_visible = false
+	_starter_recommendations = []
+	_starter_alpha = 0.0
+	if _starter_panel:
+		_starter_panel.modulate.a = 0.0
+		_starter_panel.visible = false
+	_refresh_first_day_line_visibility()
+
+
+func _tick_starter_panel(delta: float) -> void:
+	if _starter_panel == null:
+		return
+	var blocked := is_photo_mode or is_onboarding_open or is_any_modal_open()
+	if _start_overlay != null and _start_overlay.visible:
+		blocked = true
+	var target := 1.0 if _starter_visible and not blocked else 0.0
+	_starter_alpha = move_toward(_starter_alpha, target, delta * 3.2)
+	if _starter_panel.visible:
+		_starter_panel.modulate.a = _starter_alpha
+		if _starter_alpha <= 0.01:
+			_starter_panel.visible = false
+	elif _starter_visible:
+		_starter_panel.visible = true
+		_starter_panel.modulate.a = 0.0
 
 
 func set_first_day_user_collapsed(collapsed: bool) -> void:
 	_firstday_user_collapsed = collapsed
 	_refresh_first_day_visibility()
+	_refresh_first_day_line_visibility()
 
 
 func toggle_first_day_guide() -> void:
@@ -904,6 +1247,7 @@ func toggle_first_day_guide() -> void:
 		return
 	_firstday_user_collapsed = not _firstday_user_collapsed
 	_refresh_first_day_visibility()
+	_refresh_first_day_line_visibility()
 	if _firstday_user_collapsed:
 		show_toast("第一日手记已收起 · 按 F3 可随时展开")
 	else:
@@ -1117,10 +1461,10 @@ func close_help() -> void:
 func _build_placement_banner() -> void:
 	_placement_banner = PanelContainer.new()
 	_placement_banner.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_placement_banner.offset_left = -280
-	_placement_banner.offset_right = 280
-	_placement_banner.offset_top = -76
-	_placement_banner.offset_bottom = -34
+	_placement_banner.offset_left = -330.0
+	_placement_banner.offset_right = 330.0
+	_placement_banner.offset_top = -118.0
+	_placement_banner.offset_bottom = -72.0
 	_placement_banner.add_theme_stylebox_override(
 		"panel",
 		_make_glass_style(Color(0.10, 0.24, 0.17, 0.86), Color(0.45, 0.90, 0.60, 0.6), 18, 16, 8)
@@ -1130,7 +1474,8 @@ func _build_placement_banner() -> void:
 
 	_placement_label = Label.new()
 	_placement_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_placement_label.add_theme_font_size_override("font_size", 14)
+	_placement_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_placement_label.add_theme_font_size_override("font_size", 13)
 	_placement_label.add_theme_color_override("font_color", Color(0.92, 1.0, 0.94))
 	_placement_banner.add_child(_placement_label)
 
@@ -1476,7 +1821,7 @@ func _build_start_overlay() -> void:
 	action_row.add_child(edit_house_btn)
 
 	var new_journey_btn := Button.new()
-	new_journey_btn.text = "开启新旅程（问卷/切模式）"
+	new_journey_btn.text = "开启新旅程"
 	new_journey_btn.custom_minimum_size = Vector2(215, 46)
 	new_journey_btn.add_theme_font_size_override("font_size", 13)
 	new_journey_btn.add_theme_stylebox_override(
@@ -1716,6 +2061,30 @@ func _build_start_overlay() -> void:
 		)
 		fest_row.add_child(fbtn)
 		_festival_buttons[fid] = fbtn
+
+	var mode_lbl := Label.new()
+	mode_lbl.text = "游玩模式（随时切换 · 装修模式免材料自由建造）"
+	mode_lbl.add_theme_font_size_override("font_size", 13)
+	mode_lbl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
+	vbox.add_child(mode_lbl)
+
+	var mode_row := HBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(mode_row)
+
+	for m_def: Array in [["story", "主线模式", "跟着剧情一步步搭起自己的家"], ["free_build", "装修模式", "免材料直接建造与摆放"]]:
+		var mid := str(m_def[0])
+		var mbtn := Button.new()
+		mbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mbtn.custom_minimum_size = Vector2(0, 54)
+		mbtn.text = "%s\n%s" % [str(m_def[1]), str(m_def[2])]
+		mbtn.add_theme_font_size_override("font_size", 12)
+		mbtn.pressed.connect(func() -> void:
+			_highlight_mode(mid)
+			mode_selected.emit(mid)
+		)
+		mode_row.add_child(mbtn)
+		_mode_buttons[mid] = mbtn
 
 	var qual_lbl := Label.new()
 	qual_lbl.text = "画质预设（实时生效 · 自动保存 · 适配 Mac / 集显）"
@@ -2032,12 +2401,14 @@ func _build_onboarding_overlay() -> void:
 
 	_onb_options_grid = GridContainer.new()
 	_onb_options_grid.columns = 2
-	_onb_options_grid.add_theme_constant_override("h_separation", 12)
-	_onb_options_grid.add_theme_constant_override("v_separation", 12)
+	_onb_options_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_onb_options_grid.add_theme_constant_override("h_separation", 10)
+	_onb_options_grid.add_theme_constant_override("v_separation", 10)
 	v.add_child(_onb_options_grid)
 
 	_onb_sub_section = VBoxContainer.new()
-	_onb_sub_section.add_theme_constant_override("separation", 8)
+	_onb_sub_section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_onb_sub_section.add_theme_constant_override("separation", 6)
 	_onb_sub_section.visible = false
 	v.add_child(_onb_sub_section)
 
@@ -2079,7 +2450,7 @@ func _build_onboarding_overlay() -> void:
 	nav.add_child(_onb_back_btn)
 
 	_onb_next_btn = Button.new()
-	_onb_next_btn.text = "下一步 →"
+	_onb_next_btn.text = "开始游戏 →"
 	_onb_next_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_onb_next_btn.custom_minimum_size = Vector2(0, 44)
 	_onb_next_btn.add_theme_font_size_override("font_size", 15)
@@ -2094,10 +2465,24 @@ func _build_onboarding_overlay() -> void:
 			_onb_step += 1
 			_render_onboarding_step()
 		else:
-			close_onboarding()
-			onboarding_completed.emit(_onb_answers.duplicate(true))
+			_finish_onboarding()
 	)
 	nav.add_child(_onb_next_btn)
+
+	_onb_skip_btn = Button.new()
+	_onb_skip_btn.text = "跳过，直接开始"
+	_onb_skip_btn.custom_minimum_size = Vector2(132, 44)
+	_onb_skip_btn.add_theme_font_size_override("font_size", 13)
+	_style_action_button(_onb_skip_btn, Color(0.14, 0.20, 0.29, 0.90), Color(1.0, 1.0, 1.0, 0.24), TEXT_BRIGHT, 9, 10, 6)
+	_onb_skip_btn.pressed.connect(func() -> void:
+		_finish_onboarding()
+	)
+	nav.add_child(_onb_skip_btn)
+
+
+func _finish_onboarding() -> void:
+	close_onboarding()
+	onboarding_completed.emit(_onb_answers.duplicate(true))
 
 
 func _build_story_complete_overlay() -> void:
@@ -3242,11 +3627,12 @@ func open_onboarding(initial_profile: Dictionary = {}) -> void:
 		_onb_answers[k] = initial_profile[k]
 	if not _onb_answers.has("season_mode"):
 		_onb_answers["season_mode"] = "festival" if str(_onb_answers.get("festival", "none")) != "none" else "normal"
-	if not _onb_answers.has("weather"):
-		var b := BiomeConfig.get_biome(str(_onb_answers.get("biome", "snowy_mountain")))
-		_onb_answers["weather"] = str(b.get("default_weather", "clear"))
-	if not JourneyProfile.HOUSE_STYLE_DEFS.has(str(_onb_answers.get("house_style", ""))):
-		_onb_answers["house_style"] = "classic_log"
+	if str(_onb_answers.get("weather", "")).is_empty():
+		var b := BiomeConfig.get_biome(str(_onb_answers.get("biome", "lakeside")))
+		_onb_answers["weather"] = str(b.get("default_weather", "rain"))
+	# Late house selection: a fresh journey always starts in the classic log cabin.
+	_onb_answers["house_style"] = "classic_log"
+	_onb_answers["mode"] = "story"
 	_onb_weather_touched = false
 	_onb_questions = JourneyProfile.get_quiz_steps(_onb_answers)
 	_onb_step = 0
@@ -3289,36 +3675,32 @@ func _render_onboarding_step() -> void:
 
 	var opts: Array = q["options"]
 	var vp_w := get_viewport().get_visible_rect().size.x
-	_onb_options_grid.columns = 1 if (opts.size() <= 2 or vp_w < 640.0) else 2
+	_onb_options_grid.columns = 1 if vp_w < 580.0 else 2
 	for opt_v in opts:
 		var opt: Dictionary = opt_v
 		var opt_id := str(opt["id"])
 		var selected := opt_id == current_choice
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 78 if opts.size() <= 2 else 82)
+		btn.custom_minimum_size = Vector2(0, 62 if q_key == "weather" else 64)
 		var mark := "✓  " if selected else ""
 		var sel_tag := "  [已选]" if selected else ""
 		btn.text = "%s%s%s\n%s" % [mark, opt["title"], sel_tag, opt["desc"]]
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		btn.add_theme_font_size_override("font_size", 14)
-		_apply_choice_button_style(btn, selected, 16, 12)
+		_apply_choice_button_style(btn, selected, 16, 10)
 		btn.pressed.connect(func() -> void:
 			_onb_answers[q_key] = opt_id
 			if q_key == "biome":
 				if not _onb_weather_touched:
 					var bdef := BiomeConfig.get_biome(opt_id)
-					_onb_answers["weather"] = str(bdef.get("default_weather", "clear"))
+					_onb_answers["weather"] = str(bdef.get("default_weather", "rain"))
 				onboarding_preview_biome.emit(opt_id)
-			elif q_key == "season_mode":
-				if opt_id == "festival":
-					_onb_answers["festival"] = "christmas"
-					onboarding_preview_festival.emit("christmas")
-				else:
-					_onb_answers["festival"] = "none"
-					onboarding_preview_festival.emit("none")
-					onboarding_preview_weather.emit(str(_onb_answers.get("weather", "clear")))
+				onboarding_preview_weather.emit(str(_onb_answers.get("weather", "rain")))
+			elif q_key == "weather":
+				_onb_weather_touched = true
+				onboarding_preview_weather.emit(opt_id)
 			_render_onboarding_step()
 		)
 		_onb_options_grid.add_child(btn)
@@ -3327,76 +3709,41 @@ func _render_onboarding_step() -> void:
 
 	_onb_back_btn.visible = _onb_step > 0
 	var is_last := _onb_step == _onb_questions.size() - 1
-	if is_last:
-		var chosen_mode := str(_onb_answers.get("mode", "story"))
-		_onb_next_btn.text = "去选址并开始装修 →" if chosen_mode == "free_build" else "开始游戏 →"
-	else:
-		_onb_next_btn.text = "下一步 →"
+	_onb_next_btn.text = "开始游戏 →" if is_last else "下一步 →"
+	_onb_skip_btn.visible = _onb_step == 0
 
 
-func _render_onboarding_sub_section(q_key: String, vp_w: float) -> void:
+func _render_onboarding_sub_section(q_key: String, _vp_w: float) -> void:
 	for child in _onb_sub_grid.get_children():
 		child.queue_free()
 
-	if q_key != "season_mode":
+	if q_key != "biome":
 		_onb_sub_section.visible = false
 		return
 
+	_onb_sub_hint_lbl.visible = true
 	_onb_sub_section.visible = true
-	var season_mode := str(_onb_answers.get("season_mode", "normal"))
-	if season_mode == "normal":
-		_onb_sub_title_lbl.text = "选择初始天气"
-		_onb_sub_hint_lbl.text = "进游戏后随时可以按 R 键，或者在暂停菜单里自己切换天气"
-		_onb_sub_grid.columns = 1 if vp_w < 580.0 else 2
-		var cur_weather := str(_onb_answers.get("weather", "clear"))
-		for w_opt: Dictionary in JourneyProfile.WEATHER_OPTIONS:
-			var wid := str(w_opt["id"])
-			var selected := wid == cur_weather
-			var wbtn := Button.new()
-			wbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			wbtn.custom_minimum_size = Vector2(0, 62)
-			var mark := "✓  " if selected else ""
-			var sel_tag := "  [已选]" if selected else ""
-			wbtn.text = "%s%s%s\n%s" % [mark, w_opt["title"], sel_tag, w_opt["desc"]]
-			wbtn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			wbtn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			wbtn.add_theme_font_size_override("font_size", 13)
-			_apply_choice_button_style(wbtn, selected, 14, 10)
-			wbtn.pressed.connect(func() -> void:
-				_onb_weather_touched = true
-				_onb_answers["weather"] = wid
-				_onb_answers["festival"] = "none"
-				onboarding_preview_weather.emit(wid)
-				_render_onboarding_step()
-			)
-			_onb_sub_grid.add_child(wbtn)
-	else:
-		_onb_sub_title_lbl.text = "选择要体验的节日"
-		_onb_sub_hint_lbl.text = "目前已完成圣诞节主题，后续还会陆续推出更多节日"
-		_onb_sub_grid.columns = 1
-		var cur_fest := str(_onb_answers.get("festival", "christmas"))
-		if cur_fest == "none":
-			cur_fest = "christmas"
-			_onb_answers["festival"] = "christmas"
-		for f_opt: Dictionary in JourneyProfile.FESTIVAL_OPTIONS:
-			var fid := str(f_opt["id"])
-			var selected := fid == cur_fest
-			var fbtn := Button.new()
-			fbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			fbtn.custom_minimum_size = Vector2(0, 74)
-			var mark := "✓  " if selected else ""
-			var sel_tag := "  [已选]" if selected else ""
-			fbtn.text = "%s%s%s\n%s" % [mark, f_opt["title"], sel_tag, f_opt["desc"]]
-			fbtn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			fbtn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			fbtn.add_theme_font_size_override("font_size", 14)
-			_apply_choice_button_style(fbtn, selected, 14, 10)
-			fbtn.pressed.connect(func() -> void:
-				_onb_answers["festival"] = fid
-				onboarding_preview_festival.emit(fid)
-				_render_onboarding_step()
-			)
-			_onb_sub_grid.add_child(fbtn)
+	_onb_sub_title_lbl.text = "不用纠结 · 这些随时能在游戏里换"
+	_onb_sub_hint_lbl.text = ""
+	_onb_sub_hint_lbl.visible = false
+	_onb_sub_grid.columns = 1
+	for info: Array in [
+		["房屋", "初次入住经典原木小屋，完成第一章后在图鉴解锁更多房型"],
+		["天气", "进游戏后按 R 键，或在暂停菜单里随时切换晴雨雪雾"],
+		["模式", "主线通关后可一键切到免材料装修模式，节日也可在菜单开启"],
+	]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_onb_sub_grid.add_child(row)
+		var tag := _hud_label(str(info[0]), 12, TEXT_GOLD)
+		tag.custom_minimum_size = Vector2(38, 0)
+		row.add_child(tag)
+		var txt := _hud_label(str(info[1]), 12, TEXT_BRIGHT)
+		txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		txt.clip_text = true
+		txt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		row.add_child(txt)
 
 
 func _select_catalog_tab(tab_id: String) -> void:
@@ -3421,6 +3768,7 @@ func _rebuild_catalog_grid() -> void:
 
 	if game_mode == "story" and not story_completed and _active_catalog_tab not in ["journal", "festival", "decor"]:
 		_catalog_grid.columns = 1
+		_render_recommended_strip()
 		for ch_v in _cached_story_chapters:
 			var ch: Dictionary = ch_v
 			var idx := int(ch.get("index", 0))
@@ -3443,6 +3791,8 @@ func _rebuild_catalog_grid() -> void:
 				true,
 				func() -> void: pass
 			)
+		if _active_catalog_tab == "houses":
+			_render_house_style_cards(false)
 		return
 
 	if _active_catalog_tab == "journal":
@@ -3460,25 +3810,10 @@ func _rebuild_catalog_grid() -> void:
 		_render_my_wishes_tab(is_decorate)
 		return
 
+	if _active_catalog_tab not in ["houses", "expansions", "surface", "mywishes"]:
+		_render_recommended_strip()
 	if _active_catalog_tab == "houses":
-		for style_id: String in JourneyProfile.HOUSE_STYLE_ORDER:
-			var sdef: Dictionary = JourneyProfile.HOUSE_STYLE_DEFS[style_id]
-			var is_built_same := _cached_cabin_stage >= 2 and current_house_style == style_id
-			var btn_text := "✓ 当前已建" if is_built_same else (
-				("直接切换" if _cached_cabin_stage >= 2 else "立即建造")
-				if is_decorate
-				else ("改造此风格" if _cached_cabin_stage >= 2 else "选定建造房屋")
-			)
-			var req_txt := "装修模式免材料，点击直接建成" if is_decorate else _format_reqs_short(sdef.get("requirements", []))
-			_add_catalog_card(
-				str(sdef["name"]),
-				sdef.get("tags", []),
-				str(sdef["description"]),
-				req_txt,
-				btn_text,
-				is_built_same,
-				func() -> void: house_style_selected.emit(style_id)
-			)
+		_render_house_style_cards(is_decorate)
 		return
 
 	if _active_catalog_tab == "expansions":
@@ -3519,6 +3854,70 @@ func _rebuild_catalog_grid() -> void:
 			flavor,
 			"阿远赠图 · 免材料" if is_print else ("松林倒木旁 · 野花一株" if item.has("flowerForm") and not is_decorate else req_str),
 			"立即摆放" if is_decorate or is_print else ("暂停散步" if tracked_flower_id == item_id else "选定建造"),
+			false,
+			func() -> void: catalog_item_selected.emit(item_id)
+		)
+
+
+func _render_house_style_cards(is_decorate: bool) -> void:
+	var all_styles := JourneyProfile.HOUSE_STYLE_ORDER
+	var unlocked_count := 0
+	for style_id: String in all_styles:
+		if JourneyProfile.is_house_style_unlocked(style_id, game_mode, _cached_story_chapter_idx, story_completed):
+			unlocked_count += 1
+	if unlocked_count < all_styles.size():
+		_add_catalog_card(
+			"更多房型 · 已开放 %d / %d" % [unlocked_count, all_styles.size()],
+			["随主线解锁"],
+			"初次隐居先用经典原木小屋把这里住暖；搭好外墙和屋顶后，其余 7 种房型会陆续出现在这里，通关后也可在弹窗里一键切到免材料装修模式一次看全。",
+			"下一批房型：搭好外墙与屋顶后开放",
+			"尚未开放",
+			true,
+			func() -> void: pass
+		)
+	for style_id: String in all_styles:
+		var unlocked := JourneyProfile.is_house_style_unlocked(style_id, game_mode, _cached_story_chapter_idx, story_completed)
+		if not unlocked:
+			continue
+		var sdef: Dictionary = JourneyProfile.HOUSE_STYLE_DEFS[style_id]
+		var is_built_same := _cached_cabin_stage >= 2 and current_house_style == style_id
+		var btn_text := "✓ 当前已建" if is_built_same else (
+			("直接切换" if _cached_cabin_stage >= 2 else "立即建造")
+			if is_decorate
+			else ("改造此风格" if _cached_cabin_stage >= 2 else "选定建造房屋")
+		)
+		var req_txt := "装修模式免材料，点击直接建成" if is_decorate else _format_reqs_short(sdef.get("requirements", []))
+		_add_catalog_card(
+			str(sdef["name"]),
+			sdef.get("tags", []),
+			str(sdef["description"]),
+			req_txt,
+			btn_text,
+			is_built_same,
+			func() -> void: house_style_selected.emit(style_id)
+		)
+
+
+func _render_recommended_strip() -> void:
+	if _starter_recommendations.is_empty() or game_mode == "free_build" or story_completed:
+		return
+	if _active_catalog_tab in ["journal", "festival", "decor"]:
+		return
+	for item_v in _starter_recommendations:
+		if not (item_v is Dictionary):
+			continue
+		var item: Dictionary = item_v
+		var item_id := str(item.get("id", ""))
+		var bp := CraftCatalog.get_by_id(item_id)
+		if bp.is_empty():
+			continue
+		var reqs: Array = bp.get("quest", {}).get("requirements", [])
+		_add_catalog_card(
+			"推荐 · %s" % str(item.get("name", bp.get("name", "家具"))),
+			["新手推荐", str(item.get("tag", ""))],
+			str(bp.get("quest", {}).get("flavorText", "")),
+			"第一件小物免材料 · 选中即可直接摆放（平时需要：%s）" % _format_reqs_short(reqs),
+			"直接摆放",
 			false,
 			func() -> void: catalog_item_selected.emit(item_id)
 		)
@@ -3803,6 +4202,7 @@ func set_journey_mode(mode: String, title_text: String, style_id: String, comple
 	cabin_title = title_text
 	current_house_style = style_id
 	story_completed = completed
+	_highlight_mode(mode)
 	if _inventory_box:
 		_inventory_box.visible = false
 	if _hotbar_panel:
@@ -4055,6 +4455,17 @@ func highlight_festival(festival_id: String) -> void:
 		var selected: bool = fid == festival_id
 		btn.text = "%s%s · %s" % ["✓ " if selected else "", str(f_def["name"]), str(f_def["badge"])]
 		_apply_choice_button_style(btn, selected, 12, 6)
+
+
+func _highlight_mode(mode: String) -> void:
+	for mid: String in _mode_buttons:
+		var btn: Button = _mode_buttons[mid]
+		var selected: bool = mid == mode
+		var label := "✓ 主线模式" if mid == "story" else "✓ 装修模式"
+		var plain := "主线模式" if mid == "story" else "装修模式"
+		var sub := "跟着剧情一步步搭起自己的家" if mid == "story" else "免材料直接建造与摆放"
+		btn.text = "%s\n%s" % [label if selected else plain, sub]
+		_apply_choice_button_style(btn, selected, 10, 6)
 
 
 func highlight_quality(preset_id: String) -> void:

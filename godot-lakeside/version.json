@@ -1,10 +1,10 @@
 {
-  "version": "0.23.0",
-  "buildNumber": 46,
+  "version": "0.24.0",
+  "buildNumber": 47,
   "commit": "local",
-  "date": "2026-12-18",
+  "date": "2026-12-19",
   "engine": "4.8",
-  "notes": "v0.23.0 夜里关好门，点亮石壁炉，坐上靠窗木摇椅，领养的橘子会到炉边陪你。修复坐下后椅背挡住视线的问题。",
+  "notes": "v0.24.0 第一分钟改版：开场问卷压成选择地形与天气两步；开局工作台旁直接给出三件免材料推荐小物，选中就能摆放；第一日手记改为停顿 3 秒淡入的一行提示条；其他房型延后到第一章完成后再展示。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"
