@@ -11,16 +11,18 @@ extends Node3D
 const HARBOR_WATER_SHADER := preload("res://shaders/harbor_water.gdshader")
 const HARBOR_BUILDING_SHADER := preload("res://shaders/harbor_building.gdshader")
 const HARBOR_PROP_SHADER := preload("res://shaders/harbor_prop.gdshader")
+const HARBOR_WAKE_SHADER := preload("res://shaders/harbor_wake.gdshader")
 
 const PROP_XF := Transform3D.IDENTITY
 # Emission classes understood by harbor_prop.gdshader (vertex colour alpha).
 const MODE_NEON := 0.80
 const MODE_WINDOW := 1.0
 const MODE_BEACON := 0.60
+const MODE_SOFT := 0.72
 const FERRIS_POS := Vector3(186.0, 0.0, 110.0)
-const FERRIS_HUB_H := 60.0
-const FERRIS_RADIUS := 33.0
-const FERRIS_PODS := 16
+const FERRIS_HUB_H := 64.0
+const FERRIS_RADIUS := 40.0
+const FERRIS_PODS := 20
 const MARINA_X := 203.0
 const MARINA_Z0 := 14.0
 const MARINA_Z1 := 98.0
@@ -67,7 +69,10 @@ var _reflection_camera: Camera3D
 var _water_mat: ShaderMaterial
 var _building_mat: ShaderMaterial
 var _prop_mat: ShaderMaterial
+var _wake_mat: ShaderMaterial
 var _emissive_base: Dictionary = {}
+var _wake_st: SurfaceTool = null
+var _wake_verts: int = 0
 
 var _night_factor: float = -1.0
 var _rain_intensity: float = -1.0
@@ -146,6 +151,9 @@ func sync_environment(night_factor: float, rain_intensity: float, sun_dir: Vecto
 			_prop_mat.set_shader_parameter("u_sun_dir", _sun_dir)
 		_prop_mat.set_shader_parameter("u_night_factor", night_factor)
 		_prop_mat.set_shader_parameter("u_rain_intensity", rain_intensity)
+	if _wake_mat != null:
+		_wake_mat.set_shader_parameter("u_night_factor", night_factor)
+		_wake_mat.set_shader_parameter("u_rain_intensity", rain_intensity)
 	var night_on := smoothstep(0.18, 0.82, night_factor)
 	for mat_v: Variant in _emissive_base.keys():
 		var mat := mat_v as StandardMaterial3D
@@ -248,9 +256,15 @@ func _build_materials() -> void:
 	_materials["land"] = land
 
 	var roofgear := StandardMaterial3D.new()
-	roofgear.albedo_color = Color(0.21, 0.22, 0.23)
-	roofgear.roughness = 0.95
+	roofgear.albedo_color = Color(0.30, 0.31, 0.35)
+	roofgear.roughness = 0.88
+	# Subtle city-ambient luminance at night so rooftop plant never reads as a
+	# dead black cut-out floating in front of the lit skyline.
+	roofgear.emission_enabled = true
+	roofgear.emission = Color(0.105, 0.115, 0.145)
+	roofgear.emission_energy_multiplier = 0.0
 	_materials["roofgear"] = roofgear
+	_emissive_base[roofgear] = 1.0
 
 	_building_mat = ShaderMaterial.new()
 	_building_mat.shader = HARBOR_BUILDING_SHADER
@@ -268,6 +282,11 @@ func _build_materials() -> void:
 	_prop_mat.set_shader_parameter("u_rain_intensity", 0.4)
 	_prop_mat.set_shader_parameter("u_sun_dir", _sun_dir)
 	_materials["props"] = _prop_mat
+
+	_wake_mat = ShaderMaterial.new()
+	_wake_mat.shader = HARBOR_WAKE_SHADER
+	_wake_mat.set_shader_parameter("u_night_factor", 0.75)
+	_wake_mat.set_shader_parameter("u_rain_intensity", 0.4)
 
 	var stripe := StandardMaterial3D.new()
 	stripe.albedo_color = Color(0.62, 0.56, 0.39)
@@ -1241,27 +1260,39 @@ func _build_ferris_wheel() -> void:
 	_prop_box(st, at, Vector3(6.2, 0.7, 0.3), Vector3(0.0, deck_y + 4.95, 0.0), Color(1.0, 0.30, 0.60), true, 4.2, 0.1, Vector3.ZERO, MODE_NEON)
 	# Four white steel A-frame legs (front + back frames) with LED edge tubes.
 	var hub_local := Vector3(0.0, deck_y + FERRIS_HUB_H, 0.0)
+	var leg_foot_x := 13.4
 	for frame_z: float in [-2.5, 2.5]:
 		for sx: float in [-1.0, 1.0]:
-			var foot := Vector3(sx * 10.2, deck_y + 0.35, frame_z)
+			var foot := Vector3(sx * leg_foot_x, deck_y + 0.35, frame_z)
 			var top := hub_local + Vector3(0.0, 0.0, frame_z * 0.82)
-			_prop_box(st, at, Vector3(3.4, 0.7, 4.2), Vector3(foot.x, deck_y + 0.35, frame_z), concrete, false)
-			_prop_prism(st, at, foot, top, 1.12, 0.78, 10, steel_light, false)
-			var strip_a := foot + Vector3(0.0, 0.0, signf(frame_z) * 1.02)
-			var strip_b := top + Vector3(0.0, 0.0, signf(frame_z) * 0.78)
-			_prop_prism(st, at, strip_a, strip_b, 0.20, 0.15, 5, Color(0.86, 0.94, 1.0), true, 2.8, 0.12 * (sx + 2.0 + frame_z), MODE_NEON)
-			var inner_a := foot + Vector3(-sx * 0.85, 0.0, 0.0)
-			var inner_b := top + Vector3(-sx * 0.55, 0.0, 0.0)
-			_prop_prism(st, at, inner_a, inner_b, 0.14, 0.12, 5, magenta if sx > 0.0 else cyan, true, 2.4, 0.2 * (sx + 2.0) + 0.1 * frame_z, MODE_NEON)
-		var mid_l := Vector3(-5.1, deck_y + FERRIS_HUB_H * 0.5, frame_z)
-		var mid_r := Vector3(5.1, deck_y + FERRIS_HUB_H * 0.5, frame_z)
-		_prop_prism(st, at, mid_l, mid_r, 0.34, 0.34, 6, steel_white, false)
-		_prop_box(st, at, Vector3(10.4, 0.14, 0.14), Vector3(0.0, deck_y + FERRIS_HUB_H * 0.5 + 0.42, frame_z), gold, true, 2.6, 0.3, Vector3.ZERO, MODE_NEON)
+			_prop_box(st, at, Vector3(4.0, 0.8, 4.4), Vector3(foot.x, deck_y + 0.35, frame_z), concrete, false)
+			_prop_prism(st, at, foot, top, 1.32, 0.88, 10, steel_light, false)
+			var strip_a := foot + Vector3(0.0, 0.0, signf(frame_z) * 1.20)
+			var strip_b := top + Vector3(0.0, 0.0, signf(frame_z) * 0.86)
+			_prop_prism(st, at, strip_a, strip_b, 0.22, 0.16, 5, Color(0.88, 0.95, 1.0), true, 2.4, 0.12 * (sx + 2.0 + frame_z), MODE_NEON)
+			var inner_a := foot + Vector3(-sx * 0.95, 0.0, 0.0)
+			var inner_b := top + Vector3(-sx * 0.62, 0.0, 0.0)
+			_prop_prism(st, at, inner_a, inner_b, 0.15, 0.12, 5, magenta if sx > 0.0 else cyan, true, 2.0, 0.2 * (sx + 2.0) + 0.1 * frame_z, MODE_NEON)
+		# Lattice X-bracing and cross ties between the legs of each frame.
+		for band_i in range(3):
+			var t_a := 0.10 + 0.27 * float(band_i)
+			var t_b := t_a + 0.26
+			var xa := lerpf(leg_foot_x, 0.0, t_a)
+			var xb := lerpf(leg_foot_x, 0.0, t_b)
+			var ya := lerpf(deck_y + 0.35, hub_local.y, t_a)
+			var yb := lerpf(deck_y + 0.35, hub_local.y, t_b)
+			_prop_prism(st, at, Vector3(-xa, ya, frame_z), Vector3(xb, yb, frame_z), 0.17, 0.17, 4, steel_white, false)
+			_prop_prism(st, at, Vector3(xa, ya, frame_z), Vector3(-xb, yb, frame_z), 0.17, 0.17, 4, steel_white, false)
+		for tie_t: float in [0.38, 0.70]:
+			var txl := lerpf(leg_foot_x, 0.0, tie_t)
+			var tyl := lerpf(deck_y + 0.35, hub_local.y, tie_t)
+			_prop_prism(st, at, Vector3(-txl, tyl, frame_z), Vector3(txl, tyl, frame_z), 0.32, 0.32, 6, steel_white, false)
+			_prop_box(st, at, Vector3(txl * 2.0, 0.14, 0.14), Vector3(0.0, tyl + 0.40, frame_z), gold, true, 2.2, 0.3, Vector3.ZERO, MODE_NEON)
 	for sx2: float in [-1.0, 1.0]:
-		for tie_t: float in [0.35, 0.68]:
-			var lx := sx2 * lerpf(10.2, 0.0, tie_t)
+		for tie_t: float in [0.35, 0.68, 0.94]:
+			var lx := sx2 * lerpf(leg_foot_x, 0.0, tie_t)
 			var ly := lerpf(deck_y + 0.35, hub_local.y, tie_t)
-			_prop_prism(st, at, Vector3(lx, ly, -2.5), Vector3(lx, ly, 2.5), 0.26, 0.26, 6, steel_white, false)
+			_prop_prism(st, at, Vector3(lx, ly, -2.5), Vector3(lx, ly, 2.5), 0.28, 0.28, 6, steel_white, false)
 	# Swooping ribbon canopies flanking the wheel: pale steel by day, golden-lit by night.
 	for side_sign: float in [-1.0, 1.0]:
 		for ri in range(3):
@@ -1286,30 +1317,37 @@ func _build_ferris_wheel() -> void:
 					if s_i == 1 or s_i == 5 or s_i == 9:
 						_prop_prism(st, at, Vector3(xx, deck_y, rz), Vector3(xx, yy - 0.22, rz), 0.18, 0.13, 5, steel_dark, false)
 				prev_p = p
-	# Ticket pavilion.
-	_prop_box(st, at, Vector3(6.4, 3.8, 3.6), Vector3(15.5, deck_y + 1.9, 4.6), Color(0.34, 0.36, 0.42), false)
-	_prop_box(st, at, Vector3(7.6, 0.42, 4.8), Vector3(15.5, deck_y + 4.02, 4.6), steel_light, false)
-	_prop_box(st, at, Vector3(5.6, 1.45, 0.16), Vector3(15.5, deck_y + 2.1, 2.76), Color(1.0, 0.74, 0.42), true, 2.5, 0.0, Vector3.ZERO, MODE_WINDOW)
-	_prop_box(st, at, Vector3(7.7, 0.14, 0.16), Vector3(15.5, deck_y + 3.84, 2.4), magenta, true, 3.4, 0.2, Vector3.ZERO, MODE_NEON)
+	# Ticket pavilion beside the canopy.
+	_prop_box(st, at, Vector3(6.4, 3.8, 3.6), Vector3(21.0, deck_y + 1.9, 4.6), Color(0.34, 0.36, 0.42), false)
+	_prop_box(st, at, Vector3(7.6, 0.42, 4.8), Vector3(21.0, deck_y + 4.02, 4.6), steel_light, false)
+	_prop_box(st, at, Vector3(5.6, 1.45, 0.16), Vector3(21.0, deck_y + 2.1, 2.76), Color(1.0, 0.74, 0.42), true, 2.5, 0.0, Vector3.ZERO, MODE_WINDOW)
+	_prop_box(st, at, Vector3(7.7, 0.14, 0.16), Vector3(21.0, deck_y + 3.84, 2.4), magenta, true, 3.4, 0.2, Vector3.ZERO, MODE_NEON)
 	# Rotating wheel mesh (local XY plane, hub at origin).
 	var wst := _begin_prop_mesh()
 	var r := FERRIS_RADIUS
-	# Double structural rims with cross rungs for real steel depth.
-	var rim_segs := 56
-	for ring_z: float in [-1.35, 1.35]:
+	# Double structural rims linked by diagonal truss lacing for real steel depth.
+	var rim_segs := 72
+	var rim_z := 1.5
+	for ring_z: float in [-rim_z, rim_z]:
 		for i in range(rim_segs):
 			var a0 := TAU * float(i) / float(rim_segs)
 			var a1 := TAU * float(i + 1) / float(rim_segs)
 			var p0 := Vector3(cos(a0) * r, sin(a0) * r, ring_z)
 			var p1 := Vector3(cos(a1) * r, sin(a1) * r, ring_z)
 			var dir := p1 - p0
-			_prop_box(wst, PROP_XF, Vector3(dir.length() * 1.06, 0.62, 0.62), (p0 + p1) * 0.5, steel_white, false, 1.0, 0.0, Vector3(0.0, 0.0, atan2(dir.y, dir.x)))
+			_prop_box(wst, PROP_XF, Vector3(dir.length() * 1.06, 0.74, 0.66), (p0 + p1) * 0.5, steel_white, false, 1.0, 0.0, Vector3(0.0, 0.0, atan2(dir.y, dir.x)))
+	for i in range(rim_segs):
+		var a0 := TAU * float(i) / float(rim_segs)
+		var a1 := TAU * float(i + 1) / float(rim_segs)
+		var q0 := Vector3(cos(a0) * (r - 0.15), sin(a0) * (r - 0.15), -rim_z)
+		var q1 := Vector3(cos(a1) * (r - 0.15), sin(a1) * (r - 0.15), rim_z)
+		_prop_prism(wst, PROP_XF, q0, q1, 0.14, 0.14, 4, steel_light, false)
 	for i in range(FERRIS_PODS):
 		var ar := TAU * float(i) / float(FERRIS_PODS)
-		_prop_box(wst, PROP_XF, Vector3(0.36, 0.36, 2.7), Vector3(cos(ar) * r, sin(ar) * r, 0.0), steel_white, false)
+		_prop_box(wst, PROP_XF, Vector3(0.44, 0.44, 2.9), Vector3(cos(ar) * r, sin(ar) * r, 0.0), steel_white, false)
 	# Neon outer ring: magenta-to-violet gradient with a cyan shimmer, front and back.
 	for ring_side: float in [-1.0, 1.0]:
-		var nz := ring_side * 1.92
+		var nz := ring_side * 2.10
 		for i in range(rim_segs):
 			var a0 := TAU * float(i) / float(rim_segs)
 			var a1 := TAU * float(i + 1) / float(rim_segs)
@@ -1319,76 +1357,80 @@ func _build_ferris_wheel() -> void:
 			var grad := 0.5 + 0.5 * sin(am * 2.0 + ring_side * 0.8)
 			var rcol := magenta.lerp(violet, grad)
 			rcol = rcol.lerp(cyan, 0.32 * maxf(0.0, sin(am * 4.0 + 0.4)) * (0.55 + 0.45 * ring_side))
-			_prop_box(wst, PROP_XF, Vector3(seg_len * 1.08, 0.46, 0.46), nn * (r + 0.05) + Vector3(0.0, 0.0, nz), rcol, true, 3.1, 0.035 * float(i) + 0.2 * ring_side, Vector3(0.0, 0.0, am + PI * 0.5), MODE_NEON)
+			_prop_box(wst, PROP_XF, Vector3(seg_len * 1.08, 0.42, 0.42), nn * (r + 0.05) + Vector3(0.0, 0.0, nz), rcol, true, 2.8, 0.035 * float(i) + 0.2 * ring_side, Vector3(0.0, 0.0, am + PI * 0.5), MODE_NEON)
 	# Dotted marquee bulbs riding on the outer edge.
-	var bulb_n := 84
+	var bulb_n := 104
 	for b_i in range(bulb_n):
 		var ba := TAU * float(b_i) / float(bulb_n)
-		var bp := Vector3(cos(ba) * (r + 0.55), sin(ba) * (r + 0.55), 0.0)
+		var bp := Vector3(cos(ba) * (r + 0.62), sin(ba) * (r + 0.62), 0.0)
 		var bcol: Color = [Color(1.0, 0.90, 0.82), magenta, Color(1.0, 0.90, 0.82), cyan][b_i % 4]
-		for bz: float in [-2.12, 2.12]:
-			_prop_sphere(wst, PROP_XF, bp + Vector3(0.0, 0.0, bz), 0.26 if b_i % 4 == 0 else 0.19, bcol, true, 4.4, 0.05 * float(b_i), 6, 4)
+		for bz: float in [-2.28, 2.28]:
+			_prop_sphere(wst, PROP_XF, bp + Vector3(0.0, 0.0, bz), 0.30 if b_i % 4 == 0 else 0.20, bcol, true, 3.4, 0.05 * float(b_i), 6, 4)
 	# Concentric inner rings.
-	for ir: float in [6.5, 13.0, 22.0]:
-		var ring_segs := 28
+	for ir: float in [8.0, 16.5, 26.0]:
+		var ring_segs := 32
 		for i in range(ring_segs):
 			var a0 := TAU * float(i) / float(ring_segs)
 			var a1 := TAU * float(i + 1) / float(ring_segs)
 			var p0 := Vector3(cos(a0) * ir, sin(a0) * ir, 0.0)
 			var p1 := Vector3(cos(a1) * ir, sin(a1) * ir, 0.0)
 			var dir := p1 - p0
-			var tube := 0.20 if ir > 10.0 else 0.16
+			var tube := 0.20 if ir > 12.0 else 0.16
 			_prop_box(wst, PROP_XF, Vector3(dir.length() * 1.05, tube * 2.0, tube * 2.0), (p0 + p1) * 0.5, steel_white, false, 1.0, 0.0, Vector3(0.0, 0.0, atan2(dir.y, dir.x)))
-	# Main radial truss beams plus dense laced cables (bicycle-wheel criss-cross).
+	# Main radial trusses, slim secondary stays and dense laced cables.
 	for i in range(FERRIS_PODS):
 		var a5 := TAU * float(i) / float(FERRIS_PODS)
 		var d5 := Vector3(cos(a5), sin(a5), 0.0)
-		_prop_prism(wst, PROP_XF, d5 * 3.4, d5 * (r - 0.4), 0.26, 0.20, 6, steel_white, false)
-	var spoke_n := 32
+		_prop_prism(wst, PROP_XF, d5 * 4.4, d5 * (r - 0.4), 0.32, 0.24, 6, steel_white, false)
+		var a6 := a5 + PI / float(FERRIS_PODS)
+		var d6 := Vector3(cos(a6), sin(a6), 0.0)
+		_prop_prism(wst, PROP_XF, d6 * 4.4, d6 * (r - 0.5), 0.20, 0.15, 5, steel_light, false)
+	var spoke_n := 48
 	for side_i in range(2):
-		var sz := 1.15 if side_i == 0 else -1.15
-		var lean := 0.30 if side_i == 0 else -0.30
+		var sz := 1.30 if side_i == 0 else -1.30
+		var lean := 0.34 if side_i == 0 else -0.34
 		for i in range(spoke_n):
 			var si_a := TAU * float(i) / float(spoke_n)
 			var ri_a := si_a + lean
-			var hub_pt := Vector3(cos(si_a) * 3.6, sin(si_a) * 3.6, sz)
-			var rim_pt := Vector3(cos(ri_a) * (r - 1.3), sin(ri_a) * (r - 1.3), sz * 1.12)
-			_prop_prism(wst, PROP_XF, hub_pt, rim_pt, 0.085, 0.075, 4, Color(0.86, 0.92, 1.0), true, 1.45, 0.04 * float(i) + 0.05 * float(side_i), MODE_NEON)
+			var hub_pt := Vector3(cos(si_a) * 4.5, sin(si_a) * 4.5, sz)
+			var rim_pt := Vector3(cos(ri_a) * (r - 1.4), sin(ri_a) * (r - 1.4), sz * 1.10)
+			_prop_prism(wst, PROP_XF, hub_pt, rim_pt, 0.09, 0.075, 4, Color(0.90, 0.95, 1.0), true, 1.15, 0.04 * float(i) + 0.05 * float(side_i), MODE_NEON)
 	# Hub drum and glowing decorative rings.
-	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, -2.6), Vector3(0.0, 0.0, 2.6), 3.7, 3.7, 20, steel_light, false)
-	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, 2.55), Vector3(0.0, 0.0, 2.95), 4.5, 4.5, 24, magenta, true, 3.2, 0.0, MODE_NEON)
-	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, -2.95), Vector3(0.0, 0.0, -2.55), 4.5, 4.5, 24, cyan, true, 2.9, 0.5, MODE_NEON)
-	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, 2.96), Vector3(0.0, 0.0, 3.22), 2.1, 2.1, 16, Color(0.95, 0.97, 1.0), true, 3.2, 0.1, MODE_NEON)
-	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, -3.22), Vector3(0.0, 0.0, -2.96), 2.1, 2.1, 16, Color(0.95, 0.97, 1.0), true, 3.0, 0.3, MODE_NEON)
-	for hk in range(10):
-		var ha := TAU * float(hk) / 10.0
-		_prop_sphere(wst, PROP_XF, Vector3(cos(ha) * 4.5, sin(ha) * 4.5, 2.98), 0.34, Color(1.0, 0.90, 0.72), true, 3.6, 0.1 * float(hk), 6, 4)
+	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, -3.0), Vector3(0.0, 0.0, 3.0), 4.5, 4.5, 20, steel_light, false)
+	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, 2.95), Vector3(0.0, 0.0, 3.35), 5.4, 5.4, 24, magenta, true, 2.8, 0.0, MODE_NEON)
+	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, -3.35), Vector3(0.0, 0.0, -2.95), 5.4, 5.4, 24, cyan, true, 2.6, 0.5, MODE_NEON)
+	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, 3.36), Vector3(0.0, 0.0, 3.62), 2.6, 2.6, 16, Color(0.95, 0.97, 1.0), true, 2.6, 0.1, MODE_NEON)
+	_prop_prism(wst, PROP_XF, Vector3(0.0, 0.0, -3.62), Vector3(0.0, 0.0, -3.36), 2.6, 2.6, 16, Color(0.95, 0.97, 1.0), true, 2.4, 0.3, MODE_NEON)
+	for hk in range(12):
+		var ha := TAU * float(hk) / 12.0
+		_prop_sphere(wst, PROP_XF, Vector3(cos(ha) * 5.4, sin(ha) * 5.4, 3.40), 0.36, Color(1.0, 0.90, 0.72), true, 3.0, 0.1 * float(hk), 6, 4)
+	var wheel_ext := r + 12.0
 	_ferris_wheel = MeshInstance3D.new()
 	_ferris_wheel.name = "FerrisWheel"
 	_ferris_wheel.mesh = wst.commit() as ArrayMesh
 	_ferris_wheel.material_override = _prop_mat
 	_ferris_wheel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_ferris_wheel.layers = 1
-	_ferris_wheel.custom_aabb = AABB(Vector3(-46.0, -46.0, -7.0), Vector3(92.0, 92.0, 14.0))
+	_ferris_wheel.custom_aabb = AABB(Vector3(-wheel_ext, -wheel_ext, -8.0), Vector3(wheel_ext * 2.0, wheel_ext * 2.0, 16.0))
 	add_child(_ferris_wheel)
 	# Upright bubble gondolas orbited by a MultiMesh.
 	var pst := _begin_prop_mesh()
 	var pod_white := Color(0.88, 0.90, 0.92)
-	var pod_glass := Color(0.74, 0.87, 0.98)
-	var pod_warm := Color(1.0, 0.78, 0.48)
-	_prop_sphere(pst, PROP_XF, Vector3(0.0, 0.0, 0.0), 0.34, steel_dark, false, 1.0, 0.0, 8, 5)
-	_prop_box(pst, PROP_XF, Vector3(0.30, 1.0, 0.30), Vector3(0.0, -0.5, 0.0), steel_dark, false)
-	_prop_prism(pst, PROP_XF, Vector3(0.0, -0.98, 0.0), Vector3(0.0, -1.32, 0.0), 1.18, 1.28, 12, pod_white, false)
-	_prop_sphere(pst, PROP_XF, Vector3(0.0, -1.72, 0.0), 1.42, pod_glass, true, 1.30, 0.0, 12, 7, 1.04, MODE_NEON)
-	var band_segs := 12
+	var pod_glass := Color(1.0, 0.78, 0.48)
+	var pod_warm := Color(1.0, 0.80, 0.52)
+	_prop_sphere(pst, PROP_XF, Vector3(0.0, 0.0, 0.0), 0.36, steel_dark, false, 1.0, 0.0, 8, 5)
+	_prop_box(pst, PROP_XF, Vector3(0.32, 1.15, 0.32), Vector3(0.0, -0.58, 0.0), steel_dark, false)
+	_prop_prism(pst, PROP_XF, Vector3(0.0, -1.08, 0.0), Vector3(0.0, -1.46, 0.0), 1.42, 1.60, 12, pod_white, false)
+	_prop_sphere(pst, PROP_XF, Vector3(0.0, -2.02, 0.0), 1.72, pod_glass, true, 0.62, 0.0, 14, 8, 1.05, MODE_WINDOW)
+	var band_segs := 14
 	for i in range(band_segs):
 		var band_a := TAU * float(i) / float(band_segs)
-		var band_p := Vector3(cos(band_a) * 1.44, -1.72, sin(band_a) * 1.44)
-		_prop_box(pst, PROP_XF, Vector3(0.12, 0.16, 0.74), band_p, pod_white, false, 1.0, 0.0, Vector3(0.0, -band_a, 0.0))
-		if i % 3 == 0:
-			_prop_sphere(pst, PROP_XF, band_p * 1.03, 0.16, pod_warm, true, 3.2, 0.13 * float(i), 6, 4)
-	_prop_prism(pst, PROP_XF, Vector3(0.0, -2.94, 0.0), Vector3(0.0, -3.16, 0.0), 0.78, 0.52, 10, pod_white, false)
-	_prop_sphere(pst, PROP_XF, Vector3(0.0, -3.24, 0.0), 0.30, gold, true, 3.4, 0.2, 6, 4)
+		var band_p := Vector3(cos(band_a) * 1.74, -2.02, sin(band_a) * 1.74)
+		_prop_box(pst, PROP_XF, Vector3(0.13, 0.18, 0.92), band_p, pod_white, false, 1.0, 0.0, Vector3(0.0, -band_a, 0.0))
+		if i % 2 == 0:
+			_prop_sphere(pst, PROP_XF, band_p * 1.04, 0.18, pod_warm, true, 2.2, 0.13 * float(i), 6, 4)
+	_prop_prism(pst, PROP_XF, Vector3(0.0, -3.55, 0.0), Vector3(0.0, -3.86, 0.0), 0.95, 0.62, 10, pod_white, false)
+	_prop_sphere(pst, PROP_XF, Vector3(0.0, -3.96, 0.0), 0.32, gold, true, 2.6, 0.2, 6, 4)
 	_ferris_pod_mm = MultiMesh.new()
 	_ferris_pod_mm.transform_format = MultiMesh.TRANSFORM_3D
 	_ferris_pod_mm.mesh = pst.commit() as ArrayMesh
@@ -1399,7 +1441,8 @@ func _build_ferris_wheel() -> void:
 	_ferris_pods_node.material_override = _prop_mat
 	_ferris_pods_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_ferris_pods_node.layers = 1
-	_ferris_pods_node.custom_aabb = AABB(Vector3(px - 56.0, WATER_Y, pz - 56.0), Vector3(112.0, 112.0, 112.0))
+	var pod_ext := FERRIS_RADIUS + 20.0
+	_ferris_pods_node.custom_aabb = AABB(Vector3(px - pod_ext, WATER_Y, pz - pod_ext), Vector3(pod_ext * 2.0, FERRIS_HUB_H + FERRIS_RADIUS + 30.0, pod_ext * 2.0))
 	add_child(_ferris_pods_node)
 	_update_ferris(0.0)
 
@@ -1606,7 +1649,6 @@ func _build_boat_fleet() -> void:
 		var node := MultiMeshInstance3D.new()
 		node.name = "Fleet_" + kind
 		node.multimesh = mm
-		node.material_override = _prop_mat
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.layers = 1
 		node.custom_aabb = AABB(Vector3(-250.0, -10.0, -250.0), Vector3(500.0, 60.0, 500.0))
@@ -1712,6 +1754,8 @@ func _add_moored_boat(mms: Dictionary, next: Dictionary, kind: String, x: float,
 
 func _build_boat_mesh(kind: String) -> ArrayMesh:
 	var st := _begin_prop_mesh()
+	_wake_st = _begin_prop_mesh()
+	_wake_verts = 0
 	match kind:
 		"cruise":
 			_boat_cruise(st)
@@ -1733,7 +1777,15 @@ func _build_boat_mesh(kind: String) -> ArrayMesh:
 			_boat_sampan(st, true)
 		"sampan_moor":
 			_boat_sampan(st, false)
-	return st.commit() as ArrayMesh
+	var mesh := st.commit() as ArrayMesh
+	mesh.surface_set_material(0, _prop_mat)
+	if _wake_verts > 0 and _wake_st != null:
+		var wmesh := _wake_st.commit() as ArrayMesh
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, wmesh.surface_get_arrays(0))
+		mesh.surface_set_material(mesh.get_surface_count() - 1, _wake_mat)
+	_wake_st = null
+	_wake_verts = 0
+	return mesh
 
 
 func _prop_hull(st: SurfaceTool, length: float, beam: float, y_top: float, y_bottom: float, bow_start: float, col: Color) -> void:
@@ -1777,11 +1829,28 @@ func _boat_window_row(st: SurfaceTool, side_x: float, z_center: float, length: f
 		for k in range(cols):
 			var cz := z_center - length * 0.5 + step * (float(k) + 0.5)
 			var roll := fposmod(sin(float(k) * 12.9898 + seed * 78.233) * 43758.5453, 1.0)
-			var tint := Color(1.0, 0.70, 0.36).lerp(Color(1.0, 0.90, 0.70), roll)
-			if roll > 0.84:
-				tint = Color(0.66, 0.90, 1.0)
-			var e := energy * (0.80 + 0.34 * roll)
+			var lit_roll := fposmod(sin(float(k) * 7.31 + seed * 31.7 + 1.3) * 27183.13, 1.0)
+			var tint := Color(1.0, 0.60, 0.27).lerp(Color(1.0, 0.82, 0.52), roll)
+			if roll > 0.88:
+				tint = Color(0.62, 0.86, 1.0)
+			var e := energy * 0.46 * (0.62 + 0.48 * roll)
+			if lit_roll < 0.16:
+				e = 0.03
 			_prop_box(st, PROP_XF, Vector3(frame_w, win_h, step * 0.80), Vector3(side * side_x, win_y, cz), tint, true, e, 0.07 * float(k) + seed, Vector3.ZERO, MODE_WINDOW)
+
+
+func _boat_window_trim(st: SurfaceTool, side_x: float, z_center: float, length: float, win_y: float, win_h: float, col: Color) -> void:
+	for side: float in [-1.0, 1.0]:
+		_prop_box(st, PROP_XF, Vector3(0.08, 0.11, length + 0.45), Vector3(side * side_x, win_y - win_h * 0.5 - 0.08, z_center), col)
+		_prop_box(st, PROP_XF, Vector3(0.08, 0.11, length + 0.45), Vector3(side * side_x, win_y + win_h * 0.5 + 0.08, z_center), col)
+
+
+func _boat_fenders(st: SurfaceTool, side_x: float, z0: float, z1: float, count: int, y: float, col: Color) -> void:
+	for side: float in [-1.0, 1.0]:
+		for k in range(count):
+			var pz := lerpf(z0, z1, float(k) / float(maxi(count - 1, 1)))
+			_prop_sphere(st, PROP_XF, Vector3(side * side_x, y, pz), 0.25, col, false, 1.0, 0.0, 6, 4, 1.5)
+			_prop_box(st, PROP_XF, Vector3(0.05, 0.55, 0.05), Vector3(side * side_x, y + 0.52, pz), col)
 
 
 func _boat_rail(st: SurfaceTool, x: float, z0: float, z1: float, y_base: float, height: float, posts: int, col: Color) -> void:
@@ -1804,18 +1873,45 @@ func _boat_rail_line(st: SurfaceTool, p0: Vector3, p1: Vector3, height: float, p
 		_prop_box(st, PROP_XF, Vector3(0.08, height, 0.08), Vector3(pt.x, pt.y + height * 0.5, pt.z), col)
 
 
+func _wake_vert(p: Vector3, col: Color, alpha: float, u: float, v: float) -> void:
+	if _wake_st == null:
+		return
+	_wake_st.set_normal(Vector3.UP)
+	_wake_st.set_color(Color(col.r, col.g, col.b, alpha))
+	_wake_st.set_uv(Vector2(u, v))
+	_wake_st.add_vertex(p)
+	_wake_verts += 1
+
+
+func _wake_ribbon(stern_z: float, length: float, w0: float, w1: float, x0: float, x1: float, strength: float, stations: int = 5) -> void:
+	var foam := Color(0.92, 0.96, 1.0)
+	for i in range(stations):
+		var t0 := float(i) / float(stations)
+		var t1 := float(i + 1) / float(stations)
+		var z0 := stern_z + length * t0
+		var z1 := stern_z + length * t1
+		var xc0 := lerpf(x0, x1, t0)
+		var xc1 := lerpf(x0, x1, t1)
+		var hw0 := lerpf(w0, w1, t0) * 0.5
+		var hw1 := lerpf(w0, w1, t1) * 0.5
+		_wake_vert(Vector3(xc0 - hw0, 0.05, z0), foam, strength, 0.0, t0)
+		_wake_vert(Vector3(xc0 + hw0, 0.05, z0), foam, strength, 1.0, t0)
+		_wake_vert(Vector3(xc1 + hw1, 0.05, z1), foam, strength, 1.0, t1)
+		_wake_vert(Vector3(xc0 - hw0, 0.05, z0), foam, strength, 0.0, t0)
+		_wake_vert(Vector3(xc1 + hw1, 0.05, z1), foam, strength, 1.0, t1)
+		_wake_vert(Vector3(xc1 - hw1, 0.05, z1), foam, strength, 0.0, t1)
+
+
 func _boat_wake(st: SurfaceTool, stern_z: float, length: float, beam: float) -> void:
-	var foam_a := Color(0.62, 0.74, 0.86)
-	var foam_b := Color(0.34, 0.46, 0.60)
-	var y := 0.06
-	_prop_quad(st, Vector3(-beam * 0.34, y, stern_z), Vector3(beam * 0.34, y, stern_z), Vector3(beam * 0.46, y, stern_z + length * 0.34), Vector3(-beam * 0.46, y, stern_z + length * 0.34), Vector3.UP, foam_a)
-	_prop_quad(st, Vector3(-beam * 0.30, y, stern_z + length * 0.34), Vector3(beam * 0.30, y, stern_z + length * 0.34), Vector3(beam * 0.16, y, stern_z + length * 0.78), Vector3(-beam * 0.16, y, stern_z + length * 0.78), Vector3.UP, foam_b)
-	for side: float in [-1.0, 1.0]:
-		var a := Vector3(side * beam * 0.48, y, stern_z - beam * 0.7)
-		var b := Vector3(side * beam * 0.64, y, stern_z - beam * 0.7)
-		var c := Vector3(side * (beam * 0.64 + length * 0.26), y, stern_z + length)
-		var d := Vector3(side * (beam * 0.48 + length * 0.16), y, stern_z + length)
-		_prop_quad(st, a, b, c, d, Vector3.UP, foam_b)
+	# Soft ribbon wakes rendered by harbor_wake.gdshader: a bright churned
+	# centre trail that fades into a widening V of foam.
+	if _wake_st == null:
+		return
+	_wake_ribbon(stern_z - beam * 0.25, length * 0.46, beam * 1.05, beam * 0.62, 0.0, 0.0, 0.42, 4)
+	_wake_ribbon(stern_z, length * 0.95, beam * 0.56, beam * 0.24, 0.0, 0.0, 0.62, 6)
+	for sgn: float in [-1.0, 1.0]:
+		var arm_len := length * 0.92
+		_wake_ribbon(stern_z - beam * 0.12, arm_len, beam * 0.16, beam * 0.05, sgn * beam * 0.34, sgn * (beam * 0.34 + length * 0.30), 0.34, 5)
 
 
 func _boat_ferry(st: SurfaceTool) -> void:
@@ -1844,8 +1940,10 @@ func _boat_ferry(st: SurfaceTool) -> void:
 	_prop_box(st, PROP_XF, Vector3(2.2, 0.12, 0.12), Vector3(0.0, 3.28, -11.3), steel)
 	_prop_box(st, PROP_XF, Vector3(5.0, 0.12, 0.12), Vector3(0.0, 2.85, 12.1), steel)
 	# Lower saloon with individually lit window panes.
+	_boat_fenders(st, 2.99, -4.2, 8.8, 7, 1.2, Color(0.05, 0.055, 0.065))
 	_prop_box(st, PROP_XF, Vector3(5.5, 2.2, 15.6), Vector3(0.0, 3.0, 1.2), cream)
 	_boat_window_row(st, 2.76, 1.2, 14.6, 3.22, 11, 1.02, 2.45, 0.3)
+	_boat_window_trim(st, 2.86, 1.2, 14.6, 3.22, 1.02, Color(0.09, 0.18, 0.17))
 	_prop_box(st, PROP_XF, Vector3(6.0, 0.22, 17.4), Vector3(0.0, 4.20, 1.2), white)
 	_prop_box(st, PROP_XF, Vector3(6.06, 0.14, 17.5), Vector3(0.0, 4.06, 1.2), hull_green)
 	# Main deck promenade rail and benches.
@@ -1856,6 +1954,7 @@ func _boat_ferry(st: SurfaceTool) -> void:
 	# Upper saloon.
 	_prop_box(st, PROP_XF, Vector3(4.5, 1.95, 11.2), Vector3(0.0, 5.28, 1.6), cream)
 	_boat_window_row(st, 2.26, 1.6, 10.2, 5.46, 8, 0.92, 2.35, 0.9)
+	_boat_window_trim(st, 2.36, 1.6, 10.2, 5.46, 0.92, Color(0.09, 0.18, 0.17))
 	_prop_box(st, PROP_XF, Vector3(5.1, 0.22, 12.6), Vector3(0.0, 6.36, 1.6), white)
 	_prop_box(st, PROP_XF, Vector3(5.16, 0.14, 12.7), Vector3(0.0, 6.22, 1.6), hull_green)
 	# Roof deck: rail, benches, twin funnels and the green brand boards.
@@ -1915,8 +2014,10 @@ func _boat_cruise(st: SurfaceTool) -> void:
 		_boat_rail_line(st, Vector3(sx * 3.95, 2.55, -14.6), Vector3(sx * 1.15, 3.05, -21.6), 0.95, 6, steel)
 	_prop_box(st, PROP_XF, Vector3(2.2, 0.12, 0.12), Vector3(0.0, 4.0, -21.6), steel)
 	# Deck 1 dining saloon.
+	_boat_fenders(st, 4.36, -7.0, 15.8, 9, 1.85, Color(0.05, 0.055, 0.065))
 	_prop_box(st, PROP_XF, Vector3(7.8, 3.1, 34.0), Vector3(0.0, 3.95, 2.5), white)
 	_boat_window_row(st, 3.92, 2.5, 32.6, 4.25, 21, 1.42, 2.35, 0.4)
+	_boat_window_trim(st, 4.02, 2.5, 32.6, 4.25, 1.42, navy)
 	_prop_box(st, PROP_XF, Vector3(8.2, 0.24, 35.2), Vector3(0.0, 5.62, 2.5), navy)
 	for sx: float in [-1.0, 1.0]:
 		_prop_box(st, PROP_XF, Vector3(0.16, 0.16, 34.4), Vector3(sx * 4.16, 5.56, 2.5), cyan, true, 4.2, 0.1, Vector3.ZERO, MODE_NEON)
@@ -1926,6 +2027,7 @@ func _boat_cruise(st: SurfaceTool) -> void:
 	# Deck 2 panoramic lounge with balcony walkway.
 	_prop_box(st, PROP_XF, Vector3(6.9, 2.75, 27.6), Vector3(0.0, 7.12, 4.2), white)
 	_boat_window_row(st, 3.52, 4.2, 26.4, 7.4, 17, 1.3, 2.25, 0.8)
+	_boat_window_trim(st, 3.62, 4.2, 26.4, 7.4, 1.3, navy)
 	_prop_box(st, PROP_XF, Vector3(7.3, 0.24, 28.8), Vector3(0.0, 8.62, 4.2), navy)
 	for sx: float in [-1.0, 1.0]:
 		_prop_box(st, PROP_XF, Vector3(0.16, 0.16, 27.8), Vector3(sx * 3.68, 8.56, 4.2), pink, true, 4.2, 0.25, Vector3.ZERO, MODE_NEON)
@@ -1933,6 +2035,7 @@ func _boat_cruise(st: SurfaceTool) -> void:
 	# Deck 3 sky lounge and open sun deck.
 	_prop_box(st, PROP_XF, Vector3(5.6, 2.4, 18.4), Vector3(0.0, 9.94, 6.6), white)
 	_boat_window_row(st, 2.88, 6.6, 17.2, 10.16, 11, 1.1, 2.15, 1.2)
+	_boat_window_trim(st, 2.98, 6.6, 17.2, 10.16, 1.1, navy)
 	_prop_box(st, PROP_XF, Vector3(6.0, 0.24, 19.6), Vector3(0.0, 11.26, 6.6), navy)
 	for sx: float in [-1.0, 1.0]:
 		_prop_box(st, PROP_XF, Vector3(0.16, 0.16, 19.0), Vector3(sx * 3.05, 11.2, 6.6), cyan, true, 4.4, 0.15, Vector3.ZERO, MODE_NEON)
@@ -2043,8 +2146,8 @@ func _boat_sailboat(st: SurfaceTool, sails_up: bool) -> void:
 	_prop_prism(st, PROP_XF, Vector3(0.0, 7.6, -0.6), Vector3(2.6, 7.6, -0.6), 0.05, 0.04, 4, steel)
 	if sails_up:
 		# Cream canvas by day, softly glowing warm canvas at night.
-		_prop_tri(st, PROP_XF, Vector3(0.0, mast_top - 0.4, -0.55), Vector3(0.0, 2.9, 4.45), Vector3(0.0, 2.9, -0.5), sail_day, true, 1.35, 0.15, MODE_NEON)
-		_prop_tri(st, PROP_XF, Vector3(0.0, mast_top - 1.1, -0.75), Vector3(0.0, 1.3, -5.6), Vector3(0.0, 1.55, -1.1), sail_day, true, 1.25, 0.45, MODE_NEON)
+		_prop_tri(st, PROP_XF, Vector3(0.0, mast_top - 0.4, -0.55), Vector3(0.0, 2.9, 4.45), Vector3(0.0, 2.9, -0.5), Color(0.93, 0.89, 0.80), true, 0.62, 0.15, MODE_SOFT)
+		_prop_tri(st, PROP_XF, Vector3(0.0, mast_top - 1.1, -0.75), Vector3(0.0, 1.3, -5.6), Vector3(0.0, 1.55, -1.1), Color(0.93, 0.89, 0.80), true, 0.56, 0.45, MODE_SOFT)
 		_boat_wake(st, 5.9, 7.0, 3.3)
 	else:
 		_prop_prism(st, PROP_XF, Vector3(0.0, 2.68, -0.4), Vector3(0.0, 2.68, 4.2), 0.16, 0.13, 5, navy)
@@ -2100,13 +2203,17 @@ func _boat_sampan(st: SurfaceTool, with_wake: bool) -> void:
 		var pz := lerpf(-1.6, 2.8, float(k) / 3.0)
 		for sx: float in [-1.12, 1.12]:
 			_prop_box(st, PROP_XF, Vector3(0.14, 1.3, 0.14), Vector3(sx, 1.62, pz), dark)
-	_prop_box(st, PROP_XF, Vector3(2.1, 0.95, 4.4), Vector3(0.0, 1.72, 0.4), warm, true, 2.2, 0.0, Vector3.ZERO, MODE_WINDOW)
+	_prop_box(st, PROP_XF, Vector3(2.1, 0.95, 4.4), Vector3(0.0, 1.72, 0.4), Color(1.0, 0.68, 0.38), true, 0.95, 0.0, Vector3.ZERO, MODE_WINDOW)
+	for wk in range(7):
+		var wz2 := lerpf(-1.5, 2.3, float(wk) / 6.0)
+		for sxw: float in [-1.06, 1.06]:
+			_prop_box(st, PROP_XF, Vector3(0.07, 0.99, 0.13), Vector3(sxw, 1.72, wz2), dark)
 	_prop_box(st, PROP_XF, Vector3(2.8, 0.16, 5.4), Vector3(0.0, 2.42, 0.4), dark)
 	_prop_box(st, PROP_XF, Vector3(2.4, 0.14, 4.8), Vector3(0.0, 2.56, 0.4), dark)
 	_prop_box(st, PROP_XF, Vector3(0.1, 0.1, 5.2), Vector3(0.0, 2.66, 0.4), red, true, 4.4, 0.1, Vector3.ZERO, MODE_NEON)
 	# Short battened junk sail: red canvas by day, lantern-lit at night.
 	_prop_prism(st, PROP_XF, Vector3(0.0, 2.3, -1.6), Vector3(0.0, 8.6, -1.6), 0.09, 0.06, 5, dark)
-	_prop_tri(st, PROP_XF, Vector3(0.0, 8.2, -1.55), Vector3(0.0, 3.2, 2.9), Vector3(0.0, 3.4, -1.45), sail_col, true, 1.15, 0.2, MODE_NEON)
+	_prop_tri(st, PROP_XF, Vector3(0.0, 8.2, -1.55), Vector3(0.0, 3.2, 2.9), Vector3(0.0, 3.4, -1.45), sail_col, true, 0.55, 0.2, MODE_SOFT)
 	for b_i in range(4):
 		var bt := float(b_i) / 3.0
 		var by := lerpf(7.4, 3.8, bt)
@@ -2118,8 +2225,8 @@ func _boat_sampan(st: SurfaceTool, with_wake: bool) -> void:
 		Vector3(-1.42, 1.9, 0.4), Vector3(1.42, 1.9, 0.4),
 	]
 	for i in range(lanterns.size()):
-		_prop_sphere(st, PROP_XF, lanterns[i], 0.26, red, true, 5.8, 0.13 * float(i), 7, 5)
-	_prop_sphere(st, PROP_XF, Vector3(0.0, 1.55, -4.65), 0.2, amber, true, 4.6, 0.3, 6, 4)
+		_prop_sphere(st, PROP_XF, lanterns[i], 0.26, red, true, 3.4, 0.13 * float(i), 7, 5)
+	_prop_sphere(st, PROP_XF, Vector3(0.0, 1.55, -4.65), 0.2, amber, true, 3.0, 0.3, 6, 4)
 	if with_wake:
 		_boat_wake(st, 5.0, 6.0, 2.8)
 
