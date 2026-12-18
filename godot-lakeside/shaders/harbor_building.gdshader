@@ -18,11 +18,15 @@ uniform float u_night_factor : hint_range(0.0, 1.0) = 0.75;
 uniform float u_rain_intensity : hint_range(0.0, 1.0) = 0.35;
 uniform float u_shore_y = 0.38;
 uniform float u_emission_strength : hint_range(0.0, 4.0) = 2.6;
-uniform sampler2D u_facade_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec3 u_sun_dir = vec3(0.55, 0.45, 0.45);
+// Sampled raw (not sRGB-decoded): RGB is a linear wall reflectance pattern
+// around WALL_REF and alpha is the glass mask.
+uniform sampler2D u_facade_albedo : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D u_facade_emission : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D u_facade_emission_sparse : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 
 const vec2 TILE_CELLS = vec2(30.0, 32.0);
+const float WALL_REF = 0.74;
 
 varying vec3 v_wpos;
 varying vec3 v_wn;
@@ -47,6 +51,8 @@ void fragment() {
 	bool is_roof = wn.y > 0.55;
 
 	float dist = length(v_wpos - CAMERA_POSITION_WORLD);
+	vec3 view_dir = normalize(CAMERA_POSITION_WORLD - v_wpos);
+	float ndv = clamp(abs(dot(wn, view_dir)), 0.0, 1.0);
 
 	float wall_u = abs(wn.x) > abs(wn.z) ? v_wpos.z : v_wpos.x;
 	float floor_h = mix(3.0, 4.1, fract(seed * 7.13));
@@ -56,6 +62,9 @@ void fragment() {
 
 	vec4 tex = texture(u_facade_albedo, uv);
 	float glass = tex.a;
+	float wall_mod = clamp(dot(tex.rgb, vec3(0.3333)) / WALL_REF, 0.40, 1.30);
+	vec2 cell_id = floor(uv * TILE_CELLS);
+	float pane_roll = fract(sin(dot(cell_id, vec2(12.9898, 78.233))) * 43758.5453);
 	// Some towers sleep at night: pick the sparse-window atlas for roughly a
 	// third of the skyline so silhouettes alternate between dark and lively.
 	float occupancy = fract(seed * 19.37);
@@ -63,25 +72,64 @@ void fragment() {
 	vec3 emis_sparse = texture(u_facade_emission_sparse, uv).rgb;
 	vec3 emis = occupancy < 0.36 ? emis_sparse : emis_main;
 
-	// Daytime: sunlit wall + sky-reflecting glass.
-	vec3 sun_dir = normalize(vec3(0.55, 0.45, 0.45));
+	float y_rel = max(v_wpos.y - u_shore_y, 0.0);
+
+	// Daytime: classify the tower from its tint. Cool blue / teal / slate
+	// towers read as modern glass curtain walls, warm tints as limestone,
+	// brick, brownstone and concrete masonry.
+	float coolness = (base.b - base.r) / max(max(base.r, base.g), max(base.b, 0.08));
+	float glass_tower = smoothstep(0.02, 0.16, coolness + (fract(seed * 23.9) - 0.5) * 0.14);
+	vec3 sun_dir = normalize(u_sun_dir);
 	float ndl = max(dot(wn, sun_dir), 0.0);
-	float day_light = 0.58 + 0.42 * ndl;
-	vec3 day_tint = mix(vec3(1.0), vec3(1.08, 0.94, 0.84), dusk * 0.55);
-	vec3 wall_day = base * tex.rgb * 1.12 * day_light * day_tint;
-	vec3 sky_refl = mix(vec3(0.34, 0.47, 0.62), vec3(0.62, 0.74, 0.88),
-		clamp(0.5 + 0.3 * fract(-v_wpos.y / floor_h) + wn.y * 0.35, 0.0, 1.0));
-	sky_refl = mix(sky_refl, vec3(0.86, 0.60, 0.44), dusk * 0.45);
-	vec3 glass_day = mix(vec3(0.045, 0.065, 0.085), sky_refl, clamp(0.42 + 0.35 * ndl + glassiness * 0.2, 0.0, 0.94));
+	float sun_side = pow(ndl, 0.75);
+	float lit_f = mix(0.34, 1.0, sun_side);
+	vec3 light_tint = mix(vec3(0.68, 0.79, 0.98), vec3(1.05, 0.99, 0.90), sun_side);
+	light_tint = mix(light_tint, vec3(1.14, 0.83, 0.62), dusk * 0.38 * sun_side);
+	float height_lift = mix(0.88, 1.04, clamp(y_rel / 180.0, 0.0, 1.0));
+	float street_ao = mix(0.80, 1.0, smoothstep(0.0, 28.0, y_rel));
+	float wet_dark = mix(1.0, 0.80, rain * 0.65);
+
+	float spandrel_gain = mix(1.0, 0.46, glass_tower);
+	vec3 wall_day = base * wall_mod * spandrel_gain * light_tint * lit_f * 0.62 * height_lift * street_ao * wet_dark;
+
+	// Sky reflection for daytime glass, matched to the harbour sky palette.
+	vec3 refl_dir = reflect(-view_dir, wn);
+	float refl_up = clamp(refl_dir.y, -1.0, 1.0);
+	vec3 sky_hor = mix(vec3(0.42, 0.57, 0.76), vec3(0.72, 0.55, 0.40), dusk * 0.50);
+	vec3 sky_zen = mix(vec3(0.075, 0.185, 0.40), vec3(0.19, 0.22, 0.42), dusk * 0.45);
+	vec3 sky_refl = mix(sky_hor, sky_zen, pow(clamp(refl_up, 0.0, 1.0), 0.55));
+	sky_refl = mix(sky_refl, vec3(0.11, 0.13, 0.16), smoothstep(0.0, 0.4, -refl_up) * 0.75);
+	float sun_glint = pow(max(dot(refl_dir, sun_dir), 0.0), 10.0);
+	sky_refl += light_tint * sun_glint * 0.30;
+	float fresnel = 0.08 + 0.92 * pow(1.0 - ndv, 3.0);
+
+	// Masonry windows: recessed dark panes that pick up some sky sheen.
+	vec3 interior_dark = vec3(0.014, 0.021, 0.032) + base * 0.05;
+	float refl_m = clamp(0.14 + 0.46 * fresnel + glassiness * 0.10 + sun_glint * 0.45, 0.0, 0.74);
+	refl_m *= mix(0.70, 1.06, lit_f);
+	refl_m = mix(refl_m, min(refl_m + 0.22, 0.85), rain * 0.5);
+	vec3 glass_masonry = mix(interior_dark, sky_refl * 0.88, refl_m);
+	float blind = step(0.84, pane_roll) * 0.42;
+	glass_masonry = mix(glass_masonry, vec3(0.26, 0.25, 0.24) * mix(0.55, 1.0, lit_f), blind);
+
+	// Curtain-wall glass: deeper tinted glazing with stronger sky reflection
+	// and slight per-pane variation.
+	vec3 interior_glass = vec3(0.016, 0.030, 0.048) + base * 0.12;
+	float refl_g = clamp(0.26 + 0.60 * fresnel + glassiness * 0.16, 0.0, 0.90);
+	refl_g *= mix(0.80, 1.08, lit_f);
+	vec3 tint_mul = mix(vec3(1.0), base * 2.0 + vec3(0.30), 0.35);
+	vec3 glass_curtain = mix(interior_glass, sky_refl * tint_mul * 0.90, refl_g);
+	glass_curtain *= mix(0.88, 1.10, glassiness * 0.35 + pane_roll * 0.65);
+
+	vec3 glass_day = mix(glass_masonry, glass_curtain, glass_tower);
 	vec3 facade_day = mix(wall_day, glass_day, glass);
+	vec3 roof_day = (base * 0.55 + vec3(0.055, 0.060, 0.065)) * mix(0.72, 1.05, sun_side);
 
 	// Nighttime: opaque dark masonry / glass silhouettes, a faint warm wash
 	// from street lamps near the base, and selective bright warm windows.
-	float y_rel = max(v_wpos.y - u_shore_y, 0.0);
 	float street = exp(-y_rel * 0.020);
-	vec3 view_dir = normalize(CAMERA_POSITION_WORLD - v_wpos);
-	float face = mix(0.72, 1.10, clamp(abs(dot(wn, view_dir)), 0.0, 1.0));
-	vec3 wall_night = (base * tex.rgb * (0.18 + 0.12 * street)) * face + vec3(0.013, 0.013, 0.017);
+	float face = mix(0.72, 1.10, ndv);
+	vec3 wall_night = (base * wall_mod * (0.042 + 0.028 * street)) * face + vec3(0.013, 0.013, 0.017);
 	wall_night += vec3(0.42, 0.22, 0.09) * (street * 0.24);
 	vec3 glass_unlit = (vec3(0.012, 0.018, 0.030) + base * 0.04) * face + vec3(0.045, 0.026, 0.012) * street;
 	float emis_dim = mix(0.72, 1.12, fract(seed * 7.7));
@@ -91,7 +139,7 @@ void fragment() {
 	vec3 day_col;
 	vec3 night_col;
 	if (is_roof) {
-		day_col = base * 0.46 + vec3(0.035, 0.04, 0.045);
+		day_col = roof_day;
 		night_col = base * 0.09 + vec3(0.008, 0.010, 0.016);
 	} else {
 		day_col = facade_day;
@@ -102,9 +150,9 @@ void fragment() {
 	col = mix(col, vec3(dot(col, vec3(0.299, 0.587, 0.114))), rain * 0.08);
 
 	// Same atmospheric haze as the harbour water, matched to the sky horizon.
-	vec3 haze_col = mix(vec3(0.45, 0.58, 0.70), vec3(0.020, 0.026, 0.046), nf);
+	vec3 haze_col = mix(vec3(0.46, 0.59, 0.74), vec3(0.020, 0.026, 0.046), nf);
 	haze_col = mix(haze_col, vec3(0.56, 0.42, 0.38), dusk * 0.30);
-	float haze = smoothstep(650.0, 1400.0, dist) * mix(0.24, 0.32, nf);
+	float haze = smoothstep(650.0, 1400.0, dist) * mix(0.22, 0.32, nf);
 	haze = clamp(haze * (1.0 + rain * 0.30), 0.0, 0.70);
 	col = mix(col, haze_col, haze);
 

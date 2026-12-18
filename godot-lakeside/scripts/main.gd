@@ -498,7 +498,7 @@ func _process(delta: float) -> void:
 		harbor_vista.set_vista_active(in_penthouse)
 		player.camera.far = HarborVista.HARBOR_FAR + 80.0 if in_penthouse else 260.0
 		if in_penthouse:
-			harbor_vista.sync_environment(time_weather.get_night_factor(), time_weather.get_rain_intensity())
+			harbor_vista.sync_environment(time_weather.get_night_factor(), time_weather.get_rain_intensity(), time_weather.get_sun_direction())
 	if terrain:
 		terrain.visible = not in_penthouse
 	if scavenge:

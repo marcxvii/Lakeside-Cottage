@@ -49,6 +49,7 @@ var _emissive_base: Dictionary = {}
 
 var _night_factor: float = -1.0
 var _rain_intensity: float = -1.0
+var _sun_dir: Vector3 = Vector3(0.55, 0.45, 0.45)
 var _anim_time: float = 0.0
 var _moving_cars: Array[Dictionary] = []
 var _moving_boats: Array[Dictionary] = []
@@ -94,24 +95,29 @@ func set_vista_active(active: bool) -> void:
 		_update_reflection_camera()
 
 
-func sync_environment(night_factor: float, rain_intensity: float) -> void:
+func sync_environment(night_factor: float, rain_intensity: float, sun_dir: Vector3 = Vector3.ZERO) -> void:
 	if not _built:
 		return
-	if absf(night_factor - _night_factor) < 0.002 and absf(rain_intensity - _rain_intensity) < 0.002:
+	var has_sun := sun_dir.length_squared() > 0.0001
+	var sun_changed := has_sun and sun_dir.normalized().distance_squared_to(_sun_dir) > 0.00001
+	if absf(night_factor - _night_factor) < 0.002 and absf(rain_intensity - _rain_intensity) < 0.002 and not sun_changed:
 		return
 	_night_factor = night_factor
 	_rain_intensity = rain_intensity
+	if _building_mat != null:
+		if has_sun:
+			_sun_dir = sun_dir.normalized()
+			_building_mat.set_shader_parameter("u_sun_dir", _sun_dir)
+		_building_mat.set_shader_parameter("u_night_factor", night_factor)
+		_building_mat.set_shader_parameter("u_rain_intensity", rain_intensity)
 	if _water_mat != null:
 		_water_mat.set_shader_parameter("u_night_factor", night_factor)
 		_water_mat.set_shader_parameter("u_rain_intensity", rain_intensity)
-	if _building_mat != null:
-		_building_mat.set_shader_parameter("u_night_factor", night_factor)
-		_building_mat.set_shader_parameter("u_rain_intensity", rain_intensity)
 	var night_on := smoothstep(0.18, 0.82, night_factor)
 	for mat_v: Variant in _emissive_base.keys():
 		var mat := mat_v as StandardMaterial3D
 		if mat != null:
-			mat.emission_energy_multiplier = float(_emissive_base[mat_v]) * lerpf(0.18, 1.0, night_on)
+			mat.emission_energy_multiplier = float(_emissive_base[mat_v]) * lerpf(0.08, 1.0, night_on)
 
 
 func _process(_delta: float) -> void:
@@ -213,6 +219,7 @@ func _build_materials() -> void:
 	_building_mat.set_shader_parameter("u_rain_intensity", 0.4)
 	_building_mat.set_shader_parameter("u_shore_y", SHORE_Y)
 	_building_mat.set_shader_parameter("u_emission_strength", 2.6)
+	_building_mat.set_shader_parameter("u_sun_dir", _sun_dir)
 	_build_facade_textures()
 	_materials["buildings"] = _building_mat
 
@@ -238,25 +245,38 @@ func _tex_hash(x: float, y: float, s: float) -> float:
 
 
 func _make_facade_atlas(dense: bool) -> Array[Image]:
-	# Tileable facade atlas pair: albedo (RGB wall/glass albedo, A glass mask)
-	# and emission (clustered lit windows). Mipmaps + anisotropic filtering in
-	# the shader let distant towers filter to their average glow smoothly.
+	# Tileable facade atlas pair: albedo (RGB wall reflectance pattern + A glass
+	# mask) and emission (clustered lit windows). Mipmaps + anisotropic filtering
+	# in the shader let distant towers filter smoothly instead of shimmering.
+	# Albedo is sampled raw in linear space (no source_color) so the shader can
+	# normalise wall reflectance against WALL_REF deterministically.
 	var albedo := Image.create_empty(FACADE_TEX_W, FACADE_TEX_H, false, Image.FORMAT_RGBA8)
 	var emission := Image.create_empty(FACADE_TEX_W, FACADE_TEX_H, false, Image.FORMAT_RGBA8)
-	albedo.fill(Color(0.54, 0.55, 0.58, 0.0))
+	albedo.fill(Color(0.74, 0.74, 0.74, 0.0))
 	emission.fill(Color(0.0, 0.0, 0.0, 1.0))
 
-	# Mostly punched masonry bays with a minority of glass curtain-wall bands.
+	# Three architectural bay rhythms: 0 = glass curtain wall, 1 = punched
+	# masonry, 2 = horizontal ribbon windows.
+	var col_style: Array[int] = []
 	var col_margin: Array[int] = []
 	for cx in range(FACADE_COLS):
 		var band := int(cx / 5.0)
-		var style := _tex_hash(float(band), 3.0, 5.0)
-		if style < 0.22:
-			col_margin.append(2)
-		elif style < 0.62:
-			col_margin.append(4)
+		var style_roll := _tex_hash(float(band), 3.0, 5.0)
+		var style: int = 0
+		if style_roll < 0.30:
+			style = 0
+		elif style_roll < 0.74:
+			style = 1
 		else:
-			col_margin.append(5 + int(_tex_hash(float(cx), 1.0, 2.0) * 2.0))
+			style = 2
+		col_style.append(style)
+		var jitter := _tex_hash(float(cx), 1.0, 2.0)
+		if style == 0:
+			col_margin.append(1 + (1 if jitter > 0.5 else 0))
+		elif style == 1:
+			col_margin.append(6 + int(jitter * 2.5))
+		else:
+			col_margin.append(2 + int(jitter * 2.0))
 	# Whole floors alternate between dark and occupied (office tenants).
 	var row_density: Array[float] = []
 	for cy in range(FACADE_ROWS):
@@ -266,28 +286,70 @@ func _make_facade_atlas(dense: bool) -> Array[Image]:
 		else:
 			row_density.append(0.03 + 0.22 * pow(u, 1.5))
 
-	var frame := Color(0.58, 0.59, 0.61, 0.0)
 	for cy in range(FACADE_ROWS):
 		var y0 := cy * FACADE_CELL
 		for cx in range(FACADE_COLS):
 			var x0 := cx * FACADE_CELL
+			var style: int = col_style[cx]
 			var mx: int = col_margin[cx]
-			var my := 4 + int(_tex_hash(float(cx), float(cy), 1.7) * 2.0)
+			var my: int
+			if style == 0:
+				my = 2 + int(_tex_hash(float(cx), float(cy), 1.7) * 2.0)
+			elif style == 1:
+				my = 6 + int(_tex_hash(float(cx), float(cy), 1.7) * 3.0)
+			else:
+				my = 9 + int(_tex_hash(float(cx), float(cy), 1.7) * 2.5)
 			var wx := x0 + mx
 			var wy := y0 + my
 			var ww := FACADE_CELL - mx * 2
 			var wh := FACADE_CELL - my * 2
 			if ww < 8 or wh < 8:
 				continue
-			if cx % 5 == 0:
-				albedo.fill_rect(Rect2i(x0, y0, 3, FACADE_CELL), Color(0.44, 0.45, 0.48, 0.0))
-			var tone := 0.85 + 0.25 * _tex_hash(float(cx), float(cy), 8.1)
-			albedo.fill_rect(Rect2i(wx, wy, ww, wh), Color(0.07 * tone, 0.09 * tone, 0.13 * tone, 1.0))
-			albedo.fill_rect(Rect2i(wx, wy, ww, 1), Color(0.30, 0.31, 0.33, 0.0))
-			if ww >= 16:
-				albedo.fill_rect(Rect2i(x0 + FACADE_CELL / 2 - 1, wy, 2, wh), frame)
-			if wh >= 20 and _tex_hash(float(cx), float(cy), 4.4) < 0.6:
-				albedo.fill_rect(Rect2i(wx, y0 + FACADE_CELL / 2 - 1, ww, 2), frame)
+
+			var tone := 0.93 + 0.12 * _tex_hash(float(cx), float(cy), 8.1)
+			if style == 0:
+				# Curtain wall: darker metal spandrel / pier base.
+				albedo.fill_rect(Rect2i(x0, y0, FACADE_CELL, FACADE_CELL),
+					Color(0.50 * tone, 0.52 * tone, 0.55 * tone, 0.0))
+			elif style == 1:
+				# Punched masonry: brighter stone / brick wall panel + pier.
+				albedo.fill_rect(Rect2i(x0, y0, FACADE_CELL, FACADE_CELL),
+					Color(0.78 * tone, 0.76 * tone, 0.72 * tone, 0.0))
+				if cx % 5 == 0:
+					albedo.fill_rect(Rect2i(x0, y0, 3, FACADE_CELL), Color(0.60, 0.58, 0.55, 0.0))
+			else:
+				albedo.fill_rect(Rect2i(x0, y0, FACADE_CELL, FACADE_CELL),
+					Color(0.70 * tone, 0.70 * tone, 0.69 * tone, 0.0))
+
+			var frame_col: Color
+			if style == 0:
+				frame_col = Color(0.20, 0.23, 0.27, 0.0)
+			elif style == 1:
+				frame_col = Color(0.86, 0.84, 0.80, 0.0)
+			else:
+				frame_col = Color(0.56, 0.56, 0.55, 0.0)
+			albedo.fill_rect(Rect2i(wx - 2, wy - 2, ww + 4, wh + 4), frame_col)
+
+			# Glass albedo: slightly lighter sky tone at the top, deeper interior
+			# toward the bottom so windows do not read as flat dark holes.
+			var h1 := maxi(1, int(float(wh) * 0.34))
+			var h2 := maxi(2, int(float(wh) * 0.72))
+			albedo.fill_rect(Rect2i(wx, wy, ww, h1), Color(0.10, 0.135, 0.18, 1.0))
+			albedo.fill_rect(Rect2i(wx, wy + h1, ww, h2 - h1), Color(0.062, 0.086, 0.12, 1.0))
+			albedo.fill_rect(Rect2i(wx, wy + h2, ww, maxi(1, wh - h2)), Color(0.040, 0.055, 0.08, 1.0))
+
+			if style == 0:
+				albedo.fill_rect(Rect2i(x0 + FACADE_CELL / 2 - 1, wy, 2, wh), frame_col)
+				albedo.fill_rect(Rect2i(wx, wy, ww, 1), Color(0.16, 0.19, 0.23, 0.0))
+			elif style == 1:
+				if ww >= 14:
+					albedo.fill_rect(Rect2i(x0 + FACADE_CELL / 2 - 1, wy, 2, wh), Color(0.58, 0.56, 0.52, 0.0))
+				if wh >= 14 and _tex_hash(float(cx), float(cy), 4.4) < 0.7:
+					albedo.fill_rect(Rect2i(wx, y0 + FACADE_CELL / 2 - 1, ww, 2), Color(0.58, 0.56, 0.52, 0.0))
+				albedo.fill_rect(Rect2i(wx - 2, wy + wh + 2, ww + 4, 2), Color(0.30, 0.29, 0.27, 0.0))
+			else:
+				if ww >= 12:
+					albedo.fill_rect(Rect2i(x0 + FACADE_CELL / 2 - 1, wy, 2, wh), frame_col)
 
 			var cid_x := int(cx / 3.0)
 			var cid_y := int(cy / 2.0)
@@ -315,7 +377,7 @@ func _make_facade_atlas(dense: bool) -> Array[Image]:
 					var bh := maxi(2, int(float(wh - 2) * 0.34))
 					emission.fill_rect(Rect2i(wx + 1, wy + 1, ww - 2, bh), Color(lit.r * 0.35, lit.g * 0.35, lit.b * 0.35, 1.0))
 		# Floor slab / spandrel shadow band along the bottom of each storey.
-		albedo.fill_rect(Rect2i(0, y0 + FACADE_CELL - 4, FACADE_TEX_W, 4), Color(0.42, 0.43, 0.46, 0.0))
+		albedo.fill_rect(Rect2i(0, y0 + FACADE_CELL - 3, FACADE_TEX_W, 3), Color(0.46, 0.46, 0.47, 0.0))
 
 	albedo.generate_mipmaps()
 	emission.generate_mipmaps()
@@ -565,18 +627,20 @@ func _build_city() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261217
 	var tints: Array[Color] = [
-		Color(0.58, 0.54, 0.47),
-		Color(0.46, 0.42, 0.36),
-		Color(0.40, 0.29, 0.23),
-		Color(0.34, 0.20, 0.17),
-		Color(0.28, 0.31, 0.35),
-		Color(0.17, 0.20, 0.25),
-		Color(0.44, 0.45, 0.46),
-		Color(0.24, 0.26, 0.28),
-		Color(0.30, 0.38, 0.36),
-		Color(0.50, 0.47, 0.42),
-		Color(0.15, 0.18, 0.22),
-		Color(0.36, 0.30, 0.26),
+		# Warm masonry: limestone, sandstone, brick, concrete
+		Color(0.80, 0.72, 0.58),
+		Color(0.68, 0.57, 0.44),
+		Color(0.56, 0.41, 0.31),
+		Color(0.43, 0.28, 0.22),
+		Color(0.66, 0.58, 0.50),
+		Color(0.52, 0.50, 0.46),
+		Color(0.34, 0.30, 0.27),
+		# Cool modern glass towers: deep blue, teal, smoke, steel, navy
+		Color(0.17, 0.29, 0.40),
+		Color(0.14, 0.32, 0.36),
+		Color(0.22, 0.28, 0.37),
+		Color(0.27, 0.35, 0.43),
+		Color(0.16, 0.24, 0.33),
 	]
 	var avoid: Array[Vector2] = []
 	# Keep the bridge approach corridor on both headlands clear of towers.
