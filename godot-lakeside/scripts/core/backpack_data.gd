@@ -102,6 +102,12 @@ const RELIC_ORDER: Array[String] = [
 	"relic_bamboo_chime",
 	"relic_neon_tube",
 	"relic_snow_bell",
+	"relic_tape_lake",
+	"relic_tape_snow",
+	"relic_tape_maple",
+	"relic_tape_coast",
+	"relic_tape_bamboo",
+	"relic_tape_city",
 ]
 
 const RELIC_DEFS: Dictionary = {
@@ -164,6 +170,42 @@ const RELIC_DEFS: Dictionary = {
 		"name": "雪藏旧铜铃",
 		"desc": "顺着雪地脚印在积雪下找到的小铜铃，轻轻一摇，铃声清亮得像有人在门口迎你回家。",
 		"color": Color(0.82, 0.92, 0.98),
+	},
+	"relic_tape_lake": {
+		"id": "relic_tape_lake",
+		"name": "旧磁带 · 湖上渡歌",
+		"desc": "壳子上用铅笔写着「老顾 · 黄昏渡船」。放进收音机旁的磁带仓，能听见船桨划水和一段慢悠悠的口琴。",
+		"color": Color(0.86, 0.68, 0.44),
+	},
+	"relic_tape_snow": {
+		"id": "relic_tape_snow",
+		"name": "旧磁带 · 雪道邮铃",
+		"desc": "标签上写着「阿澄 · 雪天试音」。磁带里有踩雪声、邮亭檐下的铜铃，还有一句「信到了」。",
+		"color": Color(0.74, 0.86, 0.94),
+	},
+	"relic_tape_maple": {
+		"id": "relic_tape_maple",
+		"name": "旧磁带 · 枫糖炉边",
+		"desc": "橙红色贴纸上画着一片枫叶。录着果园里孩子们的笑声和炉子上咕嘟咕嘟熬枫糖的动静。",
+		"color": Color(0.88, 0.50, 0.30),
+	},
+	"relic_tape_coast": {
+		"id": "relic_tape_coast",
+		"name": "旧磁带 · 灯塔潮声",
+		"desc": "海风把外壳吹得有些发白。磁带里是守塔人沈伯的絮叨、海浪拍礁，以及灯塔转动的低鸣。",
+		"color": Color(0.46, 0.68, 0.84),
+	},
+	"relic_tape_bamboo": {
+		"id": "relic_tape_bamboo",
+		"name": "旧磁带 · 竹径雨声",
+		"desc": "竹青色的磁带，缠着一圈麻绳。录着雨打竹叶的沙沙声和一位制灯师傅哼的小调。",
+		"color": Color(0.56, 0.78, 0.56),
+	},
+	"relic_tape_city": {
+		"id": "relic_tape_city",
+		"name": "旧磁带 · 天台晚风",
+		"desc": "旧城照相馆留下的磁带，A 面是晚风与远处的车流，B 面是陈师傅那句「照片洗好了，随时来取」。",
+		"color": Color(0.88, 0.60, 0.44),
 	},
 }
 

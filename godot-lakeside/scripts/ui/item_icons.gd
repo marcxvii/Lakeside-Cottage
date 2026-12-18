@@ -57,6 +57,8 @@ static func get_icon(item_id: String) -> Texture2D:
 			_draw_relic_neon_tube(img)
 		"relic_snow_bell":
 			_draw_relic_snow_bell(img)
+		"relic_tape_lake", "relic_tape_snow", "relic_tape_maple", "relic_tape_coast", "relic_tape_bamboo", "relic_tape_city":
+			_draw_relic_cassette(img, item_id)
 		_:
 			_draw_box(img, 18, 18, 28, 28, Color(0.72, 0.78, 0.86), Color(0.30, 0.36, 0.44))
 
@@ -307,6 +309,31 @@ static func _draw_relic_neon_tube(img: Image) -> void:
 	_draw_line(img, 20, 22, 44, 22, 4.0, Color(1.0, 0.56, 0.34))
 	_draw_line(img, 44, 22, 44, 36, 4.0, Color(1.0, 0.74, 0.44))
 	_draw_disc(img, 30, 30, 14.0, Color(1.0, 0.50, 0.30, 0.18))
+
+
+static func _draw_relic_cassette(img: Image, item_id: String) -> void:
+	var shell := Color(0.24, 0.22, 0.22)
+	match item_id:
+		"relic_tape_lake":
+			shell = Color(0.82, 0.62, 0.38)
+		"relic_tape_snow":
+			shell = Color(0.68, 0.80, 0.90)
+		"relic_tape_maple":
+			shell = Color(0.84, 0.42, 0.24)
+		"relic_tape_coast":
+			shell = Color(0.38, 0.60, 0.78)
+		"relic_tape_bamboo":
+			shell = Color(0.46, 0.70, 0.44)
+		"relic_tape_city":
+			shell = Color(0.80, 0.50, 0.38)
+	_draw_box(img, 10, 18, 44, 30, shell, shell.darkened(0.34))
+	_draw_box(img, 15, 21, 34, 12, Color(0.92, 0.88, 0.78), Color(0.52, 0.46, 0.38))
+	_draw_box(img, 18, 36, 28, 8, Color(0.16, 0.15, 0.16), Color(0.08, 0.08, 0.09))
+	_draw_disc(img, 24, 40, 3.4, shell.lightened(0.25))
+	_draw_disc(img, 40, 40, 3.4, shell.lightened(0.25))
+	_draw_disc(img, 24, 40, 1.2, Color(0.12, 0.11, 0.11))
+	_draw_disc(img, 40, 40, 1.2, Color(0.12, 0.11, 0.11))
+	_draw_box(img, 10, 52, 44, 3, shell.darkened(0.24), shell.darkened(0.40))
 
 
 static func _draw_relic_snow_bell(img: Image) -> void:

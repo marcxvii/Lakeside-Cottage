@@ -16,6 +16,11 @@ var terrain: TerrainLake
 var cabin: Cabin
 var scavenge: ScavengePoints
 var mailbox: MailboxSystem
+var story_relics: StoryRelics
+var visitor_system: VisitorSystem
+var radio_channel_id: String = ""
+var _radio_caption_timer: float = 0.0
+var _radio_line_idx: int = 0
 var footprints: SnowFootprints
 var fishing: FishingSystem
 var festival: FestivalSystem
@@ -141,6 +146,16 @@ func _ready() -> void:
 	add_child(mailbox)
 	mailbox.sync_to_cabin(cabin.global_position, cabin.visible, cabin_yaw, terrain)
 
+	story_relics = StoryRelics.new()
+	add_child(story_relics)
+	story_relics.rebuild(terrain, current_biome, camp_center, cabin_yaw, {})
+
+	visitor_system = VisitorSystem.new()
+	add_child(visitor_system)
+	visitor_system.sync_to_cabin(cabin.global_position, cabin.visible, cabin_yaw, terrain)
+	visitor_system.cat_adopted.connect(_on_cat_adopted)
+	visitor_system.traveler_arrived.connect(_on_traveler_arrived)
+
 	footprints = SnowFootprints.new()
 	add_child(footprints)
 
@@ -237,6 +252,11 @@ func _ready() -> void:
 	hud.update_action_clicked.connect(_on_update_action_clicked)
 	hud.open_website_clicked.connect(func() -> void: updater.open_download_website())
 	hud.help_closed.connect(_on_modal_closed)
+	hud.reading_closed.connect(_on_modal_closed)
+	hud.radio_channel_selected.connect(_on_radio_channel_selected)
+	hud.radio_closed.connect(_on_modal_closed)
+	hud.visitor_trade_clicked.connect(_on_visitor_trade)
+	hud.visitor_closed.connect(_on_modal_closed)
 
 	touch_controls = TouchControls.new()
 	add_child(touch_controls)
@@ -326,7 +346,7 @@ func _ready() -> void:
 		)
 
 	player.pointer_lock_changed.connect(func(locked: bool) -> void:
-		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open and not hud.is_evening_summary_open:
+		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open and not hud.is_evening_summary_open and not hud.is_reading_open and not hud.is_radio_open and not hud.is_visitor_open:
 			hud.set_start_overlay_visible(not locked)
 	)
 
@@ -392,6 +412,7 @@ func _ready() -> void:
 		else:
 			mailbox.reset_for_new_journey(journal_stats)
 		hud.update_backpack_relics(journal_stats.get("relics", []))
+		_sync_story_and_visitors()
 
 		hud.highlight_biome(current_biome_id)
 		hud.highlight_weather(time_weather.weather)
@@ -418,6 +439,7 @@ func _ready() -> void:
 		else:
 			mailbox.reset_for_new_journey(journal_stats)
 		hud.update_backpack_relics(journal_stats.get("relics", []))
+		_sync_story_and_visitors()
 
 		hud.highlight_biome(current_biome_id)
 		hud.highlight_weather(time_weather.weather)
@@ -503,6 +525,12 @@ func _process(delta: float) -> void:
 		_update_guide_hint()
 	if mailbox:
 		mailbox.update_mailbox(dt, _elapsed, journal_stats)
+	if story_relics:
+		story_relics.visible = not in_penthouse
+		story_relics.update_relics(dt, _elapsed)
+	if visitor_system:
+		visitor_system.update_system(dt, _elapsed, day_now, night_factor, player.global_position, inside, in_penthouse, is_sheltered)
+	_update_radio_captions(dt)
 	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor, time_weather.get_rain_intensity())
 	terrain.update_harvestables(dt, _elapsed, player.global_position)
 	if mist_lights:
@@ -588,6 +616,212 @@ func _reset_daily_tracking() -> void:
 	_day_start_cozy = _current_cozy_score()
 
 
+func _sync_story_and_visitors() -> void:
+	if story_relics:
+		story_relics.rebuild(terrain, current_biome, camp_center, cabin_yaw, journal_stats)
+	if visitor_system:
+		visitor_system.set_cat_adopted(bool(journal_stats.get("catAdopted", false)))
+		visitor_system.sync_to_cabin(cabin.global_position, cabin.visible, cabin_yaw, terrain)
+
+
+func _update_radio_captions(dt: float) -> void:
+	if radio_channel_id.is_empty():
+		return
+	var ch := StoryRelics.get_channel(radio_channel_id)
+	var lines: Array = ch.get("lines", [])
+	if lines.is_empty():
+		hud.set_radio_caption("")
+		return
+	_radio_caption_timer -= dt
+	if _radio_caption_timer <= 0.0:
+		_radio_caption_timer = 6.4
+		var line := str(lines[_radio_line_idx % lines.size()])
+		_radio_line_idx += 1
+		hud.set_radio_caption("正在播放 %s  ▸  %s" % [str(ch.get("title", "短波电台")), line])
+
+
+func _stop_radio() -> void:
+	radio_channel_id = ""
+	audio.stop_radio()
+	hud.set_radio_caption("")
+	if hud.is_radio_open:
+		hud.open_radio(StoryRelics.get_radio_channels(journal_stats.get("relics", [])), "")
+
+
+func _on_radio_channel_selected(channel_id: String) -> void:
+	if channel_id.is_empty() or channel_id == radio_channel_id:
+		_stop_radio()
+		audio.play_radio_tune()
+		if hud.is_radio_open:
+			hud.open_radio(StoryRelics.get_radio_channels(journal_stats.get("relics", [])), "")
+		return
+	radio_channel_id = channel_id
+	_radio_line_idx = 0
+	_radio_caption_timer = 0.0
+	audio.set_radio_channel(channel_id)
+	audio.play_radio_tune()
+	var heard: Array = journal_stats.get("radioChannelsHeard", [])
+	if not heard.has(channel_id):
+		heard.append(channel_id)
+		journal_stats["radioChannelsHeard"] = heard
+		_persist_state()
+		_evaluate_and_sync_journal()
+	if hud.is_radio_open:
+		hud.open_radio(StoryRelics.get_radio_channels(journal_stats.get("relics", [])), radio_channel_id)
+
+
+func _open_radio_ui() -> void:
+	player.movement_enabled = false
+	player.set_pointer_locked(false)
+	hud.set_start_overlay_visible(false)
+	hud.open_radio(StoryRelics.get_radio_channels(journal_stats.get("relics", [])), radio_channel_id)
+
+
+func _handle_read_note(entry: Dictionary) -> void:
+	if story_relics:
+		story_relics.mark_collected(entry)
+	var biome_id := str(entry.get("biomeId", current_biome_id))
+	var ndef := StoryRelics.get_note_def(biome_id)
+	var notes: Array = journal_stats.get("notesRead", [])
+	var is_new := not notes.has(biome_id)
+	if is_new:
+		notes.append(biome_id)
+		journal_stats["notesRead"] = notes
+		audio.play_paper_rustle()
+		_persist_state()
+		_evaluate_and_sync_journal()
+	else:
+		audio.play_paper_rustle()
+	player.movement_enabled = false
+	player.set_pointer_locked(false)
+	hud.set_start_overlay_visible(false)
+	hud.open_reading({
+		"kicker": str(ndef.get("kicker", "手写便签")),
+		"title": str(ndef.get("title", "旧便签")),
+		"body": str(ndef.get("body", "")),
+		"footer": "已记入隐居日志 · 温馨度 +2 · 旧磁带与短波频道可在复古真空管收音机里收听" if is_new else "",
+	})
+
+
+func _handle_pickup_cassette(entry: Dictionary) -> void:
+	if story_relics:
+		story_relics.mark_collected(entry)
+	var relic_id := str(entry.get("relicId", ""))
+	var biome_id := str(entry.get("biomeId", current_biome_id))
+	var cdef := StoryRelics.get_cassette_def(biome_id)
+	var relics: Array = journal_stats.get("relics", [])
+	var is_new := false
+	if not relic_id.is_empty() and BackpackData.RELIC_DEFS.has(relic_id) and not relics.has(relic_id):
+		relics.append(relic_id)
+		journal_stats["relics"] = relics
+		hud.update_backpack_relics(relics)
+		is_new = true
+	audio.play_gift_open()
+	_persist_state()
+	_refresh_quest_and_inventory()
+	if is_new:
+		hud.show_toast("拾起%s！已收入背包奇物栏，在复古真空管收音机里可收听新频道「%s」" % [str(BackpackData.RELIC_DEFS[relic_id]["name"]), str(cdef.get("title", "旧磁带频道"))])
+	else:
+		hud.show_toast("这盒旧磁带已经收进背包了")
+
+
+func _handle_cat_interact() -> void:
+	if visitor_system == null:
+		return
+	if visitor_system.is_cat_adopted():
+		journal_stats["catPets"] = int(journal_stats.get("catPets", 0)) + 1
+		audio.play_cat_meow()
+		_persist_state()
+		hud.show_toast("橘子舒服地眯起眼睛，尾巴轻轻扫过你的脚边")
+	else:
+		audio.play_cat_meow()
+		visitor_system.adopt_cat()
+
+
+func _on_cat_adopted() -> void:
+	journal_stats["catAdopted"] = true
+	audio.play_gift_open()
+	_persist_state()
+	_refresh_quest_and_inventory()
+	hud.show_toast("流浪橘猫「橘子」蹭了蹭你的手，决定跟你回家！它会在院前篝火旁打盹，也会陪你出门散步（温馨度 +15）")
+
+
+func _on_traveler_arrived(_day: int) -> void:
+	if app_phase != "playing" or photo_mode:
+		return
+	hud.show_toast("旅人「行者阿远」拄着提灯来到院前篝火旁歇脚，按 [E] 和他以物易物换一张手绘新图纸")
+
+
+func _open_traveler_modal() -> void:
+	if visitor_system == null:
+		return
+	var day := time_weather.get_day_count()
+	var offer := visitor_system.get_traveler_offer(day)
+	if offer.is_empty():
+		return
+	var bp: Dictionary = offer.get("blueprint", {})
+	var want_mat := str(offer.get("wantMat", "driftwood"))
+	var want_cnt := int(offer.get("wantCount", 1))
+	var have := int(inventory.get(want_mat, 0))
+	var can_trade := have >= want_cnt
+	var bonus_mat := str(offer.get("bonusMat", "driftwood"))
+	var bonus_cnt := int(offer.get("bonusCount", 1))
+	var offer_text := "%s\n\n他的交换条件：%s ×%d（背包现有 %d）\n你将得到：手绘新图纸「%s」+ %s ×%d\n收下后会直接设为当前工作台蓝图任务，集齐材料即可打造摆放。" % [
+		str(offer.get("line", "")),
+		CraftApi.get_material_name(want_mat), want_cnt, have,
+		str(bp.get("name", "新家具")),
+		CraftApi.get_material_name(bonus_mat), bonus_cnt,
+	]
+	var trade_label := ""
+	if can_trade:
+		trade_label = "用 %s ×%d 换新手绘图纸「%s」" % [CraftApi.get_material_name(want_mat), want_cnt, str(bp.get("name", "新家具"))]
+	else:
+		trade_label = "材料不足：还差 %d 个%s" % [maxi(0, want_cnt - have), CraftApi.get_material_name(want_mat)]
+	player.movement_enabled = false
+	player.set_pointer_locked(false)
+	hud.set_start_overlay_visible(false)
+	hud.open_visitor({
+		"kicker": "院前篝火旁的旅人 · 行者阿远",
+		"title": "「歇歇脚，顺便换点东西」",
+		"body": "他抖了抖斗篷上的尘土，把提灯挂在手杖上。他说自己顺着旧公路走了很久，每隔一天会绕回这片山谷，在篝火旁歇半日，顺便把路上画的图纸和路过的人换些补给。",
+		"offerText": offer_text,
+		"canTrade": can_trade,
+		"tradeLabel": trade_label,
+	})
+
+
+func _on_visitor_trade() -> void:
+	if visitor_system == null:
+		return
+	var offer := visitor_system.get_traveler_offer(time_weather.get_day_count())
+	if offer.is_empty():
+		return
+	var want_mat := str(offer.get("wantMat", ""))
+	var want_cnt := int(offer.get("wantCount", 1))
+	if int(inventory.get(want_mat, 0)) < want_cnt:
+		hud.show_toast("材料还不够，再去拾些%s来吧" % CraftApi.get_material_name(want_mat))
+		return
+	inventory[want_mat] = int(inventory.get(want_mat, 0)) - want_cnt
+	var bonus_mat := str(offer.get("bonusMat", "driftwood"))
+	var bonus_cnt := int(offer.get("bonusCount", 1))
+	inventory[bonus_mat] = int(inventory.get(bonus_mat, 0)) + bonus_cnt
+	var bp: Dictionary = offer.get("blueprint", {})
+	var bp_name := str(bp.get("name", "新家具"))
+	if not bp.is_empty():
+		active_house_style_wish = ""
+		active_expansion_id = ""
+		active_wish = bp.duplicate(true)
+	journal_stats["travelerTrades"] = int(journal_stats.get("travelerTrades", 0)) + 1
+	audio.play_gift_open()
+	_persist_state()
+	hud.close_visitor()
+	_refresh_quest_and_inventory()
+	hud.show_toast("用 %s×%d 换到了旅人的手绘图纸「%s」，还附赠 %s×%d！已设为当前工作台任务" % [
+		CraftApi.get_material_name(want_mat), want_cnt, bp_name,
+		CraftApi.get_material_name(bonus_mat), bonus_cnt,
+	])
+
+
 func _try_show_evening_summary(day_now: int, is_sheltered: bool, night_factor: float) -> void:
 	if not is_sheltered or night_factor < 0.55:
 		return
@@ -663,6 +897,21 @@ func _input(event: InputEvent) -> void:
 			if key.keycode == KEY_ESCAPE or key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER or key.keycode == KEY_SPACE:
 				get_viewport().set_input_as_handled()
 				hud.close_evening_summary()
+			return
+		if hud.is_reading_open:
+			if key.keycode == KEY_ESCAPE or key.keycode == KEY_E or key.keycode == KEY_SPACE or key.keycode == KEY_ENTER:
+				get_viewport().set_input_as_handled()
+				hud.close_reading()
+			return
+		if hud.is_radio_open:
+			if key.keycode == KEY_ESCAPE or key.keycode == KEY_E:
+				get_viewport().set_input_as_handled()
+				hud.close_radio()
+			return
+		if hud.is_visitor_open:
+			if key.keycode == KEY_ESCAPE or key.keycode == KEY_E:
+				get_viewport().set_input_as_handled()
+				hud.close_visitor()
 			return
 
 		# F1: field manual. The old always-on control block is gone; the full
@@ -783,7 +1032,7 @@ func _input(event: InputEvent) -> void:
 				player.set_pointer_locked(true)
 			return
 
-		if hud.is_wish_open or hud.is_backpack_open or hud.is_mailbox_open or not player.is_pointer_locked:
+		if hud.is_wish_open or hud.is_backpack_open or hud.is_mailbox_open or hud.is_reading_open or hud.is_radio_open or hud.is_visitor_open or not player.is_pointer_locked:
 			return
 
 		# 1-4: switch tools (re-pressing current tool sheaths to empty hand); 5 / 0: empty hand
@@ -968,6 +1217,17 @@ func _get_current_interact_target() -> Dictionary:
 		if p.distance_to(bench_pos) < 2.55:
 			return {"kind": "workbench"}
 
+	if not in_penthouse:
+		if visitor_system:
+			if visitor_system.is_traveler_near(p):
+				return {"kind": "traveler"}
+			if visitor_system.is_cat_near(p):
+				return {"kind": "stray_cat"}
+		if story_relics:
+			var relic_entry := story_relics.get_nearest_interactable(p)
+			if not relic_entry.is_empty():
+				return {"kind": str(relic_entry.get("kind", "story_note")), "entry": relic_entry}
+
 	if cabin.visible and cabin.stage >= 0 and not in_penthouse:
 		var chime_pos := cabin.get_wind_chime_world_pos()
 		var chime_dist := Vector2(p.x - chime_pos.x, p.z - chime_pos.z).length()
@@ -1090,6 +1350,9 @@ func _update_interaction_prompt() -> void:
 					var pose := _get_furniture_rest_pose(f_name)
 					var act := "躺下休息" if pose == "lie" else "坐下观景"
 					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [act, f_name])
+				"radio":
+					var r_act := "正在收听短波" if not radio_channel_id.is_empty() else "调谐短波电台"
+					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [r_act, f_name])
 				"vinyl":
 					var v_act := "暂停音乐" if audio.is_vinyl_playing else "播放音乐"
 					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [v_act, f_name])
@@ -1135,6 +1398,21 @@ func _update_interaction_prompt() -> void:
 			var mstatus := mailbox.get_order_status(journal_stats)
 			var mready := bool(mstatus.get("ready", false))
 			hud.set_prompt("E", "打开门前旧木信箱（旅人回礼已就绪！）" if mready else "查看门前旧木信箱（旅人来信委托）")
+		"story_note":
+			var note_entry: Dictionary = target["entry"]
+			var note_def := StoryRelics.get_note_def(str(note_entry.get("biomeId", current_biome_id)))
+			hud.set_prompt("E", "阅读手写便签「%s」" % str(note_def.get("title", "旧便签")))
+		"story_cassette":
+			var cass_entry: Dictionary = target["entry"]
+			var cass_def := StoryRelics.get_cassette_def(str(cass_entry.get("biomeId", current_biome_id)))
+			hud.set_prompt("E", "拾起旧磁带 · 解锁频道「%s」" % str(cass_def.get("title", "旧磁带频道")))
+		"traveler":
+			hud.set_prompt("E", "与来访旅人阿远交谈（以物易物 · 换一张新手绘图纸）")
+		"stray_cat":
+			if visitor_system and visitor_system.is_cat_adopted():
+				hud.set_prompt("E", "轻抚流浪橘猫「橘子」")
+			else:
+				hud.set_prompt("E", "蹲下喂它一点小鱼干，邀请流浪橘猫跟你回家")
 		"wild_harvest":
 			var entry: Dictionary = target["entry"]
 			var req_t := str(entry.get("required_tool", "axe"))
@@ -1248,6 +1526,8 @@ func _handle_interact() -> void:
 						hud.show_toast("放入一包粗麻草药布包，桧木温汤泛起草木清香，温热的水汽袅袅升起")
 					else:
 						hud.show_toast("温热的水汽袅袅升起，洗去一整天的疲惫（背包有粗麻布时可加一包草药）")
+				"radio":
+					_open_radio_ui()
 				"vinyl":
 					var playing := audio.toggle_vinyl()
 					audio.play_switch_click(playing)
@@ -1355,6 +1635,14 @@ func _handle_interact() -> void:
 				player.set_pointer_locked(false)
 				hud.set_start_overlay_visible(false)
 				hud.open_mailbox(mstatus)
+		"story_note":
+			_handle_read_note(target["entry"])
+		"story_cassette":
+			_handle_pickup_cassette(target["entry"])
+		"traveler":
+			_open_traveler_modal()
+		"stray_cat":
+			_handle_cat_interact()
 		"wild_harvest":
 			_handle_wild_harvest_hit(target["entry"])
 		"scavenge":
@@ -1798,7 +2086,9 @@ func _get_furniture_action_kind(f_item: Dictionary) -> String:
 		return "guitar"
 	if not _get_furniture_rest_pose(f_name).is_empty():
 		return "rest"
-	if lower.contains("唱片") or lower.contains("黑胶") or lower.contains("留声机") or lower.contains("gramophone") or lower.contains("vinyl") or lower.contains("收音机") or lower.contains("radio"):
+	if lower.contains("收音机") or lower.contains("radio"):
+		return "radio"
+	if lower.contains("唱片") or lower.contains("黑胶") or lower.contains("留声机") or lower.contains("gramophone") or lower.contains("vinyl"):
 		return "vinyl"
 	if lower.contains("咖啡") or lower.contains("暖茶") or lower.contains("茶席") or lower.contains("厨台") or lower.contains("coffee") or lower.contains("tea") or lower.contains("kitchen"):
 		return "brew"
@@ -1839,6 +2129,12 @@ func _apply_biome(biome_id: String, reset_weather_to_default: bool = true) -> vo
 		festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage, cabin_yaw)
 	if mailbox:
 		mailbox.sync_to_cabin(cabin.global_position, cabin.visible, cabin_yaw, terrain)
+	if story_relics:
+		story_relics.rebuild(terrain, current_biome, camp_center, cabin_yaw, journal_stats)
+	if visitor_system:
+		visitor_system.sync_to_cabin(cabin.global_position, cabin.visible, cabin_yaw, terrain)
+	if not radio_channel_id.is_empty():
+		_stop_radio()
 	time_weather.set_roof_collider_pos(cabin.global_position, cabin_yaw)
 	scavenge.rebuild(terrain, current_biome, camp_center)
 	if footprints:
@@ -1945,7 +2241,7 @@ func _material_hint(mat_id: String, fallback: String) -> String:
 func _update_guide_hint() -> void:
 	if hud == null or scavenge == null or player == null:
 		return
-	if app_phase != "playing" or not scavenge.visible or photo_mode or hud.is_wish_open or hud.is_mailbox_open or hud.is_backpack_open or hud.is_help_open:
+	if app_phase != "playing" or not scavenge.visible or photo_mode or hud.is_wish_open or hud.is_mailbox_open or hud.is_backpack_open or hud.is_help_open or hud.is_reading_open or hud.is_radio_open or hud.is_visitor_open:
 		hud.update_guide_hint("")
 		return
 	if mailbox:
@@ -2325,6 +2621,12 @@ func _clear_world_progress() -> void:
 	equipped_tool = "axe"
 	if mailbox:
 		mailbox.reset_for_new_journey(journal_stats)
+	_stop_radio()
+	if story_relics:
+		story_relics.rebuild(terrain, current_biome, camp_center, cabin_yaw, journal_stats)
+	if visitor_system:
+		visitor_system.reset_progress()
+		visitor_system.sync_to_cabin(cabin.global_position, cabin.visible, cabin_yaw, terrain)
 	hud.highlight_tool(equipped_tool)
 	hud.update_backpack_relics([])
 	_relocating_item = {}

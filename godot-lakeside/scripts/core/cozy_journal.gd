@@ -52,6 +52,11 @@ const MILESTONES: Array[Dictionary] = [
 	{"id": "ms_fire_stoke", "title": "炉火常暖", "desc": "给篝火或壁炉添柴 3 次", "rewardMat": "driftwood", "rewardCount": 2},
 	{"id": "ms_herbal_bath", "title": "温汤解乏", "desc": "坐下来泡澡 2 次（可加一包草药布包）", "rewardMat": "rough_fabric", "rewardCount": 2},
 	{"id": "ms_snow_relic", "title": "踏雪寻踪", "desc": "沿着雪地脚印找到 1 件雪藏遗物", "rewardMat": "salvaged_glass", "rewardCount": 2},
+	{"id": "ms_first_note", "title": "旧日低语", "desc": "在院前或地图中找到并读完 1 张手写便签", "rewardMat": "rough_fabric", "rewardCount": 1},
+	{"id": "ms_radio_listen", "title": "短波电波", "desc": "在复古真空管收音机上收听 1 个电台频道", "rewardMat": "copper_wire", "rewardCount": 2},
+	{"id": "ms_all_tapes", "title": "旧日回响", "desc": "集齐 6 盒散落在各处生态地图的旧磁带", "rewardMat": "copper_wire", "rewardCount": 3},
+	{"id": "ms_stray_friend", "title": "毛茸茸的家人", "desc": "收留院前那只流浪橘猫，让它跟你回家", "rewardMat": "rough_fabric", "rewardCount": 2},
+	{"id": "ms_traveler_trade", "title": "篝火夜话", "desc": "与来访的旅人以物易物 1 次", "rewardMat": "driftwood", "rewardCount": 2},
 ]
 
 const COZY_CHALLENGES: Array[Dictionary] = [
@@ -79,6 +84,11 @@ static func create_default_stats() -> Dictionary:
 		"stokeCount": 0,
 		"bathCount": 0,
 		"weatherRelicsFound": 0,
+		"notesRead": [],
+		"radioChannelsHeard": [],
+		"catAdopted": false,
+		"catPets": 0,
+		"travelerTrades": 0,
 		"visitedBiomes": [],
 		"caughtFish": [],
 		"unlockedMilestones": [],
@@ -138,6 +148,9 @@ static func compute_cozy_summary(
 	score += int(stats.get("bloomsGrown", 0)) * 8
 	var unlocked: Array = stats.get("unlockedMilestones", [])
 	score += unlocked.size() * 5
+	if bool(stats.get("catAdopted", false)):
+		score += 15
+	score += (stats.get("notesRead", []) as Array).size() * 2
 
 	var rank: Dictionary = RANK_TIERS[0]
 	var next_score := 25
@@ -231,6 +244,20 @@ static func evaluate_milestones(
 				achieved = int(stats.get("bathCount", 0)) >= 2
 			"ms_snow_relic":
 				achieved = int(stats.get("weatherRelicsFound", 0)) >= 1
+			"ms_first_note":
+				achieved = (stats.get("notesRead", []) as Array).size() >= 1
+			"ms_radio_listen":
+				achieved = (stats.get("radioChannelsHeard", []) as Array).size() >= 1
+			"ms_all_tapes":
+				var tape_cnt := 0
+				for rid in stats.get("relics", []):
+					if str(rid).begins_with("relic_tape_"):
+						tape_cnt += 1
+				achieved = tape_cnt >= 6
+			"ms_stray_friend":
+				achieved = bool(stats.get("catAdopted", false))
+			"ms_traveler_trade":
+				achieved = int(stats.get("travelerTrades", 0)) >= 1
 
 		if achieved:
 			unlocked.append(ms_id)

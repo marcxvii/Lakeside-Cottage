@@ -25,6 +25,8 @@
   - `scripts/world/cabin.gd` — 分阶段木屋（0 骨架 → 1 外墙/屋顶/屋顶积雪 → 2 朝湖落地窗）、可开关实体木门（实时同步 `CollisionShape3D` 碰撞状态）、门廊与室内暖灯 `OmniLight3D`、工作台、分层摆放碰撞掩码
   - `scripts/world/scavenge_points.gd` — 4 处生态适配地标拾荒点、脉冲光圈与 6 种固定材料掉落
   - `scripts/world/placement_system.gd` — 射线表面摆放、0.25m 网格吸附、`Q/E` 旋转 45°、半透明绿色预览
+  - `scripts/world/story_relics.gd` — v0.14 叙事遗物：每张生态地图的手写便签与旧磁带、6 个磁带解锁短波频道与 2 个常驻电台文案
+  - `scripts/world/visitor_system.gd` — v0.14 轻量活物：可领养的流浪橘猫「橘子」（跟随/篝火旁打盹）与隔天来访以物易物换图纸的旅人「行者阿远」
   - `scripts/audio/ambient_audio.gd` — `AudioStreamGenerator` 程序化风声/雨声/溪流声 + 程序化 WAV 交互音效 + 室内关门低通截止频率平滑切换（`350 Hz` / `1800 Hz` / `12000 Hz`）
   - `scripts/ai_craft/craft_api.gd` — `HTTPRequest` 调用 OpenAI 兼容大模型接口（自动读取 `.env`）+ 5 套离线精选 Mock 蓝图
   - `scripts/ai_craft/mesh_builder.gd` — 基础几何体拼装 + 底部 `y = 0` 自动贴地 + `OmniLight3D` 挂载 + 碰撞盒生成 + `modelPath` 外部 `.glb` 扩展口（`res://assets/models/`）

@@ -36,6 +36,11 @@ signal cabin_edit_cancel()
 signal update_action_clicked()
 signal open_website_clicked()
 signal help_closed()
+signal reading_closed()
+signal radio_channel_selected(channel_id: String)
+signal radio_closed()
+signal visitor_trade_clicked()
+signal visitor_closed()
 
 const TEXT_WHITE := Color(0.957, 0.945, 0.902)
 const TEXT_BRIGHT := Color(0.80, 0.835, 0.84)
@@ -52,6 +57,9 @@ var is_backpack_open: bool = false
 var is_mailbox_open: bool = false
 var is_evening_summary_open: bool = false
 var is_help_open: bool = false
+var is_reading_open: bool = false
+var is_radio_open: bool = false
+var is_visitor_open: bool = false
 var current_tool_id: String = "axe"
 var _is_touch_ui: bool = false
 var game_mode: String = "story"
@@ -201,6 +209,29 @@ var _evening_harvest_lbl: Label
 var _evening_mail_lbl: Label
 var _evening_close_btn: Button
 
+var _reading_overlay: ColorRect
+var _reading_kicker_lbl: Label
+var _reading_title_lbl: Label
+var _reading_body_lbl: Label
+var _reading_footer_lbl: Label
+var _reading_close_btn: Button
+
+var _radio_overlay: ColorRect
+var _radio_now_lbl: Label
+var _radio_list: VBoxContainer
+var _radio_stop_btn: Button
+
+var _visitor_overlay: ColorRect
+var _visitor_kicker_lbl: Label
+var _visitor_title_lbl: Label
+var _visitor_body_lbl: Label
+var _visitor_offer_lbl: Label
+var _visitor_trade_btn: Button
+var _visitor_leave_btn: Button
+
+var _radio_caption_panel: PanelContainer
+var _radio_caption_lbl: Label
+
 var _site_aerial_dock: PanelContainer
 var _site_buttons_row: HBoxContainer
 var _site_walk_banner: PanelContainer
@@ -234,6 +265,10 @@ func _ready() -> void:
 	_build_backpack_modal()
 	_build_mailbox_modal()
 	_build_evening_summary_modal()
+	_build_reading_modal()
+	_build_radio_modal()
+	_build_visitor_modal()
+	_build_radio_caption()
 	_build_help_overlay()
 	get_viewport().size_changed.connect(_update_responsive_layout)
 	_update_responsive_layout()
@@ -2491,6 +2526,331 @@ func close_evening_summary() -> void:
 	evening_summary_closed.emit()
 
 
+func _build_reading_modal() -> void:
+	_reading_overlay = ColorRect.new()
+	_reading_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_reading_overlay.color = Color(0.03, 0.03, 0.04, 0.52)
+	_reading_overlay.visible = false
+	add_child(_reading_overlay)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_reading_overlay.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(520, 0)
+	card.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.16, 0.14, 0.11, 0.96), Color(0.92, 0.82, 0.62, 0.50), 12, 26, 22)
+	)
+	center.add_child(card)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	card.add_child(v)
+
+	_reading_kicker_lbl = Label.new()
+	_reading_kicker_lbl.add_theme_font_size_override("font_size", 12)
+	_reading_kicker_lbl.add_theme_color_override("font_color", TEXT_GOLD)
+	v.add_child(_reading_kicker_lbl)
+
+	_reading_title_lbl = Label.new()
+	_reading_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_reading_title_lbl.add_theme_font_size_override("font_size", 21)
+	_reading_title_lbl.add_theme_color_override("font_color", TEXT_WHITE)
+	v.add_child(_reading_title_lbl)
+
+	_reading_body_lbl = Label.new()
+	_reading_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_reading_body_lbl.add_theme_font_size_override("font_size", 15)
+	_reading_body_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
+	v.add_child(_reading_body_lbl)
+
+	_reading_footer_lbl = Label.new()
+	_reading_footer_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_reading_footer_lbl.add_theme_font_size_override("font_size", 13)
+	_reading_footer_lbl.add_theme_color_override("font_color", TEXT_MINT)
+	v.add_child(_reading_footer_lbl)
+
+	_reading_close_btn = Button.new()
+	_reading_close_btn.custom_minimum_size = Vector2(0, 42)
+	_reading_close_btn.add_theme_font_size_override("font_size", 14)
+	_reading_close_btn.pressed.connect(func() -> void: close_reading())
+	v.add_child(_reading_close_btn)
+
+
+func open_reading(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	_reading_kicker_lbl.text = str(data.get("kicker", "手写便签"))
+	_reading_title_lbl.text = str(data.get("title", "一张旧便签"))
+	_reading_body_lbl.text = str(data.get("body", ""))
+	_reading_footer_lbl.text = str(data.get("footer", ""))
+	_reading_footer_lbl.visible = not _reading_footer_lbl.text.is_empty()
+	_reading_close_btn.text = str(data.get("closeText", "把纸页轻轻折好 (E / ESC)"))
+	_style_action_button(_reading_close_btn, Color(0.80, 0.60, 0.36, 0.96), Color(1.0, 0.88, 0.62, 0.86), TEXT_DARK, 10, 14, 8)
+	is_reading_open = true
+	_reading_overlay.visible = true
+	_crosshair.visible = false
+
+
+func close_reading() -> void:
+	if not is_reading_open:
+		return
+	is_reading_open = false
+	_reading_overlay.visible = false
+	if not is_onboarding_open and not is_wish_open and not is_story_complete_open and not is_backpack_open and not is_mailbox_open and not is_evening_summary_open and not is_radio_open and not is_visitor_open:
+		_crosshair.visible = true
+	reading_closed.emit()
+
+
+func _build_radio_modal() -> void:
+	_radio_overlay = ColorRect.new()
+	_radio_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_radio_overlay.color = Color(0.02, 0.03, 0.05, 0.55)
+	_radio_overlay.visible = false
+	add_child(_radio_overlay)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_radio_overlay.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(540, 0)
+	card.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.09, 0.08, 0.07, 0.96), Color(1.0, 0.76, 0.44, 0.52), 16, 24, 20)
+	)
+	center.add_child(card)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	card.add_child(v)
+
+	var hdr := Label.new()
+	hdr.text = "复古真空管收音机 · 短波电台"
+	hdr.add_theme_font_size_override("font_size", 13)
+	hdr.add_theme_color_override("font_color", TEXT_GOLD)
+	v.add_child(hdr)
+
+	_radio_now_lbl = Label.new()
+	_radio_now_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_radio_now_lbl.add_theme_font_size_override("font_size", 19)
+	_radio_now_lbl.add_theme_color_override("font_color", TEXT_WHITE)
+	v.add_child(_radio_now_lbl)
+
+	var hint := Label.new()
+	hint.text = "调谐到喜欢的频道后关掉面板，广播会继续在屋里轻声流淌；收集到的旧磁带会解锁更多旧主人留下的频道。"
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_font_size_override("font_size", 13)
+	hint.add_theme_color_override("font_color", TEXT_BRIGHT)
+	v.add_child(hint)
+
+	v.add_child(_make_hud_rule(Color(1.0, 0.76, 0.44, 0.24)))
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 260)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(scroll)
+
+	_radio_list = VBoxContainer.new()
+	_radio_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_radio_list.add_theme_constant_override("separation", 8)
+	scroll.add_child(_radio_list)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 10)
+	v.add_child(btn_row)
+
+	_radio_stop_btn = Button.new()
+	_radio_stop_btn.text = "关闭电台"
+	_radio_stop_btn.custom_minimum_size = Vector2(130, 38)
+	_radio_stop_btn.add_theme_font_size_override("font_size", 14)
+	_radio_stop_btn.pressed.connect(func() -> void: radio_channel_selected.emit(""))
+	btn_row.add_child(_radio_stop_btn)
+
+	var close_btn := Button.new()
+	close_btn.text = "留着电波，关上面板 (ESC)"
+	close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	close_btn.custom_minimum_size = Vector2(0, 38)
+	close_btn.add_theme_font_size_override("font_size", 14)
+	_style_action_button(close_btn, Color(0.20, 0.24, 0.32, 0.96), Color(1.0, 1.0, 1.0, 0.28), TEXT_WHITE, 8, 10, 6)
+	close_btn.pressed.connect(func() -> void: close_radio())
+	btn_row.add_child(close_btn)
+
+
+func open_radio(channels: Array, active_channel_id: String) -> void:
+	for child in _radio_list.get_children():
+		_radio_list.remove_child(child)
+		child.queue_free()
+	var active_title := ""
+	for ch_v in channels:
+		if not (ch_v is Dictionary):
+			continue
+		var ch: Dictionary = ch_v
+		var cid := str(ch.get("id", ""))
+		var is_active := cid == active_channel_id
+		if is_active:
+			active_title = str(ch.get("title", "电台"))
+		var btn := Button.new()
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn.custom_minimum_size = Vector2(0, 38)
+		btn.add_theme_font_size_override("font_size", 14)
+		var sub := str(ch.get("subtitle", ""))
+		btn.text = "%s %s%s" % ["▶" if is_active else "▷", str(ch.get("title", "频道")), ("  ·  " + sub) if not sub.is_empty() else ""]
+		if is_active:
+			_style_action_button(btn, Color(0.86, 0.60, 0.28, 0.96), Color(1.0, 0.88, 0.62, 0.88), TEXT_DARK, 8, 12, 6)
+		else:
+			_style_action_button(btn, Color(0.16, 0.19, 0.25, 0.92), Color(1.0, 1.0, 1.0, 0.22), TEXT_WHITE, 8, 12, 6)
+		btn.pressed.connect(func() -> void: radio_channel_selected.emit(cid))
+		_radio_list.add_child(btn)
+
+	if active_title.is_empty():
+		_radio_now_lbl.text = "沙沙…… 旋钮停在空白频段，挑一个频道听听吧"
+		_style_action_button(_radio_stop_btn, Color(0.14, 0.16, 0.20, 0.8), Color(1.0, 1.0, 1.0, 0.16), Color(0.72, 0.76, 0.82), 8, 10, 6)
+	else:
+		_radio_now_lbl.text = "正在播放：%s" % active_title
+		_style_action_button(_radio_stop_btn, Color(0.40, 0.24, 0.20, 0.94), Color(0.98, 0.62, 0.48, 0.7), Color(0.98, 0.92, 0.86), 8, 10, 6)
+
+	is_radio_open = true
+	_radio_overlay.visible = true
+	_crosshair.visible = false
+
+
+func close_radio() -> void:
+	if not is_radio_open:
+		return
+	is_radio_open = false
+	_radio_overlay.visible = false
+	if not is_onboarding_open and not is_wish_open and not is_story_complete_open and not is_backpack_open and not is_mailbox_open and not is_evening_summary_open and not is_reading_open and not is_visitor_open:
+		_crosshair.visible = true
+	radio_closed.emit()
+
+
+func _build_visitor_modal() -> void:
+	_visitor_overlay = ColorRect.new()
+	_visitor_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_visitor_overlay.color = Color(0.03, 0.04, 0.06, 0.52)
+	_visitor_overlay.visible = false
+	add_child(_visitor_overlay)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_visitor_overlay.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(540, 0)
+	card.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.10, 0.10, 0.09, 0.96), Color(0.94, 0.74, 0.42, 0.50), 16, 24, 20)
+	)
+	center.add_child(card)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	card.add_child(v)
+
+	_visitor_kicker_lbl = Label.new()
+	_visitor_kicker_lbl.add_theme_font_size_override("font_size", 13)
+	_visitor_kicker_lbl.add_theme_color_override("font_color", TEXT_GOLD)
+	v.add_child(_visitor_kicker_lbl)
+
+	_visitor_title_lbl = Label.new()
+	_visitor_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_visitor_title_lbl.add_theme_font_size_override("font_size", 20)
+	_visitor_title_lbl.add_theme_color_override("font_color", TEXT_WHITE)
+	v.add_child(_visitor_title_lbl)
+
+	_visitor_body_lbl = Label.new()
+	_visitor_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_visitor_body_lbl.add_theme_font_size_override("font_size", 14)
+	_visitor_body_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
+	v.add_child(_visitor_body_lbl)
+
+	_visitor_offer_lbl = Label.new()
+	_visitor_offer_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_visitor_offer_lbl.add_theme_font_size_override("font_size", 14)
+	_visitor_offer_lbl.add_theme_color_override("font_color", TEXT_MINT)
+	v.add_child(_visitor_offer_lbl)
+
+	_visitor_trade_btn = Button.new()
+	_visitor_trade_btn.custom_minimum_size = Vector2(0, 44)
+	_visitor_trade_btn.add_theme_font_size_override("font_size", 15)
+	_visitor_trade_btn.pressed.connect(func() -> void: visitor_trade_clicked.emit())
+	v.add_child(_visitor_trade_btn)
+
+	_visitor_leave_btn = Button.new()
+	_visitor_leave_btn.text = "只是打声招呼，目送旅人歇息 (ESC)"
+	_visitor_leave_btn.custom_minimum_size = Vector2(0, 38)
+	_visitor_leave_btn.add_theme_font_size_override("font_size", 14)
+	_style_action_button(_visitor_leave_btn, Color(0.18, 0.22, 0.30, 0.94), Color(1.0, 1.0, 1.0, 0.24), TEXT_WHITE, 8, 10, 6)
+	_visitor_leave_btn.pressed.connect(func() -> void: close_visitor())
+	v.add_child(_visitor_leave_btn)
+
+
+func open_visitor(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	_visitor_kicker_lbl.text = str(data.get("kicker", "院前篝火旁的旅人"))
+	_visitor_title_lbl.text = str(data.get("title", "旅人来访"))
+	_visitor_body_lbl.text = str(data.get("body", ""))
+	_visitor_offer_lbl.text = str(data.get("offerText", ""))
+	var can_trade := bool(data.get("canTrade", false))
+	_visitor_trade_btn.disabled = not can_trade
+	_visitor_trade_btn.text = str(data.get("tradeLabel", "以物易物"))
+	if can_trade:
+		_style_action_button(_visitor_trade_btn, Color(0.86, 0.62, 0.30, 0.96), Color(1.0, 0.88, 0.62, 0.86), TEXT_DARK, 10, 14, 8)
+	else:
+		_style_action_button(_visitor_trade_btn, Color(0.14, 0.18, 0.25, 0.85), Color(1.0, 1.0, 1.0, 0.18), Color(0.75, 0.80, 0.86), 10, 14, 8)
+	is_visitor_open = true
+	_visitor_overlay.visible = true
+	_crosshair.visible = false
+
+
+func close_visitor() -> void:
+	if not is_visitor_open:
+		return
+	is_visitor_open = false
+	_visitor_overlay.visible = false
+	if not is_onboarding_open and not is_wish_open and not is_story_complete_open and not is_backpack_open and not is_mailbox_open and not is_evening_summary_open and not is_reading_open and not is_radio_open:
+		_crosshair.visible = true
+	visitor_closed.emit()
+
+
+func _build_radio_caption() -> void:
+	_radio_caption_panel = PanelContainer.new()
+	_radio_caption_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_radio_caption_panel.offset_left = -340
+	_radio_caption_panel.offset_right = 340
+	_radio_caption_panel.offset_top = -188
+	_radio_caption_panel.offset_bottom = -146
+	_radio_caption_panel.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.10, 0.09, 0.07, 0.80), Color(1.0, 0.78, 0.46, 0.40), 14, 16, 6)
+	)
+	_radio_caption_panel.visible = false
+	_radio_caption_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_radio_caption_panel)
+
+	_radio_caption_lbl = Label.new()
+	_radio_caption_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_radio_caption_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_radio_caption_lbl.add_theme_font_size_override("font_size", 13)
+	_radio_caption_lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.80))
+	_radio_caption_panel.add_child(_radio_caption_lbl)
+
+
+func set_radio_caption(text: String) -> void:
+	if _radio_caption_panel == null:
+		return
+	if text.is_empty():
+		_radio_caption_panel.visible = false
+		return
+	_radio_caption_lbl.text = text
+	_radio_caption_panel.visible = true
+
+
 func is_any_modal_open() -> bool:
 	return (
 		is_wish_open
@@ -2500,6 +2860,9 @@ func is_any_modal_open() -> bool:
 		or is_mailbox_open
 		or is_help_open
 		or is_evening_summary_open
+		or is_reading_open
+		or is_radio_open
+		or is_visitor_open
 	)
 
 

@@ -25,6 +25,13 @@ var is_vinyl_playing: bool = false
 var _vinyl_time: float = 0.0
 var _vinyl_gain: float = 0.0
 
+var _radio_player: AudioStreamPlayer
+var _radio_playback: AudioStreamGeneratorPlayback
+var _radio_channel: String = ""
+var _radio_gain: float = 0.0
+var _radio_time: float = 0.0
+var _radio_lp: float = 0.0
+
 var _ambient_bus_idx: int = -1
 var _lowpass_effect: AudioEffectLowPassFilter
 
@@ -98,6 +105,18 @@ func _ready() -> void:
 	add_child(_vinyl_player)
 	_vinyl_player.play()
 	_vinyl_playback = _vinyl_player.get_stream_playback() as AudioStreamGeneratorPlayback
+
+	var r_gen := AudioStreamGenerator.new()
+	r_gen.mix_rate = _mix_rate
+	r_gen.buffer_length = 0.25
+	_radio_player = AudioStreamPlayer.new()
+	_radio_player.name = "ShortwaveRadioPlayer"
+	_radio_player.stream = r_gen
+	_radio_player.bus = "Master"
+	_radio_player.volume_db = -9.0
+	add_child(_radio_player)
+	_radio_player.play()
+	_radio_playback = _radio_player.get_stream_playback() as AudioStreamGeneratorPlayback
 
 	_setup_hd_rain_players()
 
@@ -214,6 +233,114 @@ func update_acoustics(
 	_fill_ambient_buffer()
 	_vinyl_gain = lerpf(_vinyl_gain, 1.0 if is_vinyl_playing else 0.0, minf(1.0, dt * 3.0))
 	_fill_vinyl_buffer()
+	_radio_gain = lerpf(_radio_gain, 1.0 if not _radio_channel.is_empty() else 0.0, minf(1.0, dt * 4.5))
+	_fill_radio_buffer()
+
+
+func set_radio_channel(channel_id: String) -> void:
+	if channel_id == _radio_channel:
+		return
+	_radio_channel = channel_id
+	if not channel_id.is_empty():
+		_radio_time = 0.0
+
+
+func get_radio_channel() -> String:
+	return _radio_channel
+
+
+func toggle_radio_channel(channel_id: String) -> String:
+	if _radio_channel == channel_id:
+		_radio_channel = ""
+		return ""
+	_radio_channel = channel_id
+	_radio_time = 0.0
+	return _radio_channel
+
+
+func stop_radio() -> void:
+	_radio_channel = ""
+
+
+func _radio_mode_for(channel: String) -> int:
+	match channel:
+		"radio_weather":
+			return 0
+		"radio_night":
+			return 1
+		"ch_lake":
+			return 2
+		"ch_snow":
+			return 3
+		"ch_maple":
+			return 4
+		"ch_coast":
+			return 5
+		"ch_bamboo":
+			return 6
+		"ch_city":
+			return 7
+	return 0
+
+
+func _fill_radio_buffer() -> void:
+	if _radio_playback == null:
+		return
+	var frames := _radio_playback.get_frames_available()
+	if frames <= 0:
+		return
+	if _radio_gain < 0.002 and _radio_channel.is_empty():
+		for _i in range(frames):
+			_radio_playback.push_frame(Vector2.ZERO)
+		return
+
+	var mode := _radio_mode_for(_radio_channel)
+	# Each station has its own warm pentatonic scale and tempo so flipping
+	# channels feels like tuning across old broadcast bands.
+	var scales: Array[Array] = [
+		[0, 4, 7, 9, 12, 14, 16],      # weather station: bright major pentatonic
+		[0, 3, 5, 7, 10, 12, 15],      # night old-town: soft minor pentatonic
+		[0, 4, 7, 11, 12, 14, 16],     # lake ferry: warm major 7th
+		[0, 2, 4, 7, 9, 12, 14],       # snow post: bell-like
+		[0, 3, 7, 10, 12, 15, 19],     # maple orchard: mellow minor
+		[0, 5, 7, 12, 14, 17, 19],     # coast lighthouse: open fifths
+		[0, 2, 5, 7, 9, 12, 14],       # bamboo path: airy pentatonic
+		[0, 4, 5, 7, 11, 12, 16],      # city rooftop: nostalgic major
+	]
+	var roots: Array[float] = [293.66, 220.0, 261.63, 329.63, 246.94, 196.0, 277.18, 233.08]
+	var tempos: Array[float] = [0.62, 0.72, 0.56, 0.48, 0.66, 0.80, 0.58, 0.68]
+	var scale: Array = scales[clampi(mode, 0, scales.size() - 1)]
+	var root: float = roots[clampi(mode, 0, roots.size() - 1)]
+	var step_len: float = tempos[clampi(mode, 0, tempos.size() - 1)]
+	var inv_rate := 1.0 / _mix_rate
+
+	for _i in range(frames):
+		_radio_time += inv_rate
+		# Soft band-limited tape hiss
+		var white := _rng.randf_range(-1.0, 1.0)
+		_radio_lp += (white - _radio_lp) * 0.10
+		var sample := _radio_lp * 0.055 + sin(_radio_time * TAU * 55.0) * 0.008
+
+		# Muffled broadcast voice murmur (formant-ish AM)
+		var murmur_env := (0.5 + 0.5 * sin(_radio_time * 2.1 + float(mode))) * (0.5 + 0.5 * sin(_radio_time * 0.73 + 1.3))
+		murmur_env *= 0.55 + 0.45 * sin(_radio_time * 5.3)
+		sample += (sin(_radio_time * TAU * 174.0 + sin(_radio_time * 4.0) * 0.6) + 0.45 * sin(_radio_time * TAU * 348.0)) * murmur_env * 0.014
+
+		# Gentle station melody
+		var step_idx := int(floor(_radio_time / step_len))
+		var t_in := fmod(_radio_time, step_len)
+		var note_idx := int(abs(step_idx * 3 + mode * 2)) % scale.size()
+		var semis := int(scale[note_idx])
+		var f: float = root * pow(2.0, float(semis) / 12.0)
+		var env := minf(1.0, t_in / 0.02) * exp(-t_in * 2.4)
+		sample += (sin(_radio_time * TAU * f) + 0.22 * sin(_radio_time * TAU * f * 2.0)) * env * 0.075
+
+		# Occasional tuning crackle
+		if _rng.randf() < 0.0009:
+			sample += _rng.randf_range(-0.05, 0.05)
+
+		sample = clampf(sample * _radio_gain, -0.85, 0.85)
+		_radio_playback.push_frame(Vector2(sample, sample))
 
 
 func set_vinyl_playing(playing: bool) -> void:
@@ -726,6 +853,72 @@ func play_storm_alert() -> void:
 		data[i * 2] = s16 & 0xFF
 		data[i * 2 + 1] = (s16 >> 8) & 0xFF
 
+	_play_pcm_wav(data)
+
+
+func play_cat_meow() -> void:
+	# Soft two-syllable kitten meow with gentle pitch arc
+	var duration := 0.62
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var phase := 0.0
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var u := t / duration
+		var base := 560.0
+		if u < 0.45:
+			base = lerpf(520.0, 780.0, u / 0.45)
+		else:
+			base = lerpf(780.0, 470.0, (u - 0.45) / 0.55)
+		base += sin(t * TAU * 5.5) * 16.0
+		phase += base / _mix_rate
+		var env := sin(clampf(u, 0.0, 1.0) * PI)
+		env *= 0.55 + 0.45 * (1.0 - u)
+		var val := (sin(phase * TAU) * 0.55 + sin(phase * TAU * 2.0) * 0.22 + sin(phase * TAU * 3.0) * 0.08) * env * 0.20
+		# Breathy 'mrr' onset
+		if t < 0.09:
+			val += _rng.randf_range(-1.0, 1.0) * 0.05 * (1.0 - t / 0.09)
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	_play_pcm_wav(data)
+
+
+func play_paper_rustle() -> void:
+	var duration := 0.26
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var lp := 0.0
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var u := t / duration
+		var white := _rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * 0.42
+		var env := sin(u * PI) * (0.6 + 0.4 * sin(t * TAU * 22.0))
+		var val := (white - lp) * 0.055 * env + sin(t * TAU * 660.0) * 0.025 * sin(u * PI)
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	_play_pcm_wav(data)
+
+
+func play_radio_tune() -> void:
+	var duration := 0.22
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var u := t / duration
+		var white := _rng.randf_range(-1.0, 1.0)
+		var sweep := sin(t * TAU * lerpf(420.0, 880.0, u)) * 0.16
+		var env := minf(1.0, t / 0.01) * exp(-t * 9.0)
+		var val := (white * 0.12 + sweep) * env
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
 	_play_pcm_wav(data)
 
 
