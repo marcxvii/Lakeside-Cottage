@@ -68,9 +68,11 @@ jobs:
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
           BUILD_NUM="${GITHUB_RUN_NUMBER}"
+          BUILD_ID="${BUILD_NUM}.${GITHUB_RUN_ATTEMPT}"
           BUILD_DATE=$(date -u +"%Y-%m-%d")
           # Read the source-of-truth version and changelog notes committed in version.json
           VERSION=$(python3 -c "import json; print(json.load(open('godot-lakeside/version.json')).get('version','0.0.0'))")
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           NOTES=$(python3 - <<'PY'
           import json, subprocess
           cur = json.load(open('godot-lakeside/version.json')).get('notes', '')
@@ -85,13 +87,14 @@ jobs:
           {
             "version": "${VERSION}",
             "buildNumber": ${BUILD_NUM},
+            "buildId": "${BUILD_ID}",
             "commit": "${SHORT_SHA}",
             "date": "${BUILD_DATE}",
             "engine": "${ENGINE_MAJOR_MINOR}",
             "notes": ${NOTES},
             "pckFile": "LakesideCottage.pck",
-            "winFile": "LakesideCottage-Windows.zip",
-            "macFile": "LakesideCottage-macOS.dmg"
+            "winFile": "LakesideCottage-v${VERSION}-build${BUILD_ID}-Windows.zip",
+            "macFile": "LakesideCottage-v${VERSION}-build${BUILD_ID}-macOS.dmg"
           }
           EOF
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
@@ -171,7 +174,7 @@ jobs:
           retention-days: 1
 
   # 双架构 macOS runner 冗余：主用 Intel（4 核、排队少），失败/被取消时自动切 arm64。
-  # 任一成功即可发布 DMG；两者都不可用时，发布 job 仍会沿用 latest 中上一个 DMG，避免阻塞 Windows 与热更新包。
+  # 两者都不可用时保留上一次完整发布，禁止混用旧 DMG。
   package-macos-dmg:
     name: Package macOS DMG (Intel primary)
     needs: build-core
@@ -219,17 +222,16 @@ jobs:
           path: release-files
           merge-multiple: true
 
-      - name: Ensure macOS DMG exists (reuse previous latest if packaging runners were unavailable)
+      - name: Prepare both installers from this run
         if: steps.guard.outputs.is_latest == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
+        working-directory: release-files
         run: |
-          rm -f release-files/LakesideCottage-macOS-raw.zip
-          if [ ! -f release-files/LakesideCottage-macOS.dmg ]; then
-            echo "::warning::本次 macOS 打包 runner 未就绪，沿用 latest Release 中的上一个 DMG 资产。"
-            gh release download latest --pattern LakesideCottage-macOS.dmg --dir release-files || true
-          fi
-          ls -lh release-files/
+          set -euo pipefail
+          for file in LakesideCottage-Windows.zip LakesideCottage-macOS.dmg LakesideCottage.pck; do
+            test -s "$file" || { echo "::error::Missing current build artifact $file"; exit 1; }
+          done
+          mv LakesideCottage-Windows.zip "$(jq -er .winFile version.json)"
+          mv LakesideCottage-macOS.dmg "$(jq -er .macFile version.json)"
 
       - name: Publish rolling 'latest' GitHub Release
         if: steps.guard.outputs.is_latest == 'true'
@@ -243,32 +245,25 @@ jobs:
             - **官网下载（含国内高速线路）**：https://lakeside-cottage-bk9.pages.dev
             - **macOS 安装**：下载 `.dmg` 镜像双击打开，直接将图标拖入右侧「Applications」文件夹即可（已完成 Apple 原生签名，不再报「已损坏」）。
             - **已安装玩家**：直接打开游戏，按 `ESC` 点击 **「一键热更新」** 即可在线升级，无需重新下载完整安装包！
-            ${{ needs.package-macos-dmg.result != 'success' && needs.package-macos-dmg-fallback.result != 'success' && '> ⚠️ 本次 macOS 打包 runner 未就绪，DMG 暂沿用上一版本；Windows 安装包与热更新 PCK 已更新。' || '' }}
           make_latest: true
           overwrite_files: true
+          fail_on_unmatched_files: true
           files: |
-            release-files/LakesideCottage-Windows.zip
-            release-files/LakesideCottage-macOS.dmg
+            release-files/LakesideCottage-v*-Windows.zip
+            release-files/LakesideCottage-v*-macOS.dmg
             release-files/LakesideCottage.pck
             release-files/version.json
 
-  # 官网（Cloudflare Pages）自动部署：配置仓库 Secrets 后每次 push 自动同步 website/。
-  # 需要 Secrets：CLOUDFLARE_API_TOKEN（含 Cloudflare Pages:Edit 权限）、CLOUDFLARE_ACCOUNT_ID；
-  # 可选仓库 Variable：CLOUDFLARE_PAGES_PROJECT（默认 lakeside-cottage，其线上域名为 lakeside-cottage-bk9.pages.dev）。
-  deploy-website:
-    name: Deploy Official Website to Cloudflare Pages
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
+      # 官网与 Release 共用同一份清单，只在双平台发布成功后部署。
       - name: Check Cloudflare credentials
+        if: steps.guard.outputs.is_latest == 'true'
         id: check
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [ -n "${CF_TOKEN}" ] && [ -n "${CF_ACCOUNT}" ]; then
+            cp release-files/version.json website/version.json
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"

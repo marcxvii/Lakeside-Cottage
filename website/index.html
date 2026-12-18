@@ -59,7 +59,7 @@
           </div>
           <h2>Windows 测试版</h2>
           <p class="dl-meta" id="metaWin">绿色免安装压缩包（.zip） · 解压双击即可游玩</p>
-          <a class="dl-btn primary" id="btnWin" href="#" target="_blank" rel="noopener">
+          <a class="dl-btn primary" id="btnWin" aria-disabled="true">
             <span>下载 Windows 版</span>
             <span class="dl-arrow">↓</span>
           </a>
@@ -72,7 +72,7 @@
           </div>
           <h2>macOS 通用安装镜像</h2>
           <p class="dl-meta" id="metaMac">可视化安装镜像（.dmg） · 拖入应用程序即装 · 支持 M 系列与 Intel</p>
-          <a class="dl-btn" id="btnMac" href="#" target="_blank" rel="noopener">
+          <a class="dl-btn" id="btnMac" aria-disabled="true">
             <span>下载 macOS 版 (.dmg)</span>
             <span class="dl-arrow">↓</span>
           </a>
@@ -161,7 +161,7 @@
           <div class="guide-content">
             <p>安装包已升级为原生签名 <code>.dmg</code> 磁盘镜像，全程可视化点选即可完成，<strong>无需打开终端输入任何命令</strong>：</p>
             <ol>
-              <li><strong>第 1 步（拖拽安装）</strong>：双击下载好的 <code>LakesideCottage-macOS.dmg</code>，将左侧 <code>LakesideCottage</code> 图标直接拖进右侧「<strong>Applications</strong>」文件夹。</li>
+              <li><strong>第 1 步（拖拽安装）</strong>：双击下载好的 <code id="macFile">.dmg 安装包</code>，将左侧 <code>LakesideCottage</code> 图标直接拖进右侧「<strong>Applications</strong>」文件夹。</li>
               <li><strong>第 2 步（首次启动）</strong>：打开「应用程序」双击 <code>LakesideCottage</code>；因独立测试版暂未购买苹果年费公证，首次会弹出「无法验证开发者」，直接点击「<strong>完成 / 好</strong>」关闭弹窗。</li>
               <li><strong>第 3 步（系统放行）</strong>：打开「<strong>系统设置 → 隐私与安全性</strong>」，向下滚动到页面底部，点击「<strong>仍要打开</strong>」即可畅玩！以后每次都能直接双击打开。</li>
             </ol>
@@ -172,7 +172,7 @@
         <details class="guide-card" open>
           <summary>🪟 Windows 首次运行 &amp; 常用快捷键</summary>
           <div class="guide-content">
-            <p>下载 <code>LakesideCottage-Windows.zip</code> 后<strong>请先完整解压到文件夹</strong>，再双击 <code>LakesideCottage.exe</code> 运行（如遇 Windows SmartScreen 蓝色提示，点「更多信息 → 仍要运行」）。</p>
+            <p>下载 <code id="winFile">.zip 安装包</code> 后<strong>请先完整解压到文件夹</strong>，再双击 <code>LakesideCottage.exe</code> 运行（如遇 Windows SmartScreen 蓝色提示，点「更多信息 → 仍要运行」）。</p>
             <ul class="keys-list">
               <li><kbd>W A S D</kbd> 移动 · <kbd>Shift</kbd> 疾走 · <kbd>Space</kbd> 跳跃</li>
               <li><kbd>E</kbd> 拾荒 / 开关门 / 工作台打造 / 坐下观景 / 拨风铃</li>

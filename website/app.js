@@ -22,15 +22,7 @@
   };
 
   let activeRoute = "ghproxy";
-  let manifest = {
-    version: "0.20.0",
-    commit: "latest",
-    date: "自动同步中",
-    engine: "4.8",
-    notes: "• 窗边花事，浇水看新芽长叶、开花，采摘后再播种\n• 瞄准家具优先互动，搬家保留灯光开关、朝向与花草长势\n• 自动保留上一份存档，主档损坏时尝试恢复",
-    winFile: "LakesideCottage-Windows.zip",
-    macFile: "LakesideCottage-macOS.dmg",
-  };
+  let manifest = null;
 
   const els = {
     versionText: document.getElementById("versionText"),
@@ -84,51 +76,61 @@
 
   function updateDownloadLinks() {
     const route = ROUTES[activeRoute] || ROUTES.ghproxy;
-    const winRaw = `${RELEASE_BASE}/${manifest.winFile || "LakesideCottage-Windows.zip"}`;
-    const macRaw = `${RELEASE_BASE}/${manifest.macFile || "LakesideCottage-macOS.dmg"}`;
-    els.btnWin.href = route.wrap(winRaw);
-    els.btnMac.href = route.wrap(macRaw);
+    for (const [button, field] of [[els.btnWin, "winFile"], [els.btnMac, "macFile"]]) {
+      if (manifest) {
+        button.href = route.wrap(`${RELEASE_BASE}/${manifest[field]}`);
+        button.removeAttribute("aria-disabled");
+      } else {
+        button.removeAttribute("href");
+        button.setAttribute("aria-disabled", "true");
+      }
+    }
   }
 
   function renderManifest() {
-    const ver = manifest.version || "0.3.0";
-    const eng = manifest.engine || "4.8";
-    els.versionText.textContent = `最新测试版 v${ver} · Godot ${eng} · 支持游戏内热更新`;
-    els.releaseDate.textContent = manifest.date ? `构建日期：${manifest.date}` : "";
-    els.releaseNotes.textContent = manifest.notes || "最新构建已发布。";
-    els.buildSha.textContent = `Commit: ${manifest.commit || "latest"}`;
     updateDownloadLinks();
+    document.getElementById("winFile").textContent = manifest?.winFile || ".zip 安装包";
+    document.getElementById("macFile").textContent = manifest?.macFile || ".dmg 安装包";
+    if (!manifest) {
+      els.versionText.textContent = "暂时无法确认最新版本，请刷新重试";
+      els.releaseDate.textContent = "—";
+      els.releaseNotes.textContent = "构建信息不可用，下载已暂停。";
+      els.buildSha.textContent = "Commit: —";
+      return;
+    }
+    const build = `v${manifest.version} · Build ${manifest.buildId}`;
+    els.versionText.textContent = `最新测试版 ${build} · Godot ${manifest.engine} · 支持游戏内热更新`;
+    els.releaseDate.textContent = `${build} · ${manifest.date}`;
+    els.releaseNotes.textContent = manifest.notes;
+    els.buildSha.textContent = `Commit: ${manifest.commit}`;
   }
 
   async function fetchLatestManifest() {
-    const rawUrl = `${RELEASE_BASE}/version.json`;
-    const candidates = [
-      ROUTES.ghproxy.wrap(rawUrl),
-      ROUTES.hkproxy.wrap(rawUrl),
-      ROUTES.ghfast.wrap(rawUrl),
-      rawUrl,
-    ];
     try {
-      const winner = await Promise.any(
-        candidates.map(async (url) => {
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 6500);
-          try {
-            const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data = await res.json();
-            if (!data || !data.version) throw new Error("Invalid manifest");
-            return data;
-          } finally {
-            clearTimeout(timer);
-          }
-        })
-      );
-      manifest = { ...manifest, ...winner };
-    } catch (_err) {
-      // Fallback to default manifest display if all mirrors fail
+      // 线路只影响大文件下载，版本和说明始终来自本次官网部署。
+      const res = await fetch(`./version.json?t=${Date.now()}`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+      if (!res.ok) throw new Error("Manifest unavailable");
+      const data = await res.json();
+      const prefix = `LakesideCottage-v${data.version}-build${data.buildId}`;
+      if (!/^\d+\.\d+\.\d+$/.test(data.version) || !/^\d+\.\d+$/.test(data.buildId) ||
+          data.buildId.split(".")[0] !== String(data.buildNumber) || !data.notes?.trim() ||
+          data.winFile !== `${prefix}-Windows.zip` || data.macFile !== `${prefix}-macOS.dmg`) {
+        throw new Error("Inconsistent release");
+      }
+      manifest = data;
+    } catch {
+      manifest = null;
     }
     renderManifest();
+  }
+
+  for (const button of [els.btnWin, els.btnMac]) {
+    button.addEventListener("click", async (event) => {
+      event.preventDefault();
+      if (!manifest) return;
+      await fetchLatestManifest();
+      if (manifest) window.location.assign(button.href);
+    });
   }
 
   els.routeBtns.forEach((btn) => {
@@ -198,7 +200,6 @@
   }
 
   applyOSHighlight();
-  renderManifest();
   fetchLatestManifest();
   initSnow();
 })();

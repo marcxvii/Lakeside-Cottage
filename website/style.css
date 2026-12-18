@@ -352,6 +352,8 @@ body {
 }
 
 .changelog-head {
+  flex-wrap: wrap;
+  gap: 4px 12px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -560,3 +562,6 @@ code {
     padding-top: 34px;
   }
 }
+
+#winFile, #macFile { overflow-wrap: anywhere; }
+.dl-btn[aria-disabled="true"] { opacity: 0.6; cursor: wait; }
