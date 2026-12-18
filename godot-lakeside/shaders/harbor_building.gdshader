@@ -100,11 +100,13 @@ void fragment() {
 	float spandrel_gain = mix(1.0, 0.42, glass_tower);
 	vec3 wall_day = tower_base * wall_mod * spandrel_gain * light_tint * lit_f * 0.74 * height_lift * street_ao * wet_dark;
 
-	// Sky reflection for daytime glass, matched to the harbour sky palette.
+	// Sky reflection for daytime glass. Keep it below the brightness of the
+	// real sky (which is bloom-lit on top) so glazing reads as deep blue glass
+	// rather than glowing pastel sheets.
 	vec3 refl_dir = reflect(-view_dir, wn);
 	float refl_up = clamp(refl_dir.y, -1.0, 1.0);
-	vec3 sky_hor = mix(vec3(0.33, 0.52, 0.78), vec3(0.72, 0.50, 0.36), dusk * 0.50);
-	vec3 sky_zen = mix(vec3(0.055, 0.155, 0.38), vec3(0.17, 0.20, 0.42), dusk * 0.45);
+	vec3 sky_hor = mix(vec3(0.17, 0.30, 0.55), vec3(0.72, 0.50, 0.36), dusk * 0.50);
+	vec3 sky_zen = mix(vec3(0.030, 0.085, 0.24), vec3(0.17, 0.20, 0.42), dusk * 0.45);
 	vec3 sky_refl = mix(sky_hor, sky_zen, pow(clamp(refl_up, 0.0, 1.0), 0.55));
 	sky_refl = mix(sky_refl, vec3(0.09, 0.11, 0.14), smoothstep(0.0, 0.4, -refl_up) * 0.78);
 	float sun_glint = pow(max(dot(refl_dir, sun_dir), 0.0), 10.0);
@@ -120,17 +122,17 @@ void fragment() {
 	float refl_m = clamp(0.055 + 0.34 * fresnel + glassiness * 0.07 + pane_roll * 0.06 + sun_glint * 0.42, 0.0, 0.62);
 	refl_m *= mix(0.70, 1.06, lit_f);
 	refl_m = mix(refl_m, min(refl_m + 0.20, 0.78), rain * 0.5);
-	vec3 glass_masonry = mix(interior_dark, sky_refl * 0.74, refl_m);
+	vec3 glass_masonry = mix(interior_dark, sky_refl * 0.70, refl_m);
 	float blind = step(0.86, pane_roll) * 0.38;
 	glass_masonry = mix(glass_masonry, vec3(0.30, 0.27, 0.22) * mix(0.55, 1.0, lit_f), blind);
 
 	// Curtain-wall glass: deep tinted glazing with a saturated blue / teal
 	// sky reflection and slight per-pane variation.
 	vec3 interior_glass = vec3(0.008, 0.018, 0.032) + base * 0.10;
-	float refl_g = clamp(0.16 + 0.56 * fresnel + glassiness * 0.14, 0.0, 0.84);
+	float refl_g = clamp(0.12 + 0.48 * fresnel + glassiness * 0.12, 0.0, 0.80);
 	refl_g *= mix(0.74, 1.08, lit_f);
-	vec3 tint_mul = mix(vec3(1.0), base * 2.4 + vec3(0.12), 0.55);
-	vec3 glass_curtain = mix(interior_glass, sky_refl * tint_mul * 0.86, refl_g);
+	vec3 tint_mul = mix(vec3(1.0), base * 2.4 + vec3(0.12), 0.65);
+	vec3 glass_curtain = mix(interior_glass, sky_refl * tint_mul * 0.80, refl_g);
 	glass_curtain *= mix(0.84, 1.12, glassiness * 0.35 + pane_roll * 0.65);
 	// Curtain-wall bays are nearly all glazing, so once mipmaps average out the
 	// thin atlas frames the face flattens into a plain blue slab. Draw the storey
@@ -139,14 +141,17 @@ void fragment() {
 	vec2 bay = fract(uv * TILE_CELLS);
 	vec2 bay_w = fwidth(uv * TILE_CELLS);
 	float mull_d = min(bay.x, 1.0 - bay.x);
-	float mull_aa = clamp((0.045 - mull_d) / max(bay_w.x, 1e-4) + 0.5, 0.0, 1.0);
-	float mull_cov = mix(mull_aa, 0.09, smoothstep(0.35, 1.1, bay_w.x));
+	float mull_aa = clamp((0.055 - mull_d) / max(bay_w.x, 1e-4) + 0.5, 0.0, 1.0);
+	float mull_cov = mix(mull_aa, 0.11, smoothstep(0.35, 1.1, bay_w.x));
 	float spand_d = 1.0 - bay.y;
-	float spand_aa = clamp((0.16 - spand_d) / max(bay_w.y, 1e-4) + 0.5, 0.0, 1.0);
-	float spand_cov = mix(spand_aa, 0.16, smoothstep(0.35, 1.1, bay_w.y));
+	float spand_aa = clamp((0.20 - spand_d) / max(bay_w.y, 1e-4) + 0.5, 0.0, 1.0);
+	float spand_cov = mix(spand_aa, 0.20, smoothstep(0.35, 1.1, bay_w.y));
 	float bay_grid = clamp(mull_cov + spand_cov, 0.0, 1.0);
-	vec3 mullion_col = vec3(0.030, 0.040, 0.055) + base * 0.06;
-	glass_curtain = mix(glass_curtain, mullion_col, bay_grid * 0.80);
+	vec3 mullion_col = vec3(0.016, 0.020, 0.028) + base * 0.05;
+	// Light touch on masonry glazing: punched windows sit clear of the grid,
+	// while curtain-style glass strips in the atlas pick up floor bands.
+	glass_masonry = mix(glass_masonry, mullion_col, bay_grid * 0.45);
+	glass_curtain = mix(glass_curtain, mullion_col, bay_grid * 0.86);
 
 	vec3 glass_day = mix(glass_masonry, glass_curtain, glass_tower);
 	vec3 facade_day = mix(wall_day, glass_day, glass);
