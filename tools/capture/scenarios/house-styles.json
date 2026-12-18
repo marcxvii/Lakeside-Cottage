@@ -1,0 +1,16 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "cabinStage": 2,
+  "weather": "clear",
+  "timeOfDay": 0.5,
+  "gameMode": "free_build",
+  "graphicsQuality": "high",
+  "shots": [
+    {"name": "01-classic-log", "pos": [0.0, 0.05, 9.5], "ground": true, "yaw": 0.0, "pitch": 0.02},
+    {"name": "02-nordic-glass", "houseStyle": "nordic_glass", "pos": [0.0, 0.05, 11.0], "ground": true, "yaw": 0.0, "pitch": 0.03},
+    {"name": "03-wabi-tea", "houseStyle": "wabi_tea", "pos": [0.0, 0.05, 10.0], "ground": true, "yaw": 0.0, "pitch": 0.02},
+    {"name": "04-modern-villa", "houseStyle": "modern_villa", "pos": [0.0, 0.05, 11.0], "ground": true, "yaw": 0.0, "pitch": 0.03},
+    {"name": "05-european-manor", "houseStyle": "european_manor", "pos": [0.0, 0.05, 12.0], "ground": true, "yaw": 0.0, "pitch": 0.03}
+  ]
+}

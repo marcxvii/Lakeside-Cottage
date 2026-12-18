@@ -86,12 +86,16 @@ func run_capture() -> void:
 
 	var scenario_path := ""
 	var show_hud := false
+	var quality_override := ""
 	var i := 1
 	while i < args.size():
 		if args[i] == "--hud":
 			show_hud = true
 		elif args[i] == "--scenario" and i + 1 < args.size():
 			scenario_path = args[i + 1]
+			i += 1
+		elif args[i] == "--quality" and i + 1 < args.size():
+			quality_override = args[i + 1]
 			i += 1
 		i += 1
 
@@ -101,6 +105,8 @@ func run_capture() -> void:
 		return
 	if show_hud:
 		config["hud"] = true
+	if not quality_override.is_empty():
+		config["graphicsQuality"] = quality_override
 
 	var shots: Array = config.get("shots", [])
 	if shots.is_empty():
@@ -146,8 +152,13 @@ func run_capture() -> void:
 			game.time_weather._rain_intensity = float(shot["rainIntensity"])
 		if shot.has("pos"):
 			var p: Array = shot["pos"]
+			var px := float(p[0])
+			var py := float(p[1])
+			var pz := float(p[2])
+			if bool(shot.get("ground", false)):
+				py = game.terrain.get_height_at(px, pz) + py
 			game.player.reset_pose(
-				Vector3(float(p[0]), float(p[1]), float(p[2])),
+				Vector3(px, py, pz),
 				float(shot.get("yaw", 0.0)),
 				float(shot.get("pitch", 0.0))
 			)

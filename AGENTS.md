@@ -12,7 +12,8 @@
 ## 视觉改动必做：实际 GPU 渲染截图验证
 凡涉及画质、模型、材质、灯光、天气、场景或 UI 的修改，**必须用 `tools/capture/` 实际渲染截图并查看图片验证**，不能只靠 headless 日志或主观推断（逻辑/脚本校验仍可用 `godot --headless --quit`）。
 1. 使用 Godot 4.8 Forward+ 实际 GPU 渲染：`godot --path godot-lakeside --script ...`，**严禁用 `--headless` 截图**（`--audio-driver Dummy` 仅用于音频）。
-2. 统一入口：`.\tools\capture\capture.ps1 [-Scenario <json>] [-Hud] [-Output <新目录>]`；默认输出到 `%TEMP%\Lakeside-<guid>\` 并打印路径。自定义机位/时间/天气/画质写在 Scenario JSON（见 [tools/capture/README.md](./tools/capture/README.md)）。
+2. 统一入口：`.\tools\capture\capture.ps1 [-Scenario <json>] [-Hud] [-Output <新目录>] [-Resolution 960x540] [-Quality low|balanced|high]`；默认输出到 `%TEMP%\Lakeside-<guid>\` 并打印路径。固定机位库在 `tools/capture/scenarios/`（6 个生态 + 公寓 + 房型外观）。自定义机位/时间/天气/画质写在 Scenario JSON（见 [tools/capture/README.md](./tools/capture/README.md)）。
+2b. 前后对比：`.\tools\capture\compare.ps1 -Before <基线目录> -After <新目录>` 生成 `BEFORE | AFTER | DIFF x4` 拼图与亮度/RGB/RMSE 报告，用图片读取工具查看拼图即可定位变化。
 3. 脚本通过 `reset_pose` 控制玩家位置/朝向，修改 `time_of_day`、`set_weather`、画质与 HUD；等待 `RenderingServer.frame_post_draw` 12 帧后用 `root.get_texture().get_image().save_png()` 存盘；不覆盖玩家真实存档（`user://save_data.json` 的读写/重置均被覆盖为空操作）。
 4. **修改前后用同一机位各跑一次**，用图片读取工具逐张查看 PNG，检查遮挡、穿插、亮度、边缘、倒影、雾效与 UI；发现问题就改，改完重截，循环至符合预期。只有全部 PNG 生成且日志无脚本/着色器错误才算完成。
 5. 涉及操作交互的功能（按键、拾荒、摆放、菜单、门、访客等）另做真实交互测试。

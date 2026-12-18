@@ -1,0 +1,15 @@
+{
+  "biome": "autumn_valley",
+  "houseStyle": "classic_log",
+  "cabinStage": 2,
+  "weather": "mist",
+  "timeOfDay": 0.46,
+  "gameMode": "free_build",
+  "graphicsQuality": "high",
+  "shots": [
+    {"name": "01-day-mist", "pos": [0.0, 0.05, 9.5], "ground": true, "yaw": 0.0, "pitch": 0.02},
+    {"name": "02-dusk-clear", "time": 0.76, "weather": "clear"},
+    {"name": "03-night-clear", "time": 0.92},
+    {"name": "04-day-rain", "time": 0.5, "weather": "rain"}
+  ]
+}
