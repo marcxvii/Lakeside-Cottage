@@ -24,7 +24,8 @@ $scene = 'scenarios/biomes/lakeside.json'
 | 界面 | `-Scenario scenarios/ui.json` | 设置、任务 HUD、手册、背包、装修图鉴 |
 | 操作逻辑 | `-Scenario scenarios/interactions.json` | 门与碰撞、拾荒入包、家具放置、电梯往返 |
 | 装修与许愿 | `-Scenario scenarios/decor.json` | 墙面/地板材质切换、家具换色、「我的许愿」与蓝图码界面 |
-| 跨系统验收 | `-Suite all -Fixed` | 当前 14 组 62 张，包含默认四张和动态场景的静帧 |
+| 阿远来信 | `-Scenario scenarios/letters/flower-mail.json` | 采花、插瓶、晚间手记、门前信箱与压花画。单独运行此专项。 |
+| 跨系统验收 | `-Suite all -Fixed` | 当前 17 组 81 张，包含默认四张和动态场景的静帧 |
 
 不指定场景时运行 `scenarios/default.json`。场景与套件二选一，批量串行运行，每组使用独立 Godot 进程。任一组失败会继续其他组，最终返回失败。每个场景等待 12 帧后截图。`-Frames` 指定整个场景的退出帧数上限，太小会导致截图缺失。默认输出到新建的临时目录，`-Output` 拒绝已有目录。
 

@@ -134,7 +134,28 @@ func get_current_order() -> Dictionary:
 	return list[order_index % list.size()]
 
 
+# Keep the letter separate from the rotating barter order and its baseline.
+func remember_vase(stats: Dictionary, bp: Dictionary) -> bool:
+	if bp.get("flowerForm") != "vase" or stats.has("firstVase") or stats.get("pressedFlower", false):
+		return false
+	var sample: Dictionary = bp.get("flowerMemory", {})
+	if sample.is_empty():
+		return false
+	stats["firstVase"] = sample.duplicate()
+	return true
+
+
+func has_letter(stats: Dictionary) -> bool:
+	return stats.has("firstVase") and not stats.get("pressedFlower", false)
+
+
 func get_order_status(stats: Dictionary) -> Dictionary:
+	if has_letter(stats):
+		var sample: Dictionary = stats.firstVase
+		return {"letter": true, "ready": true, "order": {
+			"sender": "行者阿远", "title": "倒木旁的那一点粉色",
+			"body": "上次路过，瞧见你那只青瓷瓶。第 %d 天，湖畔%s，你从%s带回的花，我也认得。那年我在那儿歇脚，醒来时，袖口沾了两片花瓣。\n我把它们夹在地图里，今天照着描了张图。挂在屋里吧。—— 阿远" % [
+				int(sample.get("day", 0)) + 1, BiomeConfig.get_weather_label(sample.get("weather", "clear")), sample.get("source", "松林倒木堆")]}}
 	var order := get_current_order()
 	if order.is_empty():
 		return {}
@@ -154,7 +175,7 @@ func get_order_status(stats: Dictionary) -> Dictionary:
 
 func claim_current_order(stats: Dictionary) -> Array[Dictionary]:
 	var status := get_order_status(stats)
-	if status.is_empty() or not bool(status.get("ready", false)):
+	if status.get("letter", false) or status.is_empty() or not bool(status.get("ready", false)):
 		return []
 	var order: Dictionary = status["order"]
 	var rewards: Array[Dictionary] = []

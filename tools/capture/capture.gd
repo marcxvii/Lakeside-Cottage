@@ -110,6 +110,8 @@ func _select_flower(index: int) -> bool:
 		return false
 	_press_button(buttons.back())
 	game.player.is_pointer_locked = true
+	if index == 2:
+		return game.placement.is_active and not game.hud.is_wish_open
 	return not game.flower_wish.is_empty() and not game.hud.is_wish_open
 
 
@@ -186,6 +188,27 @@ func _exercise(action: String) -> bool:
 				game.player.reset_pose(Vector3(1.25, 0.45, 2.1), 0.0, -0.46)
 			var placed: Dictionary = game.placed_items.back()
 			return placed.blueprint.flowerMemory.weather == "clear" and (action != "flower_vase" or placed.position[1] > 1.0)
+		"flower_evening":
+			game._try_show_evening_summary(game.time_weather.day_count, true, 1.0)
+			return hud.is_evening_summary_open and hud._evening_harvest_lbl.text.contains("松林倒木堆")
+		"flower_mail":
+			_key(KEY_ENTER)
+			game.player.is_pointer_locked = true
+			_key(KEY_E)
+			return hud.is_mailbox_open and hud._mailbox_body_lbl.text.contains("松林倒木堆")
+		"flower_art":
+			_press_button(hud._mailbox_claim_btn)
+			await process_frame
+			game.player.is_pointer_locked = true
+			if hud.is_mailbox_open or not await _select_flower(2):
+				return false
+			await physics_frame
+			game.placement.update_preview()
+			var button := InputEventJoypadButton.new()
+			button.button_index = JOY_BUTTON_X
+			button.pressed = true
+			game._input(button)
+			return game.placed_items.back().blueprint.get("catalogId") == CraftCatalog.PRESSED_FLOWER
 		"flower_note":
 			if game._get_current_interact_target().get("kind") != "furniture":
 				return false
@@ -401,6 +424,9 @@ func run_capture() -> void:
 	root.add_child(game)
 	game.hud.visible = bool(config.get("hud", false))
 	game.player.set_physics_process(false)
+	# Desktop pointer motion can otherwise rotate the camera during fixed shots.
+	if fixed:
+		game.player.set_process_unhandled_input(false)
 	game.player.camera.current = true
 
 	var yaw := 0.0

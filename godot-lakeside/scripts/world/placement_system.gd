@@ -377,6 +377,11 @@ func update_preview() -> void:
 	query.collide_with_areas = false
 	query.collide_with_bodies = true
 	var hit := space_state.intersect_ray(query)
+	var is_print: bool = _current_blueprint.get("catalogId") == CraftCatalog.PRESSED_FLOWER
+	if is_print and (hit.is_empty() or absf(hit.normal.y) >= 0.35):
+		_preview_node.visible = false
+		_has_valid_position = false
+		return
 
 	if not hit.is_empty():
 		var hit_pos: Vector3 = hit["position"]
@@ -387,6 +392,8 @@ func update_preview() -> void:
 			var wx := roundf(hit_pos.x / wall_step) * wall_step if absf(hit_normal.x) < 0.5 else hit_pos.x
 			var wz := roundf(hit_pos.z / wall_step) * wall_step if absf(hit_normal.z) < 0.5 else hit_pos.z
 			var wy := clampf(roundf(hit_pos.y / wall_step) * wall_step, Cabin.FLOOR_Y + 0.5, Cabin.FLOOR_Y + 2.35)
+			if is_print:
+				wy -= float(_current_blueprint.boundingSize[1]) * 0.5
 			_preview_pos = Vector3(wx, wy, wz) + hit_normal * 0.035
 			_preview_rotation_y = atan2(hit_normal.x, hit_normal.z)
 			_preview_node.position = _preview_pos

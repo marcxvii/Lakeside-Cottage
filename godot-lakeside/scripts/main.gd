@@ -416,6 +416,8 @@ func _ready() -> void:
 			for item in placed_items:
 				if item is Dictionary:
 					placement.spawn_placed_item(item)
+					if game_mode == "story":
+						mailbox.remember_vase(journal_stats, item.get("blueprint", {}))
 		time_weather.day_count = maxi(0, int(saved.get("dayCount", 0)))
 		_last_day_seen = time_weather.day_count
 		scavenge.set_day(_last_day_seen)
@@ -906,10 +908,16 @@ func _build_evening_summary_data(day_now: int) -> Dictionary:
 	var summary := CozyJournal.compute_cozy_summary(placed_items, cabin.expansions, cabin.stage, journal_stats)
 	var score := int(summary.get("score", 0))
 	var before := _day_start_cozy if _day_start_cozy >= 0 else score
-	var order: Dictionary = mailbox.get_current_order() if mailbox else {}
 	var mstatus: Dictionary = mailbox.get_order_status(journal_stats) if mailbox else {}
+	var order: Dictionary = mstatus.get("order", {})
+	var sample: Dictionary = journal_stats.get("lastFlower", {})
+	var memory := ""
+	if int(sample.get("day", -1)) == day_now:
+		memory = "散步手记 · %s，在%s旁采到了一枝粉色野花。" % [BiomeConfig.get_weather_label(sample.weather), sample.source]
 	return {
 		"day": day_now + 1,
+		"flowerNote": memory,
+		"hasLetter": mstatus.get("letter", false),
 		"timeLabel": time_weather.get_time_label(),
 		"placedToday": _today_placed_names.duplicate(),
 		"cozyNow": score,
@@ -1002,6 +1010,9 @@ func _handle_joypad_pressed(btn: InputEventJoypadButton) -> void:
 	if action.is_empty() or action == "jump":
 		return
 	get_viewport().set_input_as_handled()
+	if hud.is_mailbox_open and action == "interact":
+		_on_mailbox_claim()
+		return
 	if hud.is_evening_summary_open:
 		if action == "pause" or action == "interact":
 			hud.close_evening_summary()
@@ -1098,6 +1109,10 @@ func _input(event: InputEvent) -> void:
 			_reset_save()
 			return
 
+		if hud.is_mailbox_open and (_is_action_key(key, "interact") or key.keycode in [KEY_ENTER, KEY_KP_ENTER]):
+			get_viewport().set_input_as_handled()
+			_on_mailbox_claim()
+			return
 		if hud.is_evening_summary_open:
 			if key.keycode == KEY_ESCAPE or key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER or key.keycode == KEY_SPACE:
 				get_viewport().set_input_as_handled()
@@ -1589,6 +1604,9 @@ func _update_interaction_prompt() -> void:
 			hud.set_prompt("E", "轻拍门前小雪人（打招呼 / 拍去礼帽浮雪）")
 		"mailbox":
 			var mstatus := mailbox.get_order_status(journal_stats)
+			if mstatus.get("letter", false):
+				hud.set_prompt("E", "读阿远的信 · 附压花画图纸")
+				return
 			var mready := bool(mstatus.get("ready", false))
 			hud.set_prompt("E", "打开门前旧木信箱（旅人回礼已就绪！）" if mready else "查看门前旧木信箱（旅人来信委托）")
 		"story_note":
@@ -1887,6 +1905,7 @@ func _pick_wildflower() -> void:
 	_keep_flower("box", sample)
 	_keep_flower("vase", sample)
 	journal_stats["flowerDay"] = time_weather.day_count
+	journal_stats["lastFlower"] = sample.duplicate()
 	audio.play_pickup()
 	_persist_state()
 	_refresh_quest_and_inventory()
@@ -2033,10 +2052,11 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 	var item_name := str(_pending_placement_bp.get("name", "家具"))
 	_today_placed_names.append(item_name)
 	var item_id := str(_pending_placement_bp.get("id", ""))
+	var new_letter := game_mode == "story" and mailbox.remember_vase(journal_stats, _pending_placement_bp)
 	if _pending_placement_bp.has("flowerMemory"):
 		journal_stats["flowers"][_pending_placement_bp.flowerForm].pop_back()
 		flower_wish = {}
-	else:
+	elif _pending_placement_bp.get("catalogId") != CraftCatalog.PRESSED_FLOWER:
 		active_wish = {}
 	_pending_placement_bp = {}
 	audio.play_build()
@@ -2048,7 +2068,9 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 	var advanced := _advance_story_if_matching("craft_item", item_id)
 	_persist_state()
 	_refresh_quest_and_inventory()
-	if not advanced:
+	if new_letter:
+		hud.show_toast("青瓷瓶已摆好 · 门前信箱里有阿远的亲笔信")
+	elif not advanced:
 		hud.show_toast("已将「%s」摆放完毕并自动存档" % item_name)
 
 
@@ -2219,7 +2241,9 @@ func _handle_dismantle_furniture() -> void:
 	audio.play_pickup()
 	_persist_state()
 	_refresh_quest_and_inventory()
-	if bp.has("flowerMemory"):
+	if bp.get("catalogId") == CraftCatalog.PRESSED_FLOWER:
+		hud.show_toast("画已收好，随时可以从图鉴再挂上")
+	elif bp.has("flowerMemory"):
 		hud.show_toast("野花和手记已收好，可从图鉴重新摆放")
 	else:
 		hud.show_toast("已拆解「%s」，材料已全额退还背包" % str(bp.get("name", "家具")))
@@ -2384,6 +2408,12 @@ func _on_house_style_selected(style_id: String) -> void:
 func _on_catalog_item_selected(item_id: String) -> void:
 	var bp := CraftCatalog.get_by_id(item_id)
 	if bp.is_empty():
+		return
+	if item_id == CraftCatalog.PRESSED_FLOWER:
+		if game_mode == "free_build" or journal_stats.get("pressedFlower", false):
+			hud.finish_wish_submission()
+			_start_furniture_placement(bp)
+			hud.show_toast("对准一面墙，确认挂上「松林压花画」")
 		return
 	if flower_wish.get("catalogId", "") == item_id:
 		flower_wish = {}
@@ -2649,6 +2679,9 @@ func _update_guide_hint() -> void:
 		return
 	if mailbox:
 		var mstatus := mailbox.get_order_status(journal_stats)
+		if mstatus.get("letter", false):
+			hud.update_guide_hint("门前信箱 · 阿远寄来了一张压花画图纸")
+			return
 		if bool(mstatus.get("ready", false)):
 			hud.update_guide_hint("◆ 旅人回礼已就绪 · 回门前旧木信箱领取")
 			return
@@ -2691,6 +2724,7 @@ func _refresh_quest_and_inventory() -> void:
 	var is_stream: bool = current_biome.get("water_mode", "lake") == "stream"
 	var glass_hint := "江畔旧渡栈 / 老巷旧窗料堆" if current_biome_id == "rainy_rooftop" else ("溪畔旧木棚" if is_stream else "湖边废弃船屋")
 	var chapters := JourneyProfile.get_story_chapters(journey_profile, current_biome)
+	hud.pressed_flower_available = game_mode == "free_build" or journal_stats.get("pressedFlower", false)
 	hud.tracked_flower_id = flower_wish.get("catalogId", "")
 	hud.update_story_journal(chapters, story_chapter)
 
@@ -3949,7 +3983,15 @@ func _handle_wild_harvest_hit(entry: Dictionary) -> void:
 
 
 func _on_mailbox_claim() -> void:
-	if mailbox == null:
+	if mailbox == null or not hud.is_mailbox_open:
+		return
+	if mailbox.has_letter(journal_stats):
+		journal_stats["pressedFlower"] = true
+		audio.play_gift_open()
+		_persist_state()
+		_refresh_quest_and_inventory()
+		hud.close_mailbox()
+		hud.show_toast("已收下「松林压花画」· 在图鉴的%s中直接挂画" % ("绿植墙饰" if hud.story_completed else "湖畔散步"))
 		return
 	var rewards := mailbox.claim_current_order(journal_stats)
 	if rewards.is_empty():

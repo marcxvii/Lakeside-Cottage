@@ -66,6 +66,12 @@ static func build_blueprint(blueprint: Dictionary, preview_mode: bool = false) -
 
 			content.add_child(mi)
 
+	if blueprint.get("catalogId") == CraftCatalog.PRESSED_FLOWER:
+		var print_mesh := _pressed_flower()
+		if preview_mode:
+			print_mesh.material_override = preview_mat
+		content.add_child(print_mesh)
+
 	if blueprint.has("flowerForm"):
 		var vase: bool = blueprint["flowerForm"] == "vase"
 		var blooms := plant_mesh(3, 0.24 if vase else 0.22, 0.85, Color.html(blueprint["petals"]), vase)
@@ -317,6 +323,42 @@ static func plant_mesh(clamped: int, base_y: float, scale_factor: float, tint: C
 				var r := 0.023 * scale_factor
 				_plant_triangle(surface, tip + Vector3.UP * r, tip + Vector3(cos(a), 0, sin(a)) * r,
 					tip + Vector3(cos(a + PI / 4), 0, sin(a + PI / 4)) * r, Color("#f5a328"))
+	return _finish_foliage(surface)
+
+
+static func _pressed_flower() -> MeshInstance3D:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var base := Vector2(-0.035, 0.09)
+	var heads: Array[Vector2] = [Vector2(0.045, 0.425), Vector2(-0.101, 0.338), Vector2(0.12, 0.28)]
+	for i in range(heads.size()):
+		var head := heads[i]
+		var stem := head - base
+		var radius := 0.105 if i == 0 else 0.055
+		_press_oval(surface, base, stem, 0.003, 0.031, Color("#496445"))
+		for side: float in [-1.0, 1.0]:
+			_press_oval(surface, base + stem * (0.38 + side * 0.09), Vector2(side * 0.087, 0.067), 0.018, 0.032 + i * 0.0004, Color("#738554"))
+		for j in range(8):
+			var petal := Vector2.from_angle(TAU * j / 8 + i) * radius
+			_press_oval(surface, head, petal, radius * 0.215, 0.034 + j * 0.0002, Color("#bd4262") if j % 2 else Color("#e66a82"))
+		var core := Vector2(radius * 0.21, 0)
+		_press_oval(surface, head - core, core * 2, core.x, 0.036, Color("#eda536"))
+	return _finish_foliage(surface)
+
+
+static func _press_oval(surface: SurfaceTool, start: Vector2, axis: Vector2, width: float, depth: float, color: Color) -> void:
+	var mid := Vector3(start.x + axis.x * 0.5, start.y + axis.y * 0.5, depth)
+	var lengthwise := Vector3(axis.x, axis.y, 0) * 0.5
+	var across := Vector3(axis.y, -axis.x, 0).normalized() * width
+	var prev := mid + lengthwise
+	for i in range(1, 17):
+		var angle := TAU * i / 16
+		var edge := mid + lengthwise * cos(angle) + across * sin(angle)
+		_plant_triangle(surface, mid, prev, edge, color if i <= 8 else color.darkened(0.12))
+		prev = edge
+
+
+static func _finish_foliage(surface: SurfaceTool) -> MeshInstance3D:
 	var mat := StandardMaterial3D.new()
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.vertex_color_use_as_albedo = true

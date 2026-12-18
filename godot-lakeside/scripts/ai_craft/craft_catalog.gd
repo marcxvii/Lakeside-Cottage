@@ -26,6 +26,9 @@ const CATEGORY_LABELS: Dictionary = {
 }
 
 
+const PRESSED_FLOWER := "cat_pressed_flower"
+
+
 static func get_all_items() -> Array[Dictionary]:
 	return [
 		{
@@ -51,6 +54,16 @@ static func get_all_items() -> Array[Dictionary]:
 				{"shape":"cylinder", "args":[0.035,0.10,0.075,28], "position":[0,0.1525,0], "color":"#92c5bc", "roughness":0.25},
 				{"shape":"cylinder", "args":[0.035,0.035,0.05,28], "position":[0,0.215,0], "color":"#92c5bc"},
 				{"shape":"cylinder", "args":[0.043,0.043,0.014,28], "position":[0,0.238,0], "color":"#f4cd89"},
+			],
+		},
+		{
+			"id": PRESSED_FLOWER, "catalogId": PRESSED_FLOWER, "name": "松林压花画", "catalogCategory": "decor", "category": "decor",
+			"tags": ["阿远的信", "墙面挂件"], "placement": "wall", "boundingSize": [0.48, 0.62, 0.06],
+			"quest": {"flavorText": "一枝野花，夹在阿远走过许多山路的旧地图里。", "requirements": []},
+			"parts": [
+				{"shape":"box", "args":[0.48,0.62,0.05], "position":[0,0.31,0], "color":"#75452c", "tex":"wood_planks"},
+				{"shape":"box", "args":[0.438,0.578,0.008], "position":[0,0.31,0.024], "color":"#c89249", "metalness":0.45},
+				{"shape":"box", "args":[0.424,0.564,0.008], "position":[0,0.31,0.026], "color":"#fff0cf"},
 			],
 		},
 		# ===================== 1. 暖光灯饰 (lighting) =====================

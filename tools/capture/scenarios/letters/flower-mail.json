@@ -1,0 +1,15 @@
+{
+  "biome": "lakeside", "houseStyle": "classic_log", "gameMode": "story", "cabinStage": 2,
+  "graphicsQuality": "balanced", "timeOfDay": 0.42, "weather": "clear", "hud": true,
+  "shots": [
+    {"name":"wish","action":"flower_wish","pos":[0,0.45,1.5],"pitch":-0.25},
+    {"name":"find","action":"flower_find","pos":[-13,0.05,11.7],"ground":true,"pitch":-0.78},
+    {"name":"pick","action":"flower_pick","pos":[-13,0.05,11.7],"ground":true,"pitch":-0.78},
+    {"name":"home","action":"flower_box","pos":[0,0.45,1.5],"pitch":-0.85},
+    {"name":"note","action":"flower_note","weather":"rain","pos":[0,0.45,1.5],"pitch":-0.85},
+    {"name":"vase","action":"flower_vase","pos":[1.25,0.45,1.5],"pitch":-0.85},
+    {"name":"evening","action":"flower_evening","time":0.92,"pos":[1.25,0.45,2.1],"pitch":-0.46},
+    {"name":"letter","action":"flower_mail","time":0.42,"pos":[-2.55,0.05,6],"ground":true,"pitch":-0.24},
+    {"name":"print","action":"flower_art","pos":[-1.8,0.45,1.5],"yaw":1.570796,"pitch":-0.25}
+  ]
+}

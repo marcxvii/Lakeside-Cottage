@@ -172,6 +172,7 @@ var _wish_submit_btn: Button
 var _wish_status_label: Label
 var _wish_import_box: PanelContainer
 var _wish_import_input: LineEdit
+var pressed_flower_available := false
 var tracked_flower_id := ""
 var _catalog_tab_buttons: Dictionary = {}
 var _catalog_grid: GridContainer
@@ -2728,6 +2729,10 @@ func open_mailbox(status: Dictionary) -> void:
 		_mailbox_claim_btn.text = "尚未完成委托，完成后再来信箱领取吧"
 		_style_action_button(_mailbox_claim_btn, Color(0.14, 0.18, 0.25, 0.85), Color(1.0, 1.0, 1.0, 0.18), Color(0.75, 0.80, 0.86), 10, 14, 8)
 
+	if status.get("letter", false):
+		_mailbox_goal_lbl.text = "随信附上「松林压花画」图纸"
+		_mailbox_reward_lbl.text = "收下后可从图鉴直接挂画，原来的委托仍在信箱里。"
+		_mailbox_claim_btn.text = "收下图纸  (%s / 手柄 X)" % Keybindings.label("interact")
 	is_mailbox_open = true
 	_mailbox_overlay.visible = true
 	_crosshair.visible = false
@@ -2860,7 +2865,14 @@ func open_evening_summary(data: Dictionary) -> void:
 		_evening_harvest_lbl.text = "今日收获：整理旧迹 %d 处 · 成功垂钓 %d 次" % [scavenges, catches]
 
 	var mail_sender := str(data.get("mailSender", ""))
-	if mail_sender.is_empty():
+	if not str(data.get("flowerNote", "")).is_empty():
+		if catches <= 0 and scavenges <= 0:
+			_evening_harvest_lbl.text = data.flowerNote
+		else:
+			_evening_harvest_lbl.text += "\n" + str(data.flowerNote)
+	if data.get("hasLetter", false):
+		_evening_mail_lbl.text = "门前信箱 · 阿远寄来一封信，信里夹着一张压花画图纸。"
+	elif mail_sender.is_empty():
 		_evening_mail_lbl.text = "明早信箱：安安静静的，大概只有风和落叶会路过。"
 	elif bool(data.get("mailReady", false)):
 		_evening_mail_lbl.text = "明早信箱：%s 的回礼已经备好，出门记得去开信箱。" % mail_sender
@@ -3490,7 +3502,10 @@ func _rebuild_catalog_grid() -> void:
 
 	var items := CraftCatalog.get_by_category(_active_catalog_tab, current_festival)
 	for item: Dictionary in items:
-		if game_mode == "story" and not story_completed and _active_catalog_tab == "decor" and not item.has("flowerForm"):
+		var is_print: bool = item.get("id") == CraftCatalog.PRESSED_FLOWER
+		if is_print and not pressed_flower_available:
+			continue
+		if not is_print and game_mode == "story" and not story_completed and _active_catalog_tab == "decor" and not item.has("flowerForm"):
 			continue
 		var item_id := str(item.get("id", ""))
 		var item_name := str(item.get("name", "家具"))
@@ -3502,8 +3517,8 @@ func _rebuild_catalog_grid() -> void:
 			item_name,
 			tags,
 			flavor,
-			"松林倒木旁 · 野花一株" if item.has("flowerForm") and not is_decorate else req_str,
-			"立即摆放" if is_decorate else ("暂停散步" if tracked_flower_id == item_id else "选定建造"),
+			"阿远赠图 · 免材料" if is_print else ("松林倒木旁 · 野花一株" if item.has("flowerForm") and not is_decorate else req_str),
+			"立即摆放" if is_decorate or is_print else ("暂停散步" if tracked_flower_id == item_id else "选定建造"),
 			false,
 			func() -> void: catalog_item_selected.emit(item_id)
 		)
@@ -3758,7 +3773,7 @@ func open_wish() -> void:
 	if full_catalog and _catalog_tab_buttons.has("houses"):
 		(_catalog_tab_buttons["houses"] as Button).text = "房屋"
 	if _catalog_tab_buttons.has("all"):
-		var all_cnt := CraftCatalog.get_by_category("all", current_festival).size()
+		var all_cnt := CraftCatalog.get_by_category("all", current_festival).size() - int(not pressed_flower_available)
 		(_catalog_tab_buttons["all"] as Button).text = "全部(%d)" % all_cnt
 	if _catalog_tab_buttons.has("mywishes"):
 		(_catalog_tab_buttons["mywishes"] as Button).text = "我的许愿(%d)" % _my_wishes.size() if not _my_wishes.is_empty() else "我的许愿"
