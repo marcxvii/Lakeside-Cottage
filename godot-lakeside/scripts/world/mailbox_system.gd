@@ -220,11 +220,11 @@ func is_player_near(player_pos: Vector3) -> bool:
 	return Vector2(player_pos.x - global_position.x, player_pos.z - global_position.z).length() < 2.85
 
 
-func update_mailbox(dt: float, elapsed: float, stats: Dictionary) -> void:
+func update_mailbox(dt: float, elapsed: float, stats: Dictionary, has_clue: bool = false) -> void:
 	if not visible:
 		return
 	var status := get_order_status(stats)
-	var ready := bool(status.get("ready", false))
+	var ready := bool(status.get("ready", false)) or has_clue
 	var target_rot_x := 0.0 if ready else -1.15
 	if _flag_pivot:
 		_flag_pivot.rotation.x = lerpf(_flag_pivot.rotation.x, target_rot_x, minf(1.0, dt * 6.0))

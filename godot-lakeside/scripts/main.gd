@@ -252,7 +252,6 @@ func _ready() -> void:
 	hud.blueprint_code_imported.connect(_on_blueprint_code_imported)
 	hud.surface_style_selected.connect(_on_surface_style_selected)
 	hud.house_style_selected.connect(_on_house_style_selected)
-	hud.starter_item_selected.connect(_on_starter_item_selected)
 	hud.mode_selected.connect(_on_mode_selected)
 	hud.onboarding_preview_biome.connect(_on_onboarding_preview_biome)
 	hud.onboarding_preview_weather.connect(_on_onboarding_preview_weather)
@@ -264,7 +263,6 @@ func _ready() -> void:
 	hud.backpack_closed.connect(_on_modal_closed)
 	hud.mailbox_claim_clicked.connect(_on_mailbox_claim)
 	hud.mailbox_closed.connect(_on_modal_closed)
-	hud.evening_summary_closed.connect(_on_modal_closed)
 	hud.site_anchor_selected.connect(_on_site_anchor_selected)
 	hud.site_confirm_aerial_clicked.connect(_on_site_confirm_aerial)
 	hud.site_switch_walk_clicked.connect(_enter_site_walking)
@@ -374,7 +372,7 @@ func _ready() -> void:
 		)
 
 	player.pointer_lock_changed.connect(func(locked: bool) -> void:
-		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open and not hud.is_evening_summary_open and not hud.is_reading_open and not hud.is_radio_open and not hud.is_visitor_open:
+		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open and not hud.is_reading_open and not hud.is_radio_open and not hud.is_visitor_open:
 			hud.set_start_overlay_visible(not locked)
 	)
 
@@ -566,7 +564,8 @@ func _process(delta: float) -> void:
 			scavenge.set_day(day_now)
 		if wrapped and app_phase == "playing":
 			_reset_daily_tracking()
-			hud.show_toast("新的一天 · 野外各处旧迹重新出现了")
+			var clue_today := not _morning_clue_text().is_empty()
+			hud.show_toast("新的一天 · 野外各处旧迹重新出现了" + (" · 门前信箱多了张昨夜的小纸条" if clue_today else ""))
 			_refresh_quest_and_inventory()
 
 	var inside := cabin.visible and cabin.is_inside(player.global_position)
@@ -579,6 +578,10 @@ func _process(delta: float) -> void:
 	var is_partially_sheltered := inside and cabin.stage >= 1 and not is_sheltered
 
 	var night_factor := time_weather.get_night_factor()
+	if night_factor >= 0.33:
+		cabin.ignite_porch_lamp()
+	else:
+		cabin.reset_porch_lamp()
 	cabin.update_cabin(dt, _elapsed, night_factor, is_sheltered, time_weather.weather)
 	var active_tool := equipped_tool if (game_mode == "story" and app_phase == "playing" and not photo_mode and not placement.is_active) else "none"
 	player.set_equipped_tool(active_tool)
@@ -597,7 +600,7 @@ func _process(delta: float) -> void:
 		_update_guide_hint()
 		_update_tutorial_tick()
 	if mailbox:
-		mailbox.update_mailbox(dt, _elapsed, journal_stats)
+		mailbox.update_mailbox(dt, _elapsed, journal_stats, not _morning_clue_text().is_empty())
 	if story_relics:
 		story_relics.visible = not in_penthouse
 		story_relics.update_relics(dt, _elapsed)
@@ -914,11 +917,107 @@ func _try_show_evening_summary(day_now: int, is_sheltered: bool, night_factor: f
 	if hud.is_any_modal_open():
 		return
 	_evening_summary_shown_day = day_now
-	player.movement_enabled = false
-	player.set_pointer_locked(false)
-	hud.set_start_overlay_visible(false)
+	for item: Dictionary in placed_items:
+		if item.get("isLit", true) and CraftCatalog.catalog_id(item.get("blueprint", {})) == "cat_stone_fireplace":
+			_note_night_use("fireplace")
+			break
+	_generate_morning_clue(day_now)
 	hud.open_evening_summary(_build_evening_summary_data(day_now))
 	audio.play_wind_chime(true)
+
+
+func _note_night_use(kind: String) -> void:
+	if kind.is_empty():
+		return
+	var d := time_weather.get_day_count()
+	if int(journal_stats.get("nightUseDay", -1)) != d:
+		journal_stats["nightUseDay"] = d
+		journal_stats["nightUses"] = []
+	var uses: Array = journal_stats.get("nightUses", [])
+	if not uses.has(kind):
+		uses.append(kind)
+		journal_stats["nightUses"] = uses
+
+
+func _pick_clue_scavenge_node() -> Dictionary:
+	if scavenge == null:
+		return {}
+	var visited: Array = journal_stats.get("visitedScavenge", [])
+	var available: Array[Dictionary] = []
+	var unvisited: Array[Dictionary] = []
+	for node: Dictionary in scavenge.nodes:
+		if str(node.get("kind", "")) == "weather_relic":
+			continue
+		available.append(node)
+		if not visited.has(str(node.get("id", ""))):
+			unvisited.append(node)
+	var pool: Array[Dictionary] = unvisited if not unvisited.is_empty() else available
+	if pool.is_empty():
+		return {}
+	for node: Dictionary in pool:
+		var kind := str(node.get("kind", ""))
+		if kind == "biome_landmark" or kind == "landmark":
+			return node
+	return pool[0]
+
+
+func _generate_morning_clue(day_now: int) -> void:
+	if game_mode != "story" or scavenge == null:
+		return
+	var existing: Dictionary = journal_stats.get("morningClue", {})
+	if not existing.is_empty() and not bool(existing.get("visited", false)):
+		return
+	if int(journal_stats.get("nightUseDay", -1)) != day_now:
+		return
+	var uses: Array = journal_stats.get("nightUses", [])
+	if uses.is_empty():
+		return
+	var feature := str(uses[0])
+	for f in ["rocker", "fireplace", "bath"]:
+		if uses.has(f):
+			feature = f
+			break
+	var node := _pick_clue_scavenge_node()
+	if node.is_empty():
+		return
+	var node_id := str(node.get("id", ""))
+	var node_name := str(node.get("name", "附近的旧迹"))
+	var biome_name := str(current_biome.get("name", "这片山谷"))
+	var text := "昨晚在摇椅上坐了一会儿。望着窗外，忽然想起「%s」的「%s」那边好像还没仔细走过——哪天顺路去看看吧。" % [biome_name, node_name]
+	match feature:
+		"fireplace":
+			text = "壁炉的柴火暖了一整晚。想起「%s」的「%s」那边还堆着些旧木料，也许能捡回几根干柴。" % [biome_name, node_name]
+		"bath":
+			text = "昨晚泡了个温汤，睡得格外安稳。今早忽然想去「%s」的「%s」走走，听说那里还留着些旧东西。" % [biome_name, node_name]
+	journal_stats["morningClue"] = {
+		"nightDay": day_now,
+		"feature": feature,
+		"nodeId": node_id,
+		"nodeName": node_name,
+		"biomeId": current_biome_id,
+		"biomeName": biome_name,
+		"text": text,
+	}
+
+
+func _morning_clue_text() -> String:
+	if game_mode != "story":
+		return ""
+	var clue: Dictionary = journal_stats.get("morningClue", {})
+	if clue.is_empty() or bool(clue.get("visited", false)):
+		return ""
+	if time_weather.get_day_count() <= int(clue.get("nightDay", 0)):
+		return ""
+	return str(clue.get("text", ""))
+
+
+func _night_clue_node() -> Dictionary:
+	if scavenge == null or _morning_clue_text().is_empty():
+		return {}
+	var clue: Dictionary = journal_stats.get("morningClue", {})
+	if str(clue.get("biomeId", "")) != current_biome_id:
+		return {}
+	return scavenge.get_node_by_id(str(clue.get("nodeId", "")))
 
 
 func _build_evening_summary_data(day_now: int) -> Dictionary:
@@ -931,6 +1030,10 @@ func _build_evening_summary_data(day_now: int) -> Dictionary:
 	var memory := ""
 	if int(sample.get("day", -1)) == day_now:
 		memory = "散步手记 · %s，在%s旁采到了一枝粉色野花。" % [BiomeConfig.get_weather_label(sample.weather), sample.source]
+	var clue_preview := ""
+	var clue: Dictionary = journal_stats.get("morningClue", {})
+	if not clue.is_empty() and int(clue.get("nightDay", -1)) == day_now:
+		clue_preview = "信箱里会多一张小纸条，出门可以先绕去「%s」看看。" % str(clue.get("nodeName", "附近的旧迹"))
 	return {
 		"day": day_now + 1,
 		"flowerNote": memory,
@@ -946,6 +1049,7 @@ func _build_evening_summary_data(day_now: int) -> Dictionary:
 		"mailTitle": str(order.get("title", "")),
 		"mailGoal": str(order.get("goalText", "")),
 		"mailReady": bool(mstatus.get("ready", false)),
+		"cluePreview": clue_preview,
 	}
 
 
@@ -1030,10 +1134,6 @@ func _handle_joypad_pressed(btn: InputEventJoypadButton) -> void:
 	get_viewport().set_input_as_handled()
 	if hud.is_mailbox_open and action == "interact":
 		_on_mailbox_claim()
-		return
-	if hud.is_evening_summary_open:
-		if action == "pause" or action == "interact":
-			hud.close_evening_summary()
 		return
 	if hud.is_reading_open:
 		if action == "pause" or action == "interact":
@@ -1131,11 +1231,6 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			_on_mailbox_claim()
 			return
-		if hud.is_evening_summary_open:
-			if key.keycode == KEY_ESCAPE or key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER or key.keycode == KEY_SPACE:
-				get_viewport().set_input_as_handled()
-				hud.close_evening_summary()
-			return
 		if hud.is_reading_open:
 			if key.keycode == KEY_ESCAPE or _is_action_key(key, "interact") or key.keycode == KEY_SPACE or key.keycode == KEY_ENTER:
 				get_viewport().set_input_as_handled()
@@ -1171,7 +1266,7 @@ func _input(event: InputEvent) -> void:
 			return
 		if key.keycode == KEY_F3:
 			get_viewport().set_input_as_handled()
-			if app_phase == "playing" and not photo_mode and player.is_pointer_locked and not hud.is_wish_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open and not hud.is_reading_open and not hud.is_radio_open and not hud.is_visitor_open and not hud.is_story_complete_open and not hud.is_evening_summary_open:
+			if app_phase == "playing" and not photo_mode and player.is_pointer_locked and not hud.is_wish_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open and not hud.is_reading_open and not hud.is_radio_open and not hud.is_visitor_open and not hud.is_story_complete_open:
 				hud.toggle_first_day_guide()
 			return
 		if hud.is_help_open:
@@ -1632,7 +1727,10 @@ func _update_interaction_prompt() -> void:
 				hud.set_prompt("E", "读阿远的信 · 附压花画图纸")
 				return
 			var mready := bool(mstatus.get("ready", false))
-			hud.set_prompt("E", "打开门前旧木信箱（旅人回礼已就绪！）" if mready else "查看门前旧木信箱（旅人来信委托）")
+			var mail_prompt := "打开门前旧木信箱（旅人回礼已就绪！）" if mready else "查看门前旧木信箱（旅人来信委托）"
+			if not _morning_clue_text().is_empty():
+				mail_prompt = "打开门前旧木信箱（多了一张昨夜的小纸条）" if mready else "查看门前旧木信箱（昨夜的小纸条）"
+			hud.set_prompt("E", mail_prompt)
 		"story_note":
 			var note_entry: Dictionary = target["entry"]
 			var note_def := StoryRelics.get_note_def(str(note_entry.get("biomeId", current_biome_id)))
@@ -1753,6 +1851,7 @@ func _handle_interact() -> void:
 					if CraftCatalog.catalog_id(f_item.blueprint) == "cat_rocking_chair":
 						yaw += PI
 						_rocker = placement.get_placed_node(inst_id)
+						_note_night_use("rocker")
 					player.enter_rest(seat_pos, yaw, pose, f_name, -0.32 if _rocker else -0.04)
 				"bathtub":
 					var pos_arr: Array = f_item.get("position", [0.0, Cabin.FLOOR_Y, 0.0])
@@ -1769,6 +1868,7 @@ func _handle_interact() -> void:
 					journal_stats["restCount"] = int(journal_stats.get("restCount", 0)) + 1
 					journal_stats["brewCount"] = int(journal_stats.get("brewCount", 0)) + 1
 					journal_stats["bathCount"] = int(journal_stats.get("bathCount", 0)) + 1
+					_note_night_use("bath")
 					_evaluate_and_sync_journal()
 					player.enter_rest(seat_pos, yaw, "sit", f_name)
 					_persist_state()
@@ -1868,6 +1968,8 @@ func _handle_interact() -> void:
 					var new_lit := not bool(f_item.get("isLit", true))
 					f_item["isLit"] = new_lit
 					placement.set_placed_light(inst_id, new_lit)
+					if new_lit:
+						_note_night_use("fireplace")
 					audio.play_switch_click(new_lit)
 					_persist_state()
 					hud.show_toast("点亮了「%s」的炉火，橘红色暖光摇曳" % f_name if new_lit else "已熄灭「%s」的炉火" % f_name)
@@ -1881,6 +1983,9 @@ func _handle_interact() -> void:
 			if mailbox:
 				var mstatus := mailbox.get_order_status(journal_stats)
 				mstatus["targetHint"] = _order_target_hint(mstatus.get("order", {}))
+				var clue_text := _morning_clue_text()
+				if not clue_text.is_empty():
+					mstatus["clueText"] = clue_text
 				player.movement_enabled = false
 				player.set_pointer_locked(false)
 				hud.set_start_overlay_visible(false)
@@ -2805,7 +2910,13 @@ func _update_guide_hint() -> void:
 		if not _active_requirements.is_empty():
 			hud.update_guide_hint("◆ 材料已齐备 · 回木屋工作台打造")
 		else:
-			hud.update_guide_hint("")
+			var clue_node := _night_clue_node()
+			if not clue_node.is_empty() and scavenge.is_node_available(clue_node):
+				var pc := player.global_position
+				var npc: Vector3 = clue_node["position"]
+				hud.update_guide_hint("◇ 昨夜纸条 · 「%s」· 约 %d 米 · %s" % [str(clue_node["name"]), int(_flat_dist(pc, npc)), _compass_dir(pc, npc)])
+			else:
+				hud.update_guide_hint("")
 		return
 	var node := _scavenge_target_for_material(missing_mat)
 	if node.is_empty():
@@ -3198,6 +3309,7 @@ func _clear_world_progress() -> void:
 	_relocating_item = {}
 	story_chapter = 0
 	_evening_summary_shown_day = -2
+	cabin.reset_porch_lamp()
 	_today_placed_names.clear()
 	_today_catches = 0
 	_today_scavenges = 0
@@ -3277,10 +3389,6 @@ func _sync_starter_guide() -> void:
 		return
 	var show_starter := _starter_active and tutorial_active and not tutorial_done and app_phase == "playing"
 	hud.set_guide_dot(show_starter, cabin.get_workbench_world_pos_for(player.global_position), show_starter)
-	if show_starter:
-		hud.show_starter_panel(_starter_recommended_items())
-	else:
-		hud.hide_starter_panel()
 
 
 func _starter_recommended_items() -> Array:
@@ -3306,7 +3414,6 @@ func _on_starter_item_selected(item_id: String) -> void:
 		return
 	_starter_active = false
 	_starter_free_item = true
-	hud.hide_starter_panel()
 	hud.set_guide_dot(false)
 	hud.set_starter_recommendations([])
 	if hud.is_wish_open:
@@ -4062,6 +4169,17 @@ func _handle_scavenge_hit(node: Dictionary) -> void:
 		hud.show_toast("%s「%s」 · %d / %d" % [verb, node_name, int(res["hitsDone"]), int(res["hitsNeeded"])])
 		return
 	_today_scavenges += 1
+	var scav_node_id := str(res.get("nodeId", ""))
+	if not scav_node_id.is_empty():
+		var visited_nodes: Array = journal_stats.get("visitedScavenge", [])
+		if not visited_nodes.has(scav_node_id):
+			visited_nodes.append(scav_node_id)
+			journal_stats["visitedScavenge"] = visited_nodes
+		var clue: Dictionary = journal_stats.get("morningClue", {})
+		if not clue.is_empty() and str(clue.get("nodeId", "")) == scav_node_id and not bool(clue.get("visited", false)):
+			clue["visited"] = true
+			journal_stats["morningClue"] = clue
+			hud.show_toast("顺着昨夜的小纸条，去过了「%s」。" % str(clue.get("nodeName", node_name)))
 
 	var awarded: Array = res.get("awarded", [])
 	var parts: PackedStringArray = []
@@ -4136,6 +4254,7 @@ func _handle_stoke_interact() -> void:
 		cabin.stoke_campfire(75.0)
 	else:
 		placement.boost_placed_fire(inst_id, 75.0)
+		_note_night_use("fireplace")
 	journal_stats["stokeCount"] = int(journal_stats.get("stokeCount", 0)) + 1
 	audio.play_pickup()
 	hud.update_inventory(inventory)

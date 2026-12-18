@@ -207,6 +207,9 @@ var _chimney_smoke: GPUParticles3D
 var _campfire_light: OmniLight3D
 var _campfire_flame: MeshInstance3D
 var _campfire_sparks: GPUParticles3D
+var _porch_glow_mat: StandardMaterial3D
+var _porch_lamp_auto: bool = false
+var _porch_lamp_fade: float = 0.0
 var _window_rain_mat: ShaderMaterial
 var _rain_glass_amount: float = 0.0
 var _wind_chime_pivot: Node3D
@@ -553,6 +556,18 @@ func ring_wind_chime(strength: float = 1.0) -> void:
 	_wind_chime_impulse = minf(1.6, _wind_chime_impulse + strength)
 
 
+func ignite_porch_lamp() -> void:
+	_porch_lamp_auto = true
+
+
+func reset_porch_lamp() -> void:
+	_porch_lamp_auto = false
+
+
+func is_porch_lamp_lit() -> bool:
+	return _porch_lamp_auto
+
+
 func is_inside(world_pos: Vector3) -> bool:
 	if stage < 0:
 		return false
@@ -605,7 +620,12 @@ func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: 
 	_door_pivot.rotation.y = _current_door_angle
 
 	var flicker := 1.0 + sin(elapsed * 2.5) * 0.045 + sin(elapsed * 5.8) * 0.022
-	_porch_light.light_energy = lerpf(0.65, 4.2, night_factor) * flicker
+	var lamp_target := 1.0 if _porch_lamp_auto else 0.0
+	_porch_lamp_fade = move_toward(_porch_lamp_fade, lamp_target, dt * 2.5)
+	var lamp_glow := _porch_lamp_fade * (0.92 + 0.08 * flicker)
+	_porch_light.light_energy = lerpf(0.02, lerpf(0.65, 4.2, night_factor), _porch_lamp_fade) * flicker
+	if _porch_glow_mat:
+		_porch_glow_mat.emission_energy_multiplier = lerpf(0.12, 2.0, lamp_glow)
 
 	var should_glow := stage >= 1 and (night_factor > 0.28 or is_sheltered)
 	var target_energy := (
@@ -884,8 +904,9 @@ func _build_porch_lantern() -> void:
 	glow_mat.albedo_color = Color.hex(0xfff0c8ff)
 	glow_mat.emission_enabled = true
 	glow_mat.emission = Color.hex(0xffb34dff)
-	glow_mat.emission_energy_multiplier = 2.0
+	glow_mat.emission_energy_multiplier = 0.12
 	glow_mat.roughness = 0.25
+	_porch_glow_mat = glow_mat
 	porch.add_child(_make_box(Vector3(0.16, 0.22, 0.16), glow_mat, Vector3.ZERO))
 
 	_porch_light = OmniLight3D.new()

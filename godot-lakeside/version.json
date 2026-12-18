@@ -1,10 +1,10 @@
 {
-  "version": "0.24.0",
-  "buildNumber": 47,
+  "version": "0.25.0",
+  "buildNumber": 48,
   "commit": "local",
   "date": "2026-12-19",
   "engine": "4.8",
-  "notes": "v0.24.0 第一分钟改版：开场问卷压成选择地形与天气两步；开局工作台旁直接给出三件免材料推荐小物，选中就能摆放；第一日手记改为停顿 3 秒淡入的一行提示条；其他房型延后到第一章完成后再展示。",
+  "notes": "v0.25.0 第一夜：入夜回屋关门后，右侧滑入一张不打断操作、自动淡出的今夜小结；按昨晚用过的摇椅/壁炉/温汤，次日门前信箱会多一张指向未去过拾荒点的小纸条；黄昏时门廊灯自动亮起，环境自己提示入夜。同时移除了开局工作台下方会遮挡视线的三件小物提示弹窗。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

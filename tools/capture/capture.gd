@@ -249,7 +249,7 @@ func _exercise(action: String) -> bool:
 			return placed.blueprint.flowerMemory.weather == "clear" and (action != "flower_vase" or placed.position[1] > 1.0)
 		"flower_evening":
 			game._try_show_evening_summary(game.time_weather.day_count, true, 1.0)
-			return hud.is_evening_summary_open and hud._evening_harvest_lbl.text.contains("松林倒木堆")
+			return hud.is_evening_card_showing() and hud._evening_harvest_lbl.text.contains("松林倒木堆")
 		"flower_mail":
 			_key(KEY_ENTER)
 			game.player.is_pointer_locked = true
@@ -402,21 +402,26 @@ func _exercise(action: String) -> bool:
 			_press_button(hud._onb_next_btn)
 			await process_frame
 			await process_frame
-			return game.app_phase == "playing" and not hud.is_onboarding_open and game.game_mode == "story" and game.journey_profile.house_style == "classic_log" and game.journey_profile.biome == "lakeside" and game.time_weather.weather == "snow" and game.tutorial_active and game.tutorial_step == 0 and game._starter_active and game._starter_recommended_items().size() == 3 and hud._starter_visible and hud._guide_dot_lbl.text == "E"
+			return game.app_phase == "playing" and not hud.is_onboarding_open and game.game_mode == "story" and game.journey_profile.house_style == "classic_log" and game.journey_profile.biome == "lakeside" and game.time_weather.weather == "snow" and game.tutorial_active and game.tutorial_step == 0 and game._starter_active and game._starter_recommended_items().size() == 3 and hud._starter_dot_active and hud._guide_dot_lbl.text == "E"
 		"starter_ready":
-			return game._starter_active and hud._starter_visible and hud._guide_dot_lbl.text == "E" and not hud._firstday_panel.visible
+			return game._starter_active and hud._starter_dot_active and hud._guide_dot_lbl.text == "E" and not hud._firstday_panel.visible
 		"starter_hint_line":
 			for i in range(130):
 				hud._process(1.0 / 30.0)
 			hud._tick_guide_dot(0.0)
 			return hud._firstday_line_shown and hud._firstday_line_alpha > 0.8 and not hud._firstday_panel.visible and hud._firstday_line_lbl.text.contains("第一日手记")
 		"starter_pick":
-			if not game._starter_active or not hud._starter_visible:
+			if not game._starter_active or not hud._starter_dot_active:
 				return false
-			hud.starter_item_selected.emit("cat_tea_table")
+			_key(KEY_TAB)
+			if not hud.is_wish_open:
+				return false
+			await process_frame
+			await process_frame
+			hud.catalog_item_selected.emit("cat_tea_table")
 			await physics_frame
 			await physics_frame
-			return game.placement.is_active and not hud._starter_visible and game._starter_free_item and game.tutorial_step == 0 and not hud.is_wish_open
+			return game.placement.is_active and not hud._starter_dot_active and game._starter_free_item and game.tutorial_step == 1 and not hud.is_wish_open
 		"starter_place":
 			if not await _exercise("starter_pick"):
 				return false

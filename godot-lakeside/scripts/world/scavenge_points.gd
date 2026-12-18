@@ -1534,6 +1534,7 @@ func hit_node(node: Dictionary, tool_id: String) -> Dictionary:
 	return {
 		"completed": true,
 		"kind": kind,
+		"nodeId": str(node.get("id", "")),
 		"usedTool": used_tool,
 		"handPickup": used_tool == "hand",
 		"nodeName": str(node.get("name", "资源点")),

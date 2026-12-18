@@ -18,7 +18,6 @@ signal my_wish_selected(wish_id: String)
 signal blueprint_code_imported(code: String)
 signal surface_style_selected(kind: String, style_id: String)
 signal house_style_selected(style_id: String)
-signal starter_item_selected(item_id: String)
 signal onboarding_preview_biome(biome_id: String)
 signal onboarding_preview_weather(weather: String)
 signal onboarding_preview_festival(festival_id: String)
@@ -30,7 +29,6 @@ signal tool_selected(tool_id: String)
 signal backpack_closed()
 signal mailbox_claim_clicked()
 signal mailbox_closed()
-signal evening_summary_closed()
 signal site_anchor_selected(index: int)
 signal site_confirm_aerial_clicked()
 signal site_switch_walk_clicked()
@@ -62,7 +60,6 @@ var is_onboarding_open: bool = false
 var is_story_complete_open: bool = false
 var is_backpack_open: bool = false
 var is_mailbox_open: bool = false
-var is_evening_summary_open: bool = false
 var is_help_open: bool = false
 var is_reading_open: bool = false
 var is_radio_open: bool = false
@@ -174,15 +171,10 @@ var _guide_dot: Panel
 var _guide_dot_lbl: Label
 var _guide_dot_style: StyleBoxFlat
 var _guide_dot_target: Vector3 = Vector3.ZERO
-var _guide_dot_near: bool = false
 var _onb_begin_btn: Button
 var _onb_skip_btn: Button
-var _starter_panel: PanelContainer
-var _starter_title_lbl: Label
-var _starter_row: HBoxContainer
-var _starter_hint_lbl: Label
-var _starter_visible: bool = false
-var _starter_alpha: float = 0.0
+var _guide_dot_near: bool = false
+var _starter_dot_active: bool = false
 var _starter_recommendations: Array = []
 var _hud_elapsed: float = 0.0
 
@@ -256,17 +248,21 @@ var _mailbox_title_lbl: Label
 var _mailbox_body_lbl: Label
 var _mailbox_goal_lbl: Label
 var _mailbox_reward_lbl: Label
+var _mailbox_clue_panel: PanelContainer
+var _mailbox_clue_lbl: Label
 var _mailbox_claim_btn: Button
 
-var _evening_overlay: ColorRect
 var _evening_card: PanelContainer
 var _evening_title_lbl: Label
+var _evening_headline_lbl: Label
 var _evening_weather_lbl: Label
 var _evening_items_lbl: Label
 var _evening_cozy_lbl: Label
 var _evening_harvest_lbl: Label
 var _evening_mail_lbl: Label
-var _evening_close_btn: Button
+var _evening_phase: String = "hidden"
+var _evening_timer: float = 0.0
+var _evening_alpha: float = 0.0
 
 var _reading_overlay: ColorRect
 var _reading_kicker_lbl: Label
@@ -312,7 +308,6 @@ func _ready() -> void:
 	_build_first_day_guide()
 	_build_first_day_line()
 	_build_guide_dot()
-	_build_starter_panel()
 	_build_placement_banner()
 	_build_rest_banner()
 	_build_photo_banner()
@@ -365,7 +360,7 @@ func _process(delta: float) -> void:
 		if _chapter_timer <= 0.0:
 			_chapter_banner.visible = false
 	_tick_first_day_line(delta)
-	_tick_starter_panel(delta)
+	_tick_evening_card(delta)
 	_tick_guide_dot(delta)
 
 
@@ -959,7 +954,7 @@ func _refresh_first_day_line_visibility() -> void:
 	if _firstday_line_panel == null:
 		return
 	var expanded_full := _firstday_active and not _firstday_user_collapsed and not _firstday_compact
-	var blocked := is_photo_mode or is_onboarding_open or is_help_open or is_wish_open or is_any_modal_open() or expanded_full or _starter_visible
+	var blocked := is_photo_mode or is_onboarding_open or is_help_open or is_wish_open or is_any_modal_open() or expanded_full
 	if _start_overlay != null and _start_overlay.visible:
 		blocked = true
 	var show := _firstday_active and _firstday_line_shown and not blocked and _firstday_line_alpha > 0.01
@@ -977,7 +972,7 @@ func _tick_first_day_line(delta: float) -> void:
 		_firstday_line_fading_out = false
 		_refresh_first_day_line_visibility()
 		return
-	var paused := is_any_modal_open() or is_photo_mode or _starter_visible or (_start_overlay != null and _start_overlay.visible)
+	var paused := is_any_modal_open() or is_photo_mode or (_start_overlay != null and _start_overlay.visible)
 	if paused:
 		_firstday_idle = 0.0
 		_refresh_first_day_line_visibility()
@@ -1069,6 +1064,7 @@ func _build_guide_dot() -> void:
 func set_guide_dot(enabled: bool, world_pos: Vector3 = Vector3.ZERO, near: bool = false) -> void:
 	_guide_dot_target = world_pos
 	_guide_dot_near = enabled or near
+	_starter_dot_active = enabled
 	if _guide_dot == null:
 		return
 	if enabled:
@@ -1080,12 +1076,12 @@ func set_guide_dot(enabled: bool, world_pos: Vector3 = Vector3.ZERO, near: bool 
 func _tick_guide_dot(_delta: float) -> void:
 	if _guide_dot == null:
 		return
-	var enabled := _starter_visible or _guide_dot_near
+	var enabled := _guide_dot_near
 	if not enabled or is_photo_mode or is_any_modal_open() or (_start_overlay != null and _start_overlay.visible):
 		_guide_dot.visible = false
 		return
 	_guide_dot_lbl.text = "E" if _guide_dot_near else "·"
-	if _firstday_line_shown and _firstday_line_alpha > 0.05 and not _starter_visible:
+	if _firstday_line_shown and _firstday_line_alpha > 0.05 and not _starter_dot_active:
 		_guide_dot.visible = false
 		return
 	var cam := get_viewport().get_camera_3d()
@@ -1114,88 +1110,10 @@ func _tick_guide_dot(_delta: float) -> void:
 	_guide_dot_lbl.add_theme_font_size_override("font_size", int(15 + 2 * pulse))
 
 
-func _build_starter_panel() -> void:
-	_starter_panel = PanelContainer.new()
-	_starter_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_starter_panel.offset_left = -350.0
-	_starter_panel.offset_right = 350.0
-	_starter_panel.offset_top = -330.0
-	_starter_panel.offset_bottom = -204.0
-	_starter_panel.add_theme_stylebox_override(
-		"panel",
-		_make_glass_style(Color(0.055, 0.08, 0.12, 0.92), Color(1.0, 0.84, 0.52, 0.62), 18, 18, 12)
-	)
-	_starter_panel.visible = false
-	_starter_panel.modulate.a = 0.0
-	add_child(_starter_panel)
-
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	_starter_panel.add_child(v)
-
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 8)
-	v.add_child(top)
-
-	_starter_title_lbl = _hud_label("工作台旁给你留了三件小东西 · 免材料先摆一件试试", 13, TEXT_GOLD)
-	_starter_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(_starter_title_lbl)
-
-	var close_btn := Button.new()
-	close_btn.text = "收起"
-	close_btn.focus_mode = Control.FOCUS_NONE
-	close_btn.custom_minimum_size = Vector2(54, 26)
-	close_btn.add_theme_font_size_override("font_size", 11)
-	_style_action_button(close_btn, Color(0.14, 0.19, 0.27, 0.92), Color(1.0, 1.0, 1.0, 0.24), TEXT_BRIGHT, 7, 8, 3)
-	close_btn.pressed.connect(func() -> void: hide_starter_panel())
-	top.add_child(close_btn)
-
-	_starter_row = HBoxContainer.new()
-	_starter_row.add_theme_constant_override("separation", 8)
-	_starter_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_child(_starter_row)
-
-	_starter_hint_lbl = _hud_label("", 11, Color(0.70, 0.76, 0.78, 0.86))
-	_starter_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_starter_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(_starter_hint_lbl)
-
-
 func set_first_day_idle_reset() -> void:
 	_firstday_idle = 0.0
 	if _firstday_line_shown and not _firstday_line_fading_out:
 		_firstday_line_fading_out = true
-
-
-func show_starter_panel(items: Array) -> void:
-	if _starter_panel == null:
-		return
-	_starter_recommendations = items.duplicate(true)
-	for child in _starter_row.get_children():
-		_starter_row.remove_child(child)
-		child.queue_free()
-	if items.is_empty():
-		hide_starter_panel()
-		return
-	for item_v in items:
-		var item: Dictionary = item_v
-		var item_id := str(item.get("id", ""))
-		var btn := Button.new()
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 52)
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.text = "%s\n%s" % [str(item.get("name", "家具")), str(item.get("tag", "点击直接摆放"))]
-		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		btn.add_theme_font_size_override("font_size", 13)
-		_apply_choice_button_style(btn, false, 12, 7)
-		btn.pressed.connect(func() -> void: starter_item_selected.emit(item_id))
-		_starter_row.add_child(btn)
-	_starter_hint_lbl.text = "选一件，准星对准地面就能放下 · 不喜欢可按右键取消，或按 Tab 打开图鉴"
-	_starter_visible = true
-	_starter_alpha = 1.0
-	_starter_panel.modulate.a = 1.0
-	_starter_panel.visible = true
-	_refresh_first_day_line_visibility()
 
 
 func set_starter_recommendations(items: Array) -> void:
@@ -1206,33 +1124,6 @@ func set_starter_recommendations(items: Array) -> void:
 
 func get_starter_recommendations() -> Array:
 	return _starter_recommendations.duplicate(true)
-
-
-func hide_starter_panel() -> void:
-	_starter_visible = false
-	_starter_recommendations = []
-	_starter_alpha = 0.0
-	if _starter_panel:
-		_starter_panel.modulate.a = 0.0
-		_starter_panel.visible = false
-	_refresh_first_day_line_visibility()
-
-
-func _tick_starter_panel(delta: float) -> void:
-	if _starter_panel == null:
-		return
-	var blocked := is_photo_mode or is_onboarding_open or is_any_modal_open()
-	if _start_overlay != null and _start_overlay.visible:
-		blocked = true
-	var target := 1.0 if _starter_visible and not blocked else 0.0
-	_starter_alpha = move_toward(_starter_alpha, target, delta * 3.2)
-	if _starter_panel.visible:
-		_starter_panel.modulate.a = _starter_alpha
-		if _starter_alpha <= 0.01:
-			_starter_panel.visible = false
-	elif _starter_visible:
-		_starter_panel.visible = true
-		_starter_panel.modulate.a = 0.0
 
 
 func set_first_day_user_collapsed(collapsed: bool) -> void:
@@ -3078,6 +2969,30 @@ func _build_mailbox_modal() -> void:
 	_mailbox_reward_lbl.add_theme_color_override("font_color", TEXT_GOLD)
 	v.add_child(_mailbox_reward_lbl)
 
+	_mailbox_clue_panel = PanelContainer.new()
+	_mailbox_clue_panel.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.16, 0.13, 0.08, 0.86), Color(1.0, 0.80, 0.48, 0.50), 10, 12, 9)
+	)
+	_mailbox_clue_panel.visible = false
+	v.add_child(_mailbox_clue_panel)
+
+	var clue_v := VBoxContainer.new()
+	clue_v.add_theme_constant_override("separation", 5)
+	_mailbox_clue_panel.add_child(clue_v)
+
+	var clue_title := Label.new()
+	clue_title.text = "昨夜留的线索 · 可随时出门看看"
+	clue_title.add_theme_font_size_override("font_size", 12)
+	clue_title.add_theme_color_override("font_color", TEXT_GOLD)
+	clue_v.add_child(clue_title)
+
+	_mailbox_clue_lbl = Label.new()
+	_mailbox_clue_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mailbox_clue_lbl.add_theme_font_size_override("font_size", 13)
+	_mailbox_clue_lbl.add_theme_color_override("font_color", TEXT_WHITE)
+	clue_v.add_child(_mailbox_clue_lbl)
+
 	_mailbox_claim_btn = Button.new()
 	_mailbox_claim_btn.custom_minimum_size = Vector2(0, 44)
 	_mailbox_claim_btn.add_theme_font_size_override("font_size", 15)
@@ -3118,6 +3033,9 @@ func open_mailbox(status: Dictionary) -> void:
 		_mailbox_goal_lbl.text = "随信附上「松林压花画」图纸"
 		_mailbox_reward_lbl.text = "收下后可从图鉴直接挂画，原来的委托仍在信箱里。"
 		_mailbox_claim_btn.text = "收下图纸  (%s / 手柄 X)" % Keybindings.label("interact")
+	_mailbox_clue_panel.visible = not str(status.get("clueText", "")).is_empty()
+	if _mailbox_clue_panel.visible:
+		_mailbox_clue_lbl.text = str(status.get("clueText", ""))
 	is_mailbox_open = true
 	_mailbox_overlay.visible = true
 	_crosshair.visible = false
@@ -3128,85 +3046,66 @@ func close_mailbox() -> void:
 		return
 	is_mailbox_open = false
 	_mailbox_overlay.visible = false
-	if not is_onboarding_open and not is_wish_open and not is_story_complete_open and not is_backpack_open and not is_evening_summary_open:
+	if not is_onboarding_open and not is_wish_open and not is_story_complete_open and not is_backpack_open:
 		_crosshair.visible = true
 	mailbox_closed.emit()
 
 
 func _build_evening_summary_modal() -> void:
-	_evening_overlay = ColorRect.new()
-	_evening_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_evening_overlay.color = Color(0.02, 0.03, 0.06, 0.58)
-	_evening_overlay.visible = false
-	add_child(_evening_overlay)
-
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_evening_overlay.add_child(center)
-
 	_evening_card = PanelContainer.new()
-	_evening_card.custom_minimum_size = Vector2(560, 0)
+	_evening_card.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_evening_card.offset_left = -380.0
+	_evening_card.offset_right = -24.0
+	_evening_card.offset_top = 320.0
+	_evening_card.offset_bottom = 640.0
+	_evening_card.custom_minimum_size = Vector2(356, 0)
+	_evening_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_evening_card.add_theme_stylebox_override(
 		"panel",
-		_make_glass_style(Color(0.10, 0.085, 0.075, 0.96), Color(1.0, 0.80, 0.48, 0.50), 16, 26, 22)
+		_make_glass_style(Color(0.10, 0.085, 0.075, 0.88), Color(1.0, 0.80, 0.48, 0.58), 14, 20, 16)
 	)
-	center.add_child(_evening_card)
+	_evening_card.visible = false
+	_evening_card.modulate.a = 0.0
+	add_child(_evening_card)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
+	v.add_theme_constant_override("separation", 8)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_evening_card.add_child(v)
 
-	_evening_title_lbl = Label.new()
-	_evening_title_lbl.text = "今夜小结 · 第 1 夜"
-	_evening_title_lbl.add_theme_font_size_override("font_size", 13)
-	_evening_title_lbl.add_theme_color_override("font_color", TEXT_GOLD)
+	_evening_title_lbl = _hud_label("今夜小结 · 第 1 夜", 12, TEXT_GOLD)
 	v.add_child(_evening_title_lbl)
 
-	var headline := Label.new()
-	headline.text = "回到小屋，把门轻轻关上"
-	headline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	headline.add_theme_font_size_override("font_size", 22)
-	headline.add_theme_color_override("font_color", TEXT_WHITE)
-	v.add_child(headline)
+	_evening_headline_lbl = _hud_label("回到小屋，把门轻轻关上", 18, TEXT_WHITE)
+	_evening_headline_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_evening_headline_lbl)
 
-	_evening_weather_lbl = Label.new()
+	_evening_weather_lbl = _hud_label("", 13, TEXT_BRIGHT)
 	_evening_weather_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_evening_weather_lbl.add_theme_font_size_override("font_size", 14)
-	_evening_weather_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
 	v.add_child(_evening_weather_lbl)
 
 	var rule := _make_hud_rule(Color(1.0, 0.80, 0.48, 0.24))
+	rule.custom_minimum_size = Vector2(0.0, 1.0)
 	v.add_child(rule)
 
-	_evening_items_lbl = Label.new()
+	_evening_items_lbl = _hud_label("", 13, TEXT_WHITE)
 	_evening_items_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_evening_items_lbl.add_theme_font_size_override("font_size", 14)
-	_evening_items_lbl.add_theme_color_override("font_color", TEXT_WHITE)
 	v.add_child(_evening_items_lbl)
 
-	_evening_cozy_lbl = Label.new()
+	_evening_cozy_lbl = _hud_label("", 13, TEXT_MINT)
 	_evening_cozy_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_evening_cozy_lbl.add_theme_font_size_override("font_size", 14)
-	_evening_cozy_lbl.add_theme_color_override("font_color", TEXT_MINT)
 	v.add_child(_evening_cozy_lbl)
 
-	_evening_harvest_lbl = Label.new()
+	_evening_harvest_lbl = _hud_label("", 13, TEXT_BRIGHT)
 	_evening_harvest_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_evening_harvest_lbl.add_theme_font_size_override("font_size", 14)
-	_evening_harvest_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
 	v.add_child(_evening_harvest_lbl)
 
-	_evening_mail_lbl = Label.new()
+	_evening_mail_lbl = _hud_label("", 13, TEXT_GOLD)
 	_evening_mail_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_evening_mail_lbl.add_theme_font_size_override("font_size", 14)
-	_evening_mail_lbl.add_theme_color_override("font_color", TEXT_GOLD)
 	v.add_child(_evening_mail_lbl)
 
-	_evening_close_btn = Button.new()
-	_evening_close_btn.custom_minimum_size = Vector2(0, 44)
-	_evening_close_btn.add_theme_font_size_override("font_size", 15)
-	_evening_close_btn.pressed.connect(func() -> void: close_evening_summary())
-	v.add_child(_evening_close_btn)
+	var foot := _hud_label("不用关闭，它会自己淡去 · 专心待在屋里吧", 10, Color(0.72, 0.77, 0.78, 0.72))
+	v.add_child(foot)
 
 
 func open_evening_summary(data: Dictionary) -> void:
@@ -3214,7 +3113,7 @@ func open_evening_summary(data: Dictionary) -> void:
 		return
 	var day_num := int(data.get("day", 1))
 	_evening_title_lbl.text = "今夜小结 · 第 %d 夜" % day_num
-	_evening_weather_lbl.text = "窗外：%s\n木门合上，屋外的风雨声都变得温柔了。" % str(data.get("timeLabel", ""))
+	_evening_weather_lbl.text = "窗外：%s" % str(data.get("timeLabel", ""))
 	var placed_today: Array = data.get("placedToday", [])
 	if placed_today.is_empty():
 		_evening_items_lbl.text = "今日新添：没有添置新物件，安安静静地度过一天也很好。"
@@ -3255,30 +3154,72 @@ func open_evening_summary(data: Dictionary) -> void:
 			_evening_harvest_lbl.text = data.flowerNote
 		else:
 			_evening_harvest_lbl.text += "\n" + str(data.flowerNote)
+	var clue_preview := str(data.get("cluePreview", ""))
 	if data.get("hasLetter", false):
-		_evening_mail_lbl.text = "门前信箱 · 阿远寄来一封信，信里夹着一张压花画图纸。"
+		_evening_mail_lbl.text = "明早信箱 · 阿远寄来一封信，信里夹着一张压花画图纸。"
 	elif mail_sender.is_empty():
 		_evening_mail_lbl.text = "明早信箱：安安静静的，大概只有风和落叶会路过。"
 	elif bool(data.get("mailReady", false)):
 		_evening_mail_lbl.text = "明早信箱：%s 的回礼已经备好，出门记得去开信箱。" % mail_sender
 	else:
 		_evening_mail_lbl.text = "明早信箱：%s 来信「%s」—— %s" % [mail_sender, str(data.get("mailTitle", "")), str(data.get("mailGoal", ""))]
+	if not clue_preview.is_empty():
+		_evening_mail_lbl.text += "\n" + clue_preview
 
-	_evening_close_btn.text = "吹灭灯芯，安心入夜 (Enter / ESC)"
-	_style_action_button(_evening_close_btn, Color(0.84, 0.60, 0.30, 0.96), Color(1.0, 0.88, 0.62, 0.86), TEXT_DARK, 10, 14, 8)
-	is_evening_summary_open = true
-	_evening_overlay.visible = true
-	_crosshair.visible = false
+	_evening_phase = "show"
+	_evening_timer = 11.0
+	_evening_alpha = 0.0
+	_evening_card.visible = true
+	_evening_card.modulate.a = 0.0
+	_place_evening_card_below_quest()
+	call_deferred("_place_evening_card_below_quest")
 
 
-func close_evening_summary() -> void:
-	if not is_evening_summary_open:
+func _place_evening_card_below_quest() -> void:
+	if _evening_card == null:
 		return
-	is_evening_summary_open = false
-	_evening_overlay.visible = false
-	if not is_onboarding_open and not is_wish_open and not is_story_complete_open and not is_backpack_open and not is_mailbox_open:
-		_crosshair.visible = true
-	evening_summary_closed.emit()
+	var vp := get_viewport().get_visible_rect().size
+	var margin := 12.0 if (vp.x < 780.0 or _is_touch_ui) else 24.0
+	var ecw := minf(356.0, maxf(260.0, vp.x * 0.34))
+	var card_h := maxf(160.0, _evening_card.get_combined_minimum_size().y)
+	var top := 76.0
+	if _quest_panel != null and _quest_panel.visible:
+		top = _quest_panel.offset_top + maxf(40.0, _quest_panel.get_combined_minimum_size().y) + 12.0
+	var max_top := maxf(12.0, vp.y - card_h - margin)
+	if top > max_top:
+		top = max_top
+	_evening_card.offset_left = -(ecw + margin)
+	_evening_card.offset_right = -margin
+	_evening_card.offset_top = top
+	_evening_card.offset_bottom = top + card_h
+
+
+func dismiss_evening_summary() -> void:
+	if _evening_phase == "hidden":
+		return
+	_evening_phase = "fade"
+	_evening_timer = 0.0
+
+
+func _tick_evening_card(delta: float) -> void:
+	if _evening_card == null or _evening_phase == "hidden":
+		return
+	if _evening_phase == "show":
+		_evening_timer -= delta
+		_evening_alpha = move_toward(_evening_alpha, 1.0, delta * 2.2)
+		_evening_card.modulate.a = _evening_alpha
+		if _evening_timer <= 0.0:
+			_evening_phase = "fade"
+	elif _evening_phase == "fade":
+		_evening_alpha = move_toward(_evening_alpha, 0.0, delta * 0.9)
+		_evening_card.modulate.a = _evening_alpha
+		if _evening_alpha <= 0.01:
+			_evening_phase = "hidden"
+			_evening_card.visible = false
+
+
+func is_evening_card_showing() -> bool:
+	return _evening_phase == "show" and _evening_card != null and _evening_card.visible
 
 
 func _build_reading_modal() -> void:
@@ -3354,7 +3295,7 @@ func close_reading() -> void:
 		return
 	is_reading_open = false
 	_reading_overlay.visible = false
-	if not is_onboarding_open and not is_wish_open and not is_story_complete_open and not is_backpack_open and not is_mailbox_open and not is_evening_summary_open and not is_radio_open and not is_visitor_open:
+	if not is_onboarding_open and not is_wish_open and not is_story_complete_open and not is_backpack_open and not is_mailbox_open and not is_radio_open and not is_visitor_open:
 		_crosshair.visible = true
 	reading_closed.emit()
 
@@ -3478,7 +3419,7 @@ func close_radio() -> void:
 		return
 	is_radio_open = false
 	_radio_overlay.visible = false
-	if not is_onboarding_open and not is_wish_open and not is_story_complete_open and not is_backpack_open and not is_mailbox_open and not is_evening_summary_open and not is_reading_open and not is_visitor_open:
+	if not is_onboarding_open and not is_wish_open and not is_story_complete_open and not is_backpack_open and not is_mailbox_open and not is_reading_open and not is_visitor_open:
 		_crosshair.visible = true
 	radio_closed.emit()
 
@@ -3568,7 +3509,7 @@ func close_visitor() -> void:
 		return
 	is_visitor_open = false
 	_visitor_overlay.visible = false
-	if not is_onboarding_open and not is_wish_open and not is_story_complete_open and not is_backpack_open and not is_mailbox_open and not is_evening_summary_open and not is_reading_open and not is_radio_open:
+	if not is_onboarding_open and not is_wish_open and not is_story_complete_open and not is_backpack_open and not is_mailbox_open and not is_reading_open and not is_radio_open:
 		_crosshair.visible = true
 	visitor_closed.emit()
 
@@ -3614,7 +3555,6 @@ func is_any_modal_open() -> bool:
 		or is_backpack_open
 		or is_mailbox_open
 		or is_help_open
-		or is_evening_summary_open
 		or is_reading_open
 		or is_radio_open
 		or is_visitor_open
@@ -4735,8 +4675,7 @@ func _update_responsive_layout() -> void:
 		var scw := minf(560.0, maxf(300.0, vp.x - 28.0))
 		_story_complete_card.custom_minimum_size = Vector2(scw, 0)
 	if _evening_card:
-		var ecw := minf(580.0, maxf(300.0, vp.x - 28.0))
-		_evening_card.custom_minimum_size = Vector2(ecw, 0)
+		_place_evening_card_below_quest()
 
 	if _site_aerial_dock:
 		var dock_half := minf(400.0, maxf(150.0, vp.x * 0.47))
