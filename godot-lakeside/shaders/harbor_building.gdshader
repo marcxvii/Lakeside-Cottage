@@ -90,7 +90,7 @@ void fragment() {
 	// The harbour sun sits beyond the skyline, so the facades facing the
 	// player are mostly in shade: keep a generous neutral fill there so warm
 	// stone and brick still read in their own hue instead of going blue-grey.
-	float lit_f = mix(0.62, 1.08, sun_side);
+	float lit_f = mix(0.62, 1.08, mix(sun_side, 0.32, rain * 0.80));
 	vec3 light_tint = mix(vec3(0.96, 0.94, 0.92), vec3(1.10, 1.01, 0.88), sun_side);
 	light_tint = mix(light_tint, vec3(1.18, 0.82, 0.58), dusk * 0.38 * sun_side);
 	float height_lift = mix(0.86, 1.05, clamp(y_rel / 180.0, 0.0, 1.0));
@@ -159,7 +159,9 @@ void fragment() {
 	glass_curtain = mix(glass_curtain, mullion_col, bay_grid * 0.86);
 
 	vec3 glass_day = mix(glass_masonry, glass_curtain, glass_tower);
-	vec3 facade_day = mix(wall_day, glass_day, glass);
+	// Cool skylight in the shade, with less direct contrast under rain clouds.
+	vec3 shade = mix(vec3(0.84, 0.93, 1.08), vec3(1.0), sun_side);
+	vec3 facade_day = mix(wall_day * shade, glass_day, glass);
 	vec3 roof_day = (base * 0.50 + vec3(0.060, 0.062, 0.060)) * mix(0.72, 1.05, sun_side);
 
 	// Nighttime: opaque dark masonry / glass silhouettes, a faint warm wash
@@ -170,7 +172,10 @@ void fragment() {
 	wall_night += vec3(0.42, 0.22, 0.09) * (street * 0.24);
 	vec3 glass_unlit = (vec3(0.012, 0.018, 0.030) + base * 0.04) * face + vec3(0.045, 0.026, 0.012) * street;
 	float emis_dim = mix(0.72, 1.12, fract(seed * 7.7));
-	vec3 glass_lit = glass_unlit + emis * u_emission_strength * emis_dim * (0.90 + 0.20 * street);
+	// Blue office districts break up the amber glow of residential blocks.
+	float office = smoothstep(0.36, 0.84, fract(seed * 31.7)) * glass_tower;
+	vec3 window_tint = mix(vec3(1.0), vec3(0.64, 0.93, 1.45), office);
+	vec3 glass_lit = glass_unlit + emis * window_tint * u_emission_strength * emis_dim * (0.90 + 0.20 * street);
 	vec3 facade_night = mix(wall_night, glass_lit, glass);
 
 	vec3 day_col;

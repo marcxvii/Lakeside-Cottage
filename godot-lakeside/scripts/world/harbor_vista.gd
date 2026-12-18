@@ -31,6 +31,8 @@ const TOWER_POS_Z := -143.0
 const SUPERTALL_X := 821.0
 const SUPERTALL_Z := 254.0
 
+# The mirror must not see the submerged terrain, player or interior.
+const REFLECTION_LAYER := 1 << 2
 const WATER_Y := -0.62
 const SHORE_Y := 0.38
 const HARBOR_FAR := 1380.0
@@ -63,8 +65,21 @@ const FACADE_CELL := 32
 const FACADE_COLS := 30
 const FACADE_ROWS := 32
 
+# A narrower navigable channel remains when the playable bank is present.
+const QUAY_FLEET := {"cruise": 1, "ferry": 1, "yacht": 2, "sailboat": 2, "speedboat": 3, "sampan": 1}
+
 var _built: bool = false
 var _active: bool = false
+var _moving_fleets: Dictionary = {}
+var has_quay := false:
+	set(value):
+		if has_quay == value:
+			return
+		has_quay = value
+		for kind: String in _moving_fleets:
+			var fleet: MultiMesh = _moving_fleets[kind]
+			fleet.visible_instance_count = QUAY_FLEET[kind] if value else -1
+
 var _camera: Camera3D
 var _world_env: Environment
 
@@ -110,8 +125,6 @@ func _ready() -> void:
 
 func attach_camera(cam: Camera3D) -> void:
 	_camera = cam
-	if _reflection_camera != null and _camera != null:
-		_reflection_camera.fov = _camera.fov
 
 
 func attach_environment(environment: Environment) -> void:
@@ -241,6 +254,8 @@ func _build_materials() -> void:
 	steel_red.emission = Color(0.20, 0.055, 0.028)
 	steel_red.emission_energy_multiplier = 0.55
 	_materials["steel_red"] = steel_red
+	_emissive_base[steel_red] = 1.25
+	_emissive_base[steel_dark] = 1.05
 
 	var road := StandardMaterial3D.new()
 	road.albedo_color = Color(0.045, 0.05, 0.06)
@@ -1114,7 +1129,7 @@ func _build_bridge() -> void:
 			var hy := _cable_height(hz)
 			var dzy := _deck_y(hz)
 			if hy > dzy + 2.4:
-				_b_cyl("steel_dark", Vector3(sx3, dzy + 0.7, hz), Vector3(sx3, hy, hz), 0.095)
+				_b_cyl("steel_dark", Vector3(sx3, dzy + 0.7, hz), Vector3(sx3, hy, hz), 0.16)
 
 	# Extra pier / waterfront lamps at the bridge feet.
 	for zi2: float in [-half_span, half_span]:
@@ -1144,7 +1159,7 @@ func _commit_surfaces() -> void:
 		mi.mesh = mesh
 		mi.material_override = _materials.get(key, _materials["trim"]) as Material
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.layers = 1
+		mi.layers = 1 | REFLECTION_LAYER
 		add_child(mi)
 
 
@@ -1482,7 +1497,7 @@ func _build_ferris_wheel() -> void:
 	_ferris_wheel.mesh = wst.commit() as ArrayMesh
 	_ferris_wheel.material_override = _prop_mat
 	_ferris_wheel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_ferris_wheel.layers = 1
+	_ferris_wheel.layers = 1 | REFLECTION_LAYER
 	_ferris_wheel.custom_aabb = AABB(Vector3(-wheel_ext, -wheel_ext, -8.0), Vector3(wheel_ext * 2.0, wheel_ext * 2.0, 16.0))
 	add_child(_ferris_wheel)
 	# Upright bubble gondolas orbited by a MultiMesh.
@@ -1512,7 +1527,7 @@ func _build_ferris_wheel() -> void:
 	_ferris_pods_node.multimesh = _ferris_pod_mm
 	_ferris_pods_node.material_override = _prop_mat
 	_ferris_pods_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_ferris_pods_node.layers = 1
+	_ferris_pods_node.layers = 1 | REFLECTION_LAYER
 	var pod_ext := FERRIS_RADIUS + 20.0
 	_ferris_pods_node.custom_aabb = AABB(Vector3(px - pod_ext, WATER_Y, pz - pod_ext), Vector3(pod_ext * 2.0, FERRIS_HUB_H + FERRIS_RADIUS + 30.0, pod_ext * 2.0))
 	add_child(_ferris_pods_node)
@@ -1612,7 +1627,7 @@ func _build_bridge_traffic() -> void:
 		node.multimesh = mm
 		node.material_override = _prop_mat
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.layers = 1
+		node.layers = 1 | REFLECTION_LAYER
 		node.custom_aabb = AABB(Vector3(-40.0, -30.0, -760.0), Vector3(360.0, 160.0, 1520.0))
 		add_child(node)
 	var lane_x: Array[float] = [-5.15, -2.45, 2.45, 5.15]
@@ -1717,12 +1732,14 @@ func _build_boat_fleet() -> void:
 		mm.mesh = _build_boat_mesh(kind)
 		mm.instance_count = counts[ki]
 		mms[kind] = mm
+		if QUAY_FLEET.has(kind):
+			_moving_fleets[kind] = mm
 		next[kind] = 0
 		var node := MultiMeshInstance3D.new()
 		node.name = "Fleet_" + kind
 		node.multimesh = mm
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.layers = 1
+		node.layers = 1 | REFLECTION_LAYER
 		node.custom_aabb = AABB(Vector3(-250.0, -10.0, -250.0), Vector3(500.0, 60.0, 500.0))
 		add_child(node)
 	# Cruise liners on the wide outer loops.
@@ -2349,6 +2366,14 @@ func _update_boats(delta: float) -> void:
 			var cz := float(s["cz"])
 			var rx := float(s["rx"])
 			var rz := float(s["rz"])
+			if has_quay:
+				if idx >= mm.visible_instance_count:
+					continue
+				# Keep inner loops offshore of the playable bank (z >= -8.3).
+				# Spread the large ships out beyond the small craft.
+				cx = (cx - 30.0) * 1.45
+				rz *= 0.32
+				cz = -26.0 - rz - rx * 0.64 - phase * 4.0
 			var px := cx + rx * cos(a)
 			var pz := cz + rz * sin(a)
 			var hx := -rx * sin(a) * omega
@@ -2374,7 +2399,7 @@ func _build_reflection_and_water() -> void:
 
 	_reflection_camera = Camera3D.new()
 	_reflection_camera.name = "MirroredHarborCamera"
-	_reflection_camera.cull_mask = 1
+	_reflection_camera.cull_mask = REFLECTION_LAYER
 	_reflection_camera.near = 0.12
 	_reflection_camera.far = HARBOR_FAR
 	_reflection_camera.current = true

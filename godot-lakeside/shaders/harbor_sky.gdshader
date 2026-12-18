@@ -1,17 +1,18 @@
 shader_type sky;
 
-// Procedural harbour sky used by the penthouse harbour vista.
-// Keeping the sky separate from the city photo lets the skyline become real
-// geometry (parallax) and removes the old top-row "ghost tower" smear.
+// Shared sky above the street and the high-rise windows.
 uniform float u_night_factor : hint_range(0.0, 1.0) = 0.75;
 uniform float u_rain_intensity : hint_range(0.0, 1.0) = 0.25;
 uniform float u_cloud_cover : hint_range(0.0, 1.0) = 0.58;
 uniform vec3 u_celestial_dir = vec3(0.25, 0.45, 0.45);
 
 float hash21(vec2 p) {
-	p = fract(p * vec2(127.1, 311.7));
-	p += dot(p, p + 34.53);
-	return fract(p.x * p.y);
+	// Integer lattice keys keep neighbouring cells identical along shared edges.
+	uvec2 cell = uvec2(ivec2(p));
+	uint h = cell.x * 1597334677u + cell.y * 3812015801u;
+	h = (h ^ (h >> 16u)) * 2246822519u;
+	h = (h ^ (h >> 13u)) * 3266489917u;
+	return float(h ^ (h >> 16u)) * (1.0 / 4294967296.0);
 }
 
 float hash31(vec3 p) {
@@ -36,7 +37,8 @@ float fbm(vec2 p) {
 	float sum = 0.0;
 	for (int i = 0; i < 5; i++) {
 		sum += amp * vnoise(p);
-		p = p * 2.03 + vec2(17.3, 9.1);
+		// Rotate successive octaves so the cloud banks lose their grid axes.
+		p = mat2(vec2(1.624, 1.218), vec2(-1.218, 1.624)) * p + vec2(17.3, 9.1);
 		amp *= 0.5;
 	}
 	return sum;
@@ -102,8 +104,8 @@ void sky() {
 		float base = fbm(cp * 0.60 + wind + warp * 0.9);
 		float detail = fbm(cp * 2.15 + wind * 2.3 + vec2(8.7, 1.2));
 		float shaped = base * 0.76 + detail * 0.29 + warp.x * 0.08;
-		float cover = mix(0.58, 0.72, rain * 0.6) - (u_cloud_cover - 0.58) * 0.18;
-		float cmask = smoothstep(cover, cover + 0.20, shaped);
+		float cover = mix(0.57, 0.37, rain) - (u_cloud_cover - 0.58) * 0.18;
+		float cmask = smoothstep(cover - 0.045, cover + 0.23, shaped);
 		cmask *= smoothstep(0.0, 0.105, elev); // feather into horizon haze
 
 		vec3 cloud_lit = mix(vec3(0.85, 0.87, 0.88), vec3(0.080, 0.080, 0.108), nf);
@@ -111,11 +113,12 @@ void sky() {
 		vec3 cloud_shadow = mix(vec3(0.37, 0.46, 0.58), vec3(0.016, 0.021, 0.036), nf);
 		cloud_shadow = mix(cloud_shadow, vec3(0.36, 0.38, 0.43), rain * 0.45);
 
-		float lit_f = smoothstep(0.34, 0.82, detail * 1.15 + 0.28 + warp.x * 0.22);
+		float lit_f = smoothstep(0.34, 0.82, detail * 0.72 + base * 0.30 + warp.x * 0.12);
 		vec3 ccol = mix(cloud_shadow, cloud_lit, lit_f);
 		// Silver lining on the sun/moon-facing side.
 		ccol += cel_col * pow(cdot, 28.0) * lit_f * 0.10 * (1.0 - nf * 0.45);
 		cloud_alpha = clamp(cmask * (0.74 + 0.20 * detail), 0.0, 0.95);
+		ccol = mix(ccol, cloud_shadow, rain * 0.72);
 		col = mix(col, ccol, cloud_alpha);
 	}
 

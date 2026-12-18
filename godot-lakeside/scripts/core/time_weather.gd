@@ -49,14 +49,10 @@ var _sun_direction: Vector3 = Vector3(0.2, 0.6, -0.7).normalized()
 const DAY_SUN_COLOR := Color(1.0, 0.957, 0.863, 1.0)
 const DUSK_SUN_COLOR := Color(1.0, 0.710, 0.471, 1.0)
 const MOON_COLOR := Color(0.651, 0.784, 0.961, 1.0)
-const CITY_SKYBOX_SHADER := preload("res://shaders/city_skybox.gdshader")
 const HARBOR_SKY_SHADER := preload("res://shaders/harbor_sky.gdshader")
 
-var _city_sky_mat: ShaderMaterial
 var _harbor_sky_mat: ShaderMaterial
-var _city_skybox_active: bool = false
 var _harbor_sky_active: bool = false
-var _city_mode: int = 0 # 0 = natural sky, 1 = outdoor city matte dome, 2 = indoor harbour sky
 
 
 func _ready() -> void:
@@ -160,31 +156,6 @@ func _build_environment() -> void:
 	world_env.environment = env
 	add_child(world_env)
 
-	# Pre-build infinite-distance 4K Real-Photography Metropolis Skybox for High-Rise Apartments!
-	var city_day := _load_hdri_safe("res://assets/textures/skyline/skyline_day.jpg")
-	var city_night := _load_hdri_safe("res://assets/textures/skyline/skyline_night.jpg")
-	if city_day != null or city_night != null:
-		_city_sky_mat = ShaderMaterial.new()
-		_city_sky_mat.shader = CITY_SKYBOX_SHADER
-		_city_sky_mat.set_shader_parameter("u_day_pano", city_day if city_day != null else city_night)
-		_city_sky_mat.set_shader_parameter("u_night_pano", city_night if city_night != null else city_day)
-		_city_sky_mat.set_shader_parameter("u_night_factor", 0.0)
-		_city_sky_mat.set_shader_parameter("u_rain_intensity", 0.0)
-		# Put the pano's bridge/city join at ENE, its fold seams at NNW/SSE
-		# and its mirror axes ENE/WSW. The east gable still catches both the
-		# bridge and the city; the default northern outdoor view is all city.
-		_city_sky_mat.set_shader_parameter("u_center_azimuth", 1.0471976)
-		_city_sky_mat.set_shader_parameter("u_yaw_offset", 0.0)
-		_city_sky_mat.set_shader_parameter("u_horizon_v_day", 0.833)
-		_city_sky_mat.set_shader_parameter("u_horizon_v_night", 0.777)
-		# Top rows must be pure sky: the day photo's One WTC spire reaches ~v=.11,
-		# and the night photo's bridge lights begin around v=.42. Sampling a row
-		# that still contains a tower top would stretch it to the zenith as a
-		# ghost column once the dome is visible from ground level.
-		_city_sky_mat.set_shader_parameter("u_top_v_day", 0.075)
-		_city_sky_mat.set_shader_parameter("u_top_v_night", 0.40)
-		_city_sky_mat.set_shader_parameter("u_sky_span", 0.42)
-
 	_harbor_sky_mat = ShaderMaterial.new()
 	_harbor_sky_mat.shader = HARBOR_SKY_SHADER
 	_harbor_sky_mat.set_shader_parameter("u_night_factor", 0.75)
@@ -193,25 +164,15 @@ func _build_environment() -> void:
 	_harbor_sky_mat.set_shader_parameter("u_celestial_dir", Vector3(0.25, 0.45, 0.45))
 
 
-func set_city_skybox_mode(enabled: bool, indoors: bool = false) -> void:
-	if env == null or env.sky == null:
+func set_harbor_sky(enabled: bool) -> void:
+	if env == null or env.sky == null or _harbor_sky_active == enabled:
 		return
-	var mode := 2 if (enabled and indoors) else (1 if enabled and _city_sky_mat != null else 0)
-	if _city_mode == mode:
-		return
-	_city_mode = mode
-	_city_skybox_active = enabled
-	_harbor_sky_active = mode == 2
-	if mode == 2 and _harbor_sky_mat != null:
+	_harbor_sky_active = enabled
+	_firefly_particles.visible = not enabled
+	if enabled:
 		env.sky.sky_material = _harbor_sky_mat
-	elif mode == 1:
-		env.sky.sky_material = _city_sky_mat
 	else:
 		env.sky.sky_material = pano_sky_mat if (_use_hdri and pano_sky_mat != null) else sky_mat
-	if mode == 1:
-		_city_sky_mat.set_shader_parameter("u_center_azimuth", 1.0471976)
-	# Indoors the harbour fog is a thin aerial-perspective haze (density set in
-	# update_weather), not the heavy landscape fog. Outdoors weather fog stays.
 	env.fog_enabled = true
 	env.volumetric_fog_enabled = (not _harbor_sky_active) and _quality_preset == "high" and not OS.has_feature("web")
 
@@ -752,10 +713,6 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 		_harbor_sky_mat.set_shader_parameter("u_rain_intensity", _rain_intensity)
 		_harbor_sky_mat.set_shader_parameter("u_celestial_dir", _sun_direction)
 		env.background_energy_multiplier = 1.0
-	elif _city_mode == 1 and _city_sky_mat != null:
-		_city_sky_mat.set_shader_parameter("u_night_factor", night_factor)
-		_city_sky_mat.set_shader_parameter("u_rain_intensity", _rain_intensity)
-		env.background_energy_multiplier = 1.0
 	elif _use_hdri and pano_sky_mat != null:
 		var want_night := night_factor >= 0.56
 		if want_night != _hdri_showing_night:
@@ -833,7 +790,7 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 	env.ambient_light_sky_contribution = lerpf(0.75, 0.55, night_factor)
 
 	# Hide low-poly sphere clouds & dot stars when realistic HDRI sky is active
-	if _use_hdri:
+	if _use_hdri or _harbor_sky_active:
 		_clouds_group.visible = false
 		_stars_mesh.visible = false
 		_celestial_disc.visible = false

@@ -5,7 +5,6 @@ const WATER_LEVEL := -0.55
 const WATER_SHADER := preload("res://shaders/lake_water.gdshader")
 const WATER_SHADER_WEB := preload("res://shaders/lake_water_web.gdshader")
 const FOLIAGE_SHADER := preload("res://shaders/foliage_wind.gdshader")
-const CITY_BUILDING_SHADER := preload("res://shaders/city_building.gdshader")
 
 var _biome: Dictionary = {}
 var camp_center: Vector2 = Vector2(0.0, 0.5)
@@ -13,8 +12,9 @@ var _root: Node3D
 var _water_mat: ShaderMaterial
 var _terrain_mat: StandardMaterial3D
 var _terrain_base_roughness: float = 0.92
-var _city_building_mats: Array[ShaderMaterial] = []
-var _city_beacon_mats: Array[StandardMaterial3D] = []
+var _quay_lights: Array[OmniLight3D] = []
+var _quay_bulb: StandardMaterial3D
+var _quay_halo: StandardMaterial3D
 var _puddle_mat: StandardMaterial3D
 var _bridge_center_z: float = -6.0
 var _lighthouse_beam_pivot: Node3D
@@ -100,7 +100,10 @@ func set_biome(biome: Dictionary) -> void:
 	harvestable_rocks.clear()
 	_clear_root()
 	_build_terrain()
-	_build_water()
+	if bool(_biome.get("has_city_skyline", false)):
+		_build_city_quay()
+	else:
+		_build_water()
 	if _biome.get("water_mode", "lake") == "stream":
 		_build_stream_bridge()
 		_build_mountain_ring()
@@ -108,8 +111,6 @@ func set_biome(biome: Dictionary) -> void:
 		_build_coastal_lighthouse()
 	if bool(_biome.get("has_bamboo", false)):
 		_build_bamboo_lanterns()
-	if bool(_biome.get("has_city_skyline", false)):
-		_build_city_skyline()
 	_build_vegetation()
 	_build_ground_flora()
 	_build_shore_rocks()
@@ -121,8 +122,9 @@ func _clear_root() -> void:
 			child.queue_free()
 	_water_mat = null
 	_terrain_mat = null
-	_city_building_mats.clear()
-	_city_beacon_mats.clear()
+	_quay_lights.clear()
+	_quay_bulb = null
+	_quay_halo = null
 	_puddle_mat = null
 	_lighthouse_beam_pivot = null
 	_lighthouse_beam_mat = null
@@ -321,7 +323,7 @@ func _build_terrain() -> void:
 		else:
 			_terrain_base_roughness = 0.78
 		mat.metallic = 0.06
-		mat.specular = 0.72
+		mat.metallic_specular = 0.72
 	elif is_snow:
 		mat.albedo_texture = bundle["snow"]
 		mat.uv1_scale = Vector3(0.28, 0.28, 0.28)
@@ -416,7 +418,6 @@ func _build_water() -> void:
 	var pal: Dictionary = _biome["palette"]
 
 	var is_web := OS.has_feature("web")
-	var is_city: bool = bool(_biome.get("has_city_skyline", false))
 	_water_mat = ShaderMaterial.new()
 	_water_mat.shader = WATER_SHADER_WEB if is_web else WATER_SHADER
 	_water_mat.set_shader_parameter("u_time", 0.0)
@@ -427,7 +428,6 @@ func _build_water() -> void:
 	_water_mat.set_shader_parameter("u_spec_color", Color.hex(0xfff4dcff))
 	_water_mat.set_shader_parameter("u_night_factor", 0.0)
 	_water_mat.set_shader_parameter("u_rain_intensity", 0.0)
-	_water_mat.set_shader_parameter("u_city_neon", 1.0 if is_city else 0.0)
 	if not is_web:
 		_water_mat.set_shader_parameter("u_normal_tex_a", ProceduralTextures.create_water_normal_texture(3101, 0.038, 5.2))
 		_water_mat.set_shader_parameter("u_normal_tex_b", ProceduralTextures.create_water_normal_texture(7417, 0.072, 4.4))
@@ -1372,6 +1372,7 @@ func _build_ground_flora() -> void:
 	var is_autumn: bool = _biome["id"] == "autumn_valley"
 	var is_stream: bool = _biome["water_mode"] == "stream"
 
+	var city_quay := bool(_biome.get("has_city_skyline", false))
 	# 1. Lush Dense Meadow Grass Sea (Alpha-Scissored Crossed-Quad MultiMesh + Distance Shrink Fade)
 	var grass_tex := ProceduralTextures.create_grass_blade_texture(256)
 	var pal: Dictionary = _biome["palette"]
@@ -1401,6 +1402,8 @@ func _build_ground_flora() -> void:
 			if is_stream
 			else (-6.5 + rng.randf() * (34.0 if near_ring else 52.0))
 		)
+		if city_quay and absf(x) < 26.0 and z < 12.0:
+			continue
 		# Keep cabin interior & immediate doorway clear around camp_center
 		if absf(x - camp_center.x) < 4.3 and absf(z - camp_center.y) < 3.8:
 			continue
@@ -1446,6 +1449,8 @@ func _build_ground_flora() -> void:
 	var reed_transforms: Array[Transform3D] = []
 	for _i in range(60 if is_web else 160):
 		var x := (rng.randf() - 0.5) * 62.0
+		if city_quay and absf(x) < 26.0:
+			continue
 		if is_stream and absf(x) < 2.2:
 			continue
 		var z := (
@@ -1806,16 +1811,12 @@ func update_water(elapsed: float, sun_dir: Vector3, sky_color: Color, night_fact
 		var damp_tint := lerpf(1.0, 0.76 if is_city else 0.88, rain_intensity)
 		_terrain_mat.albedo_color = Color(damp_tint, damp_tint, damp_tint, 1.0)
 
-	# Update parallax city building facades & blinking rooftop aviation beacons
-	if not _city_building_mats.is_empty():
-		for bmat: ShaderMaterial in _city_building_mats:
-			bmat.set_shader_parameter("u_night_factor", night_factor)
-			bmat.set_shader_parameter("u_rain_intensity", rain_intensity)
-	if not _city_beacon_mats.is_empty():
-		var pulse := 0.25 + 0.75 * maxf(0.0, sin(elapsed * 2.6))
-		for bm: StandardMaterial3D in _city_beacon_mats:
-			bm.emission_energy_multiplier = lerpf(0.6, 3.6, pulse) * lerpf(0.45, 1.0, night_factor)
 	if _puddle_mat != null:
+		var lamps := smoothstep(0.20, 0.72, night_factor)
+		_quay_bulb.emission_energy_multiplier = lamps * 3.0
+		_quay_halo.albedo_color.a = lamps * (0.018 + rain_intensity * 0.065)
+		for light: OmniLight3D in _quay_lights:
+			light.light_energy = lamps * 1.95
 		var puddle_alpha := clampf(0.16 + rain_intensity * 0.56, 0.0, 0.74)
 		_puddle_mat.albedo_color = Color(0.06, 0.09, 0.14, puddle_alpha)
 
@@ -2023,194 +2024,13 @@ func _build_bamboo_lanterns() -> void:
 		_root.add_child(lantern)
 
 
-func _make_city_facade_mat(
-	albedo_key: String,
-	tint: Color,
-	floor_h: float,
-	bay_w: float,
-	win_w_ratio: float,
-	win_h_ratio: float,
-	lit_chance: float,
-	seed_val: float,
-	facade_style: int = 0
-) -> ShaderMaterial:
-	var bundle := ProceduralTextures.get_bundle()
-	var smat := ShaderMaterial.new()
-	smat.shader = CITY_BUILDING_SHADER
-	smat.set_shader_parameter("u_albedo_tex", bundle[albedo_key])
-	var nor_key := albedo_key + "_normal"
-	if bundle.has(nor_key):
-		smat.set_shader_parameter("u_normal_tex", bundle[nor_key])
-	var rough_key := albedo_key + "_rough"
-	if bundle.has(rough_key):
-		smat.set_shader_parameter("u_rough_tex", bundle[rough_key])
-	else:
-		smat.set_shader_parameter("u_rough_tex", bundle[albedo_key])
-	smat.set_shader_parameter("u_facade_style", facade_style)
-	smat.set_shader_parameter("u_wall_tint", tint)
-	smat.set_shader_parameter("u_uv_scale", 0.24 if albedo_key == "brick" else 0.16)
-	smat.set_shader_parameter("u_floor_height", floor_h)
-	smat.set_shader_parameter("u_bay_width", bay_w)
-	smat.set_shader_parameter("u_win_width_ratio", win_w_ratio)
-	smat.set_shader_parameter("u_win_height_ratio", win_h_ratio)
-	smat.set_shader_parameter("u_lit_chance", lit_chance)
-	smat.set_shader_parameter("u_night_factor", 0.85)
-	smat.set_shader_parameter("u_rain_intensity", 0.65)
-	smat.set_shader_parameter("u_seed_offset", seed_val)
-	_city_building_mats.append(smat)
-	return smat
-
-
-func _build_city_skyline() -> void:
+func _build_city_quay() -> void:
 	var root := Node3D.new()
-	root.name = "CitySkyline"
-
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 2077
-
-	# 6 distinct HD skyscraper architectural styles (sleek glass curtain-wall, waterfront balcony glass, NYC limestone/brick)
-	var bldg_mats: Array[ShaderMaterial] = [
-		_make_city_facade_mat("brushed_metal", Color.hex(0x2d4a6eff), 3.15, 2.25, 0.88, 0.80, 0.78, 1.0, 0),
-		_make_city_facade_mat("brushed_metal", Color.hex(0x253e59ff), 2.95, 2.10, 0.86, 0.78, 0.74, 2.0, 1),
-		_make_city_facade_mat("brick", Color.hex(0x9a7562ff), 2.85, 2.15, 0.56, 0.58, 0.72, 3.0, 2),
-		_make_city_facade_mat("brushed_metal", Color.hex(0x3a5472ff), 3.25, 2.35, 0.90, 0.82, 0.82, 4.0, 0),
-		_make_city_facade_mat("concrete", Color.hex(0x9a968cff), 2.95, 2.15, 0.58, 0.60, 0.70, 5.0, 2),
-		_make_city_facade_mat("brushed_metal", Color.hex(0x1f3652ff), 3.30, 2.40, 0.88, 0.80, 0.80, 6.0, 1),
-	]
-
-	var trim_concrete_mat := ProceduralTextures.make_material(
-		"concrete", Color.hex(0x363e4aff), 0.82, 0.08, Vector3(0.32, 0.32, 0.32), "concrete_normal", 0.75, true, "concrete_rough"
-	)
+	root.name = "CityQuay"
 	var steel_mat := StandardMaterial3D.new()
 	steel_mat.albedo_color = Color.hex(0x242a32ff)
 	steel_mat.roughness = 0.42
 	steel_mat.metallic = 0.78
-
-	var hvac_mat := StandardMaterial3D.new()
-	hvac_mat.albedo_color = Color.hex(0x4a525cff)
-	hvac_mat.roughness = 0.65
-	hvac_mat.metallic = 0.35
-
-	var beacon_mat := StandardMaterial3D.new()
-	beacon_mat.albedo_color = Color.hex(0xff3838ff)
-	beacon_mat.emission_enabled = true
-	beacon_mat.emission = Color.hex(0xff2a2aff)
-	beacon_mat.emission_energy_multiplier = 2.8
-	beacon_mat.roughness = 0.25
-	_city_beacon_mats.append(beacon_mat)
-
-	var neon_colors: Array[Color] = [
-		Color.hex(0xff6b52ff), # warm coral
-		Color.hex(0x3ad6e8ff), # electric cyan
-		Color.hex(0xffb84dff), # amber gold
-		Color.hex(0xff6ba8ff), # soft magenta
-		Color.hex(0x5be8b0ff), # jade mint
-	]
-	var neon_mats: Array[StandardMaterial3D] = []
-	for nc: Color in neon_colors:
-		var nm := StandardMaterial3D.new()
-		nm.albedo_color = nc
-		nm.emission_enabled = true
-		nm.emission = nc
-		nm.emission_energy_multiplier = 2.9
-		nm.roughness = 0.18
-		neon_mats.append(nm)
-
-	# Helper to assemble a multi-tiered realistic building (podium + main tower + setback + parapet + roof props)
-	var spawn_tower := func(bx: float, bz: float, bw: float, bd: float, bh: float, mat_idx: int, idx: int, yaw: float) -> void:
-		var b_node := Node3D.new()
-		b_node.position = Vector3(bx, WATER_LEVEL - 1.0, bz)
-		b_node.rotation.y = yaw
-		var fmat: ShaderMaterial = bldg_mats[mat_idx % bldg_mats.size()]
-
-		# Ground-level commercial podium base (wider concrete plinth)
-		var pod_h := clampf(bh * 0.16, 2.4, 4.6)
-		var podium := _make_box(Vector3(bw * 1.08, pod_h, bd * 1.08), trim_concrete_mat, Vector3(0.0, pod_h * 0.5, 0.0))
-		podium.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		b_node.add_child(podium)
-
-		# Main architectural tower shaft with parallax-lit apartments
-		var shaft_h := bh - pod_h
-		var shaft := _make_box(Vector3(bw, shaft_h, bd), fmat, Vector3(0.0, pod_h + shaft_h * 0.5, 0.0))
-		shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		b_node.add_child(shaft)
-
-		# Roof parapet cornice rim
-		var parapet := _make_box(Vector3(bw + 0.35, 0.55, bd + 0.35), trim_concrete_mat, Vector3(0.0, bh + 0.22, 0.0))
-		parapet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		b_node.add_child(parapet)
-
-		var top_y := bh + 0.50
-		# Upper architectural setback / penthouse on taller buildings
-		if bh > 19.0:
-			var sb_w := bw * 0.66
-			var sb_d := bd * 0.66
-			var sb_h := rng.randf_range(3.2, 6.4)
-			var setback := _make_box(Vector3(sb_w, sb_h, sb_d), fmat, Vector3(0.0, top_y + sb_h * 0.5, 0.0))
-			setback.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			b_node.add_child(setback)
-			var sb_cap := _make_box(Vector3(sb_w + 0.25, 0.35, sb_d + 0.25), trim_concrete_mat, Vector3(0.0, top_y + sb_h + 0.16, 0.0))
-			sb_cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			b_node.add_child(sb_cap)
-			top_y += sb_h + 0.32
-
-		# Rooftop mechanical details: HVAC units, water tanks, or radio spire + aviation beacon
-		if idx % 3 == 0:
-			var ac := _make_box(Vector3(bw * 0.28, 1.15, bd * 0.26), hvac_mat, Vector3(-bw * 0.18, top_y + 0.58, 0.0))
-			ac.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			b_node.add_child(ac)
-		if idx % 5 == 2:
-			var tank := CylinderMesh.new()
-			tank.top_radius = 0.85
-			tank.bottom_radius = 0.85
-			tank.height = 2.1
-			tank.radial_segments = 10
-			var tmi := MeshInstance3D.new()
-			tmi.mesh = tank
-			tmi.material_override = hvac_mat
-			tmi.position = Vector3(bw * 0.18, top_y + 1.35, -bd * 0.12)
-			tmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			b_node.add_child(tmi)
-		if bh > 26.0 or idx % 6 == 1:
-			var spire_h := rng.randf_range(4.2, 8.5)
-			var spire := CylinderMesh.new()
-			spire.top_radius = 0.05
-			spire.bottom_radius = 0.14
-			spire.height = spire_h
-			spire.radial_segments = 6
-			var smi := MeshInstance3D.new()
-			smi.mesh = spire
-			smi.material_override = steel_mat
-			smi.position = Vector3(0.0, top_y + spire_h * 0.5, 0.0)
-			smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			b_node.add_child(smi)
-			var b_dot := _make_box(Vector3(0.28, 0.28, 0.28), beacon_mat, Vector3(0.0, top_y + spire_h + 0.12, 0.0))
-			b_dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			b_node.add_child(b_dot)
-
-		# Framed glowing rooftop or vertical facade neon signboards
-		if idx % 3 == 1:
-			var nmat: StandardMaterial3D = neon_mats[(idx / 3) % neon_mats.size()]
-			if idx % 6 == 4:
-				# Vertical neon blade sign hanging off the front corner
-				var sh := minf(bh * 0.34, 6.2)
-				var s_frame := _make_box(Vector3(0.95, sh + 0.28, 0.26), steel_mat, Vector3(bw * 0.5 + 0.55, bh * 0.62, bd * 0.38))
-				var s_glow := _make_box(Vector3(0.76, sh, 0.32), nmat, Vector3(bw * 0.5 + 0.55, bh * 0.62, bd * 0.38))
-				s_frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				s_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				b_node.add_child(s_frame)
-				b_node.add_child(s_glow)
-			else:
-				# Rooftop billboard sign with steel support struts
-				var sw := minf(bw * 0.72, 5.4)
-				var s_back := _make_box(Vector3(sw + 0.26, 1.32, 0.20), steel_mat, Vector3(0.0, top_y + 1.05, bd * 0.32))
-				var s_face := _make_box(Vector3(sw, 1.06, 0.26), nmat, Vector3(0.0, top_y + 1.05, bd * 0.36))
-				s_back.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				s_face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				b_node.add_child(s_back)
-				b_node.add_child(s_face)
-
-		root.add_child(b_node)
 
 	# 2. Concrete Waterfront Quay Embankment Wall, Iron Railing & Mooring Bollards along south bank
 	var quay_wall_mat := ProceduralTextures.make_material(
@@ -2271,7 +2091,7 @@ func _build_city_skyline() -> void:
 	_puddle_mat.albedo_color = Color(0.06, 0.09, 0.14, 0.56)
 	_puddle_mat.roughness = 0.03
 	_puddle_mat.metallic = 0.14
-	_puddle_mat.specular = 0.96
+	_puddle_mat.metallic_specular = 0.96
 	_puddle_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_puddle_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 
@@ -2318,6 +2138,8 @@ func _build_city_skyline() -> void:
 	halo_mat.albedo_color = Color(1.0, 0.78, 0.42, 0.075)
 	halo_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 
+	_quay_bulb = bulb_mat
+	_quay_halo = halo_mat
 	var lamp_xs: Array[float] = [-16.0, -10.4, -4.6, 5.0, 10.8, 16.5]
 	for l_idx in range(lamp_xs.size()):
 		var lx: float = lamp_xs[l_idx]
@@ -2374,6 +2196,7 @@ func _build_city_skyline() -> void:
 			sl.omni_range = 10.0
 			sl.omni_attenuation = 1.35
 			sl.position = Vector3(0.0, 3.35, -0.52)
+			_quay_lights.append(sl)
 			pole.add_child(sl)
 		root.add_child(pole)
 

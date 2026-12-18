@@ -448,6 +448,26 @@ func _ready() -> void:
 		_enter_onboarding()
 
 
+func _update_harbor(city: bool, in_penthouse: bool) -> void:
+	var active := city or in_penthouse
+	var far_clip := HarborVista.HARBOR_FAR + 80.0 if active else 260.0
+	player.camera.far = far_clip
+	_preview_camera.far = far_clip
+	if active:
+		# Keep the city fixed to its quay even when the player moves or rotates home.
+		if city:
+			harbor_vista.global_transform = Transform3D(Basis.IDENTITY, Vector3.UP * (TerrainLake.WATER_LEVEL - HarborVista.WATER_Y))
+		else:
+			var hero_yaw := 0.0 if cabin.house_style == "sky_attic" else PI * 0.5
+			harbor_vista.global_transform = Transform3D(Basis(Vector3.UP, cabin.rotation.y + hero_yaw), cabin.global_position)
+		harbor_vista.has_quay = city
+		var camera := get_viewport().get_camera_3d()
+		if camera != null:
+			harbor_vista.attach_camera(camera)
+		harbor_vista.sync_environment(time_weather.get_night_factor(), time_weather.get_rain_intensity(), time_weather.get_sun_direction())
+	harbor_vista.set_vista_active(active)
+
+
 func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
 	_elapsed += dt
@@ -465,6 +485,9 @@ func _process(delta: float) -> void:
 	elif app_phase == "cabin_edit":
 		_update_cabin_edit(dt)
 
+	var city := bool(current_biome.get("has_city_skyline", false))
+	var in_penthouse := cabin.visible and cabin.is_in_penthouse(player.global_position)
+	time_weather.set_harbor_sky(city or in_penthouse)
 	var has_roof := cabin.visible and cabin.stage >= 1
 	var weather_focus_pos := _preview_camera.global_position if (app_phase == "onboarding" or app_phase == "site_aerial") else player.global_position
 	time_weather.update_weather(dt, weather_focus_pos, has_roof)
@@ -480,25 +503,7 @@ func _process(delta: float) -> void:
 			_refresh_quest_and_inventory()
 
 	var inside := cabin.visible and cabin.is_inside(player.global_position)
-	var in_penthouse := cabin.visible and cabin.is_in_penthouse(player.global_position)
-	# Use the same seamless 360° city dome for the whole rainy-old-town biome
-	# (not just behind the penthouse windows) so there is never a seam where the
-	# foreground terrain meets an old cylindrical backdrop.
-	var city_sky := bool(current_biome.get("has_city_skyline", false)) or in_penthouse
-	time_weather.set_city_skybox_mode(city_sky, in_penthouse)
-	if harbor_vista:
-		# Hero view: sky_attic's wide gable faces +X; nyc_penthouse / sky_loft
-		# face north (-Z). Turn the diorama so its bridge/city vista is always
-		# outside the main window instead of behind a side wall.
-		var hero_yaw := 0.0 if cabin.house_style == "sky_attic" else PI * 0.5
-		harbor_vista.global_transform = Transform3D(
-			Basis(Vector3.UP, cabin.rotation.y + hero_yaw),
-			Vector3(cabin.global_position.x, cabin.global_position.y, cabin.global_position.z)
-		)
-		harbor_vista.set_vista_active(in_penthouse)
-		player.camera.far = HarborVista.HARBOR_FAR + 80.0 if in_penthouse else 260.0
-		if in_penthouse:
-			harbor_vista.sync_environment(time_weather.get_night_factor(), time_weather.get_rain_intensity(), time_weather.get_sun_direction())
+	_update_harbor(city, in_penthouse)
 	if terrain:
 		terrain.visible = not in_penthouse
 	if scavenge:

@@ -50,9 +50,13 @@ void fragment() {
 	float rain = clamp(u_rain_intensity, 0.0, 1.0);
 	float dist = length(world_pos - CAMERA_POSITION_WORLD);
 
-	vec2 slope = wave_slope(p, t, rain);
+	// At quay height one pixel can span several metres of distant water.
+	// Filter unresolved ripples before they scatter bright window reflections.
+	float footprint = length(fwidth(p));
+	float resolved = 1.0 - smoothstep(0.45, 4.5, footprint);
+	vec2 slope = wave_slope(p, t, rain) * mix(0.08, 1.0, resolved);
 	// Extra fine ripples, only useful in the nearer half of the lake.
-	float fine_fade = 1.0 - smoothstep(60.0, 260.0, dist);
+	float fine_fade = (1.0 - smoothstep(60.0, 260.0, dist)) * (1.0 - smoothstep(0.12, 0.65, footprint));
 	vec2 fine_slope = vec2(
 		sin(p.x * 3.1 + p.y * 1.6 + t * 2.6) * sin(p.y * 2.4 - p.x * 0.8 - t * 1.1),
 		cos(p.y * 2.7 + p.x * 0.9 - t * 2.0) * sin(p.x * 1.9 - p.y * 0.7 + t * 1.6)
@@ -98,7 +102,7 @@ void fragment() {
 		}
 		pillar_col /= max(pillar_w, 0.001);
 		float column = 0.45 + 0.55 * sin(p.x * 0.62 + p.x * 0.14 * sin(p.y * 0.11 + t * 0.35) + slope.y * 1.6 + t * 0.45);
-		float gate = smoothstep(-0.15, 0.55, column);
+		float gate = mix(0.65, smoothstep(-0.15, 0.55, column), resolved);
 		pillar_store = pillar_col * night_on * gate * (1.0 - 0.25 * rain);
 	}
 
@@ -150,5 +154,4 @@ void fragment() {
 	col = mix(col, haze_col, smoothstep(420.0, 1250.0, dist) * 0.36);
 
 	ALBEDO = col;
-	ALPHA = 1.0;
 }
