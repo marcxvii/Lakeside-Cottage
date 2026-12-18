@@ -1,6 +1,8 @@
 extends Node3D
 
-const SAVE_PATH := "user://save_data.json"
+const SaveStore := preload("res://scripts/core/save_store.gd")
+var _save_store := SaveStore.new("user://save_data.json")
+var _save_failed := false
 
 const MAIN_QUEST_1_REQS: Array[Dictionary] = [
 	{"materialId": "driftwood", "count": 4, "locationHint": "松林倒木堆"},
@@ -480,6 +482,16 @@ func _ready() -> void:
 		hud.highlight_festival(current_festival_id)
 		hud.highlight_quality(graphics_quality)
 		_enter_onboarding()
+
+	if _save_store.recovered:
+		hud.show_toast("已从上一次备份恢复小屋进度")
+	elif _save_store.write_blocked:
+		hud.show_toast("存档无法读取或版本较新，已暂停保存以保护原进度")
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready() and app_phase == "playing":
+		_persist_state()
 
 
 func _update_harbor(city: bool, in_penthouse: bool) -> void:
@@ -1361,6 +1373,12 @@ func _get_current_interact_target() -> Dictionary:
 	if fishing and fishing.is_fishing:
 		return {"kind": "fishing_active"}
 
+	# An explicit aim at usable furniture takes precedence over proximity triggers.
+	var aimed_id := placement.get_aimed_placed_item_id()
+	var aimed_item: Dictionary = _find_placed_item(aimed_id) if not aimed_id.is_empty() else {}
+	if not aimed_item.is_empty() and not _get_furniture_action_kind(aimed_item).is_empty():
+		return {"kind": "furniture", "item": aimed_item}
+
 	var p := player.global_position
 	var cam_forward := -player.camera.global_basis.z
 	var in_penthouse := cabin.visible and cabin.is_in_penthouse(p)
@@ -1422,11 +1440,8 @@ func _get_current_interact_target() -> Dictionary:
 			if Vector2(p.x - sm_pos.x, p.z - sm_pos.z).length() < 1.95:
 				return {"kind": "snowman"}
 
-	var aimed_id := placement.get_aimed_placed_item_id()
-	if not aimed_id.is_empty():
-		var found := _find_placed_item(aimed_id)
-		if not found.is_empty():
-			return {"kind": "furniture", "item": found}
+	if not aimed_item.is_empty():
+		return {"kind": "furniture", "item": aimed_item}
 
 	if not cabin.is_inside(p):
 		var wild := terrain.get_nearest_harvestable_resource(p, cam_forward)
@@ -1980,7 +1995,7 @@ func _start_furniture_placement(bp: Dictionary, dye_id: String = "") -> void:
 	else:
 		_advance_tutorial(2)
 	hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")), CraftCatalog.get_dye_name(dye_id))
-	placement.start_placement(_pending_placement_bp, dye_id)
+	placement.start_placement(_pending_placement_bp, dye_id, _relocating_item)
 
 
 func _remember_my_wish(bp: Dictionary) -> void:
@@ -2817,6 +2832,13 @@ func _capture_photo() -> void:
 
 
 func _persist_state() -> void:
+	if app_phase == "onboarding" or _save_store.write_blocked:
+		return
+	# Moving a piece is a preview until confirmed. Keep its last committed pose.
+	var furniture := placed_items
+	if not _relocating_item.is_empty():
+		furniture = placed_items.duplicate()
+		furniture.append(_relocating_item)
 	var data := {
 		"version": 2,
 		"gameMode": game_mode,
@@ -2843,7 +2865,7 @@ func _persist_state() -> void:
 		"activeExpansionId": active_expansion_id,
 		"inventory": inventory,
 		"activeWish": active_wish if not active_wish.is_empty() else null,
-		"placedItems": placed_items,
+		"placedItems": furniture,
 		"myWishes": my_wishes,
 		"wallSurface": cabin.wall_surface_style,
 		"floorSurface": cabin.floor_surface_style,
@@ -2853,31 +2875,22 @@ func _persist_state() -> void:
 		"timeOfDay": time_weather.time_of_day,
 		"isRaining": time_weather.weather == "rain" or time_weather.weather == "heavy_rain",
 	}
-	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if file:
-		file.store_string(JSON.stringify(data, "\t"))
-		file.close()
+	var status := _save_store.save(data)
+	if status != OK and not _save_failed:
+		push_warning("Save failed (%s)" % error_string(status))
+		hud.show_toast.call_deferred("未能保存小屋进度，请检查磁盘空间和存档权限")
+	_save_failed = status != OK
 
 
 func _load_save_data() -> Dictionary:
-	if not FileAccess.file_exists(SAVE_PATH):
-		return {}
-	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
-	if file == null:
-		return {}
-	var raw := file.get_as_text()
-	file.close()
-	var parsed: Variant = JSON.parse_string(raw)
-	if parsed is Dictionary:
-		var v := int(parsed.get("version", 0))
-		if v == 1 or v == 2:
-			return parsed
-	return {}
+	return _save_store.load_state()
 
 
 func _reset_save() -> void:
-	if FileAccess.file_exists(SAVE_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	if _save_store.reset() != OK:
+		hud.show_toast("无法重置存档，请检查存档权限")
+		return
+	_save_failed = false
 	Keybindings.reset_defaults()
 	Keybindings.apply()
 	if hud:

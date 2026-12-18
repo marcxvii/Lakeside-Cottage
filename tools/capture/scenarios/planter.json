@@ -1,0 +1,16 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "gameMode": "free_build",
+  "graphicsQuality": "balanced",
+  "timeOfDay": 0.42,
+  "weather": "clear",
+  "hud": false,
+  "shots": [
+    {"name": "soil", "action": "plant_box", "pos": [0, 0.45, 1.5], "pitch": -0.85},
+    {"name": "sprout", "action": "water_box"},
+    {"name": "leaves", "action": "water_box"},
+    {"name": "flowers", "action": "water_box"},
+    {"name": "harvest", "action": "water_box"}
+  ]
+}

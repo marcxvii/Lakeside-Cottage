@@ -23,11 +23,11 @@
 
   let activeRoute = "ghproxy";
   let manifest = {
-    version: "0.19.0",
+    version: "0.20.0",
     commit: "latest",
     date: "自动同步中",
     engine: "4.8",
-    notes: "• 新增快捷改键与基础手柄适配（左摇杆移动、右摇杆视角）\n• 热更新包新增 SHA-256 完整性校验，加载失败自动安全回退\n• 暂停菜单可调整动作晃动、鼠标灵敏度与反转 Y 轴",
+    notes: "• 窗边花事，浇水看新芽长叶、开花，采摘后再播种\n• 瞄准家具优先互动，搬家保留灯光开关、朝向与花草长势\n• 自动保留上一份存档，主档损坏时尝试恢复",
     winFile: "LakesideCottage-Windows.zip",
     macFile: "LakesideCottage-macOS.dmg",
   };

@@ -13,6 +13,7 @@ var placed_group: Node3D
 
 var _camera: Camera3D
 var _current_blueprint: Dictionary = {}
+var _original_item: Dictionary = {}
 var _preview_node: Node3D
 var _preview_rotation_y: float = 0.0
 var _preview_pos: Vector3 = Vector3.ZERO
@@ -32,10 +33,11 @@ func setup(camera: Camera3D) -> void:
 	_camera = camera
 
 
-func start_placement(blueprint: Dictionary, initial_dye_id: String = "") -> void:
+func start_placement(blueprint: Dictionary, initial_dye_id: String = "", original: Dictionary = {}) -> void:
 	cancel(false)
 	_current_blueprint = blueprint.duplicate(true)
-	_preview_rotation_y = 0.0
+	_original_item = original
+	_preview_rotation_y = float(original.get("rotationY", 0.0))
 	_preview_dye_id = initial_dye_id if not initial_dye_id.is_empty() else str(_current_blueprint.get("dyeId", ""))
 	is_active = true
 
@@ -90,6 +92,10 @@ func confirm() -> bool:
 		"dyeId": _preview_dye_id,
 	}
 
+	# Keep identity and lived-in state (light switches, flower growth) on moves.
+	if not _original_item.is_empty():
+		saved["instanceId"] = _original_item.get("instanceId", saved["instanceId"])
+		saved.merge(_original_item, false)
 	spawn_placed_item(saved)
 	_cleanup_preview()
 	item_confirmed.emit(saved)
@@ -118,6 +124,7 @@ func spawn_placed_item(saved: Dictionary) -> Node3D:
 	node.rotation.y = float(saved.get("rotationY", 0.0))
 	var inst_id := str(saved.get("instanceId", ""))
 	node.set_meta("instance_id", inst_id)
+	node.set_meta("blueprint_id", str(bp.get("id", "")))
 	node.set_meta("dye_id", dye_id)
 	placed_group.add_child(node)
 	if saved.has("isLit") and not bool(saved["isLit"]):
@@ -251,6 +258,7 @@ func apply_plant_growth(instance_id: String, stage: int) -> void:
 		return
 	var old_growth := node.get_node_or_null("PlantGrowth")
 	if old_growth:
+		node.remove_child(old_growth)
 		old_growth.queue_free()
 
 	var clamped := clampi(stage, 0, 3)
@@ -259,62 +267,70 @@ func apply_plant_growth(instance_id: String, stage: int) -> void:
 
 	var growth := Node3D.new()
 	growth.name = "PlantGrowth"
-	var is_small := node.name.find("herb") != -1
-	var base_y := 0.24 if is_small else 0.46
-	var xs: Array[float] = [-0.16, 0.0, 0.16] if is_small else [-0.34, 0.0, 0.34]
-
-	var stem_mat := StandardMaterial3D.new()
-	stem_mat.albedo_color = Color.hex(0x4b8c48ff)
-	stem_mat.roughness = 0.78
-	var leaf_mat := StandardMaterial3D.new()
-	leaf_mat.albedo_color = Color.hex(0x5da854ff)
-	leaf_mat.roughness = 0.74
-	var bloom_colors: Array[Color] = [
-		Color.hex(0xffb7c5ff),
-		Color.hex(0xffe082ff),
-		Color.hex(0xc4b0ffff),
-	]
-
-	for idx in range(xs.size()):
-		var px: float = xs[idx]
-		var stem_h := (0.09 if clamped == 1 else (0.18 if clamped == 2 else 0.26)) * (0.75 if is_small else 1.1)
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.014
-		cyl.bottom_radius = 0.020
-		cyl.height = stem_h
-		var smi := MeshInstance3D.new()
-		smi.mesh = cyl
-		smi.material_override = stem_mat
-		smi.position = Vector3(px, base_y + stem_h * 0.5, 0.0)
-		growth.add_child(smi)
-
-		if clamped >= 2:
-			var sp := SphereMesh.new()
-			sp.radius = 0.075 if is_small else 0.12
-			sp.height = sp.radius * 1.4
-			var lmi := MeshInstance3D.new()
-			lmi.mesh = sp
-			lmi.material_override = leaf_mat
-			lmi.position = Vector3(px, base_y + stem_h * 0.9, 0.0)
-			growth.add_child(lmi)
-
-		if clamped >= 3:
-			var fmat := StandardMaterial3D.new()
-			fmat.albedo_color = bloom_colors[idx % bloom_colors.size()]
-			fmat.roughness = 0.45
-			fmat.emission_enabled = true
-			fmat.emission = bloom_colors[idx % bloom_colors.size()]
-			fmat.emission_energy_multiplier = 0.35
-			var fsp := SphereMesh.new()
-			fsp.radius = 0.048 if is_small else 0.072
-			fsp.height = fsp.radius * 1.5
-			var fmi := MeshInstance3D.new()
-			fmi.mesh = fsp
-			fmi.material_override = fmat
-			fmi.position = Vector3(px, base_y + stem_h + fsp.radius * 0.9, 0.0)
-			growth.add_child(fmi)
-
+	var blueprint_id := str(node.get_meta("blueprint_id", ""))
+	var small := blueprint_id == "cat_herb_box"
+	var scale_factor := 0.52 if small else 1.0
+	var base_y := 0.23 if small else (0.32 if blueprint_id == "cat_herb_planter" else 0.48)
+	var colors: Array[Color] = [Color("#ff97ab"), Color("#ffca52"), Color("#b8a2ff")]
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for idx in range(3):
+		var base := Vector3((idx - 1) * 0.33 * scale_factor, base_y - 0.01, 0.0)
+		var height := (0.09 * clamped + 0.025 * (idx % 2)) * scale_factor
+		var tip := base + Vector3(0.018 * (idx - 1) * scale_factor, height, 0)
+		for axis: Vector3 in [Vector3.RIGHT, Vector3.BACK]:
+			var w := axis * 0.006 * scale_factor
+			_plant_triangle(surface, base - w, base + w, tip + w, Color("#528237"))
+			_plant_triangle(surface, base - w, tip + w, tip - w, Color("#528237"))
+		for j in range(2 if clamped == 1 else 8):
+			var start := base.lerp(tip, 0.68 if clamped == 1 else 0.14 + j * 0.105)
+			var length := (0.073 if clamped == 1 else 0.162 - j * 0.01) * scale_factor
+			var angle := idx * 0.8 + j * (PI if clamped == 1 else 2.4)
+			var green := Color("#367341").lerp(Color("#a7cd57"), start.distance_to(base) / height)
+			_plant_blade(surface, start, angle, length, green, false)
+		if clamped == 3:
+			for j in range(9):
+				_plant_blade(surface, tip, idx + j * TAU / 9.0, 0.092 * scale_factor, colors[idx], true)
+			for j in range(8):
+				var a := j * TAU / 8.0
+				var r := 0.023 * scale_factor
+				_plant_triangle(surface, tip + Vector3.UP * r, tip + Vector3(cos(a), 0, sin(a)) * r,
+					tip + Vector3(cos(a + PI / 4), 0, sin(a + PI / 4)) * r, Color("#f5a328"))
+	var mat := StandardMaterial3D.new()
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 0.78
+	surface.set_material(mat)
+	surface.generate_normals()
+	var foliage := MeshInstance3D.new()
+	foliage.mesh = surface.commit()
+	growth.add_child(foliage)
 	node.add_child(growth)
+
+
+# Fold the two halves along a raised midrib. All three plants share one mesh.
+func _plant_blade(surface: SurfaceTool, start: Vector3, angle: float, length: float, color: Color, petal: bool) -> void:
+	var direction := Vector3(cos(angle), 0, sin(angle))
+	var side := direction.cross(Vector3.UP) * length * 0.24
+	var center := start + (direction * (0.68 if petal else 0.48) + Vector3.UP * (0.19 if petal else 0.42)) * length
+	var end := start + (direction + Vector3.UP * (0.32 if petal else 0.26)) * length
+	var ridge := center + Vector3.UP * length * 0.09
+	for sign_x: float in [-1.0, 1.0]:
+		var edge := center + side * sign_x
+		var shoulder := start.lerp(edge, 0.5) + side * sign_x * 0.32
+		var lip := edge.lerp(end, 0.65) + side * sign_x * (0.42 if petal else 0.12)
+		_plant_triangle(surface, start, shoulder, ridge, color.darkened(0.25))
+		_plant_triangle(surface, shoulder, edge, ridge, color.darkened(0.08))
+		_plant_triangle(surface, ridge, edge, lip, color)
+		_plant_triangle(surface, ridge, lip, end, color.lightened(0.12))
+
+
+func _plant_triangle(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, color: Color) -> void:
+	surface.set_color(color)
+	surface.add_vertex(a)
+	surface.add_vertex(b)
+	surface.add_vertex(c)
 
 
 func update_placed_animations(dt: float, vinyl_playing: bool) -> void:
@@ -375,6 +391,7 @@ func clear_all_placed() -> void:
 func remove_placed_item(instance_id: String) -> bool:
 	for child in placed_group.get_children():
 		if str(child.get_meta("instance_id", "")) == instance_id:
+			placed_group.remove_child(child)
 			child.queue_free()
 			return true
 	return false
@@ -483,5 +500,6 @@ func _cleanup_preview() -> void:
 		_preview_node.queue_free()
 		_preview_node = null
 	_current_blueprint = {}
+	_original_item = {}
 	is_active = false
 	_has_valid_position = false

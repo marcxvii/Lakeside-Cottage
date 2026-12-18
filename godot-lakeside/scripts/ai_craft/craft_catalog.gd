@@ -1307,8 +1307,8 @@ static func get_all_items() -> Array[Dictionary]:
 			},
 			"parts": [
 				{"shape": "box", "args": [1.14, 0.44, 0.52], "position": [0.0, 0.22, 0.0], "color": "#9a5a44", "roughness": 0.90, "tex": "stone_wall"},
-				{"shape": "box", "args": [1.20, 0.06, 0.58], "position": [0.0, 0.45, 0.0], "color": "#b47258", "roughness": 0.86},
-				{"shape": "box", "args": [1.02, 0.08, 0.40], "position": [0.0, 0.43, 0.0], "color": "#4b3828", "roughness": 0.96},
+				{"shape": "box", "args": [1.20, 0.06, 0.58], "position": [0.0, 0.45, 0.0], "color": "#da926e", "roughness": 0.86, "tex": "stone_wall"},
+				{"shape": "box", "args": [1.02, 0.08, 0.40], "position": [0.0, 0.445, 0.0], "color": "#986f50", "roughness": 0.96, "tex": "stone_wall", "uvScale": 3.0},
 			],
 		},
 		{

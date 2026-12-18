@@ -120,6 +120,18 @@ func _exercise(action: String) -> bool:
 			await physics_frame
 			game.placement.update_preview()
 			return game.placement.confirm() and game.placed_items.size() == count + 1
+		"plant_box":
+			hud.catalog_item_selected.emit("cat_rooftop_planter")
+			await physics_frame
+			game.placement.update_preview()
+			return game.placement.confirm()
+		"water_box":
+			var item: Dictionary = game.placed_items.back()
+			var next := (int(item.get("growthStage", 0)) + 1) % 4
+			_key(KEY_E)
+			await process_frame
+			var box := game.placement.get_placed_node(item.instanceId)
+			return item.get("growthStage") == next and box.has_node("PlantGrowth") == (next > 0)
 		"surface_apply":
 			game._on_surface_style_selected("wall", "sage_green")
 			game._on_surface_style_selected("floor", "parquet")
