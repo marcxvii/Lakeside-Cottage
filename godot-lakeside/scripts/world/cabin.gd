@@ -40,6 +40,29 @@ const CAMPFIRE_POS := Vector3(-4.2, 0.0, 2.8)
 const CAMPFIRE_SEAT_POS := Vector3(-5.35, 0.36, 3.35)
 const WIND_CHIME_POS := Vector3(-1.18, FLOOR_Y + 2.28, HALF_D + 0.36)
 
+var wall_surface_style: String = "default"
+var floor_surface_style: String = "default"
+
+const WALL_SURFACE_ORDER: Array[String] = ["default", "cream", "wood_panel", "brick_red", "sage_green", "night_blue"]
+const WALL_SURFACE_DEFS: Dictionary = {
+	"default": {"name": "跟随房型", "desc": "保留当前房屋风格自带的原始墙面材质。", "tex": "", "normal": "", "color": "#ffffff"},
+	"cream": {"name": "奶油灰泥", "desc": "柔和温暖的奶油色灰泥墙面，灯光打上去像融化的黄油。", "tex": "plaster", "normal": "plaster_normal", "color": "#f0e4cf"},
+	"wood_panel": {"name": "暖橡木护墙", "desc": "原木色竖向木护墙板，最贴近湖畔木屋的踏实温度。", "tex": "wood_planks", "normal": "wood_planks_normal", "color": "#d9b488"},
+	"brick_red": {"name": "复古红砖", "desc": "带一点旧城记忆的暖红砖墙，配黄铜灯饰格外有年代感。", "tex": "brick", "normal": "brick_normal", "color": "#d49a80"},
+	"sage_green": {"name": "鼠尾草绿", "desc": "低饱和的鼠尾草绿灰泥，安静清爽，像雨后山林。", "tex": "plaster", "normal": "plaster_normal", "color": "#a9b89a"},
+	"night_blue": {"name": "午夜蓝墙", "desc": "沉静的午夜蓝墙面，入夜后与窗外灯火相映成趣。", "tex": "plaster", "normal": "plaster_normal", "color": "#70819c"},
+}
+
+const FLOOR_SURFACE_ORDER: Array[String] = ["default", "oak", "parquet", "marble_light", "walnut_dark", "brick_floor"]
+const FLOOR_SURFACE_DEFS: Dictionary = {
+	"default": {"name": "跟随房型", "desc": "保留当前房屋风格自带的原始地板材质。", "tex": "", "normal": "", "color": "#ffffff"},
+	"oak": {"name": "浅色原木", "desc": "明亮通透的浅橡木地板，让小屋显得更宽敞。", "tex": "wood_floor", "normal": "wood_floor_normal", "color": "#ecd9bd"},
+	"parquet": {"name": "人字拼花", "desc": "复古人字拼花木地板，每一道纹理都带着手作温度。", "tex": "parquet", "normal": "parquet_normal", "color": "#dcc4a2"},
+	"marble_light": {"name": "暖白大理石", "desc": "干净利落的暖白大理石，雨夜灯光下泛着柔润微光。", "tex": "marble", "normal": "marble_normal", "color": "#eae6df"},
+	"walnut_dark": {"name": "深色胡桃木", "desc": "沉稳的深色胡桃木地板，和壁炉火光最相配。", "tex": "wood_floor", "normal": "wood_floor_normal", "color": "#b6916b"},
+	"brick_floor": {"name": "陶土红砖地", "desc": "复古陶土红砖地面，仿佛把老城小巷搬进了家里。", "tex": "brick", "normal": "brick_normal", "color": "#d7b09a"},
+}
+
 const EXPANSION_ORDER: Array[String] = [
 	"lakeside_deck",
 	"sunroom",
@@ -322,7 +345,45 @@ func set_house_style(style_id: String) -> void:
 				_roof_mat.albedo_color = Color.hex(0xc9bdb2ff)
 				_floor_mat.albedo_color = Color.hex(0xe6d3bcff)
 
+		_apply_surface_overrides()
+
 	_apply_style_visibility()
+
+
+func set_wall_surface(style_id: String) -> void:
+	if not WALL_SURFACE_DEFS.has(style_id):
+		style_id = "default"
+	wall_surface_style = style_id
+	set_house_style(house_style)
+
+
+func set_floor_surface(style_id: String) -> void:
+	if not FLOOR_SURFACE_DEFS.has(style_id):
+		style_id = "default"
+	floor_surface_style = style_id
+	set_house_style(house_style)
+
+
+func _apply_surface_overrides() -> void:
+	if _wall_mat == null or _floor_mat == null:
+		return
+	var bundle := ProceduralTextures.get_bundle()
+	if wall_surface_style != "default" and WALL_SURFACE_DEFS.has(wall_surface_style):
+		var wd: Dictionary = WALL_SURFACE_DEFS[wall_surface_style]
+		var wtex := str(wd.get("tex", ""))
+		var wnor := str(wd.get("normal", ""))
+		if not wtex.is_empty():
+			_wall_mat.albedo_texture = bundle.get(wtex, _wall_mat.albedo_texture)
+			_wall_mat.normal_texture = bundle.get(wnor, _wall_mat.normal_texture)
+		_wall_mat.albedo_color = Color.html(str(wd.get("color", "#ffffff")))
+	if floor_surface_style != "default" and FLOOR_SURFACE_DEFS.has(floor_surface_style):
+		var fd: Dictionary = FLOOR_SURFACE_DEFS[floor_surface_style]
+		var ftex := str(fd.get("tex", ""))
+		var fnor := str(fd.get("normal", ""))
+		if not ftex.is_empty():
+			_floor_mat.albedo_texture = bundle.get(ftex, _floor_mat.albedo_texture)
+			_floor_mat.normal_texture = bundle.get(fnor, _floor_mat.normal_texture)
+		_floor_mat.albedo_color = Color.html(str(fd.get("color", "#ffffff")))
 
 
 static func is_highrise_style_id(style_id: String) -> bool:

@@ -53,6 +53,38 @@ func _ready() -> void:
 	_http.request_completed.connect(_on_request_completed)
 
 
+const BLUEPRINT_CODE_PREFIX := "LCW1:"
+
+
+static func encode_blueprint_code(bp: Dictionary) -> String:
+	var raw := JSON.stringify(bp).to_utf8_buffer()
+	var packed := raw.compress(FileAccess.COMPRESSION_DEFLATE)
+	return BLUEPRINT_CODE_PREFIX + Marshalls.raw_to_base64(packed)
+
+
+static func decode_blueprint_code(code: String) -> Dictionary:
+	var cleaned := code.strip_edges().replace("\n", "").replace("\r", "").replace(" ", "").replace("\t", "")
+	if cleaned.is_empty() or cleaned.length() > 16000:
+		return {}
+	if cleaned.begins_with(BLUEPRINT_CODE_PREFIX):
+		cleaned = cleaned.substr(BLUEPRINT_CODE_PREFIX.length())
+	var packed := Marshalls.base64_to_raw(cleaned)
+	if packed.is_empty():
+		return {}
+	var raw := packed.decompress_dynamic(-1, FileAccess.COMPRESSION_DEFLATE)
+	if raw.is_empty():
+		return {}
+	var parsed: Variant = JSON.parse_string(raw.get_string_from_utf8())
+	if not (parsed is Dictionary):
+		return {}
+	var bp: Dictionary = parsed
+	if str(bp.get("name", "")).strip_edges().is_empty():
+		return {}
+	if not (bp.get("parts") is Array) and str(bp.get("modelPath", "")).is_empty():
+		return {}
+	return bp
+
+
 static func get_material_name(mat_id: String) -> String:
 	if MATERIAL_META.has(mat_id):
 		return MATERIAL_META[mat_id]["name"]

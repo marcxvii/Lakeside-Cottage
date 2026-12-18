@@ -43,6 +43,7 @@ var active_wish: Dictionary = {}
 var active_expansion_id: String = ""
 var active_house_style_wish: String = ""
 var placed_items: Array = []
+var my_wishes: Array = []
 var journal_stats: Dictionary = {}
 var photo_mode: bool = false
 var equipped_tool: String = "axe"
@@ -229,6 +230,9 @@ func _ready() -> void:
 	hud.wish_closed.connect(_on_wish_closed)
 	hud.expansion_wished.connect(_on_expansion_wished)
 	hud.catalog_item_selected.connect(_on_catalog_item_selected)
+	hud.my_wish_selected.connect(_on_my_wish_selected)
+	hud.blueprint_code_imported.connect(_on_blueprint_code_imported)
+	hud.surface_style_selected.connect(_on_surface_style_selected)
 	hud.house_style_selected.connect(_on_house_style_selected)
 	hud.onboarding_preview_biome.connect(_on_onboarding_preview_biome)
 	hud.onboarding_preview_weather.connect(_on_onboarding_preview_weather)
@@ -365,6 +369,13 @@ func _ready() -> void:
 				journal_stats[k] = saved_js[k]
 		cabin.set_house_style(str(saved.get("houseStyle", JourneyProfile.get_recommended_house_style(journey_profile))))
 		cabin.set_stage(int(saved.get("cabinStage", 0)))
+		cabin.set_wall_surface(str(saved.get("wallSurface", "default")))
+		cabin.set_floor_surface(str(saved.get("floorSurface", "default")))
+		var saved_wishes: Variant = saved.get("myWishes", [])
+		if saved_wishes is Array:
+			my_wishes = saved_wishes
+		hud.set_my_wishes(my_wishes)
+		hud.set_surface_styles(cabin.wall_surface_style, cabin.floor_surface_style)
 		cabin.set_door_open(bool(saved.get("doorOpen", false)))
 		cabin.set_campfire_lit(bool(saved.get("campfireLit", true)))
 		var saved_inv: Variant = saved.get("inventory", {})
@@ -1086,9 +1097,19 @@ func _input(event: InputEvent) -> void:
 		# Placement mode keys
 		if placement.is_active:
 			if key.keycode == KEY_Q:
-				placement.rotate_left()
+				if key.shift_pressed:
+					placement.rotate_fine_left()
+				else:
+					placement.rotate_left()
 			elif key.keycode == KEY_E:
-				placement.rotate_right()
+				if key.shift_pressed:
+					placement.rotate_fine_right()
+				else:
+					placement.rotate_right()
+			elif key.keycode == KEY_C:
+				var dye_id := placement.cycle_dye()
+				audio.play_switch_click(true)
+				hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")), CraftCatalog.get_dye_name(dye_id))
 			return
 
 		# T: toggle day/night
@@ -1136,6 +1157,11 @@ func _input(event: InputEvent) -> void:
 		# X: dismantle aimed placed furniture & refund 100% materials
 		if key.keycode == KEY_X:
 			_handle_dismantle_furniture()
+			return
+
+		# C: cycle the dye of the aimed placed furniture
+		if key.keycode == KEY_C:
+			_handle_recolor_furniture()
 			return
 
 		# G: stoke a nearby campfire or aimed fireplace with one driftwood
@@ -1354,45 +1380,45 @@ func _update_interaction_prompt() -> void:
 				"rest":
 					var pose := _get_furniture_rest_pose(f_name)
 					var act := "躺下休息" if pose == "lie" else "坐下观景"
-					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [act, f_name])
+					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [act, f_name])
 				"radio":
 					var r_act := "正在收听短波" if not radio_channel_id.is_empty() else "调谐短波电台"
-					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [r_act, f_name])
+					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [r_act, f_name])
 				"vinyl":
 					var v_act := "暂停音乐" if audio.is_vinyl_playing else "播放音乐"
-					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [v_act, f_name])
+					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [v_act, f_name])
 				"guitar":
-					hud.set_prompt("E / F / X", "弹奏一段民谣和弦「%s」 · [F] 重摆 · [X] 拆解" % f_name)
+					hud.set_prompt("E / F / X", "弹奏一段民谣和弦「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % f_name)
 				"bathtub":
-					hud.set_prompt("E / F / X", "坐下泡温汤「%s」 · [F] 重摆 · [X] 拆解" % f_name)
+					hud.set_prompt("E / F / X", "坐下泡温汤「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % f_name)
 				"grow":
 					var g_stage := int(f_item.get("growthStage", 0))
 					var g_act := "采摘盛放鲜花并重栽" if g_stage >= 3 else "浇水照料（第 %d/3 阶段）" % (g_stage + 1)
-					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [g_act, f_name])
+					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [g_act, f_name])
 				"brew":
-					hud.set_prompt("E / F / X", "生火煮茶/烹饪「%s」 · [F] 重摆 · [X] 拆解" % f_name)
+					hud.set_prompt("E / F / X", "生火煮茶/烹饪「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % f_name)
 				"xmas_tree":
 					var lit_t := bool(f_item.get("isLit", true))
 					var t_act := "关闭树灯并听八音盒" if lit_t else "点亮圣诞树并听八音盒"
-					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [t_act, f_name])
+					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [t_act, f_name])
 				"xmas_stocking":
 					var s_act := "取出圣诞老人藏在袜子里的礼物！" if (festival and festival.stocking_gift_ready) else "往圣诞袜里塞一张圣诞心愿纸条"
-					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [s_act, f_name])
+					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [s_act, f_name])
 				"xmas_musicbox":
-					hud.set_prompt("E / F / X", "转动发条奏响圣诞八音盒「%s」 · [F] 重摆 · [X] 拆解" % f_name)
+					hud.set_prompt("E / F / X", "转动发条奏响圣诞八音盒「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % f_name)
 				"xmas_feast":
-					hud.set_prompt("E / F / X", "品尝热红酒与姜饼（吸引圣诞老人）「%s」 · [F] 重摆 · [X] 拆解" % f_name)
+					hud.set_prompt("E / F / X", "品尝热红酒与姜饼（吸引圣诞老人）「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % f_name)
 				"light":
 					var lit := bool(f_item.get("isLit", true))
 					var l_act := "关闭" if lit else "点亮"
-					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [l_act, f_name])
+					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [l_act, f_name])
 				"fireplace":
 					var fp_lit := bool(f_item.get("isLit", true))
 					var fp_act := "关闭炉火" if fp_lit else "点亮炉火"
 					if fp_lit:
-						hud.set_prompt("E / G / F / X", "%s「%s」 · [G] 添柴（浮木）· [F] 重摆 · [X] 拆解" % [fp_act, f_name])
+						hud.set_prompt("E / G / F / X", "%s「%s」 · [G] 添柴（浮木）· [F] 重摆 · [X] 拆解 · [C] 换色" % [fp_act, f_name])
 					else:
-						hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [fp_act, f_name])
+						hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [fp_act, f_name])
 				_:
 					hud.set_prompt("F / X", "重摆「%s」 · [X] 拆解退料" % f_name)
 		"santa_gift":
@@ -1696,8 +1722,7 @@ func _handle_workbench_interact() -> void:
 			return
 		_pending_placement_bp = active_wish.duplicate(true)
 		audio.play_pickup()
-		hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "节日装饰")))
-		placement.start_placement(_pending_placement_bp)
+		_start_furniture_placement(_pending_placement_bp)
 		return
 
 	if game_mode == "story" and cabin.stage == 0:
@@ -1757,8 +1782,7 @@ func _handle_workbench_interact() -> void:
 
 	_pending_placement_bp = active_wish.duplicate(true)
 	audio.play_pickup()
-	hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")))
-	placement.start_placement(_pending_placement_bp)
+	_start_furniture_placement(_pending_placement_bp)
 
 
 func _on_placement_confirmed(saved_item: Dictionary) -> void:
@@ -1807,6 +1831,100 @@ func _on_placement_cancelled() -> void:
 	hud.show_toast("已取消摆放，材料未消耗")
 
 
+func _start_furniture_placement(bp: Dictionary, dye_id: String = "") -> void:
+	_pending_placement_bp = bp.duplicate(true)
+	hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")), CraftCatalog.get_dye_name(dye_id))
+	placement.start_placement(_pending_placement_bp, dye_id)
+
+
+func _remember_my_wish(bp: Dictionary) -> void:
+	if bp.is_empty():
+		return
+	var wname := str(bp.get("name", "")).strip_edges()
+	var clean: Dictionary = bp.duplicate(true)
+	for i in range(my_wishes.size()):
+		if my_wishes[i] is Dictionary and str((my_wishes[i] as Dictionary).get("name", "")).strip_edges() == wname:
+			my_wishes.remove_at(i)
+			break
+	my_wishes.push_front(clean)
+	if my_wishes.size() > 24:
+		my_wishes.resize(24)
+	hud.set_my_wishes(my_wishes)
+	_persist_state()
+
+
+func _on_my_wish_selected(wish_id: String) -> void:
+	var bp: Dictionary = {}
+	for w_v in my_wishes:
+		if w_v is Dictionary and str((w_v as Dictionary).get("id", "")) == wish_id:
+			bp = (w_v as Dictionary).duplicate(true)
+			break
+	if bp.is_empty():
+		return
+	if game_mode == "free_build":
+		active_house_style_wish = ""
+		active_expansion_id = ""
+		active_wish = {}
+		hud.finish_wish_submission()
+		audio.play_pickup()
+		_start_furniture_placement(bp)
+		return
+	active_house_style_wish = ""
+	active_expansion_id = ""
+	active_wish = bp
+	_persist_state()
+	_refresh_quest_and_inventory()
+	hud.finish_wish_submission()
+	hud.show_toast("已选定我的许愿「%s」，收集材料后回工作台打造摆放" % str(bp.get("name", "家具")))
+
+
+func _on_blueprint_code_imported(code: String) -> void:
+	var decoded := CraftApi.decode_blueprint_code(code)
+	if decoded.is_empty():
+		hud.set_wish_import_status("蓝图码无法识别，请确认完整复制了以 LCW1: 开头的分享码。")
+		hud.show_toast("蓝图码无法识别，请检查是否复制完整")
+		return
+	var bp := craft_api._sanitize_blueprint(decoded, str(decoded.get("name", "好友分享蓝图")))
+	if bp.is_empty():
+		hud.set_wish_import_status("蓝图码内容不完整，导入失败。")
+		return
+	_remember_my_wish(bp)
+	hud.clear_wish_import_input()
+	hud.set_wish_import_status("已导入「%s」到我的许愿！" % str(bp.get("name", "物件")))
+	hud.show_toast("已导入好友分享的蓝图「%s」" % str(bp.get("name", "物件")))
+
+
+func _on_surface_style_selected(kind: String, style_id: String) -> void:
+	if kind == "wall":
+		cabin.set_wall_surface(style_id)
+	else:
+		cabin.set_floor_surface(style_id)
+	hud.set_surface_styles(cabin.wall_surface_style, cabin.floor_surface_style)
+	audio.play_pickup()
+	_persist_state()
+	if kind == "wall":
+		hud.show_toast("墙面已换上「%s」" % str(Cabin.WALL_SURFACE_DEFS[cabin.wall_surface_style]["name"]))
+	else:
+		hud.show_toast("地板已铺设「%s」" % str(Cabin.FLOOR_SURFACE_DEFS[cabin.floor_surface_style]["name"]))
+
+
+func _handle_recolor_furniture() -> void:
+	var aimed_id := placement.get_aimed_placed_item_id()
+	if aimed_id.is_empty():
+		return
+	var item := _find_placed_item(aimed_id)
+	if item.is_empty():
+		return
+	var bp: Dictionary = item.get("blueprint", {})
+	var next_id := CraftCatalog.get_next_dye_id(str(item.get("dyeId", "")))
+	item["dyeId"] = next_id
+	placement.remove_placed_item(aimed_id)
+	placement.spawn_placed_item(item)
+	audio.play_switch_click(true)
+	_persist_state()
+	hud.show_toast("「%s」已换上「%s」配色" % [str(bp.get("name", "家具")), CraftCatalog.get_dye_name(next_id)])
+
+
 func _find_placed_item(instance_id: String) -> Dictionary:
 	for item in placed_items:
 		if item is Dictionary and str(item.get("instanceId", "")) == instance_id:
@@ -1835,8 +1953,7 @@ func _handle_relocate_furniture() -> void:
 	_relocating_item = removed
 	_pending_placement_bp = removed.get("blueprint", {}).duplicate(true)
 	audio.play_pickup()
-	hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")))
-	placement.start_placement(_pending_placement_bp)
+	_start_furniture_placement(_pending_placement_bp, str(removed.get("dyeId", "")))
 
 
 func _handle_dismantle_furniture() -> void:
@@ -2025,8 +2142,7 @@ func _on_catalog_item_selected(item_id: String) -> void:
 		hud.finish_wish_submission()
 		_pending_placement_bp = bp.duplicate(true)
 		audio.play_pickup()
-		hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")))
-		placement.start_placement(_pending_placement_bp)
+		_start_furniture_placement(_pending_placement_bp)
 		return
 	active_house_style_wish = ""
 	active_expansion_id = ""
@@ -2038,6 +2154,7 @@ func _on_catalog_item_selected(item_id: String) -> void:
 
 
 func _on_blueprint_generated(blueprint: Dictionary, source: String) -> void:
+	_remember_my_wish(blueprint)
 	if game_mode == "free_build":
 		active_house_style_wish = ""
 		active_expansion_id = ""
@@ -2045,8 +2162,7 @@ func _on_blueprint_generated(blueprint: Dictionary, source: String) -> void:
 		hud.finish_wish_submission()
 		_pending_placement_bp = blueprint.duplicate(true)
 		audio.play_pickup()
-		hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")))
-		placement.start_placement(_pending_placement_bp)
+		_start_furniture_placement(_pending_placement_bp)
 		return
 	active_house_style_wish = ""
 	active_expansion_id = ""
@@ -2573,6 +2689,9 @@ func _persist_state() -> void:
 		"inventory": inventory,
 		"activeWish": active_wish if not active_wish.is_empty() else null,
 		"placedItems": placed_items,
+		"myWishes": my_wishes,
+		"wallSurface": cabin.wall_surface_style,
+		"floorSurface": cabin.floor_surface_style,
 		"journalStats": journal_stats,
 		"equippedTool": equipped_tool,
 		"mailbox": mailbox.serialize() if mailbox else {},
@@ -2613,6 +2732,11 @@ func _clear_world_progress() -> void:
 	cabin.visible = true
 	cabin.set_stage(0)
 	cabin.set_house_style("classic_log")
+	cabin.set_wall_surface("default")
+	cabin.set_floor_surface("default")
+	hud.set_surface_styles("default", "default")
+	my_wishes = []
+	hud.set_my_wishes(my_wishes)
 	cabin.set_door_open(false)
 	cabin.set_campfire_lit(true)
 	for exp_id: String in Cabin.EXPANSION_ORDER:

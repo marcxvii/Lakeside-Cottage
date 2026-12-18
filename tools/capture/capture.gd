@@ -120,6 +120,39 @@ func _exercise(action: String) -> bool:
 			await physics_frame
 			game.placement.update_preview()
 			return game.placement.confirm() and game.placed_items.size() == count + 1
+		"surface_apply":
+			game._on_surface_style_selected("wall", "sage_green")
+			game._on_surface_style_selected("floor", "parquet")
+			return game.cabin.wall_surface_style == "sage_green" and game.cabin.floor_surface_style == "parquet"
+		"surface_tab":
+			_key(KEY_TAB)
+			if not hud.is_wish_open:
+				return false
+			hud._select_catalog_tab("surface")
+			return hud._active_catalog_tab == "surface"
+		"dye_place":
+			var count := game.placed_items.size()
+			hud.catalog_item_selected.emit("cat_cozy_sofa")
+			if not game.placement.is_active:
+				return false
+			for i in range(4):
+				game.placement.cycle_dye()
+			await physics_frame
+			game.placement.update_preview()
+			return game.placement.confirm() and game.placed_items.size() == count + 1 and str(game.placed_items.back().get("dyeId", "")) == "navy"
+		"mywishes":
+			var wish := CraftCatalog.get_by_id("cat_vinyl_player")
+			wish["id"] = "wish_sofa_" + str(Time.get_ticks_msec())
+			var code := CraftApi.encode_blueprint_code(wish)
+			var decoded := CraftApi.decode_blueprint_code(code)
+			if decoded.is_empty() or str(decoded.get("name", "")) != str(wish.get("name", "")):
+				return false
+			game._remember_my_wish(wish)
+			_key(KEY_TAB)
+			if not hud.is_wish_open:
+				return false
+			hud._select_catalog_tab("mywishes")
+			return hud._active_catalog_tab == "mywishes" and not game.my_wishes.is_empty()
 		"gather":
 			var inventory := game.inventory.duplicate()
 			for node: Dictionary in game.scavenge.nodes:
@@ -304,6 +337,8 @@ func run_capture() -> void:
 			"help": game.hud.close_help()
 			"catalog": game.hud.close_wish()
 			"inventory": game.hud.close_backpack()
+			"surface_tab": game.hud.close_wish()
+			"mywishes": game.hud.close_wish()
 
 	var file := FileAccess.open(output.path_join("shots.json"), FileAccess.WRITE)
 	file.store_string(JSON.stringify(records, "\t"))

@@ -12,6 +12,9 @@ signal wish_submitted(wish_text: String)
 signal wish_closed()
 signal expansion_wished(exp_id: String)
 signal catalog_item_selected(item_id: String)
+signal my_wish_selected(wish_id: String)
+signal blueprint_code_imported(code: String)
+signal surface_style_selected(kind: String, style_id: String)
 signal house_style_selected(style_id: String)
 signal onboarding_preview_biome(biome_id: String)
 signal onboarding_preview_weather(weather: String)
@@ -145,9 +148,14 @@ var _wish_ai_locked_lbl: Label
 var _wish_input: LineEdit
 var _wish_submit_btn: Button
 var _wish_status_label: Label
+var _wish_import_box: PanelContainer
+var _wish_import_input: LineEdit
 var _catalog_tab_buttons: Dictionary = {}
 var _catalog_grid: GridContainer
 var _active_catalog_tab: String = "houses"
+var _my_wishes: Array = []
+var _cached_wall_surface: String = "default"
+var _cached_floor_surface: String = "default"
 var _cached_expansions: Dictionary = {}
 var _cached_cabin_stage: int = 0
 var _cached_story_chapters: Array = []
@@ -819,6 +827,8 @@ func _build_help_overlay() -> void:
 		[["X"], "拆解家具并返还全部材料"],
 		[["H"], "移动并旋转整座房屋"],
 		[["Q", "E"], "摆放时旋转 45°；左键确认、右键取消"],
+		[["Shift", "Q", "E"], "摆放时 15° 微调旋转"],
+		[["C"], "摆放或准星指向家具时循环换色"],
 	])
 	_build_help_category(cat_grid, "世界  /  WORLD", [
 		[["T"], "昼夜切换"],
@@ -1520,9 +1530,10 @@ func _build_wish_modal() -> void:
 	_wish_tab_row.add_theme_constant_override("v_separation", 6)
 	vbox.add_child(_wish_tab_row)
 
-	var all_tabs: Array[String] = ["houses", "expansions"]
+	var all_tabs: Array[String] = ["houses", "expansions", "surface"]
 	for cat_id: String in CraftCatalog.CATEGORY_ORDER:
 		all_tabs.append(cat_id)
+	all_tabs.append("mywishes")
 	all_tabs.append("journal")
 
 	for tab_id: String in all_tabs:
@@ -1532,6 +1543,10 @@ func _build_wish_modal() -> void:
 			tbtn.text = "房屋"
 		elif tab_id == "expansions":
 			tbtn.text = "套件"
+		elif tab_id == "surface":
+			tbtn.text = "墙面地板"
+		elif tab_id == "mywishes":
+			tbtn.text = "我的许愿"
 		elif tab_id == "all":
 			tbtn.text = "全部(52)"
 		elif tab_id == "journal":
@@ -1544,6 +1559,40 @@ func _build_wish_modal() -> void:
 		)
 		_wish_tab_row.add_child(tbtn)
 		_catalog_tab_buttons[tab_id] = tbtn
+
+	# Blueprint code import bar (visible on the My Wishes tab)
+	_wish_import_box = PanelContainer.new()
+	_wish_import_box.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.06, 0.09, 0.14, 0.92), Color(0.72, 0.88, 1.0, 0.30), 10, 12, 8)
+	)
+	_wish_import_box.visible = false
+	vbox.add_child(_wish_import_box)
+
+	var import_row := HBoxContainer.new()
+	import_row.add_theme_constant_override("separation", 8)
+	_wish_import_box.add_child(import_row)
+
+	_wish_import_input = LineEdit.new()
+	_wish_import_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_wish_import_input.custom_minimum_size = Vector2(0, 34)
+	_wish_import_input.max_length = 16000
+	_wish_import_input.placeholder_text = "粘贴好友分享的蓝图码（LCW1:...），导入到「我的许愿」"
+	_wish_import_input.add_theme_font_size_override("font_size", 13)
+	_wish_import_input.add_theme_color_override("font_color", TEXT_WHITE)
+	_wish_import_input.add_theme_color_override("font_placeholder_color", Color(0.76, 0.82, 0.90))
+	_wish_import_input.add_theme_stylebox_override("normal", _make_glass_style(Color(0.05, 0.08, 0.12, 0.95), Color(1.0, 1.0, 1.0, 0.28), 8, 10, 5))
+	_wish_import_input.add_theme_stylebox_override("focus", _make_glass_style(Color(0.07, 0.11, 0.17, 0.98), Color(0.98, 0.80, 0.46, 0.85), 8, 10, 5))
+	_wish_import_input.text_submitted.connect(func(_t: String) -> void: _on_import_blueprint_code())
+	import_row.add_child(_wish_import_input)
+
+	var import_btn := Button.new()
+	import_btn.text = "导入蓝图码"
+	import_btn.custom_minimum_size = Vector2(104, 34)
+	import_btn.add_theme_font_size_override("font_size", 13)
+	_style_action_button(import_btn, Color(0.20, 0.30, 0.44, 0.96), Color(0.72, 0.88, 1.0, 0.55), TEXT_WHITE, 8, 12, 5)
+	import_btn.pressed.connect(func() -> void: _on_import_blueprint_code())
+	import_row.add_child(import_btn)
 
 	# Scrollable catalog grid
 	var scroll := ScrollContainer.new()
@@ -3038,6 +3087,8 @@ func _select_catalog_tab(tab_id: String) -> void:
 			_style_action_button(btn, Color(0.28, 0.40, 0.56, 0.98), Color(1.0, 0.82, 0.46, 0.98), TEXT_WHITE, 8, 10, 5)
 		else:
 			_style_action_button(btn, Color(0.11, 0.15, 0.22, 0.88), Color(1.0, 1.0, 1.0, 0.22), TEXT_BRIGHT, 8, 10, 5)
+	if _wish_import_box:
+		_wish_import_box.visible = tab_id == "mywishes"
 	_rebuild_catalog_grid()
 
 
@@ -3079,6 +3130,14 @@ func _rebuild_catalog_grid() -> void:
 
 	var is_decorate := game_mode == "free_build"
 	_catalog_grid.columns = 1 if get_viewport().get_visible_rect().size.x < 680.0 else 2
+
+	if _active_catalog_tab == "surface":
+		_render_surface_tab()
+		return
+
+	if _active_catalog_tab == "mywishes":
+		_render_my_wishes_tab(is_decorate)
+		return
 
 	if _active_catalog_tab == "houses":
 		for style_id: String in JourneyProfile.HOUSE_STYLE_ORDER:
@@ -3139,6 +3198,111 @@ func _rebuild_catalog_grid() -> void:
 		)
 
 
+func _render_surface_tab() -> void:
+	for wall_id: String in Cabin.WALL_SURFACE_ORDER:
+		var wd: Dictionary = Cabin.WALL_SURFACE_DEFS[wall_id]
+		var active := wall_id == _cached_wall_surface
+		_add_catalog_card(
+			"墙面 · %s" % str(wd["name"]),
+			["壁纸 / 墙面"],
+			str(wd["desc"]),
+			"✓ 当前墙面" if active else "免费更换，立即生效",
+			"使用中" if active else "贴上墙面",
+			active,
+			func() -> void: surface_style_selected.emit("wall", wall_id)
+		)
+	for floor_id: String in Cabin.FLOOR_SURFACE_ORDER:
+		var fd: Dictionary = Cabin.FLOOR_SURFACE_DEFS[floor_id]
+		var active_f := floor_id == _cached_floor_surface
+		_add_catalog_card(
+			"地板 · %s" % str(fd["name"]),
+			["地板 / 地面"],
+			str(fd["desc"]),
+			"✓ 当前地板" if active_f else "免费更换，立即生效",
+			"使用中" if active_f else "铺设地板",
+			active_f,
+			func() -> void: surface_style_selected.emit("floor", floor_id)
+		)
+
+
+func _render_my_wishes_tab(is_decorate: bool) -> void:
+	if _my_wishes.is_empty():
+		_add_catalog_card(
+			"还没有许愿作品",
+			["我的许愿"],
+			"在下方 AI 灵感许愿里描述想要的物件，生成后的蓝图会自动收进这里；也可以粘贴好友分享的蓝图码导入。",
+			"生成后可随时再次选用，享受和内置图鉴一样的坐下、开关灯等互动",
+			"去下方许愿",
+			true,
+			func() -> void: pass
+		)
+		return
+	for w_v in _my_wishes:
+		if not (w_v is Dictionary):
+			continue
+		var wish: Dictionary = w_v
+		var wish_id := str(wish.get("id", ""))
+		var wish_name := str(wish.get("name", "许愿物件"))
+		var flavor := str(wish.get("quest", {}).get("flavorText", "我亲手许愿定制的独家造物。"))
+		var reqs: Array = wish.get("quest", {}).get("requirements", [])
+		var req_str := "装修模式免材料，点击直接摆放" if is_decorate else _format_reqs_short(reqs)
+		var share_bp: Dictionary = wish.duplicate(true)
+		_add_catalog_card(
+			wish_name,
+			["我的许愿"],
+			flavor,
+			req_str,
+			"立即摆放" if is_decorate else "选用制作",
+			false,
+			func() -> void: my_wish_selected.emit(wish_id),
+			[{
+				"text": "复制蓝图码",
+				"on_click": func() -> void: _copy_blueprint_code(share_bp),
+			}]
+		)
+
+
+func _copy_blueprint_code(bp: Dictionary) -> void:
+	var code := CraftApi.encode_blueprint_code(bp)
+	DisplayServer.clipboard_set(code)
+	_wish_status_label.text = "已复制「%s」的蓝图码（%d 字符），可粘贴分享给好友" % [str(bp.get("name", "物件")), code.length()]
+
+
+func _on_import_blueprint_code() -> void:
+	if _wish_import_input == null:
+		return
+	var code := _wish_import_input.text.strip_edges()
+	if code.is_empty():
+		_wish_status_label.text = "请先粘贴好友分享的蓝图码（以 LCW1: 开头）。"
+		return
+	blueprint_code_imported.emit(code)
+
+
+func set_wish_import_status(text_value: String) -> void:
+	if _wish_status_label:
+		_wish_status_label.text = text_value
+
+
+func clear_wish_import_input() -> void:
+	if _wish_import_input:
+		_wish_import_input.text = ""
+
+
+func set_my_wishes(wishes: Array) -> void:
+	_my_wishes = wishes.duplicate(true)
+	if _catalog_tab_buttons.has("mywishes"):
+		(_catalog_tab_buttons["mywishes"] as Button).text = "我的许愿(%d)" % _my_wishes.size() if not _my_wishes.is_empty() else "我的许愿"
+	if is_wish_open and _active_catalog_tab == "mywishes":
+		_rebuild_catalog_grid()
+
+
+func set_surface_styles(wall_id: String, floor_id: String) -> void:
+	_cached_wall_surface = wall_id
+	_cached_floor_surface = floor_id
+	if is_wish_open and _active_catalog_tab == "surface":
+		_rebuild_catalog_grid()
+
+
 func _format_reqs_short(reqs: Array) -> String:
 	var parts: PackedStringArray = []
 	for r in reqs:
@@ -3156,7 +3320,8 @@ func _add_catalog_card(
 	reqs_text: String,
 	button_text: String,
 	disabled: bool,
-	on_click: Callable
+	on_click: Callable,
+	extra_actions: Array = []
 ) -> void:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3209,6 +3374,21 @@ func _add_catalog_card(
 	req_lbl.add_theme_font_size_override("font_size", 12)
 	req_lbl.add_theme_color_override("font_color", TEXT_MINT)
 	bottom.add_child(req_lbl)
+
+	for extra_v in extra_actions:
+		if not (extra_v is Dictionary):
+			continue
+		var extra: Dictionary = extra_v
+		var extra_btn := Button.new()
+		extra_btn.text = str(extra.get("text", ""))
+		extra_btn.disabled = bool(extra.get("disabled", false))
+		extra_btn.custom_minimum_size = Vector2(86, 32)
+		extra_btn.add_theme_font_size_override("font_size", 12)
+		_style_action_button(extra_btn, Color(0.16, 0.22, 0.30, 0.94), Color(0.72, 0.88, 1.0, 0.42), TEXT_BRIGHT, 8, 8, 5)
+		var cb: Variant = extra.get("on_click", null)
+		if cb is Callable:
+			extra_btn.pressed.connect(cb as Callable)
+		bottom.add_child(extra_btn)
 
 	var btn := Button.new()
 	btn.text = button_text
@@ -3266,6 +3446,8 @@ func open_wish() -> void:
 	if _catalog_tab_buttons.has("all"):
 		var all_cnt := CraftCatalog.get_by_category("all", current_festival).size()
 		(_catalog_tab_buttons["all"] as Button).text = "全部(%d)" % all_cnt
+	if _catalog_tab_buttons.has("mywishes"):
+		(_catalog_tab_buttons["mywishes"] as Button).text = "我的许愿(%d)" % _my_wishes.size() if not _my_wishes.is_empty() else "我的许愿"
 	if not has_festival and _active_catalog_tab == "festival":
 		_active_catalog_tab = "houses"
 	_wish_ai_box.visible = full_catalog
@@ -3455,10 +3637,11 @@ func set_prompt(key_label: String, text: String = "") -> void:
 	_crosshair.color = Color(0.94, 0.77, 0.52, 0.98)
 
 
-func set_placement_mode(active: bool, item_name: String = "") -> void:
+func set_placement_mode(active: bool, item_name: String = "", dye_name: String = "") -> void:
 	_placement_banner.visible = active
 	if active:
-		_placement_label.text = "摆放「%s」 · Q / E 旋转 45° · 左键确认 · 右键取消" % item_name
+		var dye_part := " · C 换色(%s)" % dye_name if not dye_name.is_empty() else " · C 换色"
+		_placement_label.text = "摆放「%s」 · Q/E 旋转45° · Shift+Q/E 微调15°%s · 左键确认 · 右键取消" % [item_name, dye_part]
 
 
 func set_rest_mode(resting: bool, label: String = "") -> void:

@@ -2834,6 +2834,41 @@ static func get_all_items() -> Array[Dictionary]:
 	]
 
 
+const DYE_PALETTE: Array[Dictionary] = [
+	{"id": "natural", "name": "原木本色", "color": "#ffffff"},
+	{"id": "walnut", "name": "暖胡桃", "color": "#9a6a45"},
+	{"id": "cream", "name": "奶霜白", "color": "#efe2cc"},
+	{"id": "olive", "name": "橄榄绿", "color": "#7e8f5a"},
+	{"id": "navy", "name": "黛蓝", "color": "#4f6785"},
+	{"id": "brick", "name": "砖红", "color": "#ad5f4c"},
+	{"id": "gold", "name": "落叶金", "color": "#c9a14e"},
+	{"id": "blush", "name": "樱粉", "color": "#dfa3a3"},
+]
+
+
+static func get_dye_index(dye_id: String) -> int:
+	for i in range(DYE_PALETTE.size()):
+		if str(DYE_PALETTE[i].get("id", "")) == dye_id:
+			return i
+	return 0
+
+
+static func get_next_dye_id(current_id: String) -> String:
+	var idx := get_dye_index(current_id)
+	return str(DYE_PALETTE[(idx + 1) % DYE_PALETTE.size()].get("id", "natural"))
+
+
+static func get_dye_name(dye_id: String) -> String:
+	return str(DYE_PALETTE[get_dye_index(dye_id)].get("name", "原木本色"))
+
+
+static func get_dye_color(dye_id: String) -> Color:
+	var idx := get_dye_index(dye_id)
+	if idx <= 0:
+		return Color(1.0, 1.0, 1.0, 0.0)
+	return Color.html(str(DYE_PALETTE[idx].get("color", "#ffffff")))
+
+
 static func get_by_id(item_id: String) -> Dictionary:
 	for item: Dictionary in get_all_items():
 		if str(item.get("id", "")) == item_id:

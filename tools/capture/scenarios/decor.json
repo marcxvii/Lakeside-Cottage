@@ -1,0 +1,16 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "cabinStage": 2,
+  "weather": "clear",
+  "timeOfDay": 0.42,
+  "gameMode": "free_build",
+  "graphicsQuality": "balanced",
+  "hud": true,
+  "shots": [
+    {"name": "01-surface-sage-parquet", "action": "surface_apply", "pos": [1.4, 1.15, 1.9], "yaw": 0.55, "pitch": -0.12},
+    {"name": "02-dye-navy-sofa", "action": "dye_place", "pos": [0.8, 1.0, 2.15], "yaw": 0.35, "pitch": -0.35},
+    {"name": "03-surface-ui", "action": "surface_tab", "pos": [0.0, 0.05, 9.5], "ground": true, "yaw": 0.0, "pitch": 0.02},
+    {"name": "04-wish-ui", "action": "mywishes", "pos": [0.0, 0.05, 9.5], "ground": true, "yaw": 0.0, "pitch": 0.02}
+  ]
+}

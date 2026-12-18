@@ -6,6 +6,7 @@ signal placement_cancelled()
 
 const GRID_STEP := 0.25
 const ROTATION_STEP := PI * 0.25 # 45 degrees
+const FINE_ROTATION_STEP := PI / 12.0 # 15 degrees
 
 var is_active: bool = false
 var placed_group: Node3D
@@ -15,6 +16,7 @@ var _current_blueprint: Dictionary = {}
 var _preview_node: Node3D
 var _preview_rotation_y: float = 0.0
 var _preview_pos: Vector3 = Vector3.ZERO
+var _preview_dye_id: String = ""
 var _has_valid_position: bool = false
 var _anim_time: float = 0.0
 
@@ -30,10 +32,11 @@ func setup(camera: Camera3D) -> void:
 	_camera = camera
 
 
-func start_placement(blueprint: Dictionary) -> void:
+func start_placement(blueprint: Dictionary, initial_dye_id: String = "") -> void:
 	cancel(false)
 	_current_blueprint = blueprint.duplicate(true)
 	_preview_rotation_y = 0.0
+	_preview_dye_id = initial_dye_id if not initial_dye_id.is_empty() else str(_current_blueprint.get("dyeId", ""))
 	is_active = true
 
 	_preview_node = MeshBuilder.build_blueprint(_current_blueprint, true)
@@ -53,6 +56,27 @@ func rotate_right() -> void:
 	_preview_rotation_y -= ROTATION_STEP
 
 
+func rotate_fine_left() -> void:
+	if not is_active:
+		return
+	_preview_rotation_y += FINE_ROTATION_STEP
+
+
+func rotate_fine_right() -> void:
+	if not is_active:
+		return
+	_preview_rotation_y -= FINE_ROTATION_STEP
+
+
+func cycle_dye() -> String:
+	_preview_dye_id = CraftCatalog.get_next_dye_id(_preview_dye_id)
+	return _preview_dye_id
+
+
+func get_dye_id() -> String:
+	return _preview_dye_id
+
+
 func confirm() -> bool:
 	if not is_active or _current_blueprint.is_empty() or not _has_valid_position:
 		return false
@@ -63,6 +87,7 @@ func confirm() -> bool:
 		"blueprint": bp,
 		"position": [_preview_pos.x, _preview_pos.y, _preview_pos.z],
 		"rotationY": _preview_rotation_y,
+		"dyeId": _preview_dye_id,
 	}
 
 	spawn_placed_item(saved)
@@ -80,13 +105,20 @@ func cancel(notify: bool = true) -> void:
 
 
 func spawn_placed_item(saved: Dictionary) -> Node3D:
-	var bp: Dictionary = saved.get("blueprint", {})
+	var bp_original: Dictionary = saved.get("blueprint", {})
+	var bp: Dictionary = bp_original.duplicate(true)
+	var dye_id := str(saved.get("dyeId", bp.get("dyeId", "")))
+	if not dye_id.is_empty() and dye_id != "natural":
+		bp["dyeId"] = dye_id
+	else:
+		bp.erase("dyeId")
 	var node := MeshBuilder.build_blueprint(bp, false)
 	var pos_arr: Array = saved.get("position", [0.0, Cabin.FLOOR_Y, 0.0])
 	node.position = Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
 	node.rotation.y = float(saved.get("rotationY", 0.0))
 	var inst_id := str(saved.get("instanceId", ""))
 	node.set_meta("instance_id", inst_id)
+	node.set_meta("dye_id", dye_id)
 	placed_group.add_child(node)
 	if saved.has("isLit") and not bool(saved["isLit"]):
 		set_placed_light(inst_id, false)

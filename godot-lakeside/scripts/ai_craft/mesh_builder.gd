@@ -31,13 +31,22 @@ static func build_blueprint(blueprint: Dictionary, preview_mode: bool = false) -
 				used_external = true
 
 	if not used_external:
+		var dye_id := str(blueprint.get("dyeId", "")).strip_edges()
+		var dye_color := CraftCatalog.get_dye_color(dye_id)
+		var has_dye := dye_color.a > 0.01
 		var parts: Array = blueprint.get("parts", [])
 		for item in parts:
 			if not (item is Dictionary):
 				continue
 			var part: Dictionary = item
 			var mesh := _create_part_mesh(part)
-			var mat: StandardMaterial3D = preview_mat if preview_mode else _create_part_material(part)
+			var mat: StandardMaterial3D
+			if preview_mode:
+				mat = preview_mat
+			elif has_dye:
+				mat = _create_part_material(_apply_dye_to_part(part, dye_color))
+			else:
+				mat = _create_part_material(part)
 
 			var mi := MeshInstance3D.new()
 			mi.mesh = mesh
@@ -161,6 +170,25 @@ static func _create_part_mesh(part: Dictionary) -> Mesh:
 			var fallback := BoxMesh.new()
 			fallback.size = Vector3(0.3, 0.3, 0.3)
 			return fallback
+
+
+static func _apply_dye_to_part(part: Dictionary, dye: Color) -> Dictionary:
+	if part.has("emissive"):
+		return part
+	if float(part.get("opacity", 1.0)) < 0.9:
+		return part
+	if float(part.get("metalness", 0.0)) > 0.55:
+		return part
+	var base := Color.html(str(part.get("color", "#8c6d53")))
+	var dyed := Color.from_hsv(
+		dye.h,
+		clampf(lerpf(base.s, dye.s, 0.72), 0.0, 1.0),
+		clampf(base.v * (0.42 + dye.v * 0.68), 0.04, 1.0),
+		base.a
+	)
+	var out: Dictionary = part.duplicate()
+	out["color"] = "#" + dyed.to_html(false)
+	return out
 
 
 static func _create_part_material(part: Dictionary) -> StandardMaterial3D:
