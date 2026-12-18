@@ -130,6 +130,8 @@ var stage: int = 0
 var house_style: String = "classic_log"
 var door_open: bool = false
 var campfire_lit: bool = true
+var _campfire_boost: float = 0.0
+var _campfire_sparks_boosted: bool = false
 var expansions: Dictionary = {
 	"lakeside_deck": false,
 	"sunroom": false,
@@ -431,10 +433,14 @@ func get_wind_chime_world_pos() -> Vector3:
 
 func set_campfire_lit(lit: bool) -> void:
 	campfire_lit = lit
+	if not lit:
+		_campfire_boost = 0.0
 	if _campfire_flame:
 		_campfire_flame.visible = lit
 	if _campfire_sparks:
 		_campfire_sparks.emitting = lit
+		_campfire_sparks.amount = 34
+		_campfire_sparks_boosted = false
 	if _campfire_light and not lit:
 		_campfire_light.light_energy = 0.0
 
@@ -442,6 +448,16 @@ func set_campfire_lit(lit: bool) -> void:
 func toggle_campfire() -> bool:
 	set_campfire_lit(not campfire_lit)
 	return campfire_lit
+
+
+func stoke_campfire(duration: float = 75.0) -> void:
+	if not campfire_lit:
+		return
+	_campfire_boost = minf(240.0, _campfire_boost + duration)
+
+
+func get_campfire_boost() -> float:
+	return _campfire_boost
 
 
 func set_roof_snow(enabled: bool) -> void:
@@ -580,15 +596,23 @@ func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: 
 
 	# Cozy yard campfire flicker (becomes a warm visual focal point at night)
 	if _campfire_light and campfire_lit:
+		if _campfire_boost > 0.0:
+			_campfire_boost = maxf(0.0, _campfire_boost - dt)
+		var boost_ratio := clampf(_campfire_boost / 20.0, 0.0, 1.0)
 		var fire_flicker := 1.0 + sin(elapsed * 7.5) * 0.14 + sin(elapsed * 13.7) * 0.08 + sin(elapsed * 21.3) * 0.04
-		var target_fire := lerpf(1.6, 5.2, night_factor) * fire_flicker
+		var target_fire := lerpf(1.6, 5.2, night_factor) * fire_flicker * (1.0 + boost_ratio * 0.38)
 		_campfire_light.light_energy = lerpf(_campfire_light.light_energy, target_fire, minf(1.0, dt * 9.0))
 		if _campfire_flame:
 			_campfire_flame.scale = Vector3(
 				0.96 + sin(elapsed * 9.2) * 0.08,
-				0.90 + sin(elapsed * 11.4) * 0.16,
+				(0.90 + sin(elapsed * 11.4) * 0.16) * (1.0 + boost_ratio * 0.24),
 				0.96 + cos(elapsed * 8.6) * 0.08
 			)
+		if _campfire_sparks:
+			var want_boosted := _campfire_boost > 0.0
+			if want_boosted != _campfire_sparks_boosted:
+				_campfire_sparks_boosted = want_boosted
+				_campfire_sparks.amount = 56 if want_boosted else 34
 
 
 func _build_stage0_skeleton() -> void:

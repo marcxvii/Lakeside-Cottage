@@ -3,6 +3,7 @@ extends Node3D
 
 var nodes: Array[Dictionary] = []
 var current_day: int = 0
+var current_weather: String = "clear"
 var _root: Node3D
 var _fx_root: Node3D
 var _debris_chunks: Array[Dictionary] = []
@@ -87,7 +88,12 @@ func is_node_available(node: Dictionary) -> bool:
 		return false
 	if float(node.get("cooldown", 0.0)) > 0.0:
 		return false
-	return int(node.get("collected_day", -1)) != current_day
+	if int(node.get("collected_day", -1)) == current_day:
+		return false
+	var req_weather := str(node.get("weather_required", ""))
+	if not req_weather.is_empty() and current_weather != req_weather:
+		return false
+	return true
 
 
 func set_day(day: int) -> void:
@@ -115,7 +121,7 @@ func get_biome_landmark_id() -> String:
 	return ""
 
 
-func rebuild(terrain: TerrainLake, biome: Dictionary) -> void:
+func rebuild(terrain: TerrainLake, biome: Dictionary, trail_origin: Vector2 = Vector2.ZERO) -> void:
 	for child in _root.get_children():
 		child.queue_free()
 	for child in _fx_root.get_children():
@@ -153,6 +159,9 @@ func rebuild(terrain: TerrainLake, biome: Dictionary) -> void:
 	var landmark_def: Dictionary = BIOME_LANDMARK_DEFS.get(biome_id, BIOME_LANDMARK_DEFS["lakeside"])
 	var landmark_xz := _find_landmark_spot(terrain, landmark_def["pos"])
 	_create_biome_landmark(terrain, landmark_xz, landmark_def)
+
+	# Snow-day hidden relic: only appears while snow is falling, led by a trail of prints.
+	_create_snow_hidden_relic(terrain, trail_origin)
 
 
 func _find_safe_land_spot(terrain: TerrainLake, preferred: Vector2) -> Vector2:
@@ -1039,6 +1048,134 @@ func _create_biome_landmark(terrain: TerrainLake, coord: Vector2, def: Dictionar
 	})
 
 
+func _create_snow_hidden_relic(terrain: TerrainLake, trail_origin: Vector2) -> void:
+	var coord := _find_landmark_spot(terrain, trail_origin + Vector2(11.5, 12.5))
+	var y := terrain.get_height_at(coord.x, coord.y)
+	var root := Node3D.new()
+	root.name = "SnowHiddenRelic"
+	root.position = Vector3(coord.x, y, coord.y)
+	_root.add_child(root)
+
+	var snow_mat := StandardMaterial3D.new()
+	snow_mat.albedo_color = Color(0.92, 0.95, 0.99)
+	snow_mat.roughness = 0.78
+	var brass_mat := StandardMaterial3D.new()
+	brass_mat.albedo_color = Color(0.90, 0.68, 0.30)
+	brass_mat.metallic = 0.75
+	brass_mat.roughness = 0.32
+	brass_mat.emission_enabled = true
+	brass_mat.emission = Color(0.62, 0.44, 0.16)
+	brass_mat.emission_energy_multiplier = 0.25
+
+	var mound_mesh := SphereMesh.new()
+	mound_mesh.radius = 0.46
+	mound_mesh.height = 0.36
+	var mound := MeshInstance3D.new()
+	mound.mesh = mound_mesh
+	mound.material_override = snow_mat
+	mound.position = Vector3(0.0, 0.08, 0.0)
+	mound.scale = Vector3(1.15, 0.62, 1.0)
+	root.add_child(mound)
+
+	# Brass bell peeking out of the snow drift
+	_make_cyl(root, 0.075, 0.135, 0.22, brass_mat, Vector3(0.04, 0.24, 0.02), Vector3(0.22, 0.4, -0.18), 12)
+	_make_cyl(root, 0.022, 0.022, 0.09, brass_mat, Vector3(0.07, 0.39, -0.02), Vector3(0.22, 0.4, -0.18), 8)
+	var clapper_mesh := SphereMesh.new()
+	clapper_mesh.radius = 0.042
+	clapper_mesh.height = 0.075
+	var clapper := MeshInstance3D.new()
+	clapper.mesh = clapper_mesh
+	clapper.material_override = brass_mat
+	clapper.position = Vector3(0.05, 0.14, 0.05)
+	root.add_child(clapper)
+
+	var glow := OmniLight3D.new()
+	glow.light_color = Color(1.0, 0.86, 0.58)
+	glow.light_energy = 1.1
+	glow.omni_range = 3.4
+	glow.position = Vector3(0.0, 0.62, 0.0)
+	root.add_child(glow)
+
+	var ring := _create_glow_ring(Vector3(coord.x, y, coord.y), 1.5, Color(0.82, 0.92, 1.0, 0.45))
+	var trail_root := _build_snow_relic_trail(terrain, trail_origin, coord)
+	_root.add_child(trail_root)
+	nodes.append({
+		"id": "snow_buried_relic",
+		"kind": "weather_relic",
+		"name": "雪地埋藏的旧铜铃",
+		"required_tool": "",
+		"action_verb": "拂雪拾起",
+		"hits_needed": 1,
+		"hits_done": 0,
+		"debris_color": Color(0.86, 0.92, 0.98),
+		"position": Vector3(coord.x, y + 0.42, coord.y),
+		"base_pos": root.position,
+		"visual_root": root,
+		"trail_root": trail_root,
+		"shake_timer": 0.0,
+		"drops": ["copper_wire", "salvaged_glass"],
+		"drop_count": 2,
+		"next_drop_idx": 0,
+		"relic_id": "relic_snow_bell",
+		"journal_stat": "weatherRelicsFound",
+		"ring_mesh": ring["mesh"],
+		"ring_mat": ring["mat"],
+		"ring_color": Color(0.82, 0.92, 1.0),
+		"cooldown_on_complete": 0.0,
+		"cooldown": 0.0,
+		"collected_day": -1,
+		"active": true,
+		"weather_required": "snow",
+	})
+
+
+func _build_snow_relic_trail(terrain: TerrainLake, origin: Vector2, target: Vector2) -> Node3D:
+	var trail := Node3D.new()
+	trail.name = "SnowRelicTrail"
+	trail.visible = false
+	var delta := target - origin
+	var total := delta.length()
+	if total < 2.0:
+		return trail
+	var dir := delta / total
+	var perp := Vector2(-dir.y, dir.x)
+	var start := origin + dir * 3.6
+	var end := target - dir * 1.6
+	var steps := 18
+	var soft_tex := ProceduralTextures.create_soft_circle_texture(24)
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.19, 0.34)
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_texture = soft_tex
+	mat.albedo_color = Color(0.72, 0.83, 0.96, 0.62)
+	mat.roughness = 0.95
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var yaw := atan2(-dir.x, -dir.y)
+	for i in range(steps):
+		var t := float(i) / float(steps - 1)
+		var curve := sin(t * PI) * 1.15 + sin(t * PI * 2.0) * 0.35
+		var p := start.lerp(end, t) + perp * curve
+		if terrain.is_water_blocked(p.x, p.y):
+			continue
+		var gy := terrain.get_height_at(p.x, p.y)
+		if gy < TerrainLake.WATER_LEVEL + 0.12:
+			continue
+		var side := 0.14 if i % 2 == 0 else -0.14
+		var px := p.x + perp.x * side
+		var pz := p.y + perp.y * side
+		var py := terrain.get_height_at(px, pz) + 0.032
+		var mi := MeshInstance3D.new()
+		mi.mesh = quad
+		mi.material_override = mat
+		mi.position = Vector3(px, py, pz)
+		mi.rotation = Vector3(-PI * 0.5, yaw, 0.0)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		trail.add_child(mi)
+	return trail
+
+
 func _build_old_pier(root: Node3D) -> Array:
 	var wood := ProceduralTextures.make_material("wood_planks", Color(0.60, 0.52, 0.43), 0.90, 0.0, Vector3(2.0, 2.0, 2.0), "wood_planks_normal", 0.55)
 	var dark := ProceduralTextures.make_material("wood_planks", Color(0.42, 0.35, 0.28), 0.94, 0.0, Vector3(2.0, 2.0, 2.0), "wood_planks_normal", 0.6)
@@ -1425,12 +1562,13 @@ func _spawn_hit_burst(origin: Vector3, col: Color, count: int) -> void:
 func update_points(
 	dt: float,
 	elapsed: float,
-	_weather: String = "clear",
+	weather: String = "clear",
 	_night_factor: float = 0.0,
 	player_pos: Vector3 = Vector3.ZERO,
 	player_forward: Vector3 = Vector3.FORWARD,
 	_flashlight_on: bool = false
 ) -> void:
+	current_weather = weather
 	for i in range(nodes.size()):
 		var node: Dictionary = nodes[i]
 		var cd := float(node.get("cooldown", 0.0))
@@ -1438,7 +1576,13 @@ func update_points(
 			cd = maxf(0.0, cd - dt)
 			node["cooldown"] = cd
 		var ready_vis: bool = is_node_available(node)
-		node["active"] = ready_vis
+		# Weather-gated nodes keep their base active flag so they can surface
+		# again automatically when the weather changes.
+		if str(node.get("weather_required", "")).is_empty():
+			node["active"] = ready_vis
+		var trail_v: Variant = node.get("trail_root", null)
+		if trail_v is Node3D:
+			(trail_v as Node3D).visible = ready_vis
 
 		var vis_root: Node3D = node.get("visual_root", null)
 		var ring: MeshInstance3D = node["ring_mesh"]

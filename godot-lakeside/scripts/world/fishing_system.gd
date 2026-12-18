@@ -23,6 +23,7 @@ var _bite_window: float = 0.0
 var _anim_t: float = 0.0
 var _current_biome_id: String = "lakeside"
 var _is_night: bool = false
+var _current_weather: String = "clear"
 
 
 func _ready() -> void:
@@ -127,14 +128,20 @@ func find_cast_target(player_pos: Vector3, forward: Vector3, terrain: TerrainLak
 	return Vector3.INF
 
 
-func start_cast(player_pos: Vector3, water_target: Vector3, biome_id: String, is_night: bool) -> void:
+func start_cast(player_pos: Vector3, water_target: Vector3, biome_id: String, is_night: bool, weather: String = "clear") -> void:
 	is_fishing = true
 	is_biting = false
 	_cast_origin = player_pos
 	_bobber_pos = water_target
 	_current_biome_id = biome_id
 	_is_night = is_night
-	_bite_countdown = randf_range(3.2, 6.8)
+	_current_weather = weather
+	if CozyJournal.is_rainy_weather(weather):
+		_bite_countdown = randf_range(2.0, 4.4)
+	elif weather == "mist":
+		_bite_countdown = randf_range(2.6, 5.2)
+	else:
+		_bite_countdown = randf_range(3.2, 6.8)
 	_bite_window = 0.0
 	_anim_t = 0.0
 
@@ -147,7 +154,7 @@ func reel_in() -> bool:
 	if not is_fishing:
 		return false
 	if is_biting:
-		var caught := CozyJournal.roll_fish_for_biome(_current_biome_id, _is_night)
+		var caught := CozyJournal.roll_fish_for_biome(_current_biome_id, _is_night, _current_weather)
 		_stop_fishing()
 		fish_caught.emit(caught)
 		return true

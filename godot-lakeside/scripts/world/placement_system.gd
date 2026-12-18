@@ -16,6 +16,7 @@ var _preview_node: Node3D
 var _preview_rotation_y: float = 0.0
 var _preview_pos: Vector3 = Vector3.ZERO
 var _has_valid_position: bool = false
+var _anim_time: float = 0.0
 
 
 func _ready() -> void:
@@ -111,7 +112,7 @@ func set_placed_light(instance_id: String, lit: bool) -> void:
 	_set_emissive_recursive(node, 1.5 if lit else 0.0)
 
 
-func trigger_placed_steam(instance_id: String) -> void:
+func trigger_placed_steam(instance_id: String, tint: Color = Color(0.98, 0.96, 0.94, 0.34), lifetime: float = 14.0, origin_y: float = 0.98, scale_mult: float = 1.0) -> void:
 	var node := get_placed_node(instance_id)
 	if node == null:
 		return
@@ -119,7 +120,12 @@ func trigger_placed_steam(instance_id: String) -> void:
 	if existing is GPUParticles3D:
 		var gp := existing as GPUParticles3D
 		gp.emitting = true
-		gp.set_meta("steam_timer", 14.0)
+		gp.set_meta("steam_timer", lifetime)
+		gp.position.y = origin_y
+		gp.scale = Vector3.ONE * scale_mult
+		var dq := gp.draw_pass_1 as QuadMesh
+		if dq and dq.material is StandardMaterial3D:
+			(dq.material as StandardMaterial3D).albedo_color = tint
 		return
 
 	var proc := ParticleProcessMaterial.new()
@@ -140,20 +146,71 @@ func trigger_placed_steam(instance_id: String) -> void:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	mat.albedo_texture = ProceduralTextures.create_soft_circle_texture(24)
-	mat.albedo_color = Color(0.98, 0.96, 0.94, 0.34)
+	mat.albedo_color = tint
 	quad.material = mat
 
 	var steam := GPUParticles3D.new()
 	steam.name = "HotDrinkSteam"
-	steam.position = Vector3(0.0, 0.98, 0.0)
+	steam.position = Vector3(0.0, origin_y, 0.0)
 	steam.amount = 18
 	steam.lifetime = 2.4
 	steam.process_material = proc
 	steam.draw_pass_1 = quad
 	steam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	steam.emitting = true
-	steam.set_meta("steam_timer", 14.0)
+	steam.scale = Vector3.ONE * scale_mult
+	steam.set_meta("steam_timer", lifetime)
 	node.add_child(steam)
+
+
+func boost_placed_fire(instance_id: String, duration: float = 75.0) -> void:
+	var node := get_placed_node(instance_id)
+	if node == null:
+		return
+	node.set_meta("fire_boost", minf(240.0, float(node.get_meta("fire_boost", 0.0)) + duration))
+	var light_node := node.get_node_or_null("BlueprintLight")
+	if light_node is OmniLight3D and not light_node.has_meta("base_energy"):
+		light_node.set_meta("base_energy", (light_node as OmniLight3D).light_energy)
+	_ensure_fire_embers(node)
+
+
+func _ensure_fire_embers(node: Node3D) -> void:
+	var existing := node.get_node_or_null("FireBoostEmbers")
+	if existing is GPUParticles3D:
+		(existing as GPUParticles3D).emitting = true
+		return
+	var proc := ParticleProcessMaterial.new()
+	proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	proc.emission_sphere_radius = 0.16
+	proc.direction = Vector3(0.05, 1.0, 0.05).normalized()
+	proc.spread = 22.0
+	proc.initial_velocity_min = 0.6
+	proc.initial_velocity_max = 1.5
+	proc.gravity = Vector3(0.0, 0.3, 0.0)
+	proc.scale_min = 0.5
+	proc.scale_max = 1.1
+
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.055, 0.055)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.albedo_texture = ProceduralTextures.create_soft_circle_texture(16)
+	mat.albedo_color = Color(1.0, 0.66, 0.26, 0.95)
+	quad.material = mat
+
+	var embers := GPUParticles3D.new()
+	embers.name = "FireBoostEmbers"
+	embers.position = Vector3(0.0, 0.42, 0.08)
+	embers.amount = 20
+	embers.lifetime = 1.5
+	embers.process_material = proc
+	embers.draw_pass_1 = quad
+	embers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	embers.emitting = true
+	node.add_child(embers)
 
 
 func apply_plant_growth(instance_id: String, stage: int) -> void:
@@ -229,9 +286,28 @@ func apply_plant_growth(instance_id: String, stage: int) -> void:
 
 
 func update_placed_animations(dt: float, vinyl_playing: bool) -> void:
+	_anim_time += dt
 	for child in placed_group.get_children():
 		if not (child is Node3D):
 			continue
+		var np := child as Node3D
+		var fire_boost := float(np.get_meta("fire_boost", 0.0))
+		if fire_boost >= 0.0 and (np.has_meta("fire_boost") or np.get_node_or_null("BlueprintLight") != null):
+			var light_node := np.get_node_or_null("BlueprintLight")
+			if light_node is OmniLight3D:
+				var ol := light_node as OmniLight3D
+				if not ol.has_meta("base_energy"):
+					ol.set_meta("base_energy", ol.light_energy)
+				if fire_boost > 0.0:
+					fire_boost = maxf(0.0, fire_boost - dt)
+					np.set_meta("fire_boost", fire_boost)
+				var ratio := clampf(fire_boost / 20.0, 0.0, 1.0)
+				var base_e := float(ol.get_meta("base_energy"))
+				var flicker := 1.0 + sin(_anim_time * 9.5) * 0.05 + sin(_anim_time * 17.3) * 0.03
+				ol.light_energy = base_e * (1.0 + ratio * 0.42 * flicker)
+				var embers := np.get_node_or_null("FireBoostEmbers") as GPUParticles3D
+				if embers and fire_boost <= 0.0 and embers.emitting:
+					embers.emitting = false
 		var steam := child.get_node_or_null("HotDrinkSteam")
 		if steam is GPUParticles3D:
 			var gp := steam as GPUParticles3D

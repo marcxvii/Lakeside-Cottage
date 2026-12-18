@@ -21,6 +21,7 @@ var fishing: FishingSystem
 var festival: FestivalSystem
 var player: PlayerController
 var harbor_vista: HarborVista
+var mist_lights: MistLights
 var placement: PlacementSystem
 var audio: AmbientAudio
 var craft_api: CraftApi
@@ -72,6 +73,11 @@ var _save_timer: float = 0.0
 var _chime_timer: float = 11.0
 var _pending_placement_bp: Dictionary = {}
 var _relocating_item: Dictionary = {}
+var _evening_summary_shown_day: int = -2
+var _today_placed_names: Array[String] = []
+var _today_catches: int = 0
+var _today_scavenges: int = 0
+var _day_start_cozy: int = -1
 
 
 func _ready() -> void:
@@ -129,7 +135,7 @@ func _ready() -> void:
 
 	scavenge = ScavengePoints.new()
 	add_child(scavenge)
-	scavenge.rebuild(terrain, current_biome)
+	scavenge.rebuild(terrain, current_biome, camp_center)
 
 	mailbox = MailboxSystem.new()
 	add_child(mailbox)
@@ -137,6 +143,9 @@ func _ready() -> void:
 
 	footprints = SnowFootprints.new()
 	add_child(footprints)
+
+	mist_lights = MistLights.new()
+	add_child(mist_lights)
 
 	fishing = FishingSystem.new()
 	add_child(fishing)
@@ -216,6 +225,7 @@ func _ready() -> void:
 	hud.backpack_closed.connect(_on_modal_closed)
 	hud.mailbox_claim_clicked.connect(_on_mailbox_claim)
 	hud.mailbox_closed.connect(_on_modal_closed)
+	hud.evening_summary_closed.connect(_on_modal_closed)
 	hud.site_anchor_selected.connect(_on_site_anchor_selected)
 	hud.site_confirm_aerial_clicked.connect(_on_site_confirm_aerial)
 	hud.site_switch_walk_clicked.connect(_enter_site_walking)
@@ -284,7 +294,7 @@ func _ready() -> void:
 		var next_w := time_weather.cycle_weather()
 		hud.highlight_weather(next_w)
 		_persist_state()
-		hud.show_toast("天气已切换为：%s" % BiomeConfig.get_weather_label(next_w))
+		_show_weather_switched_toast(next_w)
 	)
 	touch_controls.biome_pressed.connect(func() -> void:
 		var idx := BiomeConfig.BIOME_ORDER.find(current_biome_id)
@@ -316,7 +326,7 @@ func _ready() -> void:
 		)
 
 	player.pointer_lock_changed.connect(func(locked: bool) -> void:
-		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open:
+		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open and not hud.is_evening_summary_open:
 			hud.set_start_overlay_visible(not locked)
 	)
 
@@ -443,6 +453,7 @@ func _process(delta: float) -> void:
 		if scavenge:
 			scavenge.set_day(day_now)
 		if wrapped and app_phase == "playing":
+			_reset_daily_tracking()
 			hud.show_toast("新的一天 · 野外各处旧迹重新出现了")
 			_refresh_quest_and_inventory()
 
@@ -494,6 +505,10 @@ func _process(delta: float) -> void:
 		mailbox.update_mailbox(dt, _elapsed, journal_stats)
 	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor, time_weather.get_rain_intensity())
 	terrain.update_harvestables(dt, _elapsed, player.global_position)
+	if mist_lights:
+		mist_lights.global_position = Vector3(camp_center.x, terrain.get_height_at(camp_center.x, camp_center.y), camp_center.y)
+		var mist_active := time_weather.weather == "mist" and app_phase == "playing" and not in_penthouse and not photo_mode
+		mist_lights.update_mist_lights(dt, _elapsed, mist_active)
 	placement.update_placed_animations(dt, audio.is_vinyl_playing)
 	if festival:
 		festival.update_festival(dt, _elapsed, night_factor, cabin.global_position, cabin.visible, cabin.stage, terrain, placed_items, audio)
@@ -550,10 +565,80 @@ func _process(delta: float) -> void:
 				touch_controls.set_interact_highlighted(not tgt.is_empty(), "提竿" if (fishing and fishing.is_biting) else "交互")
 
 	if app_phase == "playing":
+		if _day_start_cozy < 0:
+			_day_start_cozy = _current_cozy_score()
+		_try_show_evening_summary(day_now, is_sheltered, night_factor)
 		_save_timer += dt
 		if _save_timer > 8.0:
 			_save_timer = 0.0
 			_persist_state()
+
+
+func _current_cozy_score() -> int:
+	if cabin == null:
+		return 0
+	var summary := CozyJournal.compute_cozy_summary(placed_items, cabin.expansions, cabin.stage, journal_stats)
+	return int(summary.get("score", 0))
+
+
+func _reset_daily_tracking() -> void:
+	_today_placed_names.clear()
+	_today_catches = 0
+	_today_scavenges = 0
+	_day_start_cozy = _current_cozy_score()
+
+
+func _try_show_evening_summary(day_now: int, is_sheltered: bool, night_factor: float) -> void:
+	if not is_sheltered or night_factor < 0.55:
+		return
+	if cabin.stage < 2 or not cabin.visible:
+		return
+	if photo_mode or placement.is_active or player.is_resting or (fishing and fishing.is_fishing):
+		return
+	if _evening_summary_shown_day == day_now:
+		return
+	if hud.is_any_modal_open():
+		return
+	_evening_summary_shown_day = day_now
+	player.movement_enabled = false
+	player.set_pointer_locked(false)
+	hud.set_start_overlay_visible(false)
+	hud.open_evening_summary(_build_evening_summary_data(day_now))
+	audio.play_wind_chime(true)
+
+
+func _build_evening_summary_data(day_now: int) -> Dictionary:
+	var summary := CozyJournal.compute_cozy_summary(placed_items, cabin.expansions, cabin.stage, journal_stats)
+	var score := int(summary.get("score", 0))
+	var before := _day_start_cozy if _day_start_cozy >= 0 else score
+	var order: Dictionary = mailbox.get_current_order() if mailbox else {}
+	var mstatus: Dictionary = mailbox.get_order_status(journal_stats) if mailbox else {}
+	return {
+		"day": day_now + 1,
+		"timeLabel": time_weather.get_time_label(),
+		"placedToday": _today_placed_names.duplicate(),
+		"cozyNow": score,
+		"cozyDelta": score - before,
+		"rankTitle": str(summary.get("rankTitle", "初临山野")),
+		"catchesToday": _today_catches,
+		"scavengesToday": _today_scavenges,
+		"mailSender": str(order.get("sender", "")),
+		"mailTitle": str(order.get("title", "")),
+		"mailGoal": str(order.get("goalText", "")),
+		"mailReady": bool(mstatus.get("ready", false)),
+	}
+
+
+func _show_weather_switched_toast(weather: String) -> void:
+	match weather:
+		"mist":
+			hud.show_toast("天气已切换为：暖雾 · 远岸雾气里亮起一排暖色远灯，出门看看雾中特景吧")
+		"snow":
+			hud.show_toast("天气已切换为：飘雪 · 雪地上出现了一串神秘脚印，顺着它走能找到雪藏遗物")
+		"rain", "heavy_rain":
+			hud.show_toast("天气已切换为：%s · 雨点敲打水面，湖中稀有鱼正活跃" % BiomeConfig.get_weather_label(weather))
+		_:
+			hud.show_toast("天气已切换为：%s" % BiomeConfig.get_weather_label(weather))
 
 
 func _input(event: InputEvent) -> void:
@@ -572,6 +657,12 @@ func _input(event: InputEvent) -> void:
 		if key.shift_pressed and key.keycode == KEY_BACKSPACE:
 			get_viewport().set_input_as_handled()
 			_reset_save()
+			return
+
+		if hud.is_evening_summary_open:
+			if key.keycode == KEY_ESCAPE or key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER or key.keycode == KEY_SPACE:
+				get_viewport().set_input_as_handled()
+				hud.close_evening_summary()
 			return
 
 		# F1: field manual. The old always-on control block is gone; the full
@@ -758,7 +849,7 @@ func _input(event: InputEvent) -> void:
 			var next_w := time_weather.cycle_weather()
 			hud.highlight_weather(next_w)
 			_persist_state()
-			hud.show_toast("天气已切换为：%s" % BiomeConfig.get_weather_label(next_w))
+			_show_weather_switched_toast(next_w)
 			return
 
 		# M: cycle biome pack live (B is now Backpack!)
@@ -791,6 +882,11 @@ func _input(event: InputEvent) -> void:
 		# X: dismantle aimed placed furniture & refund 100% materials
 		if key.keycode == KEY_X:
 			_handle_dismantle_furniture()
+			return
+
+		# G: stoke a nearby campfire or aimed fireplace with one driftwood
+		if key.keycode == KEY_G:
+			_handle_stoke_interact()
 			return
 
 	if app_phase == "cabin_edit":
@@ -936,7 +1032,12 @@ func _update_interaction_prompt() -> void:
 			else:
 				hud.set_prompt("E", "静候鱼儿上钩中...（按 [E] 或 [ESC] 收竿）")
 		"fishing_spot":
-			hud.set_prompt("E", "临水抛竿垂钓（收获生态鱼获与漂流奇物）")
+			if CozyJournal.is_rainy_weather(time_weather.weather):
+				hud.set_prompt("E", "临水抛竿垂钓（雨天鱼口正好，湖中或有稀有鱼）")
+			elif time_weather.weather == "mist":
+				hud.set_prompt("E", "临水抛竿垂钓（暖雾倒映着远岸灯火，鱼口也格外轻柔）")
+			else:
+				hud.set_prompt("E", "临水抛竿垂钓（收获生态鱼获与漂流奇物）")
 		"penthouse_elevator":
 			hud.set_prompt("E", "乘私人电梯下楼（回到公寓大门外继续收集材料）")
 		"door":
@@ -976,7 +1077,10 @@ func _update_interaction_prompt() -> void:
 		"campfire_seat":
 			hud.set_prompt("E", "坐在篝火旁木桩烤火观景")
 		"campfire":
-			hud.set_prompt("E", "熄灭院前篝火" if cabin.campfire_lit else "点燃院前篝火")
+			if cabin.campfire_lit:
+				hud.set_prompt("E / G", "熄灭院前篝火 · [G] 添柴（浮木）")
+			else:
+				hud.set_prompt("E", "点燃院前篝火")
 		"furniture":
 			var f_item: Dictionary = target["item"]
 			var f_name := str(f_item.get("blueprint", {}).get("name", "家具"))
@@ -1014,6 +1118,13 @@ func _update_interaction_prompt() -> void:
 					var lit := bool(f_item.get("isLit", true))
 					var l_act := "关闭" if lit else "点亮"
 					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [l_act, f_name])
+				"fireplace":
+					var fp_lit := bool(f_item.get("isLit", true))
+					var fp_act := "关闭炉火" if fp_lit else "点亮炉火"
+					if fp_lit:
+						hud.set_prompt("E / G / F / X", "%s「%s」 · [G] 添柴（浮木）· [F] 重摆 · [X] 拆解" % [fp_act, f_name])
+					else:
+						hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解" % [fp_act, f_name])
 				_:
 					hud.set_prompt("F / X", "重摆「%s」 · [X] 拆解退料" % f_name)
 		"santa_gift":
@@ -1037,7 +1148,10 @@ func _update_interaction_prompt() -> void:
 			var node: Dictionary = target["node"]
 			var req_tool := str(node.get("required_tool", ""))
 			if req_tool.is_empty():
-				hud.set_prompt("E", "%s「%s」" % [str(node.get("action_verb", "拾取")), str(node["name"])])
+				if str(node.get("kind", "")) == "weather_relic":
+					hud.set_prompt("E", "拂雪拾起「%s」（雪天限定）" % str(node["name"]))
+				else:
+					hud.set_prompt("E", "%s「%s」" % [str(node.get("action_verb", "拾取")), str(node["name"])])
 				return
 			var tdef := BackpackData.get_tool_def(req_tool)
 			var tool_name := str(tdef["name"])
@@ -1061,7 +1175,7 @@ func _handle_interact() -> void:
 			fishing.reel_in()
 		"fishing_spot":
 			var wp: Vector3 = target["waterPos"]
-			fishing.start_cast(player.global_position, wp, current_biome_id, time_weather.get_night_factor() > 0.5)
+			fishing.start_cast(player.global_position, wp, current_biome_id, time_weather.get_night_factor() > 0.5, time_weather.weather)
 			audio.play_fishing_splash(false)
 			hud.show_toast("浮漂落入水面，静静等待水波晃动...")
 		"penthouse_elevator":
@@ -1116,12 +1230,24 @@ func _handle_interact() -> void:
 					var pos_arr: Array = f_item.get("position", [0.0, Cabin.FLOOR_Y, 0.0])
 					var seat_pos := Vector3(float(pos_arr[0]), float(pos_arr[1]) + 0.12, float(pos_arr[2]))
 					var yaw := float(f_item.get("rotationY", 0.0))
-					placement.trigger_placed_steam(inst_id)
+					var herbal_bath := int(inventory.get("rough_fabric", 0)) > 0
+					if herbal_bath:
+						inventory["rough_fabric"] = int(inventory.get("rough_fabric", 0)) - 1
+						hud.update_inventory(inventory)
+						placement.trigger_placed_steam(inst_id, Color(0.90, 0.96, 0.84, 0.46), 22.0, 0.74, 1.35)
+						audio.play_water_pour()
+					else:
+						placement.trigger_placed_steam(inst_id, Color(0.98, 0.94, 0.90, 0.34), 14.0, 0.74, 1.0)
 					journal_stats["restCount"] = int(journal_stats.get("restCount", 0)) + 1
 					journal_stats["brewCount"] = int(journal_stats.get("brewCount", 0)) + 1
+					journal_stats["bathCount"] = int(journal_stats.get("bathCount", 0)) + 1
 					_evaluate_and_sync_journal()
 					player.enter_rest(seat_pos, yaw, "sit", f_name)
-					hud.show_toast("温热的水汽袅袅升起，洗去一整天的疲惫")
+					_persist_state()
+					if herbal_bath:
+						hud.show_toast("放入一包粗麻草药布包，桧木温汤泛起草木清香，温热的水汽袅袅升起")
+					else:
+						hud.show_toast("温热的水汽袅袅升起，洗去一整天的疲惫（背包有粗麻布时可加一包草药）")
 				"vinyl":
 					var playing := audio.toggle_vinyl()
 					audio.play_switch_click(playing)
@@ -1208,6 +1334,13 @@ func _handle_interact() -> void:
 					audio.play_switch_click(new_lit)
 					_persist_state()
 					hud.show_toast("已点亮「%s」" % f_name if new_lit else "已关闭「%s」" % f_name)
+				"fireplace":
+					var new_lit := not bool(f_item.get("isLit", true))
+					f_item["isLit"] = new_lit
+					placement.set_placed_light(inst_id, new_lit)
+					audio.play_switch_click(new_lit)
+					_persist_state()
+					hud.show_toast("点亮了「%s」的炉火，橘红色暖光摇曳" % f_name if new_lit else "已熄灭「%s」的炉火" % f_name)
 		"santa_gift":
 			if festival:
 				festival.open_gift(target["gift"])
@@ -1353,6 +1486,7 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 		_consume_requirements(reqs)
 	placed_items.append(saved_item)
 	var item_name := str(_pending_placement_bp.get("name", "家具"))
+	_today_placed_names.append(item_name)
 	var item_id := str(_pending_placement_bp.get("id", ""))
 	active_wish = {}
 	_pending_placement_bp = {}
@@ -1448,7 +1582,7 @@ func _on_select_biome(biome_id: String) -> void:
 func _on_select_weather(weather: String) -> void:
 	time_weather.set_weather(weather)
 	_persist_state()
-	hud.show_toast("天气已切换为：%s" % BiomeConfig.get_weather_label(weather))
+	_show_weather_switched_toast(weather)
 
 
 func _on_select_festival(festival_id: String) -> void:
@@ -1668,6 +1802,8 @@ func _get_furniture_action_kind(f_item: Dictionary) -> String:
 		return "vinyl"
 	if lower.contains("咖啡") or lower.contains("暖茶") or lower.contains("茶席") or lower.contains("厨台") or lower.contains("coffee") or lower.contains("tea") or lower.contains("kitchen"):
 		return "brew"
+	if lower.contains("壁炉") or lower.contains("fireplace"):
+		return "fireplace"
 	var ls: Variant = bp.get("lightSource", null)
 	if ls is Dictionary and bool((ls as Dictionary).get("enabled", false)):
 		return "light"
@@ -1704,7 +1840,7 @@ func _apply_biome(biome_id: String, reset_weather_to_default: bool = true) -> vo
 	if mailbox:
 		mailbox.sync_to_cabin(cabin.global_position, cabin.visible, cabin_yaw, terrain)
 	time_weather.set_roof_collider_pos(cabin.global_position, cabin_yaw)
-	scavenge.rebuild(terrain, current_biome)
+	scavenge.rebuild(terrain, current_biome, camp_center)
 	if footprints:
 		footprints.clear_all()
 	if fishing:
@@ -2059,6 +2195,7 @@ func _on_fish_bite_started() -> void:
 
 func _on_fish_caught(fish_def: Dictionary) -> void:
 	audio.play_pickup()
+	_today_catches += 1
 	var fid := str(fish_def.get("id", ""))
 	var fname := str(fish_def.get("name", "溪鱼"))
 	var rarity := str(fish_def.get("rarity", "常见"))
@@ -2192,6 +2329,11 @@ func _clear_world_progress() -> void:
 	hud.update_backpack_relics([])
 	_relocating_item = {}
 	story_chapter = 0
+	_evening_summary_shown_day = -2
+	_today_placed_names.clear()
+	_today_catches = 0
+	_today_scavenges = 0
+	_day_start_cozy = -1
 	if footprints:
 		footprints.clear_all()
 	if fishing:
@@ -2422,7 +2564,7 @@ func _confirm_camp_site(world_pos: Vector3) -> void:
 	camp_placed = true
 	terrain.set_camp_center(camp_center)
 	terrain.set_biome(current_biome)
-	scavenge.rebuild(terrain, current_biome)
+	scavenge.rebuild(terrain, current_biome, camp_center)
 
 	var ground_y := terrain.get_height_at(camp_center.x, camp_center.y)
 	cabin.global_position = Vector3(camp_center.x, ground_y, camp_center.y)
@@ -2704,7 +2846,7 @@ func _confirm_cabin_edit() -> void:
 	# Re-flatten terrain pad under the new cabin location
 	terrain.set_camp_center(camp_center)
 	terrain.set_biome(current_biome)
-	scavenge.rebuild(terrain, current_biome)
+	scavenge.rebuild(terrain, current_biome, camp_center)
 
 	var ground_y := terrain.get_height_at(camp_center.x, camp_center.y)
 	new_pos.y = ground_y
@@ -2863,6 +3005,7 @@ func _handle_scavenge_hit(node: Dictionary) -> void:
 	if not bool(res.get("completed", false)):
 		hud.show_toast("%s「%s」 · %d / %d" % [verb, node_name, int(res["hitsDone"]), int(res["hitsNeeded"])])
 		return
+	_today_scavenges += 1
 
 	var awarded: Array = res.get("awarded", [])
 	var parts: PackedStringArray = []
@@ -2896,9 +3039,54 @@ func _handle_scavenge_hit(node: Dictionary) -> void:
 	_refresh_quest_and_inventory()
 
 	if bool(res.get("handPickup", false)):
-		hud.show_toast("拾得水岸旧物 · %s" % "、".join(parts))
+		if str(res.get("kind", "")) == "weather_relic":
+			hud.show_toast("拂开积雪，拾得雪藏遗物 · %s" % "、".join(parts))
+		else:
+			hud.show_toast("拾得水岸旧物 · %s" % "、".join(parts))
 	else:
 		hud.show_toast("%s「%s」完成 · %s" % [verb, str(res.get("nodeName", node_name)), "、".join(parts)])
+
+
+func _handle_stoke_interact() -> void:
+	var target := _get_current_interact_target()
+	if target.is_empty():
+		return
+	var kind := str(target.get("kind", ""))
+	var is_campfire := kind == "campfire"
+	var is_fireplace := false
+	var f_item: Dictionary = {}
+	var f_name := ""
+	var inst_id := ""
+	if kind == "furniture":
+		f_item = target["item"]
+		is_fireplace = _get_furniture_action_kind(f_item) == "fireplace"
+		f_name = str(f_item.get("blueprint", {}).get("name", "壁炉"))
+		inst_id = str(f_item.get("instanceId", ""))
+	if not is_campfire and not is_fireplace:
+		return
+
+	var burning := cabin.campfire_lit if is_campfire else bool(f_item.get("isLit", true))
+	if not burning:
+		hud.show_toast("先按 [E] 点燃%s，再往里添柴吧" % ("院前篝火" if is_campfire else "「%s」" % f_name))
+		return
+	if int(inventory.get("driftwood", 0)) < 1:
+		hud.show_toast("背包里没有浮木了，去倒木堆拾些干柴再回来添柴（需 1 浮木）")
+		return
+
+	inventory["driftwood"] = int(inventory.get("driftwood", 0)) - 1
+	if is_campfire:
+		cabin.stoke_campfire(75.0)
+	else:
+		placement.boost_placed_fire(inst_id, 75.0)
+	journal_stats["stokeCount"] = int(journal_stats.get("stokeCount", 0)) + 1
+	audio.play_pickup()
+	hud.update_inventory(inventory)
+	_persist_state()
+	_evaluate_and_sync_journal()
+	if is_campfire:
+		hud.show_toast("往篝火里添了一根干浮木，火苗噼啪窜高，暖意更足了")
+	else:
+		hud.show_toast("往「%s」里添了一根浮木，炉火噼啪作响烧得更旺了" % f_name)
 
 
 func _handle_wild_harvest_hit(entry: Dictionary) -> void:
@@ -2929,6 +3117,7 @@ func _handle_wild_harvest_hit(entry: Dictionary) -> void:
 	var cnt := int(res.get("count", 2))
 	inventory[mat_id] = int(inventory.get(mat_id, 0)) + cnt
 	journal_stats["gatherCompletions"] = int(journal_stats.get("gatherCompletions", 0)) + 1
+	_today_scavenges += 1
 	audio.play_pickup()
 	_persist_state()
 	_refresh_quest_and_inventory()

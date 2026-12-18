@@ -101,6 +101,7 @@ const RELIC_ORDER: Array[String] = [
 	"relic_compass",
 	"relic_bamboo_chime",
 	"relic_neon_tube",
+	"relic_snow_bell",
 ]
 
 const RELIC_DEFS: Dictionary = {
@@ -157,6 +158,12 @@ const RELIC_DEFS: Dictionary = {
 		"name": "旧霓虹灯管",
 		"desc": "天台旧水塔旁拆下的细灯管，通电后还会亮起半截暖橘色的「晚安」。",
 		"color": Color(0.98, 0.58, 0.36),
+	},
+	"relic_snow_bell": {
+		"id": "relic_snow_bell",
+		"name": "雪藏旧铜铃",
+		"desc": "顺着雪地脚印在积雪下找到的小铜铃，轻轻一摇，铃声清亮得像有人在门口迎你回家。",
+		"color": Color(0.82, 0.92, 0.98),
 	},
 }
 

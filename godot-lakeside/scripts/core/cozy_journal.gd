@@ -24,6 +24,8 @@ const FISH_CATALOG: Array[Dictionary] = [
 	{"id": "relic_sea_glass", "name": "磨砂海玻璃", "biomes": ["coastal_lighthouse", "snowy_mountain"], "rarity": "奇物", "bonusMat": "salvaged_glass", "desc": "被水流打磨得温润剔透的淡蓝玻璃块，握在掌心凉丝丝的。"},
 	{"id": "relic_brass_watch", "name": "老城古铜怀表", "biomes": ["rainy_rooftop", "autumn_valley"], "rarity": "珍稀", "bonusMat": "copper_wire", "desc": "指针停在黄昏六点半，表壳内侧刻着一栋小小屋檐的简笔画。"},
 	{"id": "fish_starlight_jelly", "name": "微光星月鱼", "biomes": ["snowy_mountain", "coastal_lighthouse", "bamboo_valley", "rainy_rooftop"], "rarity": "传说", "bonusMat": "copper_wire", "desc": "半透明尾鳍像揉碎的星光，在水面跃起时会留下一瞬暖金色涟漪。"},
+	{"id": "fish_rain_loach", "name": "雨幕银针鱼", "biomes": ["lakeside", "autumn_valley", "bamboo_valley", "rainy_rooftop"], "rarity": "珍稀", "bonusMat": "salvaged_glass", "weathers": ["rain", "heavy_rain"], "desc": "只在细雨敲打水面时浮上浅层，细长银鳞像一道道斜落的雨丝。"},
+	{"id": "fish_rain_eel", "name": "骤雨玻璃鳗", "biomes": ["lakeside", "coastal_lighthouse", "bamboo_valley", "rainy_rooftop"], "rarity": "传说", "bonusMat": "copper_wire", "weathers": ["rain", "heavy_rain"], "desc": "大雨把整片水域搅活时才会现身，通体半透如玻璃，游过之处泛起一圈圈微光。"},
 ]
 
 const MILESTONES: Array[Dictionary] = [
@@ -47,6 +49,9 @@ const MILESTONES: Array[Dictionary] = [
 	{"id": "ms_cozy_master", "title": "世外桃源", "desc": "小屋温馨度达到 200 点以上", "rewardMat": "copper_wire", "rewardCount": 4},
 	{"id": "ms_xmas_decor", "title": "冬夜圣诞装扮师", "desc": "在圣诞节氛围中摆放至少 3 件圣诞限定装饰", "rewardMat": "copper_wire", "rewardCount": 2},
 	{"id": "ms_santa_gift", "title": "圣诞老人的访客", "desc": "在圣诞冬夜拆开 1 份圣诞老人空投的礼物盒", "rewardMat": "salvaged_glass", "rewardCount": 3},
+	{"id": "ms_fire_stoke", "title": "炉火常暖", "desc": "给篝火或壁炉添柴 3 次", "rewardMat": "driftwood", "rewardCount": 2},
+	{"id": "ms_herbal_bath", "title": "温汤解乏", "desc": "坐下来泡澡 2 次（可加一包草药布包）", "rewardMat": "rough_fabric", "rewardCount": 2},
+	{"id": "ms_snow_relic", "title": "踏雪寻踪", "desc": "沿着雪地脚印找到 1 件雪藏遗物", "rewardMat": "salvaged_glass", "rewardCount": 2},
 ]
 
 const COZY_CHALLENGES: Array[Dictionary] = [
@@ -71,6 +76,9 @@ static func create_default_stats() -> Dictionary:
 		"bloomsGrown": 0,
 		"photosTaken": 0,
 		"santaGiftsOpened": 0,
+		"stokeCount": 0,
+		"bathCount": 0,
+		"weatherRelicsFound": 0,
 		"visitedBiomes": [],
 		"caughtFish": [],
 		"unlockedMilestones": [],
@@ -217,6 +225,12 @@ static func evaluate_milestones(
 				achieved = xcnt >= 3
 			"ms_santa_gift":
 				achieved = int(stats.get("santaGiftsOpened", 0)) >= 1
+			"ms_fire_stoke":
+				achieved = int(stats.get("stokeCount", 0)) >= 3
+			"ms_herbal_bath":
+				achieved = int(stats.get("bathCount", 0)) >= 2
+			"ms_snow_relic":
+				achieved = int(stats.get("weatherRelicsFound", 0)) >= 1
 
 		if achieved:
 			unlocked.append(ms_id)
@@ -260,21 +274,35 @@ static func is_challenge_done(ch: Dictionary, placed_items: Array, stats: Dictio
 	return false
 
 
-static func roll_fish_for_biome(biome_id: String, is_night: bool) -> Dictionary:
+static func is_rainy_weather(weather: String) -> bool:
+	return weather == "rain" or weather == "heavy_rain"
+
+
+static func roll_fish_for_biome(biome_id: String, is_night: bool, weather: String = "clear") -> Dictionary:
 	var pool: Array[Dictionary] = []
+	var rainy := is_rainy_weather(weather)
 	for f: Dictionary in FISH_CATALOG:
 		var biomes: Array = f.get("biomes", [])
-		if biomes.has(biome_id):
-			var weight := 3
-			var rarity := str(f.get("rarity", "常见"))
-			if rarity == "珍稀":
-				weight = 2 if is_night else 1
-			elif rarity == "传说":
-				weight = 2 if is_night else 1
-			elif rarity == "奇物":
-				weight = 2
-			for _w in range(weight):
-				pool.append(f)
+		if not biomes.has(biome_id):
+			continue
+		var weathers: Array = f.get("weathers", [])
+		if not weathers.is_empty() and not weathers.has(weather):
+			continue
+		var weight := 3
+		var rarity := str(f.get("rarity", "常见"))
+		if rarity == "珍稀":
+			weight = 2 if is_night else 1
+		elif rarity == "传说":
+			weight = 2 if is_night else 1
+		elif rarity == "奇物":
+			weight = 2
+		if not weathers.is_empty():
+			# Weather-exclusive fish bite eagerly while their weather is active.
+			weight = 4 if rarity == "珍稀" else 3
+		elif rainy and rarity == "珍稀":
+			weight += 1
+		for _w in range(weight):
+			pool.append(f)
 	if pool.is_empty():
 		return FISH_CATALOG[0]
 	return pool[randi() % pool.size()]

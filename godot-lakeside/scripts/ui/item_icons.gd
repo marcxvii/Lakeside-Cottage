@@ -55,6 +55,8 @@ static func get_icon(item_id: String) -> Texture2D:
 			_draw_relic_bamboo_chime(img)
 		"relic_neon_tube":
 			_draw_relic_neon_tube(img)
+		"relic_snow_bell":
+			_draw_relic_snow_bell(img)
 		_:
 			_draw_box(img, 18, 18, 28, 28, Color(0.72, 0.78, 0.86), Color(0.30, 0.36, 0.44))
 
@@ -305,3 +307,12 @@ static func _draw_relic_neon_tube(img: Image) -> void:
 	_draw_line(img, 20, 22, 44, 22, 4.0, Color(1.0, 0.56, 0.34))
 	_draw_line(img, 44, 22, 44, 36, 4.0, Color(1.0, 0.74, 0.44))
 	_draw_disc(img, 30, 30, 14.0, Color(1.0, 0.50, 0.30, 0.18))
+
+
+static func _draw_relic_snow_bell(img: Image) -> void:
+	_draw_disc(img, 32, 50, 22.0, Color(0.86, 0.92, 0.98, 0.55))
+	_draw_disc(img, 32, 30, 13.0, Color(0.90, 0.68, 0.32))
+	_draw_box(img, 28, 10, 8, 10, Color(0.76, 0.56, 0.26), Color(0.46, 0.32, 0.14))
+	_draw_disc(img, 32, 45, 4.6, Color(0.42, 0.28, 0.12))
+	_draw_line(img, 21, 30, 43, 30, 2.0, Color(0.98, 0.86, 0.52))
+	_draw_disc(img, 24, 20, 3.0, Color(1.0, 1.0, 1.0, 0.78))
