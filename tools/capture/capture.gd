@@ -329,6 +329,43 @@ func _exercise(action: String) -> bool:
 				game.placed_items.append(item)
 				game.placement.spawn_placed_item(item)
 			return game.placed_items.size() == 2
+		"m2_manual_furnish":
+			var room0 := game.cabin.global_position
+			var curtain := {"instanceId": "m2_curtains", "blueprint": CraftCatalog.get_by_id("cat_linen_curtains"),
+				"rotationY": 0.0, "position": [room0.x, room0.y + Cabin.FLOOR_Y, room0.z - 2.42]}
+			var lamp0 := {"instanceId": "m2_manual_lamp", "blueprint": CraftCatalog.get_by_id("cat_floor_lamp"),
+				"rotationY": 0.0, "position": [room0.x - 1.3, room0.y + Cabin.FLOOR_Y, room0.z - 1.5]}
+			game.placed_items.append(curtain)
+			game.placed_items.append(lamp0)
+			game.placement.spawn_placed_item(curtain)
+			game.placement.spawn_placed_item(lamp0)
+			await process_frame
+			await process_frame
+			return game.placed_items.size() == 2 and game.get_night_physical_state().get("has_shield_furniture", false)
+		"m2_lamp_off", "m2_lamp_on":
+			var want_on := action == "m2_lamp_on"
+			for item_v: Variant in game.placed_items:
+				if item_v is Dictionary and str((item_v as Dictionary).get("instanceId", "")) == "m2_manual_lamp":
+					(item_v as Dictionary)["isLit"] = want_on
+					game.placement.set_placed_light("m2_manual_lamp", want_on)
+			game._update_light_network(0.0, false)
+			await process_frame
+			return (game.light_network.indoor_tier == "none") if not want_on else (game.light_network.indoor_tier != "none")
+		"m2_curtains_closed":
+			for item_v: Variant in game.placed_items:
+				if item_v is Dictionary and str((item_v as Dictionary).get("instanceId", "")) == "m2_curtains":
+					(item_v as Dictionary)["shieldClosed"] = true
+					game.placement.set_placed_shield("m2_curtains", true)
+			game._persist_state()
+			await process_frame
+			var cnode := game.placement.get_placed_node("m2_curtains")
+			return game.get_night_physical_state().get("curtains_shielded", false) and cnode != null and cnode.get_node_or_null("ShieldPanels") != null and (cnode.get_node("ShieldPanels") as Node3D).visible
+		"m2_bolt_door":
+			game.cabin.set_door_open(false)
+			game.cabin.set_door_bolted(true)
+			for i in range(24):
+				await process_frame
+			return game.cabin.door_bolted and game.cabin._door_bolt_bar != null and game.cabin._door_bolt_bar.position.x > 0.9
 		"breaker_photo":
 			# Visual fixture only. test_save exercises each throw and mop stroke via input.
 			for i in range(game.props_carry.items.size()):

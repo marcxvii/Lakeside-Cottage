@@ -11,6 +11,7 @@ const FINE_ROTATION_STEP := PI / 12.0 # 15 degrees
 
 const FLAME_SHADER := preload("res://shaders/flame.gdshader")
 const FIRE_BLUEPRINTS: Array[String] = ["cat_stone_fireplace", "cat_modern_stone_fireplace"]
+const CURTAIN_ID := "cat_linen_curtains"
 
 var is_active: bool = false
 var placed_group: Node3D
@@ -143,6 +144,11 @@ func spawn_placed_item(saved: Dictionary) -> Node3D:
 		var fx := node.get_node_or_null("FireEffects")
 		if fx is Node3D:
 			(fx as Node3D).visible = bool(saved.get("isLit", true))
+	if CraftCatalog.catalog_id(bp) == CURTAIN_ID:
+		_ensure_curtain_panels(node)
+		set_placed_shield(inst_id, bool(saved.get("shieldClosed", false)))
+	elif bool(saved.get("shieldClosed", false)):
+		node.set_meta("shield_closed", true)
 	placed_items_changed.emit()
 	return node
 
@@ -166,6 +172,58 @@ func set_placed_light(instance_id: String, lit: bool) -> void:
 	if fx is Node3D:
 		(fx as Node3D).visible = lit
 	placed_items_changed.emit()
+
+
+func set_placed_shield(instance_id: String, closed: bool) -> void:
+	var node := get_placed_node(instance_id)
+	if node == null:
+		return
+	node.set_meta("shield_closed", closed)
+	var panels := node.get_node_or_null("ShieldPanels")
+	if panels is Node3D:
+		(panels as Node3D).visible = closed
+	placed_items_changed.emit()
+
+
+func is_placed_shield_closed(instance_id: String) -> bool:
+	var node := get_placed_node(instance_id)
+	return node != null and bool(node.get_meta("shield_closed", false))
+
+
+func _ensure_curtain_panels(node: Node3D) -> void:
+	# The shipped curtain model is one merged mesh whose side panels leave a
+	# centre gap. Drawing the curtains adds two centre panels that cover that
+	# gap (and block the view out); opening them hides the panels again.
+	if node.get_node_or_null("ShieldPanels") != null:
+		return
+	var grp := Node3D.new()
+	grp.name = "ShieldPanels"
+	grp.visible = false
+	var mat := ProceduralTextures.make_material(
+		"fabric", Color(0.50, 0.60, 0.61, 1.0), 0.95, 0.0, Vector3(2.0, 2.0, 2.0), "fabric_normal", 0.7, false
+	)
+	var fold_mat := ProceduralTextures.make_material(
+		"fabric", Color(0.41, 0.50, 0.51, 1.0), 0.97, 0.0, Vector3(2.0, 2.0, 2.0), "fabric_normal", 0.7, false
+	)
+	for side: float in [-1.0, 1.0]:
+		var panel_mesh := BoxMesh.new()
+		panel_mesh.size = Vector3(0.46, 1.78, 0.025)
+		panel_mesh.material = mat
+		var panel := MeshInstance3D.new()
+		panel.mesh = panel_mesh
+		panel.position = Vector3(0.20 * side, 0.90, 0.095)
+		panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		grp.add_child(panel)
+		for fold_i in range(3):
+			var fold_mesh := BoxMesh.new()
+			fold_mesh.size = Vector3(0.032, 1.78, 0.030)
+			fold_mesh.material = fold_mat
+			var fold := MeshInstance3D.new()
+			fold.mesh = fold_mesh
+			fold.position = Vector3(0.20 * side + (float(fold_i) - 1.0) * 0.14, 0.90, 0.096)
+			fold.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			grp.add_child(fold)
+	node.add_child(grp)
 
 
 func update_light_bounce(cabin: Cabin, night_factor: float, sun_dir: Vector3) -> void:

@@ -135,6 +135,9 @@ func _run() -> void:
 	if not await _test_m2_card1(store):
 		quit(1)
 		return
+	if not await _test_m2_card2(store):
+		quit(1)
+		return
 	quit()
 
 
@@ -1051,6 +1054,182 @@ func _test_m2_card1(store: RefCounted) -> bool:
 	await process_frame
 	assert(store.reset() == OK)
 	print("PASS M2 card1 day phases, dusk warning, settlement, sleep, light tiers, porch power, status and save")
+	return true
+
+
+func _test_m2_card2(store: RefCounted) -> bool:
+	# Cabin door bolt invariants: bolted implies closed; opening throws the bolt.
+	var fake_cabin := Cabin.new()
+	root.add_child(fake_cabin)
+	fake_cabin.set_stage(2)
+	fake_cabin.set_door_bolted(true)
+	assert(fake_cabin.door_bolted and not fake_cabin.door_open and fake_cabin.is_door_bolted())
+	fake_cabin.set_door_open(true)
+	assert(fake_cabin.door_open and not fake_cabin.door_bolted, "opening the door throws the bolt")
+	fake_cabin.set_door_open(false)
+	assert(fake_cabin.toggle_door_bolt() and fake_cabin.door_bolted)
+	fake_cabin.queue_free()
+	await process_frame
+
+	# Game integration on a lakeside story cabin (renovating, daytime start).
+	assert(store.reset() == OK)
+	assert(store.save({"version": 2, "gameMode": "story", "biomeId": "lakeside", "houseStyle": "classic_log",
+		"cabinStage": 2, "tutorialDone": true, "weather": "clear", "timeOfDay": 0.50, "dayCount": 3,
+		"storyChapter": 2, "journeyProfile": {"biome": "lakeside", "house_style": "classic_log", "mode": "story", "renovating": true}}) == OK)
+	var game := Game.new()
+	game._save_store = store
+	root.add_child(game)
+	game.hud.set_start_overlay_visible(false)
+	game.player.set_physics_process(false)
+	game.player.is_pointer_locked = true
+	game.player.camera.current = true
+	await physics_frame
+	await physics_frame
+	assert(not game.cabin.door_bolted and not game.get_night_physical_state().get("curtains_shielded", true))
+	var actions: Array = []
+	game.night_physical_action.connect(func(a: String) -> void: actions.append(a))
+
+	# Curtains: shield-tagged furniture toggles its closed state with E.
+	var room := game.cabin.global_position
+	var curtain_item := {"instanceId": "m2_curtains_test", "blueprint": CraftCatalog.get_by_id("cat_linen_curtains"),
+		"position": [room.x, room.y + Cabin.FLOOR_Y, room.z - 2.42], "rotationY": 0.0}
+	game.placed_items.append(curtain_item)
+	game.placement.spawn_placed_item(curtain_item)
+	await physics_frame
+	await physics_frame
+	assert(game._is_shield_furniture(curtain_item) and game._get_shield_tier(curtain_item) == "high")
+	var curtain_node := game.placement.get_placed_node("m2_curtains_test")
+	assert(curtain_node != null and curtain_node.get_node_or_null("ShieldPanels") != null)
+	assert(not (curtain_node.get_node("ShieldPanels") as Node3D).visible, "curtains start drawn open")
+	assert(game.get_night_physical_state().get("has_shield_furniture", false))
+	assert(not game.get_night_physical_state().get("curtains_shielded", true))
+	_aim_from_floor(game, Vector3(room.x, room.y + Cabin.FLOOR_Y + 0.9, room.z - 2.42))
+	await physics_frame
+	await physics_frame
+	assert(game._get_current_interact_target().get("kind") == "furniture", str(game._get_current_interact_target()))
+	assert(game._get_furniture_action_kind(curtain_item) == "shield")
+	_key(KEY_E)
+	assert(bool(curtain_item.get("shieldClosed", false)), "E draws the curtains")
+	assert((curtain_node.get_node("ShieldPanels") as Node3D).visible, "centre panels cover the gap")
+	assert(actions.has("curtain_draw"))
+	var shielded_state: Dictionary = game.get_night_physical_state()
+	assert(shielded_state.get("curtains_shielded", false) and shielded_state.get("shield_tier") == "high")
+	game._process(0.016)
+	assert(str(game.hud._status_light_lbl.text).contains("窗帘已拉"), game.hud._status_light_lbl.text)
+	_key(KEY_E)
+	assert(not bool(curtain_item.get("shieldClosed", false)), "E opens the curtains again")
+	assert(not (curtain_node.get_node("ShieldPanels") as Node3D).visible)
+	assert(actions.has("curtain_open"))
+	# Draw them again so the reload below restores the closed state.
+	_key(KEY_E)
+	assert(bool(curtain_item.get("shieldClosed", false)))
+
+	# Lights: toggling a lamp updates the light network in the same frame.
+	var lamp_item := {"instanceId": "m2_lamp_card2", "blueprint": CraftCatalog.get_by_id("cat_floor_lamp"),
+		"position": [room.x - 1.0, room.y + Cabin.FLOOR_Y, room.z - 0.5], "rotationY": 0.0}
+	game.placed_items.append(lamp_item)
+	game.placement.spawn_placed_item(lamp_item)
+	await physics_frame
+	await physics_frame
+	game._process(0.016)
+	assert(game.light_network.indoor_tier == "mid" and game.light_network.total_lit_count == 1,
+		"lamp lit tier: %s count %d" % [game.light_network.indoor_tier, game.light_network.total_lit_count])
+	_aim_from_floor(game, Vector3(room.x - 1.0, room.y + Cabin.FLOOR_Y + 0.7, room.z - 0.5))
+	await physics_frame
+	await physics_frame
+	assert(game._get_current_interact_target().get("kind") == "furniture", str(game._get_current_interact_target()))
+	_key(KEY_E)
+	assert(not bool(lamp_item.get("isLit", true)), "E switches the lamp off")
+	assert(game.light_network.indoor_tier == "none" and game.light_network.total_lit_count == 0,
+		"same-frame sync: tier drops to none, got %s %d" % [game.light_network.indoor_tier, game.light_network.total_lit_count])
+	assert(actions.has("lights_off"))
+	var dark_state: Dictionary = game.get_night_physical_state()
+	assert(dark_state.get("interior_lights_off", false) and dark_state.get("interior_lights_at_most_low", false))
+	_key(KEY_E)
+	assert(bool(lamp_item.get("isLit", true)) and game.light_network.indoor_tier == "mid")
+	assert(actions.has("lights_on"))
+	_key(KEY_E)
+	assert(not bool(lamp_item.get("isLit", true)) and game.light_network.indoor_tier == "none")
+
+	# Door bolt ritual at night from inside: close -> bolt -> unbolt -> open -> close -> bolt.
+	game.cabin.set_door_open(false)
+	game.cabin.set_door_bolted(false)
+	game._door_just_unbolted = false
+	game.time_weather.time_of_day = 0.95
+	game.day_cycle.sync_state(0.95, game.time_weather.day_count)
+	game.player.reset_pose(room + Vector3(0, Cabin.FLOOR_Y, 1.45), PI, 0.0)
+	await physics_frame
+	await physics_frame
+	assert(game._get_current_interact_target().get("kind") == "door", str(game._get_current_interact_target()))
+	_key(KEY_E)
+	assert(game.cabin.door_bolted and not game.cabin.door_open, "first E at night bolts the door")
+	assert(actions.has("door_bolt"))
+	game._process(0.016)
+	assert(str(game.hud._status_light_lbl.text).contains("门闩已拉"), game.hud._status_light_lbl.text)
+	_key(KEY_E)
+	assert(not game.cabin.door_bolted and not game.cabin.door_open, "second E throws the bolt")
+	assert(actions.has("door_unbolt"))
+	_key(KEY_E)
+	assert(game.cabin.door_open and not game.cabin.door_bolted, "third E pushes the door open")
+	assert(actions.has("door_open"))
+	_key(KEY_E)
+	assert(not game.cabin.door_open and not game.cabin.door_bolted, "fourth E closes the door")
+	_key(KEY_E)
+	assert(game.cabin.door_bolted and not game.cabin.door_open, "fifth E bolts it again")
+
+	# Save roundtrip: bolt, curtain and lamp states persist; reload restores them.
+	game.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	var saved_state: Dictionary = store.load_state()
+	assert(bool(saved_state.get("doorBolted", false)), "doorBolted persisted")
+	var saved_curtain: Dictionary = {}
+	var saved_lamp: Dictionary = {}
+	for item_v: Variant in saved_state.get("placedItems", []):
+		if item_v is Dictionary:
+			if str((item_v as Dictionary).get("instanceId", "")) == "m2_curtains_test":
+				saved_curtain = item_v
+			elif str((item_v as Dictionary).get("instanceId", "")) == "m2_lamp_card2":
+				saved_lamp = item_v
+	assert(bool(saved_curtain.get("shieldClosed", false)), "shieldClosed persisted in placedItems")
+	assert(saved_lamp.has("isLit") and not bool(saved_lamp.get("isLit", true)), "lamp off persisted")
+	game.queue_free()
+	await process_frame
+	await process_frame
+	var reloaded := Game.new()
+	reloaded._save_store = store
+	root.add_child(reloaded)
+	reloaded.hud.set_start_overlay_visible(false)
+	reloaded.player.set_physics_process(false)
+	reloaded.player.is_pointer_locked = true
+	reloaded.player.camera.current = true
+	await physics_frame
+	await physics_frame
+	await process_frame
+	assert(reloaded.cabin.door_bolted and not reloaded.cabin.door_open, "bolt restored on load")
+	var restored_curtain := reloaded.placement.get_placed_node("m2_curtains_test")
+	assert(restored_curtain != null and (restored_curtain.get_node("ShieldPanels") as Node3D).visible,
+		"closed curtains restored on load")
+	assert(reloaded.get_night_physical_state().get("curtains_shielded", false))
+	var restored_lamp := reloaded.placement.get_placed_node("m2_lamp_card2")
+	assert(restored_lamp != null and not restored_lamp.get_node("BlueprintLight").visible, "lamp off restored on load")
+	reloaded.queue_free()
+	await process_frame
+
+	# Old saves without the new keys default to unbolted / curtains open.
+	assert(store.reset() == OK)
+	assert(store.save({"version": 2, "gameMode": "story", "biomeId": "lakeside", "houseStyle": "classic_log",
+		"cabinStage": 2, "tutorialDone": true, "weather": "clear", "timeOfDay": 0.50, "dayCount": 1,
+		"storyChapter": 2, "journeyProfile": {"biome": "lakeside", "house_style": "classic_log", "mode": "story", "renovating": true}}) == OK)
+	var legacy := Game.new()
+	legacy._save_store = store
+	root.add_child(legacy)
+	legacy.hud.set_start_overlay_visible(false)
+	await physics_frame
+	await physics_frame
+	assert(not legacy.cabin.door_bolted, "legacy save defaults to unbolted")
+	legacy.queue_free()
+	await process_frame
+	assert(store.reset() == OK)
+	print("PASS M2 card2 door bolt ritual, curtain shield, same-frame light switching, persistence and legacy defaults")
 	return true
 
 

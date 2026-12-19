@@ -1,0 +1,14 @@
+{
+  "biome": "lakeside", "houseStyle": "classic_log", "cabinStage": 2, "gameMode": "story",
+  "graphicsQuality": "balanced", "weather": "clear", "timeOfDay": 0.5, "hud": true,
+  "renovating": true,
+  "shots": [
+    {"name": "01-day-curtains-open", "action": "m2_manual_furnish", "pos": [2.4, 0.35, 1.6], "yaw": 0.64, "pitch": -0.06, "time": 0.5},
+    {"name": "02-day-curtains-closed", "action": "m2_curtains_closed", "pos": [2.4, 0.35, 1.6], "yaw": 0.64, "pitch": -0.06, "time": 0.5},
+    {"name": "03-night-lamp-on", "action": "play", "pos": [2.4, 0.35, 1.6], "yaw": 0.64, "pitch": -0.06, "time": 0.92},
+    {"name": "04-night-lamp-off", "action": "m2_lamp_off", "pos": [2.4, 0.35, 1.6], "yaw": 0.64, "pitch": -0.06, "time": 0.92},
+    {"name": "05-night-door-closed", "action": "play", "pos": [0.5, 0.35, -1.4], "yaw": 3.02, "pitch": -0.04, "time": 0.92},
+    {"name": "06-night-door-bolted", "action": "m2_bolt_door", "pos": [0.5, 0.35, -1.4], "yaw": 3.02, "pitch": -0.04, "time": 0.92},
+    {"name": "07-day-door-bolted", "action": "play", "pos": [0.5, 0.35, -1.4], "yaw": 3.02, "pitch": -0.04, "time": 0.5}
+  ]
+}

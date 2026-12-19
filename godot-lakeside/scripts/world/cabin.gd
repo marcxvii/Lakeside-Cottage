@@ -157,6 +157,7 @@ const DECAL_SURFACE_LAYER_BIT := 3
 var stage: int = 0
 var house_style: String = "classic_log"
 var door_open: bool = false
+var door_bolted: bool = false
 var campfire_lit: bool = true
 var _campfire_boost: float = 0.0
 var _campfire_sparks_boosted: bool = false
@@ -182,6 +183,8 @@ var _campfire_node: Node3D
 var _expansion_groups: Dictionary = {}
 var _door_pivot: Node3D
 var _door_collider: CollisionShape3D
+var _door_bolt_bar: Node3D
+var _current_bolt: float = 0.0
 
 # Style-customizable materials & architectural variant groups
 var _floor_mat: StandardMaterial3D
@@ -1138,6 +1141,9 @@ func _build_porch_glow_sprite() -> void:
 
 func set_door_open(open: bool) -> void:
 	door_open = open
+	if open:
+		# Opening the door always throws the bolt first.
+		door_bolted = false
 	if _door_collider:
 		_door_collider.disabled = door_open
 
@@ -1145,6 +1151,23 @@ func set_door_open(open: bool) -> void:
 func toggle_door() -> bool:
 	set_door_open(not door_open)
 	return door_open
+
+
+func set_door_bolted(bolted: bool) -> void:
+	if bolted:
+		door_open = false
+	door_bolted = bolted
+	if _door_collider:
+		_door_collider.disabled = door_open
+
+
+func toggle_door_bolt() -> bool:
+	set_door_bolted(not door_bolted)
+	return door_bolted
+
+
+func is_door_bolted() -> bool:
+	return door_bolted
 
 
 func set_expansion_built(exp_id: String, built: bool) -> void:
@@ -1228,6 +1251,9 @@ func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: 
 	var target_angle := -PI * 0.56 if door_open else 0.0
 	_current_door_angle = lerpf(_current_door_angle, target_angle, minf(1.0, dt * 7.5))
 	_door_pivot.rotation.y = _current_door_angle
+	_current_bolt = lerpf(_current_bolt, 1.0 if door_bolted else 0.0, minf(1.0, dt * 6.0))
+	if _door_bolt_bar:
+		_door_bolt_bar.position.x = lerpf(0.60, 0.96, _current_bolt)
 
 	var flicker := 1.0 + sin(elapsed * 2.5) * 0.045 + sin(elapsed * 5.8) * 0.022
 	var lamp_target := 1.0 if _porch_lamp_auto else 0.0
@@ -1517,6 +1543,36 @@ func _build_door() -> void:
 	handle_out.material_override = handle_mat
 	handle_out.position = Vector3(1.02, 1.04, 0.075)
 	_door_pivot.add_child(handle_out)
+
+	# Interior bolt bar: slides across the door/frame gap when bolted. The
+	# room side of the south door faces -Z, so the bar sits just inside it.
+	var bolt_mat := StandardMaterial3D.new()
+	bolt_mat.albedo_color = Color.hex(0x62666eff)
+	bolt_mat.metallic = 0.85
+	bolt_mat.roughness = 0.42
+	for guide_x: float in [0.72, 0.88]:
+		var guide := _make_box(Vector3(0.07, 0.14, 0.035), bolt_mat, Vector3(guide_x, 1.18, -0.095))
+		guide.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_door_pivot.add_child(guide)
+	_door_bolt_bar = Node3D.new()
+	_door_bolt_bar.name = "DoorBolt"
+	_door_bolt_bar.position = Vector3(0.60, 1.18, -0.105)
+	var bolt_bar := _make_box(Vector3(0.62, 0.078, 0.038), bolt_mat, Vector3.ZERO)
+	bolt_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_door_bolt_bar.add_child(bolt_bar)
+	var bolt_knob := MeshInstance3D.new()
+	var bolt_knob_mesh := SphereMesh.new()
+	bolt_knob_mesh.radius = 0.038
+	bolt_knob_mesh.height = 0.076
+	bolt_knob.mesh = bolt_knob_mesh
+	bolt_knob.material_override = handle_mat
+	bolt_knob.position = Vector3(0.24, 0.0, -0.05)
+	_door_bolt_bar.add_child(bolt_knob)
+	_door_pivot.add_child(_door_bolt_bar)
+	# Receiver plate on the frame where the engaged bar lands.
+	var receiver := _make_box(Vector3(0.12, 0.20, 0.06), bolt_mat, Vector3(0.68, FLOOR_Y + 1.18, HALF_D - 0.10))
+	receiver.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_stage0_group.add_child(receiver)
 
 	# Physical door collider (toggles with door_open state)
 	var door_body := StaticBody3D.new()

@@ -5,6 +5,11 @@ const RebootData := preload("res://scripts/core/reboot_data.gd")
 var _save_store := SaveStore.new("user://save_data.json")
 var _save_failed := false
 
+# Physical night actions for the future night_director (M2 card 3):
+# "door_bolt" / "door_unbolt" / "door_open" / "curtain_draw" / "curtain_open" /
+# "lights_on" / "lights_off". Query state via get_night_physical_state().
+signal night_physical_action(action_id: String)
+
 const MAIN_QUEST_1_REQS: Array[Dictionary] = [
 	{"materialId": "driftwood", "count": 4, "locationHint": "松林倒木堆"},
 ]
@@ -128,6 +133,8 @@ var _day_start_cozy: int = -1
 var _starter_active: bool = false
 var _starter_free_item: bool = false
 var _slept_in_bed: bool = false
+var _door_just_unbolted: bool = false
+var _door_unbolt_elapsed: float = 0.0
 
 
 func _ready() -> void:
@@ -448,6 +455,7 @@ func _ready() -> void:
 		hud.set_my_wishes(my_wishes)
 		hud.set_surface_styles(cabin.wall_surface_style, cabin.floor_surface_style)
 		cabin.set_door_open(bool(saved.get("doorOpen", false)))
+		cabin.set_door_bolted(bool(saved.get("doorBolted", false)))
 		cabin.set_campfire_lit(bool(saved.get("campfireLit", true)))
 		var saved_inv: Variant = saved.get("inventory", {})
 		if saved_inv is Dictionary:
@@ -586,6 +594,27 @@ func _update_harbor(city: bool, in_penthouse: bool) -> void:
 	harbor_vista.set_vista_active(active)
 
 
+func _update_light_network(dt: float, allow_accounting: bool = true) -> void:
+	# Recompute the light tiers immediately (dt = 0 after a switch toggle so
+	# the HUD status and toasts reflect the new state in the same frame).
+	var breaker_power := condition != null and condition.breaker_on
+	light_network.update(
+		dt,
+		placed_items,
+		placement,
+		cabin,
+		_guiding_renovation(),
+		breaker_power,
+		day_cycle.is_night(),
+		day_cycle.is_dark(),
+		allow_accounting and app_phase == "playing"
+	)
+	if light_network.porch_lamp_lit:
+		cabin.ignite_porch_lamp()
+	else:
+		cabin.reset_porch_lamp()
+
+
 func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
 	_elapsed += dt
@@ -636,21 +665,9 @@ func _process(delta: float) -> void:
 
 	var night_factor := time_weather.get_night_factor()
 	var breaker_power := condition != null and condition.breaker_on
-	light_network.update(
-		dt,
-		placed_items,
-		placement,
-		cabin,
-		_guiding_renovation(),
-		breaker_power,
-		day_cycle.is_night(),
-		day_cycle.is_dark(),
-		app_phase == "playing"
-	)
-	if light_network.porch_lamp_lit:
-		cabin.ignite_porch_lamp()
-	else:
-		cabin.reset_porch_lamp()
+	_update_light_network(dt, true)
+	if _door_just_unbolted and _elapsed - _door_unbolt_elapsed > 5.0:
+		_door_just_unbolted = false
 	cabin.breaker_controls_lamp = _renovation_available()
 	cabin.breaker_on = breaker_power
 	cabin.update_cabin(dt, _elapsed, night_factor, is_sheltered, time_weather.weather, time_weather.time_of_day)
@@ -736,7 +753,12 @@ func _process(delta: float) -> void:
 	else:
 		hud.set_prompt("")
 
-	hud.update_status(time_weather.get_time_label(), is_sheltered, day_cycle.get_phase_label(), light_network.get_status_text())
+	var status_extra := ""
+	if cabin.door_bolted:
+		status_extra += " · 门闩已拉"
+	if get_night_physical_state().get("curtains_shielded", false):
+		status_extra += " · 窗帘已拉"
+	hud.update_status(time_weather.get_time_label(), is_sheltered, day_cycle.get_phase_label(), light_network.get_status_text() + status_extra)
 	if touch_controls:
 		var touch_play := (app_phase == "playing" or app_phase == "site_walking") and player.is_pointer_locked and not hud.is_wish_open and not hud.is_onboarding_open
 		touch_controls.set_gameplay_active(touch_play)
@@ -1768,8 +1790,16 @@ func _update_interaction_prompt() -> void:
 		"door":
 			if cabin.is_penthouse_style():
 				hud.set_prompt("E", "乘私人电梯直达 68 层纽约云端摩天公寓（全景夜景）")
+			elif cabin.door_bolted:
+				hud.set_prompt("E", "抽开门闩")
+			elif cabin.door_open:
+				hud.set_prompt("E", "关上木门")
+			elif _door_just_unbolted and cabin.is_inside(player.global_position):
+				hud.set_prompt("E", "推开木门")
+			elif cabin.is_inside(player.global_position) and day_cycle.is_dark():
+				hud.set_prompt("E", "拉上门闩（入夜挡风）")
 			else:
-				hud.set_prompt("E", "关上木门" if cabin.door_open else "打开木门")
+				hud.set_prompt("E", "打开木门")
 		"workbench":
 			if not flower_wish.is_empty():
 				hud.set_prompt("E", _flower_hint())
@@ -1851,6 +1881,11 @@ func _update_interaction_prompt() -> void:
 					hud.set_prompt("E / F / X", "转动发条奏响圣诞八音盒「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % f_name)
 				"xmas_feast":
 					hud.set_prompt("E / F / X", "品尝热红酒与姜饼（吸引圣诞老人）「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % f_name)
+				"shield":
+					var shield_closed := bool(f_item.get("shieldClosed", false))
+					var s_noun := "窗帘" if CraftCatalog.catalog_id(f_item.get("blueprint", {})) == "cat_linen_curtains" else "遮蔽"
+					var s_act := "拉开" if shield_closed else "拉上"
+					hud.set_prompt("E / F / X", "%s%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [s_act, s_noun, f_name])
 				"light":
 					var lit := bool(f_item.get("isLit", true))
 					var l_act := "关闭" if lit else "点亮"
@@ -1963,13 +1998,35 @@ func _handle_interact() -> void:
 				audio.play_wind_chime(true)
 				hud.show_toast("叮——私人电梯直达 68 层纽约云端摩天公寓，尽享全落地窗夜景！")
 			else:
-				var opened := cabin.toggle_door()
-				audio.play_door_creak(opened)
+				var inside_door := cabin.is_inside(player.global_position)
+				if cabin.door_bolted and inside_door and not _door_just_unbolted:
+					cabin.set_door_bolted(false)
+					_door_just_unbolted = true
+					_door_unbolt_elapsed = _elapsed
+					audio.play_switch_click(false)
+					night_physical_action.emit("door_unbolt")
+					hud.show_toast("门闩抽开了 · 再按 [E] 推门")
+				elif not cabin.door_open and not cabin.door_bolted and inside_door and day_cycle.is_dark() and not _door_just_unbolted:
+					cabin.set_door_bolted(true)
+					audio.play_switch_click(true)
+					night_physical_action.emit("door_bolt")
+					hud.show_toast("门闩拉上 · 夜里的风被挡在门外")
+				else:
+					_door_just_unbolted = false
+					var opened := cabin.toggle_door()
+					audio.play_door_creak(opened)
+					if opened:
+						night_physical_action.emit("door_open")
+					_persist_state()
+					if not opened and cabin.stage == 2 and inside_door:
+						if day_cycle.is_dark():
+							hud.show_toast("木门合上 · 再按 [E] 拉上门闩")
+						else:
+							hud.show_toast("木门合上，屋内暖灯轻摇，屋外风声瞬间温柔下来")
+						if game_mode == "free_build":
+							_advance_tutorial(3)
+					return
 				_persist_state()
-				if not opened and cabin.stage == 2 and cabin.is_inside(player.global_position):
-					hud.show_toast("木门合上，屋内暖灯轻摇，屋外风声瞬间温柔下来")
-					if game_mode == "free_build":
-						_advance_tutorial(3)
 		"workbench":
 			_handle_workbench_interact()
 		"wind_chime":
@@ -2084,6 +2141,7 @@ func _handle_interact() -> void:
 					var new_t_lit := not bool(f_item.get("isLit", true))
 					f_item["isLit"] = new_t_lit
 					placement.set_placed_light(inst_id, new_t_lit)
+					_update_light_network(0.0, false)
 					audio.play_christmas_chime()
 					journal_stats["musicPlayed"] = int(journal_stats.get("musicPlayed", 0)) + 1
 					if festival and current_festival_id == "christmas" and new_t_lit:
@@ -2119,22 +2177,41 @@ func _handle_interact() -> void:
 						festival.hasten_santa_visit(5.0)
 					_evaluate_and_sync_journal()
 					hud.show_toast("肉桂热红酒与姜饼的甜香飘向雪夜，圣诞老人很快就会闻香而来！")
+				"shield":
+					var closed_now := not bool(f_item.get("shieldClosed", false))
+					f_item["shieldClosed"] = closed_now
+					placement.set_placed_shield(inst_id, closed_now)
+					audio.play_switch_click(closed_now)
+					_persist_state()
+					var is_curtain := CraftCatalog.catalog_id(f_item.get("blueprint", {})) == "cat_linen_curtains"
+					if closed_now:
+						night_physical_action.emit("curtain_draw")
+						hud.show_toast("窗帘拉上 · 窗外视线被挡住了，自己也看不到外面" if is_curtain else "遮蔽展开 · 挡住了视线")
+					else:
+						night_physical_action.emit("curtain_open")
+						hud.show_toast("窗帘拉开 · 外面的光景回来了" if is_curtain else "遮蔽收起 · 视线重新通透")
 				"light":
 					var new_lit := not bool(f_item.get("isLit", true))
 					f_item["isLit"] = new_lit
 					placement.set_placed_light(inst_id, new_lit)
+					_update_light_network(0.0, false)
 					audio.play_switch_click(new_lit)
 					_persist_state()
-					hud.show_toast("已点亮「%s」" % f_name if new_lit else "已关闭「%s」" % f_name)
+					night_physical_action.emit("lights_on" if new_lit else "lights_off")
+					var light_tier_lbl := str(LightNetwork.TIER_LABELS.get(light_network.indoor_tier, "无"))
+					hud.show_toast("已点亮「%s」· 室内光域 %s" % [f_name, light_tier_lbl] if new_lit else "已关闭「%s」· 室内光域 %s" % [f_name, light_tier_lbl])
 				"fireplace":
 					var new_lit := not bool(f_item.get("isLit", true))
 					f_item["isLit"] = new_lit
 					placement.set_placed_light(inst_id, new_lit)
+					_update_light_network(0.0, false)
 					if new_lit:
 						_note_night_use("fireplace")
 					audio.play_switch_click(new_lit)
 					_persist_state()
-					hud.show_toast("点亮了「%s」的炉火，橘红色暖光摇曳" % f_name if new_lit else "已熄灭「%s」的炉火" % f_name)
+					night_physical_action.emit("lights_on" if new_lit else "lights_off")
+					var fire_tier_lbl := str(LightNetwork.TIER_LABELS.get(light_network.indoor_tier, "无"))
+					hud.show_toast("点亮了「%s」的炉火，橘红色暖光摇曳 · 室内光域 %s" % [f_name, fire_tier_lbl] if new_lit else "已熄灭「%s」的炉火 · 室内光域 %s" % [f_name, fire_tier_lbl])
 		"santa_gift":
 			if festival:
 				festival.open_gift(target["gift"])
@@ -2957,12 +3034,96 @@ func _get_furniture_action_kind(f_item: Dictionary) -> String:
 		return "vinyl"
 	if lower.contains("咖啡") or lower.contains("暖茶") or lower.contains("茶席") or lower.contains("厨台") or lower.contains("coffee") or lower.contains("tea") or lower.contains("kitchen"):
 		return "brew"
+	if not _get_shield_tier(f_item).is_empty():
+		return "shield"
 	if lower.contains("壁炉") or lower.contains("fireplace"):
 		return "fireplace"
 	var ls: Variant = bp.get("lightSource", null)
 	if ls is Dictionary and bool((ls as Dictionary).get("enabled", false)):
 		return "light"
 	return ""
+
+
+static func _shield_tier_from_tags(tags_v: Variant) -> String:
+	if tags_v is Dictionary:
+		var tier: Variant = (tags_v as Dictionary).get("shield", null)
+		if tier is String and LightNetwork.TIER_RANK.has(tier):
+			return tier
+	return ""
+
+
+func _get_shield_tier(f_item: Dictionary) -> String:
+	var bp: Dictionary = f_item.get("blueprint", {})
+	var tier := _shield_tier_from_tags(bp.get("catalog_tags", null))
+	if not tier.is_empty():
+		return tier
+	# Older saves may not carry catalog_tags; fall back to the catalog entry.
+	var entry := CraftCatalog.get_by_id(CraftCatalog.catalog_id(bp))
+	if entry.is_empty():
+		return ""
+	return _shield_tier_from_tags(entry.get("catalog_tags", null))
+
+
+func _is_shield_furniture(f_item: Dictionary) -> bool:
+	return not _get_shield_tier(f_item).is_empty()
+
+
+func _placed_item_inside_cabin(f_item: Dictionary) -> bool:
+	if cabin == null or not cabin.visible:
+		return false
+	var pos := Vector3.ZERO
+	var node := placement.get_placed_node(str(f_item.get("instanceId", ""))) if placement != null else null
+	if node != null:
+		pos = node.global_position
+	else:
+		var pos_v: Variant = f_item.get("position", null)
+		if pos_v is Array and (pos_v as Array).size() >= 3:
+			pos = Vector3(float((pos_v as Array)[0]), float((pos_v as Array)[1]), float((pos_v as Array)[2]))
+	return cabin.is_inside(pos)
+
+
+## Unified physical-state query for the future night_director (M2 card 3).
+## Keys mirror night_events.json conditions: door_bolted, has_shield_furniture.
+func get_night_physical_state() -> Dictionary:
+	var shield_tier := "none"
+	var has_shield := false
+	var shielded := false
+	for item_v: Variant in placed_items:
+		if not (item_v is Dictionary):
+			continue
+		var item: Dictionary = item_v
+		var tier := _get_shield_tier(item)
+		if tier.is_empty():
+			continue
+		has_shield = true
+		if bool(item.get("shieldClosed", false)) and _placed_item_inside_cabin(item):
+			shielded = true
+			if int(LightNetwork.TIER_RANK.get(tier, 0)) > int(LightNetwork.TIER_RANK.get(shield_tier, 0)):
+				shield_tier = tier
+	var indoor_tier := "none"
+	var outdoor_tier := "none"
+	var lit_count := 0
+	var powered := false
+	if light_network != null:
+		indoor_tier = light_network.indoor_tier
+		outdoor_tier = light_network.outdoor_tier
+		lit_count = light_network.total_lit_count
+		powered = light_network.house_powered
+	return {
+		"door_open": cabin.door_open if cabin != null else false,
+		"door_closed": not cabin.door_open if cabin != null else true,
+		"door_bolted": cabin.door_bolted if cabin != null else false,
+		"curtains_shielded": shielded,
+		"shield_tier": shield_tier,
+		"has_shield_furniture": has_shield,
+		"interior_light_tier": indoor_tier,
+		"interior_lights_off": indoor_tier == "none",
+		"interior_lights_low": indoor_tier == "low",
+		"interior_lights_at_most_low": indoor_tier == "none" or indoor_tier == "low",
+		"outdoor_light_tier": outdoor_tier,
+		"lit_count": lit_count,
+		"house_powered": powered,
+	}
 
 
 func _get_furniture_rest_pose(item_name: String) -> String:
@@ -3486,6 +3647,7 @@ func _persist_state() -> void:
 		"weather": time_weather.weather,
 		"cabinStage": cabin.stage,
 		"doorOpen": cabin.door_open,
+		"doorBolted": cabin.door_bolted,
 		"campfireLit": cabin.campfire_lit,
 		"expansions": cabin.expansions,
 		"activeExpansionId": active_expansion_id,
@@ -3881,6 +4043,7 @@ func _clear_world_progress() -> void:
 	my_wishes = []
 	hud.set_my_wishes(my_wishes)
 	cabin.set_door_open(false)
+	cabin.set_door_bolted(false)
 	cabin.set_campfire_lit(true)
 	for exp_id: String in Cabin.EXPANSION_ORDER:
 		cabin.set_expansion_built(exp_id, false)
