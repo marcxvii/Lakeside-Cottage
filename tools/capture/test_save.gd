@@ -2,6 +2,7 @@ extends SceneTree
 
 const Store := preload("res://scripts/core/save_store.gd")
 const Game := preload("res://scripts/main.gd")
+const RebootData := preload("res://scripts/core/reboot_data.gd")
 
 
 func _initialize() -> void:
@@ -125,7 +126,85 @@ func _run() -> void:
 	if not await _test_wildflowers(store):
 		quit(1)
 		return
+	if not await _test_reboot_m0(store):
+		quit(1)
+		return
 	quit()
+
+
+func _test_reboot_m0(store: RefCounted) -> bool:
+	# v1 -> v3 and v2 -> v3 migration keeps existing inventory and placed furniture.
+	var placed := [{"instanceId": 1, "blueprint": {"id": "cat_floor_lamp_1", "catalogId": "cat_floor_lamp"}, "position": [0.0, 0.35, 0.0]}]
+	assert(store.save({"version": 1, "inventory": {"wood": 4}, "placedItems": placed, "gameMode": "story"}) == OK)
+	var loaded_v1: Dictionary = store.load_state()
+	assert(store.migrated_from == 1 and int(loaded_v1.version) == 3)
+	assert(int(loaded_v1.inventory.wood) == 4 and loaded_v1.placedItems.size() == 1)
+	for key: String in ["properties", "commissions", "active_buffs", "horizon_lights", "night_flags", "tool_tiers"]:
+		assert(loaded_v1.has(key), key)
+	assert(loaded_v1.commissions.has("completed") and loaded_v1.commissions.has("active"))
+	assert(store.save({"version": 2, "inventory": {"wood": 7}, "placedItems": placed, "gameMode": "story"}) == OK)
+	var loaded_v2: Dictionary = store.load_state()
+	assert(store.migrated_from == 2 and int(loaded_v2.version) == 3 and int(loaded_v2.inventory.wood) == 7)
+	assert(loaded_v2.placedItems.size() == 1 and loaded_v2.tool_tiers is Dictionary)
+	assert(store.save({"version": 4, "inventory": {}, "placedItems": []}) == OK)
+	assert(store.load_state().is_empty() and store.write_blocked)
+
+	# Catalog: all 99 entries expose 5 valid feature tags.
+	var entries := CraftCatalog.get_all_items()
+	assert(entries.size() == 99)
+	var tagged := 0
+	for entry: Dictionary in entries:
+		assert(CraftCatalog.has_valid_catalog_tags(entry.get("catalog_tags")), "invalid catalog_tags on %s" % str(entry.get("id", "")))
+		tagged += 1
+	assert(tagged == 99)
+	assert(CraftCatalog.get_tag_summary(CraftCatalog.get_by_id("cat_linen_curtains").get("catalog_tags")).contains("遮蔽"))
+
+	# Data skeletons: commissions and physical night events parse and validate.
+	var commission_raw: Dictionary = RebootData._read_json(RebootData.COMMISSION_PATH)
+	assert(not commission_raw.is_empty() and RebootData.validate_commission_data(commission_raw).is_empty())
+	var commission: Dictionary = RebootData.get_commission("comm_01_laogu")
+	assert(commission.get("horizon_light_id") == "lakeside_laogu_shed")
+	var tasks: Array = commission.get("required_tasks", [])
+	var clean_ok := false
+	var paint_any := false
+	for task_v: Variant in tasks:
+		var task: Dictionary = task_v
+		if task.get("type") == "clean_decal":
+			clean_ok = true
+		if task.get("type") == "paint":
+			paint_any = str(task.get("value", "")) == "any"
+	assert(clean_ok and paint_any)
+	var bonus_ids: Array = []
+	for q_v: Variant in commission.get("quirk_bonus", []):
+		bonus_ids.append(str((q_v as Dictionary).get("id", "")))
+	assert(bonus_ids.has("wall_warm_gray") and not bonus_ids.has("paint_wall"))
+	var night_raw: Dictionary = RebootData._read_json(RebootData.NIGHT_EVENTS_PATH)
+	assert(not night_raw.is_empty() and RebootData.validate_night_events(night_raw).is_empty())
+	assert(int(RebootData.get_night_event("knock_01").presentation.duration_sec) == 35)
+	assert(int(RebootData.get_night_event("window_stare").presentation.duration_sec) == 40)
+
+	# Booting the game from a migrated v2 save exposes the v3 skeleton and writes v3 back.
+	assert(store.reset() == OK)
+	assert(store.save({"version": 2, "gameMode": "story", "biomeId": "lakeside", "cabinStage": 1,
+		"tutorialDone": true, "inventory": {"driftwood": 2}, "dayCount": 2}) == OK)
+	var game := Game.new()
+	game._save_store = store
+	root.add_child(game)
+	game.hud.set_start_overlay_visible(false)
+	game.player.set_physics_process(false)
+	game.player.is_pointer_locked = true
+	game.player.camera.current = true
+	assert(game.properties is Dictionary and game.commissions_state is Dictionary)
+	assert(game.active_buffs is Array and game.horizon_lights is Array)
+	assert(game.night_flags is Dictionary and game.tool_tiers is Dictionary)
+	assert(int(game.inventory.get("driftwood", 0)) == 2)
+	game.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	var saved_v3: Dictionary = store.load_state()
+	assert(int(saved_v3.version) == 3 and saved_v3.has("horizon_lights") and saved_v3.has("commissions"))
+	assert(int(saved_v3.inventory.driftwood) == 2)
+	assert(store.reset() == OK)
+	print("PASS M0 v1/v2 to v3 migration, 99 catalog_tags and commission/night data validation")
+	return true
 
 
 func _test_catalog(game: Game, store: RefCounted) -> void:

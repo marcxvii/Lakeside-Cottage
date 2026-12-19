@@ -4,12 +4,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概览
 
-Lakeside Cottage 是一款第一人称 3D 隐居建造/生活模拟游戏。仓库内有两套实现：
+Lakeside Cottage 是一款第一人称 3D **废土翻新模拟**游戏。仓库内有两套实现：
 
 - **`godot-lakeside/` — 当前唯一主开发工程**（Godot 4.8 stable，Forward+，GDScript 2.0）。所有新功能、Bug 修复、美术/着色器/UI 改动默认针对这里，除非用户明确要求改网页原型。
 - **`src/` — 旧版 Three.js/Vite 原型**，仅作历史参考，不要主动改动。
 - **`website/`** — 静态官网页面，从 `./version.json` 读取发布版本；由 GitHub Actions 在推送 `main` 后自动更新发布。
-- **`VISION.md` / `ROADMAP.md`** — 设计新玩法、地形或 UI 前必读；核心红线是「图鉴 → 任务 → 出门收集 → 一键打造摆放」，禁止引入配方表/九宫格合成等机制。
+- **`docs/REBOOT_BLUEPRINT.md` (v2.0) — 唯一玩法权威文档**。方向 A：「避难所翻新师 / 废土置业」定稿。设计新玩法、内容、UI、关卡、数值或存档前必读；`VISION.md` 仅保留总览摘要，两者冲突时以蓝图 v2.0 为准。
+  - 单主线《废土置业》：接单翻新 = 探索 = 世界推进；主菜单仅保留一个**「自由沙盒」开关**（无预算、无夜晚事件、独立存档）。
+  - 统一循环 `Ruin → Renovate → Light Up → Shelter`；六大动词 清/擦/修/涂/搬/摆；家具 5 个功能标签 光源/遮蔽/吸音/保暖/安神；夜晚事件物理化（**禁止文字选项弹窗**）；无货币，报酬 = 燃料/材料 + 工具升级件 + 区域 Buff + 剧情线索。
+  - **冻结红线**：M5 垂直切片 Go/No-Go 通过前，冻结新增地形、新增天际线、新增纯装饰家具；禁止重新引入双模式、孤立货币、3D 运行时 UV 遮罩擦除 Shader、一击必杀/Game Over。
+  - 路线图 M0–M8 见 `ROADMAP.md` 与蓝图 §13；M1 必须拆 2–3 张独立小任务卡执行，严禁单轮全写。
 - **`AGENTS.md` / `godot-lakeside/AGENTS.md`** — 更详细的多人协作规范、资产来源与验证流程，改动前应先了解。
 
 ## 常用命令
@@ -25,7 +29,7 @@ godot --path godot-lakeside --headless --quit
 powershell -NoProfile -File tools/capture/capture.ps1 -Regression all
 ```
 
-所有图形回归均走隔离桌面，包括存档和剧情。禁止用 Godot 可执行文件或变量直接运行测试脚本，Dummy 只静音。找不到引擎时给 capture.ps1 传 -Godot 绝对路径。失败先查日志，禁止循环直接拉起游戏。
+所有图形回归均走隔离桌面，包括存档和剧情。禁止用 Godot 可执行文件或变量直接运行测试脚本，Dummy 只静音。找不到引擎时给 capture.ps1 传 `-Godot` 绝对路径。失败先查日志，禁止循环直接拉起游戏。
 
 ### 真实 GPU 截图回归（改画面/场景/UI/交互时必须执行）
 
@@ -79,19 +83,20 @@ npm run build
 
 - `scenes/boot.tscn`（`scripts/core/boot_loader.gd`）是主场景：仅负责校验/挂载下载的热更新 PCK（SHA-256 与引擎版本校验，损坏则清理），随后切到 `scenes/main.tscn`。
 - `scenes/main.tscn` 极简到只有一个挂 `scripts/main.gd` 的根 `Node3D`。**所有 3D 节点、材质、灯光、粒子、音频、UI 均在脚本 `_ready()` 中以代码构建**（保持此约定，不要往 `.tscn` 里堆节点）。
-- `scripts/main.gd` 是全局协调器：持有玩家进度状态（库存、当前打造任务 `active_wish`、已摆放 `placed_items`、剧情章节、游戏模式 `story`/`free_build`、引导/选址/建房阶段 `app_phase`、画质档位等），实例化并连接各子系统信号，处理全局输入路由、存档读写与 `F2` 置顶、`Shift+Backspace` 重置。
+- `scripts/main.gd` 是全局协调器：持有玩家进度状态（库存、当前打造任务 `active_wish`、已摆放 `placed_items`、剧情章节、游戏模式 `story`/`free_build`、引导/选址/建房阶段 `app_phase`、画质档位等），实例化并连接各子系统信号，处理全局输入路由、存档读写与 `F2` 置顶、`Shift+Backspace` 重置。v2.0 新增状态以独立模块 + 信号接入，不继续往 `main.gd` 堆逻辑。
 - 核心子系统脚本（`scripts/` 下按领域分目录）：
-  - `core/`：`player_controller.gd`（第一人称移动/跳跃/观景坐下）、`time_weather.gd`（昼夜与天气、体积雾、雨雪粒子、萤火虫）、`save_store.gd`（原子写入 + `.bak`/`.damaged` 恢复、拒绝旧版本覆盖新版本存档）、`journey_profile.gd`（剧情章节/房型/开局配置）、`cozy_journal.gd`（温馨度、里程碑、心愿单）、`backpack_data.gd`、`keybindings.gd`、`auto_updater.gd`、`boot_loader.gd`。
+  - `core/`：`player_controller.gd`（第一人称移动/跳跃/观景坐下）、`time_weather.gd`（昼夜与天气、体积雾、雨雪粒子、萤火虫）、`save_store.gd`（原子写入 + `.bak`/`.damaged` 恢复、拒绝旧版覆盖新版存档、v1/v2/v3 读取与校验）、`journey_profile.gd`（剧情章节/房型/开局配置）、`cozy_journal.gd`（温馨度、里程碑、心愿单）、`backpack_data.gd`、`keybindings.gd`、`auto_updater.gd`、`boot_loader.gd`。
   - `world/`：`biome_config.gd`（6 套生态：`lakeside`/`snowy_mountain`/`autumn_valley`/`coastal_lighthouse`/`bamboo_valley`/`rainy_rooftop`，5 种天气含 `heavy_rain`）、`terrain_lake.gd`（程序化地形/水体/植被/碰撞）、`cabin.gd`（分阶段木屋 + 扩建 + 房型）、`placement_system.gd`（射线摆放、吸附、旋转）、`scavenge_points.gd`、`story_relics.gd`、`visitor_system.gd`、`mailbox_system.gd`、`fishing_system.gd`、`festival_system.gd`、`snow_footprints.gd`、`harbor_vista.gd`、`mist_lights.gd`、`procedural_textures.gd`。
-  - `ai_craft/`：`craft_catalog.gd`（内置图鉴，主路径）、`craft_api.gd`（本地材料、库存、离线蓝图码）、`mesh_builder.gd`（程序化几何拼装，支持 `CraftBlueprint.modelPath` 挂载 `res://assets/models/` 下 `.glb`，缺失自动回退，底部对齐 `y=0` 并挂 `OmniLight3D`/碰撞）。
+  - `ai_craft/`：`craft_catalog.gd`（内置图鉴，主路径；每件含 `catalog_tags` 五标签）、`craft_api.gd`（本地材料、库存、离线蓝图码）、`mesh_builder.gd`（程序化几何拼装，支持 `CraftBlueprint.modelPath` 挂载 `res://assets/models/` 下 `.glb`，缺失自动回退，底部对齐 `y=0` 并挂 `OmniLight3D`/碰撞）。
   - `ui/hud.gd`（`CanvasLayer` HUD、面板、蓝图/背包/图鉴/设置等）、`ui/touch_controls.gd`、`ui/item_icons.gd`。
   - `audio/ambient_audio.gd`（`AudioStreamGenerator` 程序化环境音与交互音效；主总线 `Master`/`Ambient` 的 `AudioEffectLowPassFilter` 随关门状态切换截止频率实现隔音效果）。
+- `data/`：`commission_data.json`（客户委托库，M0 先含老顾第 1 单）、`night_events.json`（物理化夜晚事件库，M0 先含 `knock_01` / `window_stare`），由 `scripts/core/reboot_data.gd` 加载校验。
 - 着色器在 `shaders/`（湖水、雨窗、植被风动、城市/海港建筑与天空等）。
 
 ### 关键约定
 
 - **坐标系**：右手系 Y 轴向上，1 单位 = 1 米；木屋中心 `(0, 0, 0)`，地板顶面 `y = 0.35`，室内 `x ∈ [-3.2, 3.2]`、`z ∈ [-2.6, 2.6]`，水域朝 `-Z`。
-- **存档**：`user://save_data.json`（当前 `version` 为 1 或 2），通过 `save_store.gd` 写入；测试通过 `tools/capture` 入口隔离，禁止碰玩家真实存档。
+- **存档**：`user://save_data.json`（当前写入 `version = 3`，兼容读取 v1/v2 并自动迁移新字段），通过 `save_store.gd` 写入；v3 预留 `properties` / `commissions` / `active_buffs` / `horizon_lights` / `night_flags` / `tool_tiers`；自由沙盒使用独立 `user://sandbox_data.json`（M7 落地）。测试通过 `tools/capture` 入口隔离，禁止碰玩家真实存档。
 - **GDScript 2.0 陷阱**：`const` 不能使用 `Color.hex()` 等非编译期调用（用 `Color(r,g,b,a)`）；遍历无类型数组或含 `null` 的三元表达式不要用 `:=`，显式声明 `Array[float]`/`Array[Vector4]` 等类型；空白图像用 `Image.create_empty()`。
 - **性能红线**：森林等大面积植被用 `MultiMeshInstance3D` 合批（`addons/cosmo_tree_gen` 已集成，注意 `mm.use_colors = false` 保留顶点 AO）；默认 ACES + SSAO + 克制 Glow，关闭 SDFGI/SSIL；保留「精致 / 均衡（FSR 2.2 80%）/ 流畅（FSR 1.0 67%）」三档画质并持久化。
 - **CC0 资产**：Poly Haven / ambientCG 拉取材质时法线必须用 OpenGL 的 `nor_gl` / `NormalGL`（禁止 DirectX 格式）；`tools/fetch_assets.py` 可把 glTF + 贴图打包成单文件 `.glb` 存入 `godot-lakeside/assets/models/`，并在 `godot-lakeside/assets/polyhaven_manifest.json` 登记。

@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "commissions": [
+    {
+      "id": "comm_01_laogu",
+      "order": 1,
+      "title": "对岸那间棚屋",
+      "client": "laogu",
+      "client_name": "老顾",
+      "map": "lakeside",
+      "building_id": "laogu_shed",
+      "horizon_light_id": "lakeside_laogu_shed",
+      "brief": "嘴上说随便修修，实际上嘴毒强迫症，清单一项都不能少。",
+      "prepaid_materials": {"fuel": 1, "cloth": 2},
+      "quirk_bonus": [
+        {"id": "wall_warm_gray", "label": "墙面精准选用莫兰迪暖灰", "check": "wall_color", "value": "warm_gray"},
+        {"id": "porch_warm_yellow", "label": "门廊灯用暖黄", "check": "light_tag", "value": "warm_yellow"},
+        {"id": "no_cold_white", "label": "无冷白光", "check": "forbidden_light_tag", "value": "cold_white"}
+      ],
+      "required_tasks": [
+        {"id": "clear_all", "label": "清空所有垃圾", "type": "clear_debris", "target": "all"},
+        {"id": "clean_floor", "label": "清理污渍 ≥ 90%", "type": "clean_decal", "min_ratio": 0.9},
+        {"id": "seal_all", "label": "封窗补漏", "type": "repair_all"},
+        {"id": "paint_wall", "label": "完成室内墙面翻新（任意颜色）", "type": "paint", "value": "any"},
+        {"id": "install_battery", "label": "搬运并安装蓄电池", "type": "heavy_install", "item": "old_battery", "slot": "battery_mount"},
+        {"id": "power_on", "label": "通电亮灯", "type": "powered"},
+        {"id": "place_required", "label": "按清单摆放家具", "type": "place_items", "items": ["warm_lamp_01", "bed_simple", "chair_wood"]}
+      ],
+      "reward": {
+        "materials": {"fuel": 2, "metal_parts": 3, "cloth": 2},
+        "tool_upgrades": ["mop_tier2", "drill_tier2"],
+        "region_buff": "lakeside_porch_efficiency",
+        "story_clue": "clue_laogu_ledger"
+      },
+      "radio_lines": {
+        "start": "laogu_start",
+        "during": ["laogu_during_1", "laogu_during_2"],
+        "dusk_warning": "laogu_dusk",
+        "complete": "laogu_done",
+        "move_in": "laogu_living"
+      }
+    }
+  ]
+}

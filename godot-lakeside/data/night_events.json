@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "events": [
+    {
+      "id": "knock_01",
+      "weight": 10,
+      "requires": {"night_min": 1, "chapter": 1},
+      "forbids": {"flag": "knock_01_done"},
+      "presentation": {
+        "kind": "door_knock",
+        "sound": "knock_soft_3",
+        "duration_sec": 35,
+        "door_handle_wiggle": true,
+        "cat_prewarn": false
+      },
+      "physical_outcomes": [
+        {
+          "trigger": "door_open",
+          "conditions": {"door_bolted": false},
+          "result": {
+            "text": "门外空无一人，地上一个旧布袋。",
+            "items": {"fuel": 1},
+            "flags": ["knock_01_done", "found_bag"],
+            "cost": {}
+          }
+        },
+        {
+          "trigger": "door_bolt",
+          "conditions": {},
+          "result": {
+            "text": "你把门闩拉上了。门底塞进一张湿纸条。",
+            "flags": ["knock_01_done", "note_under_door"],
+            "cost": {}
+          }
+        },
+        {
+          "trigger": "lights_off_stand_still",
+          "conditions": {},
+          "result": {
+            "text": "灯一灭，敲门声停了。",
+            "flags": ["knock_01_done", "played_dead"],
+            "cost": {}
+          }
+        },
+        {
+          "trigger": "timeout",
+          "conditions": {},
+          "result": {
+            "text": "敲门声持续了一会儿，自己停了。",
+            "flags": ["knock_01_done_ignored"],
+            "cost": {"fuel": 1}
+          }
+        }
+      ]
+    },
+    {
+      "id": "window_stare",
+      "weight": 8,
+      "requires": {"has_window": true},
+      "presentation": {
+        "kind": "window_presence",
+        "sound": "frost_creep",
+        "duration_sec": 40,
+        "cat_prewarn": false
+      },
+      "physical_outcomes": [
+        {
+          "trigger": "curtain_draw",
+          "conditions": {"has_shield_furniture": true},
+          "result": {
+            "text": "窗帘一拉，玻璃上的霜退了。",
+            "flags": ["stare_blocked"],
+            "cost": {}
+          }
+        },
+        {
+          "trigger": "flashlight_window",
+          "conditions": {},
+          "result": {
+            "text": "手电照过去，人影退了一步，散了。",
+            "flags": ["stare_scared"],
+            "cost": {"noise_pollution": 1}
+          }
+        },
+        {
+          "trigger": "peek_window",
+          "conditions": {},
+          "result": {
+            "text": "它在数你屋里的灯。",
+            "flags": ["stare_noticed"],
+            "cost": {}
+          }
+        },
+        {
+          "trigger": "timeout",
+          "conditions": {},
+          "result": {
+            "text": "天快亮时，它自己走了。",
+            "flags": ["stare_timeout"],
+            "cost": {}
+          }
+        }
+      ]
+    }
+  ]
+}

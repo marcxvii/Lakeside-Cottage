@@ -1,0 +1,10 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "gameMode": "free_build",
+  "graphicsQuality": "balanced",
+  "hud": true,
+  "shots": [
+    {"name": "catalog_tags", "action": "catalog_lighting", "pos": [0, 0.05, 9.5], "ground": true}
+  ]
+}

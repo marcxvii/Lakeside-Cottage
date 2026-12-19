@@ -250,6 +250,14 @@ func _exercise(action: String) -> bool:
 		"catalog":
 			_key(KEY_TAB)
 			return hud.is_wish_open
+		"catalog_lighting":
+			_key(KEY_TAB)
+			if not hud.is_wish_open:
+				return false
+			hud._select_catalog_tab("lighting")
+			await process_frame
+			await process_frame
+			return hud._active_catalog_tab == "lighting"
 		"open", "close", "up", "down":
 			var target := "penthouse_elevator" if action == "down" else "door"
 			var point := game.cabin.get_penthouse_elevator_world_pos() if action == "down" else game.cabin.get_door_world_pos()
@@ -752,6 +760,7 @@ func run_capture() -> void:
 		match action:
 			"help": game.hud.close_help()
 			"catalog": game.hud.close_wish()
+			"catalog_lighting": game.hud.close_wish()
 			"onboarding": game.hud.close_onboarding()
 			"onboarding_weather": game.hud.close_onboarding()
 			"onboarding_start": game.hud.set_start_overlay_visible(false)

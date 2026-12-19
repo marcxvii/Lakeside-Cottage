@@ -3753,7 +3753,9 @@ func _rebuild_catalog_grid() -> void:
 			"阿远赠图 · 免材料" if is_print else ("松林倒木旁 · 野花一株" if item.has("flowerForm") and not is_decorate else req_str),
 			"立即摆放" if is_decorate or is_print else ("暂停散步" if tracked_flower_id == item_id else "选定建造"),
 			false,
-			func() -> void: catalog_item_selected.emit(item_id)
+			func() -> void: catalog_item_selected.emit(item_id),
+			[],
+			item.get("catalog_tags", {})
 		)
 
 
@@ -3944,7 +3946,8 @@ func _add_catalog_card(
 	button_text: String,
 	disabled: bool,
 	on_click: Callable,
-	extra_actions: Array = []
+	extra_actions: Array = [],
+	catalog_tags: Variant = {}
 ) -> void:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3978,6 +3981,15 @@ func _add_catalog_card(
 		tag_lbl.add_theme_font_size_override("font_size", 12)
 		tag_lbl.add_theme_color_override("font_color", TEXT_GOLD)
 		top.add_child(tag_lbl)
+
+	if catalog_tags is Dictionary:
+		var tag_summary := CraftCatalog.get_tag_summary(catalog_tags)
+		if not tag_summary.is_empty():
+			var tag_row := Label.new()
+			tag_row.text = "机关标签：" + tag_summary
+			tag_row.add_theme_font_size_override("font_size", 12)
+			tag_row.add_theme_color_override("font_color", Color(0.74, 0.86, 0.95))
+			v.add_child(tag_row)
 
 	var desc_lbl := Label.new()
 	desc_lbl.text = flavor_text

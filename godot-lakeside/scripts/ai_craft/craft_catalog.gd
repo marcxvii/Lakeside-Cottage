@@ -25,6 +25,44 @@ const CATEGORY_LABELS: Dictionary = {
 	"lifestyle": "雅趣生活",
 }
 
+const CATALOG_TAG_ORDER: Array[String] = ["light", "shield", "mute", "warm", "calm"]
+const CATALOG_TAG_LABELS: Dictionary = {
+	"light": "光源",
+	"shield": "遮蔽",
+	"mute": "吸音",
+	"warm": "保暖",
+	"calm": "安神",
+}
+const CATALOG_TAG_TIER_LABELS: Dictionary = {
+	"low": "·",
+	"mid": "··",
+	"high": "···",
+}
+
+
+static func get_tag_summary(catalog_tags: Variant) -> String:
+	if not (catalog_tags is Dictionary):
+		return ""
+	var parts: PackedStringArray = []
+	for tag_id: String in CATALOG_TAG_ORDER:
+		var tier: Variant = (catalog_tags as Dictionary).get(tag_id)
+		if tier is String and CATALOG_TAG_TIER_LABELS.has(tier):
+			parts.append("%s%s" % [str(CATALOG_TAG_LABELS[tag_id]), str(CATALOG_TAG_TIER_LABELS[tier])])
+	return " ".join(parts)
+
+
+static func has_valid_catalog_tags(catalog_tags: Variant) -> bool:
+	if not (catalog_tags is Dictionary):
+		return false
+	var dict: Dictionary = catalog_tags
+	for tag_id: String in CATALOG_TAG_ORDER:
+		if not dict.has(tag_id):
+			return false
+		var tier: Variant = dict.get(tag_id)
+		if tier != null and not (tier is String and ["low", "mid", "high"].has(tier)):
+			return false
+	return true
+
 
 const PRESSED_FLOWER := "cat_pressed_flower"
 
@@ -42,6 +80,7 @@ static func get_all_items() -> Array[Dictionary]:
 	var items: Array[Dictionary] = [
 		{
 			"id": "cat_window_wildflowers", "name": "窗边野花", "flowerForm": "box",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"petals": "#ffa9c7", "catalogCategory": "decor", "category": "decor",
 			"tags": ["湖畔散步", "窗边花箱"], "placement": "floor",
 			"boundingSize": [0.84, 0.52, 0.32],
@@ -54,6 +93,7 @@ static func get_all_items() -> Array[Dictionary]:
 		},
 		{
 			"id": "cat_wildflower_vase", "name": "一枝野花", "flowerForm": "vase",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"petals": "#ffa9c7", "catalogCategory": "decor", "category": "decor",
 			"tags": ["湖畔散步", "桌上花瓶"], "placement": "surface",
 			"boundingSize": [0.26, 0.52, 0.26],
@@ -67,6 +107,7 @@ static func get_all_items() -> Array[Dictionary]:
 		},
 		{
 			"id": PRESSED_FLOWER, "catalogId": PRESSED_FLOWER, "name": "松林压花画", "catalogCategory": "decor", "category": "decor",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"tags": ["阿远的信", "墙面挂件"], "placement": "wall", "boundingSize": [0.48, 0.62, 0.06],
 			"quest": {"flavorText": "一枝野花，夹在阿远走过许多山路的旧地图里。", "requirements": []},
 			"parts": [
@@ -79,6 +120,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_floor_lamp",
 			"name": "复古暖光落地灯",
+			"catalog_tags": {"light": "mid", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "lighting",
 			"tags": ["暖光", "室内/露台"],
 			"category": "lighting",
@@ -114,6 +156,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_stone_fireplace",
 			"name": "复古石砌小壁炉",
+			"catalog_tags": {"light": "high", "shield": null, "mute": null, "warm": "high", "calm": null},
 			"catalogCategory": "lighting",
 			"tags": ["暖光", "壁炉氛围"],
 			"category": "lighting",
@@ -152,6 +195,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_brass_lantern",
 			"name": "黄铜煤油露营灯",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "lighting",
 			"tags": ["暖光", "桌面/地面"],
 			"category": "lighting",
@@ -186,6 +230,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_candle_cluster",
 			"name": "复古蜂蜡烛台组",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "lighting",
 			"tags": ["暖光", "桌面软装"],
 			"category": "lighting",
@@ -219,6 +264,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_wall_sconce",
 			"name": "壁挂黄铜煤油壁灯",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "lighting",
 			"tags": ["暖光开关", "墙面挂件"],
 			"category": "lighting",
@@ -250,6 +296,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_wood_chandelier",
 			"name": "暖光木环星空吊灯",
+			"catalog_tags": {"light": "mid", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "lighting",
 			"tags": ["暖光开关", "天花板吊灯"],
 			"category": "lighting",
@@ -284,6 +331,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_bottle_lamp",
 			"name": "玻璃漂流瓶暖光灯",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "lighting",
 			"tags": ["暖光开关", "海滨软装"],
 			"category": "lighting",
@@ -318,6 +366,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_rocking_chair",
 			"name": "靠窗木摇椅",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "mid"},
 			"catalogCategory": "seating",
 			"tags": ["可坐下摇曳", "观景"],
 			"category": "furniture",
@@ -349,6 +398,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_cozy_sofa",
 			"name": "棉麻双人暖沙发",
+			"catalog_tags": {"light": null, "shield": null, "mute": "mid", "warm": null, "calm": "low"},
 			"catalogCategory": "seating",
 			"tags": ["可坐下", "客厅核心"],
 			"category": "furniture",
@@ -380,6 +430,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_pine_bed",
 			"name": "松木暖被单人床",
+			"catalog_tags": {"light": null, "shield": null, "mute": "low", "warm": null, "calm": "low"},
 			"catalogCategory": "seating",
 			"tags": ["可躺下", "卧室"],
 			"category": "furniture",
@@ -409,6 +460,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_deck_lounger",
 			"name": "露台户外木躺椅",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "seating",
 			"tags": ["可躺下", "露台/阳光房"],
 			"category": "furniture",
@@ -437,6 +489,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_window_bench",
 			"name": "飘窗软垫木长凳",
+			"catalog_tags": {"light": null, "shield": null, "mute": "low", "warm": null, "calm": "low"},
 			"catalogCategory": "seating",
 			"tags": ["可坐下", "落地窗绝配"],
 			"category": "furniture",
@@ -463,6 +516,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_hanging_chair",
 			"name": "户外藤编吊篮椅",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "seating",
 			"tags": ["可坐下摇曳", "露台/阳光房"],
 			"category": "furniture",
@@ -492,6 +546,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_lake_desk",
 			"name": "湖景木书桌",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "living",
 			"tags": ["自带桌灯", "可摆桌面物"],
 			"category": "furniture",
@@ -530,6 +585,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_bookshelf",
 			"name": "手作原木书架",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "living",
 			"tags": ["书香收纳"],
 			"category": "furniture",
@@ -562,6 +618,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_tea_table",
 			"name": "湖畔暖茶矮几",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "living",
 			"tags": ["茶具套装", "可摆桌面物"],
 			"category": "furniture",
@@ -590,6 +647,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_coffee_bar",
 			"name": "手冲咖啡木吧台角",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "mid"},
 			"catalogCategory": "living",
 			"tags": ["生活仪式感", "可摆桌面物"],
 			"category": "furniture",
@@ -618,6 +676,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_vintage_cabinet",
 			"name": "复古红木五斗柜",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "living",
 			"tags": ["精致收纳", "可摆桌面物"],
 			"category": "furniture",
@@ -650,6 +709,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_dining_table",
 			"name": "实木双人暖餐桌",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "living",
 			"tags": ["烟火餐具", "可摆桌面物"],
 			"category": "furniture",
@@ -681,6 +741,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_potted_plant",
 			"name": "室内陶盆绿植",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "decor",
 			"tags": ["绿意生机", "室内/阳光房"],
 			"category": "decor",
@@ -709,6 +770,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_woven_rug",
 			"name": "手工编织暖绒地毯",
+			"catalog_tags": {"light": null, "shield": null, "mute": "mid", "warm": null, "calm": null},
 			"catalogCategory": "decor",
 			"tags": ["可躺下休息", "不挡路"],
 			"category": "decor",
@@ -733,6 +795,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_herb_planter",
 			"name": "香草与多肉木花箱",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "decor",
 			"tags": ["绿意生机", "室内/露台/院落"],
 			"category": "decor",
@@ -761,6 +824,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_wall_painting",
 			"name": "挂壁湖山油画框",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "decor",
 			"tags": ["墙面挂件", "艺术软装"],
 			"category": "decor",
@@ -786,6 +850,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_wall_clock",
 			"name": "木屋挂壁复古圆钟",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "decor",
 			"tags": ["墙面挂件", "黄铜复古"],
 			"category": "decor",
@@ -811,6 +876,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_wall_shelf",
 			"name": "壁挂原木置物架",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "decor",
 			"tags": ["墙面挂件", "小景陈列"],
 			"category": "decor",
@@ -836,6 +902,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_standing_mirror",
 			"name": "复古木框全身穿衣镜",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "decor",
 			"tags": ["镜面质感", "卧室软装"],
 			"category": "decor",
@@ -859,6 +926,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_ship_wheel",
 			"name": "复古木质船舵墙饰",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "decor",
 			"tags": ["墙面挂件", "航海海滨"],
 			"category": "decor",
@@ -886,6 +954,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_vinyl_player",
 			"name": "复古黑胶唱片机",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "high"},
 			"catalogCategory": "yard",
 			"tags": ["微光", "桌面摆件"],
 			"category": "decor",
@@ -919,6 +988,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_painter_easel",
 			"name": "实木画架与风景油画",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "yard",
 			"tags": ["雅趣", "室内/露台"],
 			"category": "decor",
@@ -945,6 +1015,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_firewood_rack",
 			"name": "院落防雨储木架",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": "low", "calm": null},
 			"catalogCategory": "yard",
 			"tags": ["户外院落", "柴火烟火气"],
 			"category": "structure",
@@ -977,6 +1048,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_garden_lamp_post",
 			"name": "复古铁艺庭院灯柱",
+			"catalog_tags": {"light": "mid", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "yard",
 			"tags": ["暖光", "户外院落/露台"],
 			"category": "lighting",
@@ -1009,6 +1081,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_picnic_table",
 			"name": "户外野餐原木桌凳",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "yard",
 			"tags": ["可坐下", "户外院落/露台"],
 			"category": "furniture",
@@ -1036,6 +1109,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_stone_pond",
 			"name": "院落叠石小水景池",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "mid"},
 			"catalogCategory": "yard",
 			"tags": ["禅意造景", "户外院落"],
 			"category": "decor",
@@ -1064,6 +1138,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_brass_telescope",
 			"name": "航海黄铜单筒望远镜",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "yard",
 			"tags": ["观星望海", "露台/窗前"],
 			"category": "decor",
@@ -1091,6 +1166,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_bamboo_lantern",
 			"name": "石座竹编庭院灯",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "lighting",
 			"tags": ["禅竹暖光", "室内/院落"],
 			"category": "lighting",
@@ -1124,6 +1200,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_neon_sign",
 			"name": "复古暖色霓虹壁挂牌",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "lighting",
 			"tags": ["都市霓虹", "墙面挂饰"],
 			"category": "lighting",
@@ -1156,6 +1233,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_wooden_dock_lamp",
 			"name": "水畔低矮木桩灯",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "lighting",
 			"tags": ["暖光", "庭院小径"],
 			"category": "lighting",
@@ -1185,6 +1263,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_cafe_bar_stool",
 			"name": "铁艺皮面吧台高脚凳",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "seating",
 			"tags": ["可坐下", "都市咖啡角"],
 			"category": "furniture",
@@ -1210,6 +1289,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_wood_bathtub",
 			"name": "桧木温汤泡澡桶",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "high"},
 			"catalogCategory": "seating",
 			"tags": ["可泡澡", "热气蒸腾"],
 			"category": "furniture",
@@ -1235,6 +1315,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_garden_bench",
 			"name": "雕花铁木观景长椅",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "seating",
 			"tags": ["可坐下", "院落/露台"],
 			"category": "furniture",
@@ -1258,6 +1339,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_tatami_tea_set",
 			"name": "矮脚炭炉围茶席",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": "mid", "calm": null},
 			"catalogCategory": "living",
 			"tags": ["可煮茶", "东方禅意"],
 			"category": "furniture",
@@ -1287,6 +1369,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_bamboo_screen",
 			"name": "折叠纸格木屏风",
+			"catalog_tags": {"light": null, "shield": "mid", "mute": "low", "warm": null, "calm": null},
 			"catalogCategory": "living",
 			"tags": ["空间隔断", "禅意软装"],
 			"category": "furniture",
@@ -1312,6 +1395,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_kitchen_hearth",
 			"name": "原木备餐暖厨台",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": "mid", "calm": null},
 			"catalogCategory": "living",
 			"tags": ["可炖煮", "烟火气"],
 			"category": "furniture",
@@ -1338,6 +1422,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_rooftop_planter",
 			"name": "天台红砖种植花箱",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "decor",
 			"tags": ["可浇水培育", "3段生长"],
 			"category": "decor",
@@ -1361,6 +1446,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_herb_box",
 			"name": "窗台可种植香草木箱",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "decor",
 			"tags": ["可浇水培育", "桌面/窗台"],
 			"category": "decor",
@@ -1383,6 +1469,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_wall_bookshelf",
 			"name": "墙面错落挂壁书架",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "decor",
 			"tags": ["墙面挂饰", "书香角落"],
 			"category": "decor",
@@ -1410,6 +1497,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_bamboo_fountain",
 			"name": "庭院惊鹿竹水景",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "mid"},
 			"catalogCategory": "yard",
 			"tags": ["禅竹庭院", "清泉造景"],
 			"category": "decor",
@@ -1436,6 +1524,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_acoustic_guitar",
 			"name": "民谣木吉他与琴架",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "mid"},
 			"catalogCategory": "lifestyle",
 			"tags": ["可弹奏和弦", "音乐灵魂"],
 			"category": "decor",
@@ -1461,6 +1550,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_arcade_radio",
 			"name": "复古真空管收音机",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "mid"},
 			"catalogCategory": "lifestyle",
 			"tags": ["可播音乐", "桌面摆件"],
 			"category": "decor",
@@ -1493,6 +1583,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_easel_canvas",
 			"name": "松木风景画架",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "lifestyle",
 			"tags": ["艺术创作", "窗前写生"],
 			"category": "decor",
@@ -1519,6 +1610,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_aquarium_tank",
 			"name": "桌面生态微景鱼缸",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": null, "calm": "mid"},
 			"catalogCategory": "lifestyle",
 			"tags": ["微光生态", "桌面/地面"],
 			"category": "lighting",
@@ -1553,6 +1645,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_fish_trophy_board",
 			"name": "水畔渔获木质标本牌",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "lifestyle",
 			"tags": ["垂钓纪念", "墙面挂饰"],
 			"category": "decor",
@@ -1578,6 +1671,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_xmas_tree",
 			"name": "璀璨星顶圣诞树",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "festival",
 			"festival": "christmas",
 			"tags": ["圣诞限定", "八音盒/彩灯", "吸引圣诞老人"],
@@ -1621,6 +1715,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_xmas_stocking",
 			"name": "壁炉红绒圣诞袜",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "festival",
 			"festival": "christmas",
 			"tags": ["圣诞限定", "墙面挂饰", "可收惊喜"],
@@ -1647,6 +1742,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_xmas_wreath",
 			"name": "冬青松枝圣诞花环",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "festival",
 			"festival": "christmas",
 			"tags": ["圣诞限定", "暖光开关", "墙面挂饰"],
@@ -1682,6 +1778,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_xmas_gift_pile",
 			"name": "红金丝带圣诞礼物堆",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "festival",
 			"festival": "christmas",
 			"tags": ["圣诞限定", "树下装饰"],
@@ -1709,6 +1806,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_xmas_snowman_lamp",
 			"name": "暖光小雪人庭院灯",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "festival",
 			"festival": "christmas",
 			"tags": ["圣诞限定", "暖光开关", "室内/院落"],
@@ -1745,6 +1843,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_xmas_gingerbread",
 			"name": "姜饼屋与热红酒点心桌",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "festival",
 			"festival": "christmas",
 			"tags": ["圣诞限定", "热饮煮茶", "吸引圣诞老人"],
@@ -1780,6 +1879,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_xmas_candy_cane",
 			"name": "发光糖果拐杖路灯",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "festival",
 			"festival": "christmas",
 			"tags": ["圣诞限定", "暖光开关", "庭院路灯"],
@@ -1813,6 +1913,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_xmas_snowglobe",
 			"name": "水晶雪花音乐球",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "festival",
 			"festival": "christmas",
 			"tags": ["圣诞限定", "八音盒旋律", "桌面摆件"],
@@ -1847,6 +1948,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_xmas_reindeer_statue",
 			"name": "鎏金驯鹿暖灯摆件",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "festival",
 			"festival": "christmas",
 			"tags": ["圣诞限定", "暖光开关", "室内/院落"],
@@ -1884,6 +1986,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_xmas_nutcracker",
 			"name": "复古木偶胡桃夹子",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "festival",
 			"festival": "christmas",
 			"tags": ["圣诞限定", "经典摆件"],
@@ -1913,6 +2016,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_xmas_garland",
 			"name": "壁挂松枝彩灯花串",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "festival",
 			"festival": "christmas",
 			"tags": ["圣诞限定", "暖光开关", "墙面横幅"],
@@ -1946,6 +2050,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_xmas_sleigh_bench",
 			"name": "圣诞雪橇双人长椅",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "festival",
 			"festival": "christmas",
 			"tags": ["圣诞限定", "可坐下观景", "室内/院落"],
@@ -1978,6 +2083,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_modern_l_sofa",
 			"name": "现代灰布L型转角大沙发",
+			"catalog_tags": {"light": null, "shield": null, "mute": "mid", "warm": null, "calm": "low"},
 			"catalogCategory": "modern_luxury",
 			"tags": ["可坐下观景", "现代客厅"],
 			"category": "seating",
@@ -2013,6 +2119,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_modern_coffee_table",
 			"name": "黑胡桃木大茶几与茶盘组",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["现代客厅", "精致软装"],
 			"category": "living",
@@ -2049,6 +2156,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_shaggy_rug",
 			"name": "奶油色长毛绒大地毯",
+			"catalog_tags": {"light": null, "shield": null, "mute": "high", "warm": null, "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["可自由行走", "现代客厅"],
 			"category": "decor",
@@ -2069,6 +2177,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_modern_stone_fireplace",
 			"name": "现代挑高石砌壁炉与油画",
+			"catalog_tags": {"light": "high", "shield": null, "mute": null, "warm": "high", "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["暖光开关", "豪宅视觉核心"],
 			"category": "lighting",
@@ -2113,6 +2222,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_iron_chandelier",
 			"name": "工业风黑铁几何吊灯",
+			"catalog_tags": {"light": "mid", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["暖光开关", "天花板吊灯"],
 			"category": "lighting",
@@ -2160,6 +2270,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_vintage_gramophone",
 			"name": "复古银号角留声机",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "high"},
 			"catalogCategory": "modern_luxury",
 			"tags": ["可播放音乐", "轻奢典藏"],
 			"category": "lifestyle",
@@ -2192,6 +2303,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_living_plant_wall",
 			"name": "垂直生态绿植墙",
+			"catalog_tags": {"light": null, "shield": null, "mute": "low", "warm": null, "calm": "mid"},
 			"catalogCategory": "modern_luxury",
 			"tags": ["墙面挂件", "现代自然感"],
 			"category": "decor",
@@ -2221,6 +2333,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_freestanding_bathtub",
 			"name": "极简椭圆独立大浴缸",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "high"},
 			"catalogCategory": "modern_luxury",
 			"tags": ["可坐下泡汤", "现代卫浴"],
 			"category": "lifestyle",
@@ -2249,6 +2362,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_double_vanity",
 			"name": "大理石双盆洗漱台与灯镜",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["暖光开关", "现代卫浴"],
 			"category": "living",
@@ -2289,6 +2403,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_washer_dryer_tower",
 			"name": "叠放式滚筒洗烘一体塔",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["现代家政间", "生活质感"],
 			"category": "living",
@@ -2322,6 +2437,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_modern_sideboard",
 			"name": "法式玄关斗柜与全身镜组",
+			"catalog_tags": {"light": null, "shield": null, "mute": "low", "warm": null, "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["玄关门厅", "法式轻奢"],
 			"category": "living",
@@ -2356,6 +2472,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_olive_tree_pot",
 			"name": "现代陶盆橄榄树",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "modern_luxury",
 			"tags": ["豪宅绿植", "现代简约"],
 			"category": "decor",
@@ -2383,6 +2500,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_sunken_lounge_nook",
 			"name": "窗边下沉式卡座沙发",
+			"catalog_tags": {"light": null, "shield": null, "mute": "mid", "warm": null, "calm": "low"},
 			"catalogCategory": "modern_luxury",
 			"tags": ["可坐下观景", "飘窗书角"],
 			"category": "seating",
@@ -2413,6 +2531,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_modern_kitchen_island",
 			"name": "大理石中岛吧台与双开门冰箱",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": "mid", "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["可煮茶烹饪", "现代厨房"],
 			"category": "living",
@@ -2445,6 +2564,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_modern_staircase",
 			"name": "黑钢扶手悬浮楼梯装饰",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["复式空间感", "现代建筑"],
 			"category": "decor",
@@ -2479,6 +2599,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_city_skyline_bar",
 			"name": "云端大理石酒柜与吧台",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["暖光开关", "摩天公寓绝配"],
 			"category": "lighting",
@@ -2524,6 +2645,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_cc0_modern_sofa",
 			"name": "高定现代真皮沙发",
+			"catalog_tags": {"light": null, "shield": null, "mute": "mid", "warm": null, "calm": "low"},
 			"catalogCategory": "modern_luxury",
 			"tags": ["写实3D模型", "可坐下观景"],
 			"category": "furniture",
@@ -2547,6 +2669,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_cc0_lounge_chair",
 			"name": "中古休闲单人沙发",
+			"catalog_tags": {"light": null, "shield": null, "mute": "low", "warm": null, "calm": "low"},
 			"catalogCategory": "modern_luxury",
 			"tags": ["写实3D模型", "可坐下观景"],
 			"category": "furniture",
@@ -2570,6 +2693,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_cc0_modern_armchair",
 			"name": "极简设计师扶手椅",
+			"catalog_tags": {"light": null, "shield": null, "mute": "low", "warm": null, "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["写实3D模型", "可坐下观景"],
 			"category": "furniture",
@@ -2592,6 +2716,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_cc0_round_coffee_table",
 			"name": "原木圆茶几",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["写实3D模型", "顶楼阁楼绝配"],
 			"category": "furniture",
@@ -2612,6 +2737,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_cc0_modern_coffee_table",
 			"name": "轻奢现代长茶几",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["写实3D模型", "大平层绝配"],
 			"category": "furniture",
@@ -2633,6 +2759,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_cc0_desk_lamp",
 			"name": "经典摇臂书桌台灯",
+			"catalog_tags": {"light": "low", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["写实3D模型", "暖光开关"],
 			"category": "lighting",
@@ -2663,6 +2790,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_cc0_ceiling_lamp",
 			"name": "极简现代金属吊灯",
+			"catalog_tags": {"light": "mid", "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["写实3D模型", "暖光开关"],
 			"category": "lighting",
@@ -2692,6 +2820,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_cc0_potted_tall",
 			"name": "高大室内观叶盆栽",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "modern_luxury",
 			"tags": ["写实3D模型", "自然绿意"],
 			"category": "plant",
@@ -2714,6 +2843,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_cc0_potted_monstera",
 			"name": "龟背竹绿植盆栽",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "modern_luxury",
 			"tags": ["写实3D模型", "自然绿意"],
 			"category": "plant",
@@ -2735,6 +2865,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_cc0_modern_cabinet",
 			"name": "北欧实木边柜",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["写实3D模型", "收纳陈列"],
 			"category": "furniture",
@@ -2755,6 +2886,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_cc0_ottoman",
 			"name": "软包布艺圆脚凳",
+			"catalog_tags": {"light": null, "shield": null, "mute": "low", "warm": null, "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["写实3D模型", "可坐下观景"],
 			"category": "furniture",
@@ -2776,6 +2908,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_attic_tatami_bed",
 			"name": "天窗下低矮榻榻米大床",
+			"catalog_tags": {"light": "low", "shield": null, "mute": "low", "warm": null, "calm": "low"},
 			"catalogCategory": "modern_luxury",
 			"tags": ["顶楼阁楼绝配", "暖光开关"],
 			"category": "furniture",
@@ -2822,6 +2955,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_attic_telescope",
 			"name": "观星天文望远镜",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "modern_luxury",
 			"tags": ["顶楼阁楼绝配", "晴夜观星"],
 			"category": "decor",
@@ -2855,6 +2989,7 @@ static func get_all_items() -> Array[Dictionary]:
 		{
 			"id": "cat_attic_botanical_rug",
 			"name": "阁楼彩绘植物大圆毯",
+			"catalog_tags": {"light": null, "shield": null, "mute": "mid", "warm": null, "calm": null},
 			"catalogCategory": "modern_luxury",
 			"tags": ["顶楼阁楼绝配", "柔软织物"],
 			"category": "decor",
@@ -2880,6 +3015,7 @@ static func get_all_items() -> Array[Dictionary]:
 		},
 		{
 			"id": "cat_linen_curtains", "name": "雾蓝亚麻窗帘", "catalogCategory": "decor",
+			"catalog_tags": {"light": null, "shield": "high", "mute": "low", "warm": null, "calm": null},
 			"category": "decor", "placement": "wall", "tags": ["墙面挂件", "布艺"],
 			"boundingSize": [1.96, 1.86, 0.16],
 			"quest": {"title": "留一道湖光", "flavorText": "把旧帐篷洗净缝成两幅帘，留出中间的一道光。",
@@ -2894,6 +3030,7 @@ static func get_all_items() -> Array[Dictionary]:
 		},
 		{
 			"id": "cat_sunset_photo", "name": "落日小相框", "catalogCategory": "decor",
+			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"category": "decor", "placement": "surface", "tags": ["桌上摆件", "湖畔"],
 			"boundingSize": [0.26, 0.2, 0.1],
 			"quest": {"title": "珍藏晚霞", "flavorText": "给那张褪色的湖畔照片配一圈胡桃木边。",

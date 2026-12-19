@@ -1,13 +1,46 @@
 extends RefCounted
 
+const CURRENT_VERSION := 3
+
 # Only committed snapshots are load candidates. A leftover .tmp is unconfirmed.
 var path: String
 var recovered := false
 var write_blocked := false
+var migrated_from := 0
 
 
 func _init(save_path: String) -> void:
 	path = ProjectSettings.globalize_path(save_path)
+
+
+static func default_reboot_state() -> Dictionary:
+	return {
+		"properties": {},
+		"commissions": {"active": "", "completed": [], "results": {}},
+		"active_buffs": [],
+		"horizon_lights": [],
+		"night_flags": {},
+		"tool_tiers": {},
+	}
+
+
+static func normalize_state(data: Dictionary) -> Dictionary:
+	var version := int(data.get("version", 0))
+	data["version"] = CURRENT_VERSION
+	var defaults := default_reboot_state()
+	for key: String in defaults.keys():
+		var value: Variant = data.get(key)
+		if defaults[key] is Dictionary:
+			var target: Dictionary = value if value is Dictionary else {}
+			for sub: String in (defaults[key] as Dictionary).keys():
+				if not target.has(sub):
+					target[sub] = (defaults[key] as Dictionary)[sub]
+			data[key] = target
+		elif not value is Array:
+			data[key] = (defaults[key] as Array).duplicate(true)
+	if version < CURRENT_VERSION:
+		data["_migrated_from"] = version
+	return data
 
 
 func _read(source: String) -> Dictionary:
@@ -24,26 +57,33 @@ func _read(source: String) -> Dictionary:
 	var version: Variant = data.get("version")
 	if not (version is float or version is int):
 		return {}
-	if version > 2:
+	var version_int := int(version)
+	if version_int > CURRENT_VERSION:
 		# Never overwrite progress from a newer game with an older backup.
 		write_blocked = true
 		return {}
-	if version != 1 and version != 2:
+	if version_int < 1 or version_int > CURRENT_VERSION:
 		return {}
 	if not data.get("inventory", {}) is Dictionary or not data.get("placedItems", []) is Array:
 		return {}
 	for item: Variant in data.get("placedItems", []):
 		if not item is Dictionary or not item.get("blueprint") is Dictionary:
 			return {}
+	if version_int < CURRENT_VERSION:
+		data = normalize_state(data)
 	return data
 
 
 func load_state() -> Dictionary:
 	recovered = false
+	migrated_from = 0
 	var data := _read(path)
 	if data.is_empty() and not write_blocked:
 		data = _read(path + ".bak")
 		recovered = not data.is_empty()
+	if not data.is_empty() and data.has("_migrated_from"):
+		migrated_from = int(data.get("_migrated_from", 0))
+		data.erase("_migrated_from")
 	return data
 
 

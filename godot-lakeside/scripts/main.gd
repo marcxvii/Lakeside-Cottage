@@ -1,6 +1,7 @@
 extends Node3D
 
 const SaveStore := preload("res://scripts/core/save_store.gd")
+const RebootData := preload("res://scripts/core/reboot_data.gd")
 var _save_store := SaveStore.new("user://save_data.json")
 var _save_failed := false
 
@@ -52,6 +53,14 @@ var my_wishes: Array = []
 var journal_stats: Dictionary = {}
 var photo_mode: bool = false
 var equipped_tool: String = "axe"
+
+# v2.0 (save v3) persistent skeleton: world progress moved from legacy sandbox into commissions.
+var properties: Dictionary = {}
+var commissions_state: Dictionary = {}
+var active_buffs: Array = []
+var horizon_lights: Array = []
+var night_flags: Dictionary = {}
+var tool_tiers: Dictionary = {}
 
 # Dual-mode journey & onboarding state
 const TUTORIAL_TOTAL_STEPS := 4
@@ -114,6 +123,8 @@ func _ready() -> void:
 		Engine.max_fps = 30 if is_mobile_web else 60
 
 	var saved := _load_save_data()
+	RebootData.load_commission_data()
+	RebootData.load_night_events()
 	Keybindings.load_from_save(saved.get("keybinds", null))
 	Keybindings.apply()
 	journey_profile = JourneyProfile.create_default_profile()
@@ -373,11 +384,13 @@ func _ready() -> void:
 	inventory = CraftApi.create_empty_inventory()
 	journal_stats = CozyJournal.create_default_stats()
 	equipped_tool = "axe"
+	_load_reboot_state({})
 	if mailbox:
 		mailbox.reset_for_new_journey(journal_stats)
 	hud.highlight_tool(equipped_tool)
 	hud.update_backpack_relics([])
 	if not saved.is_empty():
+		_load_reboot_state(saved)
 		var saved_js: Variant = saved.get("journalStats", null)
 		if saved_js is Dictionary:
 			for k in saved_js:
@@ -499,6 +512,8 @@ func _ready() -> void:
 		hud.show_toast("已从上一次备份恢复小屋进度")
 	elif _save_store.write_blocked:
 		hud.show_toast("存档无法读取或版本较新，已暂停保存以保护原进度")
+	elif _save_store.migrated_from > 0:
+		hud.show_toast("已迁移旧版存档进度至新版")
 
 
 func _notification(what: int) -> void:
@@ -3215,7 +3230,13 @@ func _persist_state() -> void:
 		furniture = placed_items.duplicate()
 		furniture.append(_relocating_item)
 	var data := {
-		"version": 2,
+		"version": SaveStore.CURRENT_VERSION,
+		"properties": properties,
+		"commissions": commissions_state,
+		"active_buffs": active_buffs,
+		"horizon_lights": horizon_lights,
+		"night_flags": night_flags,
+		"tool_tiers": tool_tiers,
 		"gameMode": game_mode,
 		"journeyProfile": journey_profile,
 		"storyChapter": story_chapter,
@@ -3264,6 +3285,30 @@ func _load_save_data() -> Dictionary:
 	return _save_store.load_state()
 
 
+func _load_reboot_state(saved: Dictionary) -> void:
+	var normalized: Dictionary = save_store_normalized(saved)
+	properties = normalized.properties
+	commissions_state = normalized.commissions
+	active_buffs = normalized.active_buffs
+	horizon_lights = normalized.horizon_lights
+	night_flags = normalized.night_flags
+	tool_tiers = normalized.tool_tiers
+
+
+func save_store_normalized(saved: Dictionary) -> Dictionary:
+	if saved.is_empty():
+		var empty := SaveStore.default_reboot_state()
+		empty["version"] = SaveStore.CURRENT_VERSION
+		return empty
+	if int(saved.get("version", 0)) < SaveStore.CURRENT_VERSION:
+		return SaveStore.normalize_state(saved.duplicate(true))
+	var out := saved.duplicate(true)
+	for key: String in SaveStore.default_reboot_state().keys():
+		if not out.has(key):
+			out[key] = SaveStore.default_reboot_state()[key]
+	return out
+
+
 func _reset_save() -> void:
 	if _save_store.reset() != OK:
 		hud.show_toast("无法重置存档，请检查存档权限")
@@ -3303,6 +3348,7 @@ func _clear_world_progress() -> void:
 	placed_items = []
 	journal_stats = CozyJournal.create_default_stats()
 	equipped_tool = "axe"
+	_load_reboot_state({})
 	if mailbox:
 		mailbox.reset_for_new_journey(journal_stats)
 	_stop_radio()
