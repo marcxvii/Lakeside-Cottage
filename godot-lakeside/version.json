@@ -1,10 +1,10 @@
 {
-  "version": "0.34.0",
-  "buildNumber": 56,
+  "version": "0.34.1",
+  "buildNumber": 57,
   "commit": "local",
   "date": "2026-12-19",
   "engine": "4.8",
-  "notes": "湖畔翻新原型。新开湖畔经典木屋主线即可清走垃圾、擦净污渍、修补破损、滚涂墙面。装好保险丝后随时可以拉闸，清理封屋后回到电闸拍摄翻新对比照。施工进度随场景重建重置，对比照单独保存在本地。",
+  "notes": "第一人称默认只显示工具，可在设置里隐藏。斧头斜劈、镐头重落、撬棍侧挥、修补锤短敲，碰到目标才结算并播放撞击声。挥空有惯性，出手后切换工具可中断。低动态模式收小挥幅。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

@@ -1,0 +1,29 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "cabinStage": 2,
+  "weather": "clear",
+  "timeOfDay": 0.42,
+  "gameMode": "story",
+  "graphicsQuality": "balanced",
+  "hud": false,
+  "shots": [
+    {"name": "01_fp_axe", "action": "tool_axe", "pos": [0, 0.05, 9.5], "ground": true, "yaw": 0.0, "pitch": 0.05},
+    {"name": "02_fp_pickaxe", "action": "tool_pickaxe"},
+    {"name": "03_fp_crowbar", "action": "tool_crowbar"},
+    {"name": "04_fp_flashlight", "action": "tool_flashlight"},
+    {"name": "05_fp_empty", "action": "tool_none"},
+    {"name": "06_fp_swing", "action": "tool_arc"},
+    {"name": "07_hands_hidden", "action": "tool_hide"},
+    {"name": "08_hands_restored", "action": "tool_restore"},
+    {"name": "repair_ready", "action": "repair_ready", "pos": [-1.15, 0.35, -0.5], "yaw": 1.570796, "pitch": -0.12, "hud": true},
+    {"name": "repair_step", "action": "repair_step", "pos": [-1.15, 0.35, -0.5], "yaw": 1.570796, "pitch": -0.12},
+    {"name": "repair_done", "action": "repair_done", "pos": [-1.15, 0.35, -0.5], "yaw": 1.570796, "pitch": -0.12},
+    {"name": "paint_ready", "action": "paint_ready", "pos": [-1.15, 0.35, 0.5], "yaw": 1.570796, "pitch": -0.12},
+    {"name": "paint_step", "action": "paint_step", "pos": [-1.15, 0.35, 0.5], "yaw": 1.570796, "pitch": -0.12},
+    {"name": "paint_done", "action": "paint_done", "pos": [-1.15, 0.35, 0.5], "yaw": 1.570796, "pitch": -0.12},
+    {"name": "02_mop_ready", "action": "mop_equip", "pos": [0.2, 0.35, 1.9], "yaw": 0.0, "pitch": -0.42},
+    {"name": "03_scrubbing", "action": "mop_scrub_demo", "pos": [-1.3, 0.35, -0.2], "yaw": 0.9, "pitch": -0.25},
+    {"name": "settings", "action": "settings", "hud": true}
+  ]
+}

@@ -76,7 +76,46 @@ func capture(label: String) -> void:
 	records.append(record)
 	print("CAPTURE ", JSON.stringify(record))
 	for frame in range(hold_frames):
+		if label == "swing_demo":
+			match frame:
+				0:
+					_key(KEY_0)
+					_key(KEY_1)
+				27: _face_resource("axe")
+				48:
+					game.player.reset_pose(Vector3(0, 2.67, 9.5), 0, 0.05)
+					_key(KEY_2)
+				79: _face_resource("pickaxe")
+				100:
+					game.player.reset_pose(Vector3(0, 2.67, 9.5), 0, 0.05)
+					_key(KEY_3)
+				124: _face_resource("crowbar")
+				144:
+					game.player.reset_pose(Vector3(-1.15, 0.35, -0.5), 1.570796, -0.12)
+					_key(KEY_7)
+			if frame in [10, 29, 59, 81, 110, 126, 156, 170, 184]:
+				var click := InputEventMouseButton.new()
+				click.button_index = MOUSE_BUTTON_LEFT
+				click.pressed = true
+				game._input(click)
+				click.pressed = false
+				game._input(click)
+			game.player._update_held_tool_anim(1.0 / 30.0)
+			if frame in [20, 39, 71, 93, 117, 133, 162, 176, 190]:
+				var expected := frame not in [20, 71, 117]
+				print("STROKE ", frame, " ", game.equipped_tool, " hit=", game.player._struck)
+				if game.player._stroke_time < 0 or game.player._struck != expected:
+					push_error("Unexpected swing contact at frame %d" % frame)
+					failed = true
 		await RenderingServer.frame_post_draw
+
+func _face_resource(tool: String) -> void:
+	for node: Dictionary in game.scavenge.nodes:
+		if node.get("required_tool") == tool and game.scavenge.is_node_available(node):
+			game.player.reset_pose(node.position + Vector3(0, 0, 3.4), 0, -0.35)
+			return
+	push_error("No resource for " + tool)
+	failed = true
 
 func _key(code: Key) -> void:
 	var event := InputEventKey.new()
@@ -278,6 +317,7 @@ func _exercise(action: String) -> bool:
 					game._input(click)
 					click.pressed = false
 					game._input(click)
+					game.player._update_held_tool_anim(0.38)
 			game.player.reset_pose(Vector3(2.08, Cabin.FLOOR_Y, 1.25), PI, -0.18)
 			_key(KEY_E)
 			game._update_interaction_prompt()
@@ -312,7 +352,11 @@ func _exercise(action: String) -> bool:
 					game._update_renovation(0.36, true)
 					click.pressed = true
 					game._input(click)
-					if not repair:
+					if repair:
+						game.player._update_held_tool_anim(0.17)
+						if action == "repair_done":
+							game.player._update_held_tool_anim(0.22)
+					else:
 						game._update_renovation(0.32, true)
 						game.player._update_held_tool_anim(0.04)
 					click.pressed = false
@@ -572,7 +616,7 @@ func _exercise(action: String) -> bool:
 			return settled
 		"comfort_reduced":
 			game._on_comfort_changed({"motion": "reduced", "sensitivity": 1.5, "invertY": true, "showHands": false})
-			return game.player.motion_comfort == "reduced" and is_equal_approx(game.player.look_sensitivity_scale, 1.5) and game.player.invert_y and game.player.show_hands == false and hud._comfort_motion == "reduced" and is_equal_approx(hud._comfort_sensitivity, 1.5) and hud._comfort_invert_y and hud._comfort_motion_buttons["reduced"].text.begins_with("✓") and hud._comfort_hands_btn.text.contains("隐藏") and not game.player._tool_pivot.visible
+			return game.player.motion_comfort == "reduced" and is_equal_approx(game.player.look_sensitivity_scale, 1.5) and game.player.invert_y and game.player.show_tools == false and hud._comfort_motion == "reduced" and is_equal_approx(hud._comfort_sensitivity, 1.5) and hud._comfort_invert_y and hud._comfort_motion_buttons["reduced"].text.begins_with("✓") and hud._comfort_hands_btn.text.contains("隐藏") and not game.player._tool_pivot.visible
 		"settings_reduced":
 			if not await _exercise("comfort_reduced"):
 				return false
@@ -581,35 +625,36 @@ func _exercise(action: String) -> bool:
 		"comfort_reset":
 			game._on_comfort_changed({"motion": "full", "sensitivity": 1.0, "invertY": false})
 			hud.set_start_overlay_visible(false)
-			return game.player.motion_comfort == "full" and not game.player.invert_y and game.player.show_hands
+			return game.player.motion_comfort == "full" and not game.player.invert_y and game.player.show_tools
+		"swing_demo": return true
 		"tool_axe", "tool_pickaxe", "tool_crowbar", "tool_flashlight":
 			var tid := action.trim_prefix("tool_")
 			game._on_select_tool(tid)
 			game.player.set_equipped_tool(tid)
 			for i in range(8):
 				game.player._update_held_tool_anim(0.06)
-			return game.equipped_tool == tid and game.player._tool_pivot.visible and game.player._arm_model != null and game.player._arm_model.visible
+			return game.equipped_tool == tid and game.player._tool_pivot.visible and game.player._tool_models[tid].is_visible_in_tree() and not game.player._grip.has_node("FpArm")
 		"tool_none":
 			game._on_select_tool("none")
 			game.player.set_equipped_tool("none")
 			game.player._update_held_tool_anim(0.016)
-			return game.equipped_tool == "none" and game.player._tool_pivot.visible and game.player._arm_model != null and not game.player._arm_model.visible
+			return game.equipped_tool == "none" and game.player._tool_pivot.visible and game.player._tool_models.values().all(func(m): return not m.visible)
 		"tool_arc":
 			game._on_select_tool("axe")
 			game.player.set_equipped_tool("axe")
 			game.player.set_physics_process(false)
-			game.player._tool_swing_t = 0.55
-			game.player._update_held_tool_anim(0.0)
-			return is_equal_approx(game.player._tool_swing_t, 0.55) and game.player._arm_model.visible
+			game.player.trigger_tool_swing()
+			game.player._update_held_tool_anim(0.31)
+			return is_equal_approx(game.player._stroke_time, 0.31) and game.player._tool_models.axe.visible
 		"tool_hide":
 			game._on_comfort_changed({"motion": "full", "sensitivity": 1.0, "invertY": false, "showHands": false})
-			return not game.player.show_hands and not game.player._tool_pivot.visible
+			return not game.player.show_tools and not game.player._tool_pivot.visible
 		"tool_restore":
 			game._on_comfort_changed({"motion": "full", "sensitivity": 1.0, "invertY": false, "showHands": true})
-			game.player._tool_swing_t = 0.0
+			game.player._update_held_tool_anim(0.5)
 			game.player.set_physics_process(false)
 			game.player._update_held_tool_anim(0.016)
-			return game.player.show_hands and game.player._tool_pivot.visible
+			return game.player.show_tools and game.player._tool_pivot.visible
 		"cat_pet":
 			var vs := game.visitor_system
 			vs.set_cat_adopted(true)

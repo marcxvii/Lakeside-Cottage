@@ -1825,10 +1825,10 @@ func _build_start_overlay() -> void:
 	_comfort_invert_btn.pressed.connect(_on_comfort_invert_pressed)
 	comfort_row_a.add_child(_comfort_invert_btn)
 	_comfort_hands_btn = Button.new()
-	_comfort_hands_btn.text = "显示手部与工具"
+	_comfort_hands_btn.text = "显示手持工具"
 	_comfort_hands_btn.custom_minimum_size = Vector2(140, 32)
 	_comfort_hands_btn.add_theme_font_size_override("font_size", 12)
-	_comfort_hands_btn.tooltip_text = "关闭后隐藏第一人称手臂与手持工具，只保留准星"
+	_comfort_hands_btn.tooltip_text = "关闭后隐藏手持工具，仍可使用工具和手电照明"
 	_comfort_hands_btn.pressed.connect(_on_comfort_hands_pressed)
 	comfort_row_a.add_child(_comfort_hands_btn)
 
@@ -4340,7 +4340,7 @@ func _refresh_comfort_controls() -> void:
 		_comfort_invert_btn.text = "✓ 反转 Y 轴" if _comfort_invert_y else "反转 Y 轴"
 		_apply_choice_button_style(_comfort_invert_btn, _comfort_invert_y, 12, 5)
 	if _comfort_hands_btn:
-		_comfort_hands_btn.text = "✓ 显示手部与工具" if _comfort_show_hands else "隐藏手部与工具"
+		_comfort_hands_btn.text = "✓ 显示手持工具" if _comfort_show_hands else "隐藏手持工具"
 		_apply_choice_button_style(_comfort_hands_btn, _comfort_show_hands, 12, 5)
 	_comfort_syncing = false
 

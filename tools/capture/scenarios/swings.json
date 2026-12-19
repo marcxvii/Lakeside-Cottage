@@ -1,0 +1,13 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "cabinStage": 2,
+  "weather": "clear",
+  "timeOfDay": 0.42,
+  "gameMode": "story",
+  "graphicsQuality": "balanced",
+  "hud": false,
+  "shots": [
+    {"name": "swing_demo", "action": "swing_demo", "pos": [0, 0.05, 9.5], "ground": true, "yaw": 0.0, "pitch": 0.05}
+  ]
+}

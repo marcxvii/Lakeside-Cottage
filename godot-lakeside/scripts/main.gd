@@ -3443,7 +3443,6 @@ func _handle_primary_click() -> void:
 		return
 	if equipped_tool != "none" and equipped_tool != "flashlight" and equipped_tool != "mop":
 		player.trigger_tool_swing()
-		audio.play_tool_hit(equipped_tool)
 
 
 func _mop_aim_hint() -> Dictionary:
@@ -3557,15 +3556,18 @@ func _aim_renovation() -> Dictionary:
 	return paint.aimed(cam.global_position, -cam.global_basis.z)
 
 func _strike_repair() -> void:
-	var spot := _aim_renovation()
-	if not repairs.strike(spot):
-		return
-	player.trigger_tool_swing()
-	player.impact = 1
+	player.trigger_tool_swing(_repair_contact.bind(_aim_renovation()))
+
+
+func _repair_contact(spot: Dictionary) -> bool:
+	if equipped_tool != "hammer" or spot.is_empty() or not is_same(spot, _aim_renovation()) or not repairs.strike(spot):
+		return false
 	audio.play_tool_hit("pickaxe" if spot.id == "install_fuse" else "axe", 0.9 + 0.16 * spot.step)
 	if spot.step == spot.fixed.size():
 		create_tween().tween_interval(0.12).finished.connect(audio.play_switch_click.bind(true))
 		hud.show_toast(spot.label + " · 已修好")
+	return true
+
 
 func _renovation_hint() -> bool:
 	if equipped_tool not in ["hammer", "roller"]:
@@ -4609,6 +4611,7 @@ func _on_select_tool(tool_id: String) -> void:
 	if tool_id != "none" and not BackpackData.TOOL_DEFS.has(tool_id):
 		return
 	equipped_tool = tool_id
+	player.set_equipped_tool(tool_id if game_mode == "story" else "none")
 	_scrub_button_down = false
 	hud.highlight_tool(tool_id)
 	audio.play_switch_click(tool_id == "flashlight")
@@ -4644,10 +4647,33 @@ func _handle_scavenge_hit(node: Dictionary) -> void:
 		hud.show_toast("按 %d 切换【%s】才能%s「%s」" % [int(tdef["slot"]), str(tdef["name"]), verb, node_name])
 		return
 
-	if not req_tool.is_empty():
-		player.trigger_tool_swing()
-		audio.play_tool_hit(req_tool)
+	if not req_tool.is_empty() and game_mode == "story":
+		player.trigger_tool_swing(_resource_contact.bind(node, false))
+		return
+	_collect_node(node)
 
+
+func _resource_contact(target: Dictionary, wild: bool) -> bool:
+	if equipped_tool != target.get("required_tool", "axe"):
+		return false
+	var forward := -player.camera.global_basis.z
+	if wild:
+		if not is_same(target, terrain.get_nearest_harvestable_resource(player.global_position, forward)):
+			return false
+		_collect_wild(target)
+	else:
+		if not is_same(target, scavenge.get_nearest_interactable(player.global_position, forward, true)):
+			return false
+		_collect_node(target)
+	return true
+
+
+func _collect_node(node: Dictionary) -> void:
+	var req_tool := str(node.get("required_tool", ""))
+	var verb := str(node.get("action_verb", "采集"))
+	var node_name := str(node.get("name", "此处旧物"))
+	if not req_tool.is_empty():
+		audio.play_tool_hit(req_tool)
 	var res := scavenge.hit_node(node, req_tool)
 	if res.is_empty():
 		return
@@ -4762,9 +4788,16 @@ func _handle_wild_harvest_hit(entry: Dictionary) -> void:
 		hud.show_toast("请先按 %d 切换到【%s】才能%s「%s」" % [int(tdef["slot"]), str(tdef["name"]), verb, str(entry.get("name", "资源"))])
 		return
 
-	player.trigger_tool_swing()
-	audio.play_tool_hit(req_tool)
+	if game_mode == "story":
+		player.trigger_tool_swing(_resource_contact.bind(entry, true))
+		return
+	_collect_wild(entry)
 
+
+func _collect_wild(entry: Dictionary) -> void:
+	var req_tool := str(entry.get("required_tool", "axe"))
+	var verb := "砍伐" if req_tool == "axe" else "敲采"
+	audio.play_tool_hit(req_tool)
 	var res := terrain.hit_harvestable_resource(entry)
 	if res.is_empty():
 		return
