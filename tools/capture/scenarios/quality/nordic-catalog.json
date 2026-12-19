@@ -1,0 +1,5 @@
+{
+  "biome":"snowy_mountain", "houseStyle":"nordic_glass", "cabinStage":2,
+  "weather":"clear", "timeOfDay":0.68, "graphicsQuality":"high", "gameMode":"free_build", "hud":true,
+  "shots":[{"name":"houses","action":"catalog","pos":[0.0,0.4,1.89],"pitch":-0.125}]
+}

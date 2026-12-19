@@ -127,6 +127,7 @@ func _build_environment() -> void:
 	env.ssao_radius = 1.05
 	env.ssao_intensity = 1.55
 	env.ssao_power = 1.55
+	env.ssao_light_affect = 0.62
 	env.ssil_enabled = not is_web
 	env.ssil_radius = 4.0
 	env.ssil_intensity = 0.65
@@ -824,7 +825,7 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 	sun_light.light_color = sun_col
 
 	var weather_sun_scale := 0.56 if weather == "heavy_rain" else (0.72 if weather == "rain" else (0.86 if weather == "snow" else 1.0))
-	sun_light.light_energy = lerpf(3.1, 0.22, night_factor) * weather_sun_scale
+	sun_light.light_energy = lerpf(3.1 + 1.6 * twilight, 0.22, night_factor) * weather_sun_scale
 	env.ambient_light_energy = lerpf(0.62, 0.10, night_factor) * lerpf(1.0, 0.86, 1.0 - weather_sun_scale)
 	env.ambient_light_sky_contribution = lerpf(0.66, 0.50, night_factor)
 

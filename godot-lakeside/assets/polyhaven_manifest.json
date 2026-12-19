@@ -166,6 +166,26 @@
         "rough": "res://assets/textures/terrain_leaves/rough.jpg",
         "height": "res://assets/textures/terrain_leaves/height.jpg"
       }
+    },
+    "rough_linen": {
+      "id": "rough_linen",
+      "name": "Rough Linen",
+      "files": {
+        "albedo": "res://assets/textures/rough_linen/Diffuse.jpg",
+        "nor_gl": "res://assets/textures/rough_linen/nor_gl.jpg",
+        "rough": "res://assets/textures/rough_linen/Rough.jpg",
+        "ao": "res://assets/textures/rough_linen/AO.jpg"
+      }
+    },
+    "wood_table_001": {
+      "id": "wood_table_001",
+      "name": "Wood Table 001",
+      "files": {
+        "albedo": "res://assets/textures/wood_table_001/Diffuse.jpg",
+        "nor_gl": "res://assets/textures/wood_table_001/nor_gl.jpg",
+        "rough": "res://assets/textures/wood_table_001/Rough.jpg",
+        "ao": "res://assets/textures/wood_table_001/AO.jpg"
+      }
     }
   },
   "hdri": {

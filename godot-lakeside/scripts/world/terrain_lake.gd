@@ -709,11 +709,11 @@ func _create_sculpted_mountain_mesh(
 	var noise := FastNoiseLite.new()
 	noise.seed = seed_val
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
-	noise.frequency = 0.085
+	noise.frequency = 0.43
 	noise.fractal_octaves = 4
 
-	var rings := 6 if is_web else 10
-	var slices := 12 if is_web else 20
+	var rings := 6 if is_web else 20
+	var slices := 12 if is_web else 42
 
 	var grid: Array[Array] = []
 	for r_i in range(rings + 1):
@@ -729,7 +729,9 @@ func _create_sculpted_mountain_mesh(
 			if r_i == rings:
 				rad = 0.0
 				y = height
-			var pos := Vector3(cos(ang) * rad, y, sin(ang) * rad)
+			var lean := base_radius * t * t
+			var pos := Vector3(cos(ang) * rad + lean * sin(seed_val) * 0.35, y,
+				sin(ang) * rad + lean * cos(seed_val) * 0.27)
 
 			var snow_line := 0.54 + crag * 0.14 - ridge * 0.10
 			var col: Color
@@ -1483,6 +1485,8 @@ func _get_or_build_cosmo_tree_variants(biome_id: String, trunk_mat: Material, pa
 			fmat.set_shader_parameter("backlight", spec["backlight"] as Color)
 			fmat.set_shader_parameter("wind_strength", 0.08)
 			fmat.set_shader_parameter("wind_speed", 1.15)
+			if biome_id == "snowy_mountain":
+				fmat.set_shader_parameter("snow_cover", 0.74)
 			gen.set("foliage_material", fmat)
 
 		gen.call("generate")
@@ -1658,6 +1662,8 @@ func _build_ground_flora() -> void:
 			continue
 		var sc := rng.randf_range(0.85, 1.35)
 		var b := Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3(sc, sc * rng.randf_range(0.9, 1.25), sc))
+		if Vector2(x, z).distance_squared_to(camp_center) < 22.0:
+			continue
 		reed_transforms.append(Transform3D(b, Vector3(x, y - 0.05, z)))
 
 	if not reed_transforms.is_empty():

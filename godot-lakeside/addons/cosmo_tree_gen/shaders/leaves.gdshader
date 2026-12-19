@@ -10,6 +10,8 @@ uniform float alpha_scissor_threshold : hint_range(0.0, 1.0) = 0.5;
 uniform vec3 backlight : source_color = vec3(0.45, 0.5, 0.25);
 uniform float ao_light_affect : hint_range(0.0, 1.0) = 0.5;
 
+uniform float snow_cover = 0.0;
+varying float snow;
 uniform vec3 wind_direction = vec3(1.0, 0.0, 0.3);
 uniform float wind_strength : hint_range(0.0, 1.0, 0.01) = 0.1;
 uniform float wind_speed : hint_range(0.0, 10.0, 0.01) = 1.0;
@@ -21,6 +23,8 @@ float wind_wave(float t, float phase) {
 
 void vertex() {
 	vec3 world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float drift = sin(world_position.x * 5.4 + world_position.z * 3.2) * 0.13;
+	snow = snow_cover * smoothstep(-0.1, 0.65, (MODEL_NORMAL_MATRIX * NORMAL).y + drift + COLOR.r * 0.22);
 	float phase = dot(world_position, vec3(1.0, 0.7, 1.3)) * wind_phase_scale;
 	float sway = (1.0 - UV.y) * wind_strength * wind_wave(TIME * wind_speed, phase);
 	VERTEX += normalize(wind_direction * mat3(MODEL_MATRIX)) * sway;
@@ -32,7 +36,7 @@ void fragment() {
 	float mip = 0.5 * log2(max(dot(dFdx(texel), dFdx(texel)), dot(dFdy(texel), dFdy(texel))));
 	vec4 tex = textureLod(albedo_texture, UV, clamp(mip, 0.0, log2(min(tex_size.x, tex_size.y)) - 3.0));
 
-	ALBEDO = albedo.rgb * tex.rgb;
+	ALBEDO = mix(albedo.rgb * tex.rgb, vec3(0.68, 0.75, 0.82), snow * COLOR.r);
 	ALPHA = albedo.a * tex.a;
 	ALPHA_SCISSOR_THRESHOLD = alpha_scissor_threshold;
 	NORMAL = FRONT_FACING ? NORMAL : -NORMAL;

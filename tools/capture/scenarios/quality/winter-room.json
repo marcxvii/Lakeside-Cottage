@@ -1,0 +1,10 @@
+{
+  "biome":"snowy_mountain", "houseStyle":"nordic_glass", "cabinStage":2,
+  "weather":"clear", "timeOfDay":0.68, "graphicsQuality":"high", "gameMode":"free_build", "hud":false,
+  "shots":[
+    {"name":"lounge","action":"winter_room","pos":[0.66,-0.29,1.89],"yaw":0.26,"pitch":-0.125},
+    {"name":"linen","pos":[-1.64,-0.42,0.58],"yaw":-0.72,"pitch":-0.24,"time":0.31},
+    {"name":"kitchen","pos":[0.66,0.09,-0.97],"yaw":-1.95,"pitch":-0.28,"time":0.66},
+    {"name":"sunset","pos":[-1.15,-0.33,1.86],"yaw":-0.32,"pitch":-0.13,"time":0.696}
+  ]
+}

@@ -20,6 +20,9 @@ static func build_blueprint(blueprint: Dictionary, preview_mode: bool = false) -
 
 	# Extension hook for open-source .glb / .gltf models under res://assets/models/
 	var model_path := str(blueprint.get("modelPath", blueprint.get("model_path", ""))).strip_edges()
+	# Pre-0.30 saves keep a copy of the original parts without a model path.
+	if model_path.is_empty():
+		model_path = CraftCatalog.workshop_path(CraftCatalog.catalog_id(blueprint))
 	if not model_path.is_empty() and ResourceLoader.exists(model_path):
 		var res: Resource = load(model_path)
 		if res is PackedScene:
@@ -27,6 +30,9 @@ static func build_blueprint(blueprint: Dictionary, preview_mode: bool = false) -
 			if inst is Node3D:
 				if preview_mode:
 					_apply_material_recursive(inst, preview_mat)
+				else:
+					var dye := CraftCatalog.get_dye_color(str(blueprint.get("dyeId", "")))
+					_finish_model(inst, model_path, dye)
 				content.add_child(inst)
 				used_external = true
 
@@ -96,6 +102,9 @@ static func build_blueprint(blueprint: Dictionary, preview_mode: bool = false) -
 			light.light_energy = clampf(float(ls.get("intensity", 2.2)), 0.4, 6.0)
 			light.omni_range = clampf(float(ls.get("distance", 7.5)), 2.5, 16.0)
 			light.omni_attenuation = 1.4
+			if model_path.begins_with(CraftCatalog.WORKSHOP):
+				light.light_energy *= 0.48
+				light.omni_range = minf(light.omni_range, 4.5)
 			light.shadow_enabled = false
 			var lp: Array = ls.get("position", [0.0, 0.8, 0.0])
 			light.position = Vector3(
@@ -122,10 +131,125 @@ static func build_blueprint(blueprint: Dictionary, preview_mode: bool = false) -
 		cs.shape = box
 		var center := combined_aabb.get_center() + Vector3(0.0, y_shift, 0.0)
 		cs.position = Vector3(center.x, maxf(box.size.y * 0.5, center.y), center.z)
+		# Tabletop decor is part of the model. Keep the empty surface usable.
+		if used_external and model_path == CraftCatalog.WORKSHOP + "modern_coffee_table.glb":
+			box.size.y = 0.38
+			cs.position.y = 0.19
+		elif used_external and model_path == CraftCatalog.WORKSHOP + "modern_kitchen_island.glb":
+			box.size = Vector3(1.445, 0.934, 0.912)
+			cs.position = Vector3(-0.46, 0.467, 0.0)
+			var fridge := CollisionShape3D.new()
+			var fridge_shape := BoxShape3D.new()
+			fridge_shape.size = Vector3(0.81, 1.89, 0.83)
+			fridge.shape = fridge_shape
+			fridge.position = Vector3(0.73, 0.945, 0.02)
+			body.add_child(fridge)
 		body.add_child(cs)
 		root.add_child(body)
+		if used_external and placement_type == "floor" and col_size.y > 0.14 and not OS.has_feature("web"):
+			_contact_shadow(root, center, col_size)
 
 	return root
+
+
+# Material batches share texture resources. Palette and light state belong to the instance.
+const FINISHES := {
+	# PBR bundle, repeats per metre, roughness, metallic, glow, weave, dye coverage
+	"Walnut": ["wood_table_001", 0.77, 0.46, 0.0, 0.0, 0.0, 0.43],
+	"Marble": ["marble", 0.42, 0.23, 0.0, 0.0, 0.0, 0.08],
+	"Enamel": ["plaster", 1.2, 0.24, 0.15, 0.0, 0.0, 0.05],
+	"Timber": ["wood_floor", 0.48, 0.52, 0.0, 0.0, 0.0, 0.54],
+	"Record": ["brushed_metal", 1.0, 0.33, 0.0, 0.0, 0.0, 0.0],
+	"Metal": ["brushed_metal", 2.0, 0.32, 0.88, 0.0, 0.0, 0.0],
+	"Shade": ["fabric", 2.0, 0.78, 0.0, 0.68, 1.0, 0.0],
+	"Glow": ["plaster", 1.0, 0.34, 0.0, 1.55, 0.0, 0.0],
+	"Linen": ["rough_linen", 2.5, 0.84, 0.0, 0.0, 1.0, 0.94],
+	"Rug": ["woven_rug", 1.0, 0.91, 0.0, 0.0, 1.0, 0.72],
+	"Clay": ["plaster", 1.2, 0.48, 0.0, 0.0, 0.0, 0.64],
+	"Stone": ["stone_wall", 0.8, 0.82, 0.0, 0.0, 0.0, 0.14],
+	"Leaf": ["fabric", 0.7, 0.56, 0.0, 0.0, 0.0, 0.0],
+}
+static var _finishes: Dictionary = {}
+
+
+static var _contact_map: Texture2D
+
+
+static func _contact_shadow(root: Node3D, center: Vector3, size: Vector3) -> void:
+	# Project only onto the narrow band at the feet, including rugs below the item.
+	if not _contact_map:
+		var img := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
+		for y in 64:
+			for x in 64:
+				var p := (Vector2(x, y) - Vector2(31.5, 31.5)).abs() / 31.5
+				var r := pow(pow(p.x, 3.5) + pow(p.y, 3.5), 1.0 / 3.5)
+				img.set_pixel(x, y, Color(0.11, 0.065, 0.035, 0.66 * (1.0 - smoothstep(0.26, 1.0, r))))
+		img.generate_mipmaps()
+		_contact_map = ImageTexture.create_from_image(img)
+	var contact := Decal.new()
+	contact.texture_albedo = _contact_map
+	contact.position = Vector3(center.x, 0.0, center.z)
+	contact.size = Vector3(size.x * 1.23, 0.17, size.z * 1.23)
+	contact.normal_fade = 0.7
+	contact.distance_fade_enabled = true
+	contact.distance_fade_begin = 7.0
+	contact.distance_fade_length = 3.0
+	root.add_child(contact)
+
+
+static func _finish_material(kind: String) -> Material:
+	if _finishes.has(kind):
+		return _finishes[kind]
+	if kind == "Glass":
+		var glass := StandardMaterial3D.new()
+		glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		glass.albedo_color = Color(0.8, 0.93, 1.0, 0.32)
+		glass.roughness = 0.12
+		_finishes[kind] = glass
+		return glass
+	var spec: Array = FINISHES[kind]
+	var textures := ProceduralTextures.get_bundle()
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/furniture.gdshader")
+	mat.set_shader_parameter("record", kind == "Record")
+	mat.set_shader_parameter("walnut", kind == "Walnut")
+	mat.set_shader_parameter("linen", kind in ["Linen", "Rug"])
+	mat.set_shader_parameter("grain", textures.get(spec[0]))
+	mat.set_shader_parameter("relief", textures.get(spec[0] + "_normal"))
+	mat.set_shader_parameter("finish_map", textures.get(spec[0] + "_rough"))
+	if kind in ["Walnut", "Linen"]:
+		var folder := "res://assets/textures/%s/" % spec[0]
+		var maps := {"grain":"Diffuse", "relief":"nor_gl", "finish_map":"Rough", "cavity":"AO"}
+		for channel: String in maps:
+			mat.set_shader_parameter(channel, load(folder + maps[channel] + ".jpg"))
+	var params := ["repeat_rate", "matte", "metal", "emission", "weave", "stain"]
+	for i in params.size():
+		mat.set_shader_parameter(params[i], spec[i + 1])
+	_finishes[kind] = mat
+	return mat
+
+
+static func _finish_model(root: Node, path: String, dye: Color) -> void:
+	for node in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if path.begins_with(CraftCatalog.WORKSHOP):
+			mi.set_instance_shader_parameter("palette", dye.srgb_to_linear())
+			if path.ends_with("/vinyl_player.glb"):
+				mi.add_to_group("vinyl_records")
+			for i in mi.mesh.get_surface_count():
+				var kind := mi.mesh.surface_get_material(i).resource_name
+				if kind == "Linen" and "rug" in path:
+					kind = "Rug"
+				mi.set_surface_override_material(i, _finish_material(kind))
+		elif dye.a > 0.01:
+			for i in mi.mesh.get_surface_count():
+				var src := mi.get_active_material(i) as BaseMaterial3D
+				if not src or src.metallic > 0.55 or src.emission_enabled or src.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+					continue
+				var copy := src.duplicate() as BaseMaterial3D
+				copy.albedo_color = src.albedo_color.lerp(dye, 0.72)
+				copy.roughness = clampf(src.roughness * 0.94, 0.15, 1.0)
+				mi.set_surface_override_material(i, copy)
 
 
 static func _create_part_mesh(part: Dictionary) -> Mesh:

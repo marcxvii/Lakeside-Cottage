@@ -33,7 +33,6 @@ var harbor_vista: HarborVista
 var mist_lights: MistLights
 var placement: PlacementSystem
 var audio: AmbientAudio
-var craft_api: CraftApi
 var updater: AutoUpdater
 var hud: Hud
 var touch_controls: TouchControls
@@ -220,10 +219,6 @@ func _ready() -> void:
 	audio = AmbientAudio.new()
 	add_child(audio)
 
-	craft_api = CraftApi.new()
-	add_child(craft_api)
-	craft_api.blueprint_generated.connect(_on_blueprint_generated)
-
 	updater = AutoUpdater.new()
 	add_child(updater)
 	updater.update_check_finished.connect(_on_update_check_finished)
@@ -244,13 +239,13 @@ func _ready() -> void:
 	hud.weather_selected.connect(_on_select_weather)
 	hud.festival_selected.connect(_on_select_festival)
 	hud.quality_selected.connect(_on_select_quality)
-	hud.wish_submitted.connect(_on_wish_submitted)
 	hud.wish_closed.connect(_on_wish_closed)
 	hud.expansion_wished.connect(_on_expansion_wished)
 	hud.catalog_item_selected.connect(_on_catalog_item_selected)
 	hud.my_wish_selected.connect(_on_my_wish_selected)
 	hud.blueprint_code_imported.connect(_on_blueprint_code_imported)
 	hud.surface_style_selected.connect(_on_surface_style_selected)
+	hud.furnish_requested.connect(_furnish_nordic_room)
 	hud.house_style_selected.connect(_on_house_style_selected)
 	hud.mode_selected.connect(_on_mode_selected)
 	hud.onboarding_preview_biome.connect(_on_onboarding_preview_biome)
@@ -365,11 +360,7 @@ func _ready() -> void:
 	if OS.has_feature("web"):
 		hud.set_update_ui("网页 / 手机全屏版 %s · 自动保持最新" % updater.get_version_label(), "已为最新", true, true)
 	else:
-		hud.set_update_ui("当前版本 %s · 正在自动检查更新..." % updater.get_version_label(), "检查中...", true, false)
-		get_tree().create_timer(2.2).timeout.connect(func() -> void:
-			if updater:
-				updater.check_for_updates()
-		)
+		hud.set_update_ui("当前版本 %s · 单机模式" % updater.get_version_label(), "检查更新", false, false)
 
 	player.pointer_lock_changed.connect(func(locked: bool) -> void:
 		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open and not hud.is_reading_open and not hud.is_radio_open and not hud.is_visitor_open:
@@ -1657,7 +1648,7 @@ func _update_interaction_prompt() -> void:
 			elif game_mode == "free_build":
 				hud.set_prompt("Tab", "按 Tab 打开装修图鉴，免材料直接建造房屋与家具")
 			else:
-				hud.set_prompt("Tab", "工作台已就绪，按 Tab 查看主线进度或许愿")
+				hud.set_prompt("Tab", "工作台已就绪，按 Tab 查看主线进度或选择家具")
 		"wind_chime":
 			hud.set_prompt("E", "轻拨门廊黄铜风铃")
 		"campfire_seat":
@@ -2162,7 +2153,7 @@ func _handle_workbench_interact() -> void:
 		if game_mode == "free_build":
 			hud.show_toast("按 Tab 打开装修图鉴，直接挑选房屋、院落或家具就能免费建造摆放")
 		else:
-			hud.show_toast("按 Tab 查看主线进度，完成主线后可解锁全部图鉴与 AI 许愿")
+			hud.show_toast("按 Tab 查看主线进度，完成主线后可解锁全部图鉴")
 		return
 
 	var reqs: Array = active_wish.get("quest", {}).get("requirements", [])
@@ -2292,7 +2283,7 @@ func _on_my_wish_selected(wish_id: String) -> void:
 		active_house_style_wish = ""
 		active_expansion_id = ""
 		active_wish = {}
-		hud.finish_wish_submission()
+		hud.close_wish()
 		audio.play_pickup()
 		_start_furniture_placement(bp)
 		return
@@ -2302,8 +2293,8 @@ func _on_my_wish_selected(wish_id: String) -> void:
 	active_wish = bp
 	_persist_state()
 	_refresh_quest_and_inventory()
-	hud.finish_wish_submission()
-	hud.show_toast("已选定我的许愿「%s」，收集材料后回工作台打造摆放" % str(bp.get("name", "家具")))
+	hud.close_wish()
+	hud.show_toast("已选定我的蓝图「%s」，收集材料后回工作台打造摆放" % str(bp.get("name", "家具")))
 
 
 func _on_blueprint_code_imported(code: String) -> void:
@@ -2312,13 +2303,13 @@ func _on_blueprint_code_imported(code: String) -> void:
 		hud.set_wish_import_status("蓝图码无法识别，请确认完整复制了以 LCW1: 开头的分享码。")
 		hud.show_toast("蓝图码无法识别，请检查是否复制完整")
 		return
-	var bp := craft_api._sanitize_blueprint(decoded, str(decoded.get("name", "好友分享蓝图")))
+	var bp := CraftApi.sanitize_blueprint(decoded, str(decoded.get("name", "好友分享蓝图")))
 	if bp.is_empty():
 		hud.set_wish_import_status("蓝图码内容不完整，导入失败。")
 		return
 	_remember_my_wish(bp)
 	hud.clear_wish_import_input()
-	hud.set_wish_import_status("已导入「%s」到我的许愿！" % str(bp.get("name", "物件")))
+	hud.set_wish_import_status("已导入「%s」到我的蓝图！" % str(bp.get("name", "物件")))
 	hud.show_toast("已导入好友分享的蓝图「%s」" % str(bp.get("name", "物件")))
 
 
@@ -2490,23 +2481,6 @@ func _on_snowman_interacted(message: String, bonus_mat: String) -> void:
 		hud.show_toast(message)
 
 
-func _on_wish_submitted(wish_text: String) -> void:
-	# Support natural-language expansion wishes directly from the wish input!
-	if cabin.stage >= 2:
-		var lower := wish_text.to_lower()
-		var matched_exp := ""
-		if lower.contains("露台") or lower.contains("甲板") or lower.contains("deck"):
-			matched_exp = "lakeside_deck"
-		elif lower.contains("阳光房") or lower.contains("花房") or lower.contains("玻璃房") or lower.contains("sunroom"):
-			matched_exp = "sunroom"
-		elif lower.contains("栅栏") or lower.contains("围栏") or lower.contains("拱门") or lower.contains("fence"):
-			matched_exp = "yard_fence"
-		if not matched_exp.is_empty() and not cabin.is_expansion_built(matched_exp):
-			_on_expansion_wished(matched_exp)
-			return
-	craft_api.request_blueprint(wish_text)
-
-
 func _on_expansion_wished(exp_id: String) -> void:
 	if cabin.stage < 2:
 		hud.show_toast("请先建造完成房屋主体，再搭配外观与庭院套件")
@@ -2520,7 +2494,7 @@ func _on_expansion_wished(exp_id: String) -> void:
 		audio.play_build()
 		_persist_state()
 		_refresh_quest_and_inventory()
-		hud.finish_wish_submission()
+		hud.close_wish()
 		hud.show_toast("已免费建成「%s」" % exp_name)
 		return
 	active_house_style_wish = ""
@@ -2529,8 +2503,47 @@ func _on_expansion_wished(exp_id: String) -> void:
 	active_wish = {}
 	_persist_state()
 	_refresh_quest_and_inventory()
-	hud.finish_wish_submission()
+	hud.close_wish()
 	hud.show_toast("已选定外观套件「%s」，收集材料后回工作台一键建成" % exp_name)
+
+
+func _furnish_nordic_room() -> void:
+	if game_mode != "free_build" or cabin.house_style != "nordic_glass" or cabin.stage != 2:
+		return
+	if not placed_items.is_empty() or placement.is_active or not _relocating_item.is_empty():
+		hud.show_toast("仅可在空屋里使用整套布置，已有摆设已保留")
+		return
+	var batch: Array[Dictionary] = []
+	for spec: Array in [
+		["cozy_sofa", -0.28, -1.85, 0.0], ["cc0_modern_armchair", 1.24, -1.82, -0.64],
+		["olive_tree_pot", -1.83, -1.84, 0.0], ["modern_coffee_table", -0.12, -0.58, 0.0],
+		["shaggy_rug", -0.1, -0.65, 0.0], ["cc0_potted_tall", -2.56, -1.97, 0.0],
+		["modern_kitchen_island", 2.58, -0.32, -PI/2], ["coffee_bar", -2.76, 0.19, PI/2],
+		["wood_chandelier", -0.16, -0.9, 0.0], ["floor_lamp", -2.48, -1.08, 0.0],
+	]:
+		var id: String = "cat_" + spec[0]
+		var bp := CraftCatalog.get_by_id(id)
+		if bp.is_empty():
+			return
+		var height := Cabin.FLOOR_Y
+		if bp.placement == "ceiling":
+			height += Cabin.WALL_H - float(bp.boundingSize[1])
+		elif spec[0] == "modern_coffee_table":
+			height += 0.04
+		var pos := cabin.to_global(Vector3(spec[1], height, spec[2]))
+		batch.append({"instanceId": bp.id, "blueprint": bp,
+			"rotationY": cabin.global_rotation.y + spec[3], "position": [pos.x, pos.y, pos.z]})
+	for item in batch:
+		placed_items.append(item)
+		placement.spawn_placed_item(item)
+	var local_player := cabin.to_local(player.global_position)
+	if cabin.is_inside(player.global_position) and (local_player.z < 0.8 or absf(local_player.x) > 1.15):
+		player.reset_pose(cabin.to_global(Vector3(0.0, Cabin.FLOOR_Y + 0.06, 1.8)), cabin.global_rotation.y, -0.32)
+	hud.close_wish()
+	audio.play_build()
+	_persist_state()
+	_refresh_quest_and_inventory()
+	hud.show_toast("已布置客厅和厨房，靠近家具按 F 可单独移动")
 
 
 func _on_house_style_selected(style_id: String) -> void:
@@ -2560,7 +2573,7 @@ func _on_house_style_selected(style_id: String) -> void:
 		_advance_tutorial(2)
 		_persist_state()
 		_refresh_quest_and_inventory()
-		hud.finish_wish_submission()
+		hud.close_wish()
 		hud.show_toast("已切换并进入「%s」" % s_name if Cabin.is_highrise_style_id(style_id) else "已建成「%s」" % s_name)
 		return
 	flower_wish = {}
@@ -2569,7 +2582,7 @@ func _on_house_style_selected(style_id: String) -> void:
 	active_wish = {}
 	_persist_state()
 	_refresh_quest_and_inventory()
-	hud.finish_wish_submission()
+	hud.close_wish()
 	hud.show_toast("已选定房屋蓝图「%s」，收集材料后回工作台一键建造" % s_name)
 
 
@@ -2582,7 +2595,7 @@ func _on_catalog_item_selected(item_id: String) -> void:
 		return
 	if item_id == CraftCatalog.PRESSED_FLOWER:
 		if game_mode == "free_build" or journal_stats.get("pressedFlower", false):
-			hud.finish_wish_submission()
+			hud.close_wish()
 			_start_furniture_placement(bp)
 			hud.show_toast("对准一面墙，确认挂上「松林压花画」")
 		return
@@ -2590,7 +2603,7 @@ func _on_catalog_item_selected(item_id: String) -> void:
 		flower_wish = {}
 		_persist_state()
 		_refresh_quest_and_inventory()
-		hud.finish_wish_submission()
+		hud.close_wish()
 		hud.show_toast("散步已暂停，采过的花会为你留着")
 		return
 	flower_wish = {}
@@ -2599,14 +2612,14 @@ func _on_catalog_item_selected(item_id: String) -> void:
 		flower_wish["catalogId"] = item_id
 		_persist_state()
 		_refresh_quest_and_inventory()
-		hud.finish_wish_submission()
+		hud.close_wish()
 		hud.show_toast(_flower_hint())
 		return
 	if game_mode == "free_build":
 		active_house_style_wish = ""
 		active_expansion_id = ""
 		active_wish = {}
-		hud.finish_wish_submission()
+		hud.close_wish()
 		_pending_placement_bp = bp.duplicate(true)
 		audio.play_pickup()
 		_start_furniture_placement(_pending_placement_bp)
@@ -2616,30 +2629,8 @@ func _on_catalog_item_selected(item_id: String) -> void:
 	active_wish = bp
 	_persist_state()
 	_refresh_quest_and_inventory()
-	hud.finish_wish_submission()
+	hud.close_wish()
 	hud.show_toast("已选定「%s」，收集材料后回工作台打造摆放" % str(bp.get("name", "家具")))
-
-
-func _on_blueprint_generated(blueprint: Dictionary, source: String) -> void:
-	_remember_my_wish(blueprint)
-	if game_mode == "free_build":
-		active_house_style_wish = ""
-		active_expansion_id = ""
-		active_wish = {}
-		hud.finish_wish_submission()
-		_pending_placement_bp = blueprint.duplicate(true)
-		audio.play_pickup()
-		_start_furniture_placement(_pending_placement_bp)
-		return
-	active_house_style_wish = ""
-	active_expansion_id = ""
-	flower_wish = {}
-	active_wish = blueprint
-	_persist_state()
-	_refresh_quest_and_inventory()
-	hud.finish_wish_submission()
-	var mode_tag := "AI 灵感蓝图" if source == "llm" else "精选图鉴蓝图"
-	hud.show_toast("已生成%s「%s」，快去收集材料吧" % [mode_tag, blueprint.get("name", "家具")])
 
 
 func _invite_cat_to_hearth() -> void:
@@ -3040,7 +3031,7 @@ func _refresh_quest_and_inventory() -> void:
 				"title": str(ch["title"]),
 				"flavor": str(ch["flavor"]),
 				"requirements": req_list,
-				"footerNote": "材料已齐备！回工作台按 [E] 建成外观扩建" if ready else "主线终章 · 完成后解锁 AI 灵感许愿",
+				"footerNote": "材料已齐备！回工作台按 [E] 建成外观扩建" if ready else "主线终章 · 完成后解锁完整图鉴",
 			}
 	elif not active_expansion_id.is_empty() and Cabin.EXPANSION_DEFS.has(active_expansion_id):
 		var exp_def: Dictionary = Cabin.EXPANSION_DEFS[active_expansion_id]
@@ -3078,7 +3069,7 @@ func _refresh_quest_and_inventory() -> void:
 			"title": "%s · %s" % [quest.get("title", "手作蓝图"), active_wish.get("name", "家具")],
 			"flavor": str(quest.get("flavorText", "")),
 			"requirements": req_list,
-			"footerNote": "材料已齐备！回工作台按 [E] 合成并进入摆放模式" if ready else ("摆好后继续主线" if side_wish and game_mode == "story" else "按 [Tab] 可更换图鉴或 AI 许愿"),
+			"footerNote": "材料已齐备！回工作台按 [E] 合成并进入摆放模式" if ready else ("摆好后继续主线" if side_wish and game_mode == "story" else "按 [Tab] 可更换图鉴"),
 		}
 	elif game_mode == "free_build":
 		if cabin.stage < 0:
@@ -3093,7 +3084,7 @@ func _refresh_quest_and_inventory() -> void:
 			view = {
 				"label": "装修模式",
 				"title": "随心装修你的家",
-				"flavor": "按 Tab 打开装修图鉴，所有房屋、庭院套件和家具都免材料直接建造摆放，也能用 AI 许愿生成新物件。",
+				"flavor": "按 Tab 打开装修图鉴，所有房屋、庭院套件和家具都免材料直接建造摆放。",
 				"requirements": [],
 				"footerNote": "已摆放 %d 件家具，按 Tab 打开图鉴继续装修" % placed_items.size(),
 			}
@@ -3101,9 +3092,9 @@ func _refresh_quest_and_inventory() -> void:
 		view = {
 			"label": "主线已完成",
 			"title": "慢慢享受你在%s的家" % current_biome["name"],
-			"flavor": "全部 5 步主线已经完成，所有图鉴和 AI 许愿都已解锁，随时可以按 Tab 添置新家具，或者在菜单里重新开始。",
+			"flavor": "全部 5 步主线已经完成，所有图鉴都已解锁，随时可以按 Tab 添置新家具，或者在菜单里重新开始。",
 			"requirements": [],
-			"footerNote": "已摆放 %d 件家具，按 Tab 打开图鉴或 AI 许愿" % placed_items.size(),
+			"footerNote": "已摆放 %d 件家具，按 Tab 打开图鉴" % placed_items.size(),
 		}
 
 	_active_requirements = view.get("requirements", [])
@@ -3418,7 +3409,7 @@ func _on_starter_item_selected(item_id: String) -> void:
 	hud.set_guide_dot(false)
 	hud.set_starter_recommendations([])
 	if hud.is_wish_open:
-		hud.finish_wish_submission()
+		hud.close_wish()
 	player.movement_enabled = true
 	player.set_pointer_locked(true)
 	audio.play_pickup()
@@ -3810,7 +3801,7 @@ func _on_story_keep_playing() -> void:
 	_sync_hud_journey_mode()
 	_persist_state()
 	_refresh_quest_and_inventory()
-	hud.show_toast("已解锁全部图鉴和 AI 许愿，祝你在这里住得开心")
+	hud.show_toast("已解锁全部图鉴，祝你在这里住得开心")
 
 
 func _on_update_action_clicked() -> void:

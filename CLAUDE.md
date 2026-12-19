@@ -9,7 +9,7 @@ Lakeside Cottage 是一款第一人称 3D 隐居建造/生活模拟游戏。仓�
 - **`godot-lakeside/` — 当前唯一主开发工程**（Godot 4.8 stable，Forward+，GDScript 2.0）。所有新功能、Bug 修复、美术/着色器/UI 改动默认针对这里，除非用户明确要求改网页原型。
 - **`src/` — 旧版 Three.js/Vite 原型**，仅作历史参考，不要主动改动。
 - **`website/`** — 静态官网页面，从 `./version.json` 读取发布版本；由 GitHub Actions 在推送 `main` 后自动更新发布。
-- **`VISION.md` / `ROADMAP.md`** — 设计新玩法、地形或 UI 前必读；核心红线是「许愿 → 任务 → 出门收集 → 一键打造摆放」，禁止引入配方表/九宫格合成等机制。
+- **`VISION.md` / `ROADMAP.md`** — 设计新玩法、地形或 UI 前必读；核心红线是「图鉴 → 任务 → 出门收集 → 一键打造摆放」，禁止引入配方表/九宫格合成等机制。
 - **`AGENTS.md` / `godot-lakeside/AGENTS.md`** — 更详细的多人协作规范、资产来源与验证流程，改动前应先了解。
 
 ## 常用命令
@@ -43,7 +43,7 @@ powershell -NoProfile -File tools/capture/capture.ps1 -Regression all
 .\tools\capture\capture.ps1 -Scenario scenarios/apartment.json                   # 室内光照
 .\tools\capture\capture.ps1 -Scenario scenarios/ui.json                          # 设置/背包/图鉴等界面
 .\tools\capture\capture.ps1 -Scenario scenarios/interactions.json                # 门/拾荒/摆放/电梯
-.\tools\capture\capture.ps1 -Scenario scenarios/decor.json                       # 墙地面换材质/换色/许愿界面
+.\tools\capture\capture.ps1 -Scenario scenarios/decor.json                       # 墙地面换材质/换色/蓝图界面
 .\tools\capture\capture.ps1 -Scenario scenarios/letters/flower-mail.json         # 阿远来信专项（单独跑）
 .\tools\capture\capture.ps1 -Suite all -Fixed                                    # 全量跨系统验收
 .\tools\capture\capture.ps1 -Scenario scenarios/motion.json -Samples 180 -AllQualities  # 性能采样（单独跑）
@@ -79,12 +79,12 @@ npm run build
 
 - `scenes/boot.tscn`（`scripts/core/boot_loader.gd`）是主场景：仅负责校验/挂载下载的热更新 PCK（SHA-256 与引擎版本校验，损坏则清理），随后切到 `scenes/main.tscn`。
 - `scenes/main.tscn` 极简到只有一个挂 `scripts/main.gd` 的根 `Node3D`。**所有 3D 节点、材质、灯光、粒子、音频、UI 均在脚本 `_ready()` 中以代码构建**（保持此约定，不要往 `.tscn` 里堆节点）。
-- `scripts/main.gd` 是全局协调器：持有玩家进度状态（库存、当前许愿 `active_wish`、已摆放 `placed_items`、剧情章节、游戏模式 `story`/`free_build`、引导/选址/建房阶段 `app_phase`、画质档位等），实例化并连接各子系统信号，处理全局输入路由、存档读写与 `F2` 置顶、`Shift+Backspace` 重置。
+- `scripts/main.gd` 是全局协调器：持有玩家进度状态（库存、当前打造任务 `active_wish`、已摆放 `placed_items`、剧情章节、游戏模式 `story`/`free_build`、引导/选址/建房阶段 `app_phase`、画质档位等），实例化并连接各子系统信号，处理全局输入路由、存档读写与 `F2` 置顶、`Shift+Backspace` 重置。
 - 核心子系统脚本（`scripts/` 下按领域分目录）：
   - `core/`：`player_controller.gd`（第一人称移动/跳跃/观景坐下）、`time_weather.gd`（昼夜与天气、体积雾、雨雪粒子、萤火虫）、`save_store.gd`（原子写入 + `.bak`/`.damaged` 恢复、拒绝旧版本覆盖新版本存档）、`journey_profile.gd`（剧情章节/房型/开局配置）、`cozy_journal.gd`（温馨度、里程碑、心愿单）、`backpack_data.gd`、`keybindings.gd`、`auto_updater.gd`、`boot_loader.gd`。
   - `world/`：`biome_config.gd`（6 套生态：`lakeside`/`snowy_mountain`/`autumn_valley`/`coastal_lighthouse`/`bamboo_valley`/`rainy_rooftop`，5 种天气含 `heavy_rain`）、`terrain_lake.gd`（程序化地形/水体/植被/碰撞）、`cabin.gd`（分阶段木屋 + 扩建 + 房型）、`placement_system.gd`（射线摆放、吸附、旋转）、`scavenge_points.gd`、`story_relics.gd`、`visitor_system.gd`、`mailbox_system.gd`、`fishing_system.gd`、`festival_system.gd`、`snow_footprints.gd`、`harbor_vista.gd`、`mist_lights.gd`、`procedural_textures.gd`。
-  - `ai_craft/`：`craft_catalog.gd`（内置图鉴，主路径）、`craft_api.gd`（OpenAI 兼容接口，读取项目根/可执行文件旁 `.env` 的 `VITE_LLM_API_KEY` 等，缺失时降级离线 Mock 蓝图）、`mesh_builder.gd`（程序化几何拼装，支持 `CraftBlueprint.modelPath` 挂载 `res://assets/models/` 下 `.glb`，缺失自动回退，底部对齐 `y=0` 并挂 `OmniLight3D`/碰撞）。
-  - `ui/hud.gd`（`CanvasLayer` HUD、面板、许愿/背包/图鉴/设置等）、`ui/touch_controls.gd`、`ui/item_icons.gd`。
+  - `ai_craft/`：`craft_catalog.gd`（内置图鉴，主路径）、`craft_api.gd`（本地材料、库存、离线蓝图码）、`mesh_builder.gd`（程序化几何拼装，支持 `CraftBlueprint.modelPath` 挂载 `res://assets/models/` 下 `.glb`，缺失自动回退，底部对齐 `y=0` 并挂 `OmniLight3D`/碰撞）。
+  - `ui/hud.gd`（`CanvasLayer` HUD、面板、蓝图/背包/图鉴/设置等）、`ui/touch_controls.gd`、`ui/item_icons.gd`。
   - `audio/ambient_audio.gd`（`AudioStreamGenerator` 程序化环境音与交互音效；主总线 `Master`/`Ambient` 的 `AudioEffectLowPassFilter` 随关门状态切换截止频率实现隔音效果）。
 - 着色器在 `shaders/`（湖水、雨窗、植被风动、城市/海港建筑与天空等）。
 

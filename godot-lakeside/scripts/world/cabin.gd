@@ -758,7 +758,7 @@ func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: 
 
 	var should_glow := stage >= 1 and (night_factor > 0.28 or is_sheltered)
 	var target_energy := (
-		(4.8 if is_sheltered else 3.6) * maxf(0.75, night_factor) * flicker
+		lerpf(0.42, 4.8 if is_sheltered else 3.6, smoothstep(0.0, 0.75, night_factor)) * flicker
 		if should_glow
 		else (0.45 if stage >= 1 else 0.0)
 	)

@@ -10,13 +10,13 @@ signal festival_selected(festival_id: String)
 signal quality_selected(preset_id: String)
 signal comfort_changed(comfort: Dictionary)
 signal keybindings_changed()
-signal wish_submitted(wish_text: String)
 signal wish_closed()
 signal expansion_wished(exp_id: String)
 signal catalog_item_selected(item_id: String)
 signal my_wish_selected(wish_id: String)
 signal blueprint_code_imported(code: String)
 signal surface_style_selected(kind: String, style_id: String)
+signal furnish_requested()
 signal house_style_selected(style_id: String)
 signal onboarding_preview_biome(biome_id: String)
 signal onboarding_preview_weather(weather: String)
@@ -184,10 +184,6 @@ var _wish_scroll: ScrollContainer
 var _wish_title_lbl: Label
 var _wish_desc_lbl: Label
 var _wish_tab_row: HFlowContainer
-var _wish_ai_box: PanelContainer
-var _wish_ai_locked_lbl: Label
-var _wish_input: LineEdit
-var _wish_submit_btn: Button
 var _wish_status_label: Label
 var _wish_import_box: PanelContainer
 var _wish_import_input: LineEdit
@@ -845,13 +841,13 @@ func _build_first_day_guide() -> void:
 func _first_day_step_defs(mode: String) -> Array[Dictionary]:
 	if mode == "free_build":
 		return [
-			{"title": "许愿", "text": "按 Tab 打开图鉴，把此刻想要的家什或木屋外观告诉它。", "brief": "按 Tab 打开图鉴挑一件喜欢的", "key": "Tab"},
+			{"title": "挑选", "text": "按 Tab 打开图鉴，挑选家具或木屋外观。", "brief": "按 Tab 打开图鉴挑一件喜欢的", "key": "Tab"},
 			{"title": "挑选", "text": "选一件心仪家具，材料够就进入摆放；不够会自动记进任务。", "brief": "点选一件家具进入摆放", "key": "左键"},
 			{"title": "摆放", "text": "准星对准地面或桌面，左键放下；Q / E 旋转，Shift+Q / E 微调 15°。", "brief": "左键放下，Q / E 旋转", "key": "左键 / Q / E"},
 			{"title": "安顿", "text": "回到木屋里把门关上，或坐下歇一会儿，让这里真正变成家。", "brief": "关门或坐下歇一会儿", "key": "E / 坐下"},
 		]
 	return [
-		{"title": "许愿", "text": "按 Tab 打开图鉴，或走近工作台按 E 打开；说出此刻想要的家什，系统会把它拆成几样材料。", "brief": "按 Tab 打开图鉴选一件心仪物件", "key": "Tab / E"},
+		{"title": "挑选", "text": "按 Tab 打开图鉴，或走近工作台按 E 打开；选好家具就能看到所需材料。", "brief": "按 Tab 打开图鉴选一件心仪物件", "key": "Tab / E"},
 		{"title": "收集", "text": "按 B 看材料来源。对准枯木、矿石或旧物，用 1-4 换工具敲采，按 E 拾取水岸旧物。", "brief": "出门收集材料，按 1-4 换工具敲采", "key": "1-4 / 左键 / E"},
 		{"title": "打造", "text": "材料齐了回到木屋中央的工作台，按 E 一键打造。", "brief": "回工作台按 E 一键打造", "key": "E"},
 		{"title": "摆放", "text": "准星对准地面或桌面，左键放下；Q / E 旋转，Shift+Q / E 微调 15°，右键取消。", "brief": "准星对准地面，左键放下", "key": "左键 / Q / E"},
@@ -1221,7 +1217,7 @@ func _build_help_overlay() -> void:
 		[[Keybindings.label("open_backpack")], "背囊、材料来源与工具说明"],
 	])
 	_build_help_category(cat_grid, "修造  /  BUILD", [
-		[[Keybindings.label("open_wish")], "图鉴、许愿与旅人手记"],
+		[[Keybindings.label("open_wish")], "图鉴与旅人手记"],
 		[[Keybindings.label("relocate")], "重摆准星指向的家具"],
 		[[Keybindings.label("dismantle")], "拆解家具并返还全部材料"],
 		[[Keybindings.label("cabin_edit")], "移动并旋转整座房屋"],
@@ -2116,7 +2112,7 @@ func _build_wish_modal() -> void:
 		elif tab_id == "surface":
 			tbtn.text = "墙面地板"
 		elif tab_id == "mywishes":
-			tbtn.text = "我的许愿"
+			tbtn.text = "我的蓝图"
 		elif tab_id == "all":
 			tbtn.text = "全部(52)"
 		elif tab_id == "journal":
@@ -2147,7 +2143,7 @@ func _build_wish_modal() -> void:
 	_wish_import_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_wish_import_input.custom_minimum_size = Vector2(0, 34)
 	_wish_import_input.max_length = 16000
-	_wish_import_input.placeholder_text = "粘贴好友分享的蓝图码（LCW1:...），导入到「我的许愿」"
+	_wish_import_input.placeholder_text = "粘贴好友分享的蓝图码（LCW1:...），导入到「我的蓝图」"
 	_wish_import_input.add_theme_font_size_override("font_size", 13)
 	_wish_import_input.add_theme_color_override("font_color", TEXT_WHITE)
 	_wish_import_input.add_theme_color_override("font_placeholder_color", Color(0.76, 0.82, 0.90))
@@ -2179,62 +2175,11 @@ func _build_wish_modal() -> void:
 	_catalog_grid.add_theme_constant_override("v_separation", 10)
 	scroll.add_child(_catalog_grid)
 
-	# Secondary assistant bar: AI Freeform Wish
-	_wish_ai_box = PanelContainer.new()
-	_wish_ai_box.add_theme_stylebox_override(
-		"panel",
-		_make_glass_style(Color(0.06, 0.09, 0.14, 0.90), Color(1.0, 1.0, 1.0, 0.22), 10, 12, 8)
-	)
-	vbox.add_child(_wish_ai_box)
-
-	var ai_v := VBoxContainer.new()
-	ai_v.add_theme_constant_override("separation", 6)
-	_wish_ai_box.add_child(ai_v)
-
-	_wish_ai_locked_lbl = Label.new()
-	_wish_ai_locked_lbl.text = "主线模式进行中：完成全部 5 步装修主线后，将解锁全部图鉴和 AI 许愿，也可以一键切换到装修模式。"
-	_wish_ai_locked_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_wish_ai_locked_lbl.add_theme_font_size_override("font_size", 13)
-	_wish_ai_locked_lbl.add_theme_color_override("font_color", TEXT_GOLD)
-	_wish_ai_locked_lbl.visible = false
-	vbox.add_child(_wish_ai_locked_lbl)
-
-	var ai_lbl := Label.new()
-	ai_lbl.text = "AI 灵感许愿（辅助功能 · 想造图鉴之外的任意自定义物件时使用）"
-	ai_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ai_lbl.add_theme_font_size_override("font_size", 13)
-	ai_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
-	ai_v.add_child(ai_lbl)
-
-	var form := HBoxContainer.new()
-	form.add_theme_constant_override("separation", 8)
-	ai_v.add_child(form)
-
-	_wish_input = LineEdit.new()
-	_wish_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_wish_input.custom_minimum_size = Vector2(0, 36)
-	_wish_input.max_length = 40
-	_wish_input.placeholder_text = "输入自定义奇思妙想，如：复古望远镜、猫咪木窝、星空吊灯..."
-	_wish_input.add_theme_font_size_override("font_size", 14)
-	_wish_input.add_theme_color_override("font_color", TEXT_WHITE)
-	_wish_input.add_theme_color_override("font_placeholder_color", Color(0.76, 0.82, 0.90))
-	_wish_input.add_theme_stylebox_override("normal", _make_glass_style(Color(0.05, 0.08, 0.12, 0.95), Color(1.0, 1.0, 1.0, 0.28), 8, 10, 6))
-	_wish_input.add_theme_stylebox_override("focus", _make_glass_style(Color(0.07, 0.11, 0.17, 0.98), Color(0.98, 0.80, 0.46, 0.85), 8, 10, 6))
-	_wish_input.text_submitted.connect(func(_t: String) -> void: _on_submit_wish())
-	form.add_child(_wish_input)
-
-	_wish_submit_btn = Button.new()
-	_wish_submit_btn.text = "AI 生成蓝图"
-	_wish_submit_btn.custom_minimum_size = Vector2(116, 36)
-	_wish_submit_btn.add_theme_font_size_override("font_size", 13)
-	_style_action_button(_wish_submit_btn, Color(0.20, 0.30, 0.44, 0.96), Color(0.72, 0.88, 1.0, 0.55), TEXT_WHITE, 8, 12, 6)
-	_wish_submit_btn.pressed.connect(func() -> void: _on_submit_wish())
-	form.add_child(_wish_submit_btn)
-
 	_wish_status_label = Label.new()
 	_wish_status_label.add_theme_font_size_override("font_size", 13)
 	_wish_status_label.add_theme_color_override("font_color", TEXT_GOLD)
-	ai_v.add_child(_wish_status_label)
+	_wish_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_wish_status_label)
 
 	_select_catalog_tab("houses")
 
@@ -3753,6 +3698,10 @@ func _rebuild_catalog_grid() -> void:
 	if _active_catalog_tab not in ["houses", "expansions", "surface", "mywishes"]:
 		_render_recommended_strip()
 	if _active_catalog_tab == "houses":
+		if is_decorate and current_house_style == "nordic_glass" and _cached_cabin_stage == 2:
+			_add_catalog_card("冬日会客厅", ["北欧全景玻璃屋", "10 件"],
+				"窗边的棉麻沙发、胡桃木茶几和橄榄树，配上咖啡吧和中岛厨房。每件家具都可单独移动。",
+				"仅限空屋使用，保留已有摆设", "一键布置", false, func() -> void: furnish_requested.emit())
 		_render_house_style_cards(is_decorate)
 		return
 
@@ -3893,11 +3842,11 @@ func _render_surface_tab() -> void:
 func _render_my_wishes_tab(is_decorate: bool) -> void:
 	if _my_wishes.is_empty():
 		_add_catalog_card(
-			"还没有许愿作品",
-			["我的许愿"],
-			"在下方 AI 灵感许愿里描述想要的物件，生成后的蓝图会自动收进这里；也可以粘贴好友分享的蓝图码导入。",
-			"生成后可随时再次选用，享受和内置图鉴一样的坐下、开关灯等互动",
-			"去下方许愿",
+			"还没有收藏的蓝图",
+			["我的蓝图"],
+			"在上方粘贴 LCW1: 开头的蓝图码，就能把物件存进图鉴。",
+			"已收藏的蓝图保存在本机，可反复打造。",
+			"等待导入",
 			true,
 			func() -> void: pass
 		)
@@ -3907,14 +3856,14 @@ func _render_my_wishes_tab(is_decorate: bool) -> void:
 			continue
 		var wish: Dictionary = w_v
 		var wish_id := str(wish.get("id", ""))
-		var wish_name := str(wish.get("name", "许愿物件"))
-		var flavor := str(wish.get("quest", {}).get("flavorText", "我亲手许愿定制的独家造物。"))
+		var wish_name := str(wish.get("name", "蓝图物件"))
+		var flavor := str(wish.get("quest", {}).get("flavorText", "收藏的家具蓝图。"))
 		var reqs: Array = wish.get("quest", {}).get("requirements", [])
 		var req_str := "装修模式免材料，点击直接摆放" if is_decorate else _format_reqs_short(reqs)
 		var share_bp: Dictionary = wish.duplicate(true)
 		_add_catalog_card(
 			wish_name,
-			["我的许愿"],
+			["我的蓝图"],
 			flavor,
 			req_str,
 			"立即摆放" if is_decorate else "选用制作",
@@ -3956,7 +3905,7 @@ func clear_wish_import_input() -> void:
 func set_my_wishes(wishes: Array) -> void:
 	_my_wishes = wishes.duplicate(true)
 	if _catalog_tab_buttons.has("mywishes"):
-		(_catalog_tab_buttons["mywishes"] as Button).text = "我的许愿(%d)" % _my_wishes.size() if not _my_wishes.is_empty() else "我的许愿"
+		(_catalog_tab_buttons["mywishes"] as Button).text = "我的蓝图(%d)" % _my_wishes.size() if not _my_wishes.is_empty() else "我的蓝图"
 	if is_wish_open and _active_catalog_tab == "mywishes":
 		_rebuild_catalog_grid()
 
@@ -4068,28 +4017,10 @@ func _add_catalog_card(
 	bottom.add_child(btn)
 
 
-func _on_submit_wish() -> void:
-	var text := _wish_input.text.strip_edges()
-	if text.is_empty():
-		_wish_status_label.text = "请先输入你想制作的家具或装饰名称。"
-		return
-	_wish_submit_btn.disabled = true
-	_wish_status_label.text = "正在构思蓝图与所需材料..."
-	wish_submitted.emit(text)
-
-
-func finish_wish_submission() -> void:
-	_wish_submit_btn.disabled = false
-	_wish_input.text = ""
-	_wish_status_label.text = ""
-	close_wish()
-
-
 func open_wish() -> void:
 	is_wish_open = true
 	_wish_overlay.visible = true
 	_wish_status_label.text = ""
-	_wish_submit_btn.disabled = false
 	var full_catalog := game_mode == "free_build" or story_completed
 	var has_festival := current_festival != "none"
 	var fest_def := FestivalSystem.get_festival_def(current_festival)
@@ -4115,24 +4046,22 @@ func open_wish() -> void:
 		var all_cnt := CraftCatalog.get_by_category("all", current_festival).size() - int(not pressed_flower_available)
 		(_catalog_tab_buttons["all"] as Button).text = "全部(%d)" % all_cnt
 	if _catalog_tab_buttons.has("mywishes"):
-		(_catalog_tab_buttons["mywishes"] as Button).text = "我的许愿(%d)" % _my_wishes.size() if not _my_wishes.is_empty() else "我的许愿"
+		(_catalog_tab_buttons["mywishes"] as Button).text = "我的蓝图(%d)" % _my_wishes.size() if not _my_wishes.is_empty() else "我的蓝图"
 	if not has_festival and _active_catalog_tab == "festival":
 		_active_catalog_tab = "houses"
-	_wish_ai_box.visible = full_catalog
-	_wish_ai_locked_lbl.visible = not full_catalog
 	var fest_suffix := "（%s）" % str(fest_def.get("name", "")) if has_festival else ""
 	if game_mode == "free_build":
 		_wish_title_lbl.text = "装修图鉴：%s%s" % [cabin_title, fest_suffix]
 		_wish_desc_lbl.text = "当前为装修模式，所有房屋、庭院套件和家具都免材料，选好就能直接建造或摆放%s。" % ("（已包含圣诞限定装饰）" if has_festival else "")
 	elif full_catalog:
 		_wish_title_lbl.text = "建造图鉴与生活日志：%s%s" % [cabin_title, fest_suffix]
-		_wish_desc_lbl.text = "主线已全部完成，现在可以自由挑选任意房型、庭院套件和家具%s，也可以用下方 AI 许愿定制新物件。" % ("（含圣诞限定装饰）" if has_festival else "")
+		_wish_desc_lbl.text = "主线已全部完成，现在可以自由挑选任意房型、庭院套件和家具%s。" % ("（含圣诞限定装饰）" if has_festival else "")
 	else:
 		_wish_title_lbl.text = "主线进度与生活日志：%s%s" % [cabin_title, fest_suffix]
 		_wish_desc_lbl.text = (
 			"当前已开启「圣诞限定」图鉴，随时可以切过去打造圣诞树和节日装饰，不用等主线通关。"
 			if has_festival
-			else "完成当前房屋的 5 步主线后，将解锁全部图鉴和 AI 许愿，也可以选择切换到装修模式。"
+			else "完成当前房屋的 5 步主线后，将解锁全部图鉴，也可以选择切换到装修模式。"
 		)
 	_rebuild_catalog_grid()
 

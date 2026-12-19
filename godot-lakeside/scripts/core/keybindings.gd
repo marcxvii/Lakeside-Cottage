@@ -33,7 +33,7 @@ const REBINDABLE_ACTIONS: Array[Dictionary] = [
 	{"id": "jump", "label": "跳跃"},
 	{"id": "interact", "label": "交互 / 确认"},
 	{"id": "open_backpack", "label": "背囊"},
-	{"id": "open_wish", "label": "图鉴与许愿"},
+	{"id": "open_wish", "label": "建造图鉴"},
 	{"id": "rotate_left", "label": "左旋转（摆放 / 房屋）"},
 	{"id": "rotate_right", "label": "右旋转（摆放 / 房屋）"},
 	{"id": "toggle_time", "label": "昼夜切换"},

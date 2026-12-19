@@ -1,10 +1,10 @@
 {
-  "version": "0.29.0",
-  "buildNumber": 51,
+  "version": "0.30.0",
+  "buildNumber": 52,
   "commit": "local",
   "date": "2026-12-19",
   "engine": "4.8",
-  "notes": "v0.29.0 木屋与建筑资产重制。五套地面房型换用倒角木构、错缝瓦片、石砌基座和独立门窗五金，新增门廊、屋脊、檐沟及各房型立面细节。露台、阳光房和庭院拱门同步更新。雨天外墙与屋顶变深，落地窗增加反射和轻微折射。修复施工阶段切换时晴天屋顶错误积雪。",
+  "notes": "v0.30.0 单机家具图鉴。装修模式的北欧全景玻璃屋支持一键布置冬日会客厅。新增雾蓝亚麻窗帘与落日小相框，99 件图鉴物品均接入模型。更新家具材质、细节与换色。移除 AI 许愿和启动时自动检查更新，保留旧作品与离线蓝图码。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

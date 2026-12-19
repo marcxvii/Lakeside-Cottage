@@ -29,8 +29,17 @@ const CATEGORY_LABELS: Dictionary = {
 const PRESSED_FLOWER := "cat_pressed_flower"
 
 
+const WORKSHOP := "res://assets/models/furniture/workshop/"
+
+
+static func workshop_path(key: String) -> String:
+	if not key.begins_with("cat_") or not key.is_valid_identifier():
+		return ""
+	return WORKSHOP + key.trim_prefix("cat_") + ".glb"
+
+
 static func get_all_items() -> Array[Dictionary]:
-	return [
+	var items: Array[Dictionary] = [
 		{
 			"id": "cat_window_wildflowers", "name": "窗边野花", "flowerForm": "box",
 			"petals": "#ffa9c7", "catalogCategory": "decor", "category": "decor",
@@ -248,7 +257,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.88, 0.62, 0.88],
 			"quest": {
 				"title": "穹顶星灯",
-				"flavorText": "用弯曲浮木与铜线手工编制的四头木环吊灯，垂挂在屋顶梁下如星光洒落。",
+				"flavorText": "细木条沿着三圈木环交错编织，暖光透过灯罩落在桌面。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "copper_wire", "count": 2, "locationHint": "树林废弃发电机棚"},
@@ -347,7 +356,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.72, 0.86, 0.86],
 			"quest": {
 				"title": "柔软港湾",
-				"flavorText": "宽大的原木底座与厚实亚麻软垫，放上两只暖色抱枕，最适合蜷在里面听雨发呆。",
+				"flavorText": "宽大的原木底座与厚实亚麻软垫，搭上暖色抱枕和一条流苏毯，最适合蜷在里面听雨发呆。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷"},
@@ -588,7 +597,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.18, 1.12, 0.56],
 			"quest": {
 				"title": "晨间手冲",
-				"flavorText": "在木屋一角搭起专属咖啡台，配上手冲铜壶、玻璃分享壶与烘豆罐，雨天清晨满屋醇香。",
+				"flavorText": "在木屋一角搭起专属咖啡台，配上咖啡机、瓷杯和烘豆罐，雨天清晨满屋醇香。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边废弃船屋"},
@@ -2011,7 +2020,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.55, 0.56, 0.92],
 			"quest": {
 				"title": "慢享茶几时光",
-				"flavorText": "厚实黑胡桃木宽板大茶几，桌上摆好白色瓷器托盘、精装画册、小台灯与常青蕨类盆栽。",
+				"flavorText": "厚实黑胡桃木宽板大茶几，桌上放着一摞画册、一杯热茶、两支蜡烛和一盆绿植。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边船屋 / 江畔旧渡栈"},
@@ -2047,7 +2056,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [2.8, 0.05, 2.1],
 			"quest": {
 				"title": "踩在云朵上",
-				"flavorText": "铺满客厅中央的蓬松奶油色长毛绒大地毯，赤脚踩上去温柔松软，瞬间提升豪宅高级感。",
+				"flavorText": "厚实的绒线织出一道道细密的条纹，放在茶几下，给赤脚留一处暖意。",
 				"requirements": [
 					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
 				],
@@ -2354,7 +2363,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.85, 2.05, 0.85],
 			"quest": {
 				"title": "窗畔橄榄绿意",
-				"flavorText": "极简浅灰水泥陶盆中亭亭玉立的室内橄榄树，银绿色细叶配落地窗光影，高级感十足。",
+				"flavorText": "陶盆里的橄榄树向窗边舒展枝叶，适合摆在沙发旁。",
 				"requirements": [
 					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
@@ -2411,7 +2420,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [2.35, 1.98, 0.92],
 			"quest": {
 				"title": "开放式轻奢厨房",
-				"flavorText": "白色纹理大理石中岛操作台配两张黑钢吧台凳，旁立拉丝不锈钢双开门大冰箱，按 [E] 制作热饮轻食。",
+				"flavorText": "中岛台面嵌着双槽水池和炉灶，旁边是贴着磁贴的双开门冰箱，按 [E] 制作热饮轻食。",
 				"requirements": [
 					{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
 					{"materialId": "scrap_metal", "count": 3, "locationHint": "发电机棚 / 废弃船屋"},
@@ -2869,7 +2878,40 @@ static func get_all_items() -> Array[Dictionary]:
 				{"shape": "box", "args": [0.24, 0.030, 0.10], "position": [0.76, 0.015, -0.18], "rotation": [0.0, -0.82, 0.0], "color": "#d8b448", "roughness": 0.92},
 			],
 		},
+		{
+			"id": "cat_linen_curtains", "name": "雾蓝亚麻窗帘", "catalogCategory": "decor",
+			"category": "decor", "placement": "wall", "tags": ["墙面挂件", "布艺"],
+			"boundingSize": [1.96, 1.86, 0.16],
+			"quest": {"title": "留一道湖光", "flavorText": "把旧帐篷洗净缝成两幅帘，留出中间的一道光。",
+				"requirements": [{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷"}]},
+			"parts": [
+				{"shape":"cylinder", "args":[0.022,0.022,1.9], "position":[0,1.82,0.064], "rotation":[0,0,1.5708], "color":"#885230", "tex":"wood_floor"},
+				{"shape":"box", "args":[0.52,1.8,0.04], "position":[-0.64,0.9,0.066], "color":"#80999c", "tex":"fabric"},
+				{"shape":"box", "args":[0.52,1.8,0.04], "position":[0.64,0.9,0.066], "color":"#80999c", "tex":"fabric"},
+				{"shape":"sphere", "args":[0.039], "position":[-0.94,1.82,0.064], "color":"#bb873c", "metalness":0.84},
+				{"shape":"sphere", "args":[0.039], "position":[0.94,1.82,0.064], "color":"#bb873c", "metalness":0.84},
+			],
+		},
+		{
+			"id": "cat_sunset_photo", "name": "落日小相框", "catalogCategory": "decor",
+			"category": "decor", "placement": "surface", "tags": ["桌上摆件", "湖畔"],
+			"boundingSize": [0.26, 0.2, 0.1],
+			"quest": {"title": "珍藏晚霞", "flavorText": "给那张褪色的湖畔照片配一圈胡桃木边。",
+				"requirements": [{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"}]},
+			"parts": [
+				{"shape":"box", "args":[0.26,0.2,0.023], "position":[0,0.1,0], "color":"#63381f", "tex":"wood_floor"},
+				{"shape":"box", "args":[0.232,0.174,0.005], "position":[0,0.1,0.012], "color":"#eee0be"},
+				{"shape":"box", "args":[0.21,0.15,0.005], "position":[0,0.1,0.015], "color":"#eca36e"},
+				{"shape":"cylinder", "args":[0.029,0.029,0.003], "position":[0.041,0.123,0.018], "rotation":[1.5708,0,0], "color":"#fff2bc"},
+				{"shape":"box", "args":[0.21,0.069,0.004], "position":[0,0.0595,0.019], "color":"#416579"},
+				{"shape":"box", "args":[0.07,0.139,0.012], "position":[0,0.063,-0.044], "rotation":[0.5,0,0], "color":"#63381f", "tex":"wood_floor"},
+			],
+		},
 	]
+	for item in items:
+		if not item.has("modelPath"):
+			item["modelPath"] = workshop_path(item.id)
+	return items
 
 
 const DYE_PALETTE: Array[Dictionary] = [

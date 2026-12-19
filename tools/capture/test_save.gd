@@ -117,6 +117,7 @@ func _run() -> void:
 	assert(not lamp.get_node("BlueprintLight").visible)
 	assert(planter.get_node("PlantGrowth").get_child_count() > 0)
 	print("PASS reload into a fresh scene with the lamp off and sprouts visible")
+	await _test_catalog(restored, store)
 	restored.queue_free()
 	await process_frame
 	assert(store.reset() == OK)
@@ -125,6 +126,82 @@ func _run() -> void:
 		quit(1)
 		return
 	quit()
+
+
+func _test_catalog(game: Game, store: RefCounted) -> void:
+	game.hud.set_start_overlay_visible(false)
+	game.player.set_pointer_locked(true)
+	game.player.set_physics_process(false)
+	game.player.camera.current = true
+	game.placement.clear_all_placed()
+	game.placed_items.clear()
+	var entries := CraftCatalog.get_all_items()
+	var ids := {}
+	var min_levels := 100
+	for entry in entries:
+		assert(not ids.has(entry.id) and ResourceLoader.exists(entry.modelPath), entry.id)
+		ids[entry.id] = true
+		var bp := CraftCatalog.get_by_id(entry.id)
+		var pitch := 1.42 if bp.placement == "ceiling" else -0.85
+		if bp.placement == "wall":
+			pitch = -0.25
+		game.player.reset_pose(Vector3(-1.8, 0.45, 1.5), PI / 2, pitch)
+		game._start_furniture_placement(bp, "navy")
+		await physics_frame
+		game.placement.update_preview()
+		assert(game.placement._preview_node.visible, entry.id)
+		_click(MOUSE_BUTTON_LEFT)
+		assert(game.placed_items.size() == ids.size(), entry.id)
+		var saved: Dictionary = game.placed_items.back()
+		var node := game.placement.get_placed_node(saved.instanceId)
+		assert(node and node.has_node("FurnitureCollider"), entry.id)
+		assert(node.get_node("Content").get_child(0).scene_file_path == entry.modelPath, entry.id)
+		var levels := 1
+		for mi in node.find_children("*", "MeshInstance3D", true, false):
+			if mi.mesh is ArrayMesh:
+				for surface in mi.mesh.get("_surfaces"):
+					levels = maxi(levels, 1 + int(surface.get("lods", []).size() / 2))
+		min_levels = mini(min_levels, levels)
+		assert(levels >= 3, entry.id)
+		game.placement.remove_placed_item(saved.instanceId)
+	var loaded: Array = store.load_state().placedItems
+	assert(loaded.size() == entries.size())
+	for item: Dictionary in loaded:
+		var node := game.placement.spawn_placed_item(item)
+		assert(node.get_meta("dye_id") == "navy" and node.has_node("FurnitureCollider"))
+		await process_frame
+		node.queue_free()
+	var old := CraftCatalog.get_by_id("cat_cozy_sofa")
+	old.erase("modelPath")
+	old.erase("catalogId")
+	var sofa := MeshBuilder.build_blueprint(old)
+	assert(sofa.get_node("Content").get_child(0).scene_file_path.ends_with("/cozy_sofa.glb"))
+	sofa.free()
+	old.id = "custom_1"
+	var imported := CraftApi.sanitize_blueprint(CraftApi.decode_blueprint_code(CraftApi.encode_blueprint_code(old)), "旧蓝图")
+	var custom := MeshBuilder.build_blueprint(imported)
+	assert(custom.get_node("Content").get_child_count() == old.parts.size())
+	custom.free()
+	game.placed_items.clear()
+	game.cabin.set_house_style("nordic_glass")
+	game._furnish_nordic_room()
+	var room: Array = store.load_state().placedItems
+	assert(room.size() == 10)
+	game._furnish_nordic_room()
+	assert(game.placed_items.size() == 10)
+	var table := game.placement.get_placed_node(room[3].instanceId)
+	var island := game.placement.get_placed_node(room[6].instanceId)
+	assert(island.get_node("FurnitureCollider").get_child_count() == 2)
+	game.player.reset_pose(table.global_position + Vector3(0, 0, 1.27), 0, -0.8)
+	game._start_furniture_placement(CraftCatalog.get_by_id("cat_sunset_photo"))
+	await physics_frame
+	await physics_frame
+	game.placement.update_preview()
+	_click(MOUSE_BUTTON_LEFT)
+	assert(game.placed_items.size() == 11)
+	assert(absf(game.placed_items.back().position[1] - table.global_position.y - 0.38) < 0.012)
+	print("CHECK empty room, duplicate prevention and framed photo on walnut table")
+	print("CHECK catalog click, save, respawn, legacy model and local code ", ids.size(), " min levels ", min_levels)
 
 
 func _test_wildflowers(store: RefCounted) -> bool:

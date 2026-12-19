@@ -168,6 +168,32 @@ func _exercise(action: String) -> bool:
 				if not game.cabin.is_expansion_built(id):
 					return false
 			return true
+		"winter_room":
+			var was_visible := hud.visible
+			hud.visible = true
+			_key(KEY_TAB)
+			await process_frame
+			await process_frame
+			var button := _find_button("一键布置")
+			if not button:
+				return false
+			_press_button(button)
+			await process_frame
+			hud.visible = was_visible
+			return not hud.is_wish_open and game.placed_items.size() == 10
+		"furnish":
+			for spec: Array in [
+				["cozy_sofa", 0.0, -1.15, 0.0], ["floor_lamp", -1.24, -1.26, 0.0],
+				["potted_plant", 1.25, -1.2, 0.0], ["tea_table", 0.0, -0.14, 0.0],
+				["woven_rug", 0.0, -0.18, 0.0], ["rocking_chair", 1.55, 0.05, -1.0],
+				["bookshelf", -2.5, -0.6, PI / 2], ["pine_bed", 2.48, -0.85, 0.0],
+			]:
+				var id: String = "cat_" + spec[0]
+				var item := {"instanceId": id, "blueprint": CraftCatalog.get_by_id(id),
+					"rotationY": spec[3], "position": [spec[1], Cabin.FLOOR_Y + (0.03 if spec[0] == "tea_table" else 0.0), spec[2]]}
+				game.placed_items.append(item)
+				game.placement.spawn_placed_item(item)
+			return true
 		"hearth_sit":
 			game.visitor_system.set_cat_adopted(true)
 			game._evening_summary_shown_day = game.time_weather.get_day_count()

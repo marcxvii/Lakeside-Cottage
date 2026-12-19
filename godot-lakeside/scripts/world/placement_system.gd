@@ -312,11 +312,15 @@ func update_placed_animations(dt: float, vinyl_playing: bool) -> void:
 				var disc := content.get_child(2)
 				if disc is Node3D:
 					(disc as Node3D).rotation.y += dt * 1.8
+	if vinyl_playing:
+		get_tree().call_group("vinyl_records", "set_instance_shader_parameter", "spin", _anim_time * 1.8)
 
 
 func _set_emissive_recursive(node: Node, energy: float) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
+		if mi.get_instance_shader_parameter("palette") != null:
+			mi.set_instance_shader_parameter("power", 1.0 if energy > 0.0 else 0.0)
 		if mi.material_override is StandardMaterial3D:
 			var sm := mi.material_override as StandardMaterial3D
 			if sm.emission_enabled:
@@ -378,7 +382,7 @@ func update_preview() -> void:
 	query.collide_with_bodies = true
 	var hit := space_state.intersect_ray(query)
 	var is_print: bool = _current_blueprint.get("catalogId") == CraftCatalog.PRESSED_FLOWER
-	if is_print and (hit.is_empty() or absf(hit.normal.y) >= 0.35):
+	if (is_print or CraftCatalog.catalog_id(_current_blueprint) == "cat_linen_curtains") and (hit.is_empty() or absf(hit.normal.y) >= 0.35):
 		_preview_node.visible = false
 		_has_valid_position = false
 		return
@@ -392,7 +396,9 @@ func update_preview() -> void:
 			var wx := roundf(hit_pos.x / wall_step) * wall_step if absf(hit_normal.x) < 0.5 else hit_pos.x
 			var wz := roundf(hit_pos.z / wall_step) * wall_step if absf(hit_normal.z) < 0.5 else hit_pos.z
 			var wy := clampf(roundf(hit_pos.y / wall_step) * wall_step, Cabin.FLOOR_Y + 0.5, Cabin.FLOOR_Y + 2.35)
-			if is_print:
+			if CraftCatalog.catalog_id(_current_blueprint) == "cat_linen_curtains":
+				wy = clampf(wy - 0.93, Cabin.FLOOR_Y, Cabin.FLOOR_Y + 0.6)
+			elif is_print:
 				wy -= float(_current_blueprint.boundingSize[1]) * 0.5
 			_preview_pos = Vector3(wx, wy, wz) + hit_normal * 0.035
 			_preview_rotation_y = atan2(hit_normal.x, hit_normal.z)
