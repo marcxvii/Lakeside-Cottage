@@ -5,6 +5,7 @@ const WINDOW_RAIN_SHADER := preload("res://shaders/window_rain.gdshader")
 const CITY_BUILDING_SHADER := preload("res://shaders/city_building.gdshader")
 const FLAME_SHADER := preload("res://shaders/flame.gdshader")
 const LIGHT_SHAFT_SHADER := preload("res://shaders/light_shaft.gdshader")
+const SUN_PATCH_SHADER := preload("res://shaders/sun_patch.gdshader")
 
 const FLOOR_Y := 0.35
 const HALF_W := 3.2
@@ -217,12 +218,27 @@ var _porch_lamp_auto: bool = false
 var _porch_lamp_fade: float = 0.0
 var _window_rain_mat: ShaderMaterial
 var _rain_glass_amount: float = 0.0
+var _glass_condensation: float = 0.0
+var _tod_local: float = -1.0
 var _wetness: float = 0.0
 var _snow_accum: float = 0.0
 var _eave_drips: Array[GPUParticles3D] = []
 var _eave_drip_mat: StandardMaterial3D
 var _window_shafts: Array[MeshInstance3D] = []
 var _window_shaft_mat: ShaderMaterial
+var _sun_patch_mesh: MeshInstance3D
+var _sun_patch_mat: ShaderMaterial
+var _interior_shafts: Array[MeshInstance3D] = []
+var _interior_shaft_mat: ShaderMaterial
+var _day_fill_light: OmniLight3D
+var _interior_dust: GPUParticles3D
+var _interior_traces_group: Node3D
+var _interior_probe: ReflectionProbe
+var _probe_refresh_frames: int = 0
+var _probe_refresh_timer: float = 0.0
+var _probe_settle_frames: int = 0
+var _probe_was_warm: bool = false
+var _wear_frame: Transform3D = Transform3D(Basis.IDENTITY, Vector3.INF)
 var _warm_glow_mat: StandardMaterial3D
 var _porch_glow_sprite_mat: StandardMaterial3D
 var _warm_glow_sprite_mat: StandardMaterial3D
@@ -253,6 +269,10 @@ func _load_kit() -> void:
 	_siding.shader = SURFACE_SHADER
 	_slate.shader = SURFACE_SHADER
 	_slate.set_shader_parameter("slate", true)
+	for surface: ShaderMaterial in [_siding]:
+		surface.set_shader_parameter("interior_half", Vector3(HALF_W, WALL_H * 0.5, HALF_D))
+		surface.set_shader_parameter("interior_floor_y", FLOOR_Y)
+		surface.set_shader_parameter("interior_wear", 1.0)
 	_glazing.shader = preload("res://shaders/cabin_glass.gdshader")
 	_glazing.next_pass = _window_rain_mat
 
@@ -366,6 +386,8 @@ func _ready() -> void:
 	_build_stage2_lakeside_window()
 	_build_eave_drips()
 	_build_window_shafts()
+	_build_interior_day_light()
+	_build_interior_traces()
 	_build_style_variants()
 	_build_expansions()
 
@@ -384,6 +406,7 @@ func _ready() -> void:
 	interior_probe.box_projection = true
 	interior_probe.interior = true
 	_stage1_group.add_child(interior_probe)
+	_interior_probe = interior_probe
 
 	set_house_style("classic_log")
 	set_stage(0)
@@ -413,6 +436,20 @@ func set_stage(new_stage: int) -> void:
 	if has_house and _door_collider:
 		_door_collider.disabled = door_open
 	_apply_style_visibility()
+	request_probe_refresh()
+
+
+func set_quality_level(preset: String) -> void:
+	# High quality turns on soft shadow filtering on the interior probe and
+	# keeps the pendant's cube shadow map crisp; lower presets stay cheaper.
+	var high := preset == "high"
+	if _interior_probe:
+		_interior_probe.enable_shadows = high
+		_interior_probe.max_distance = 24.0 if high else 12.0
+	if _warm_light:
+		_warm_light.shadow_blur = 3.2 if high else (1.6 if preset == "balanced" else 0.6)
+		_warm_light.shadow_normal_bias = 1.0 if high else 1.6
+	request_probe_refresh()
 
 
 func set_house_style(style_id: String) -> void:
@@ -504,6 +541,7 @@ func set_wall_surface(style_id: String) -> void:
 		style_id = "default"
 	wall_surface_style = style_id
 	set_house_style(house_style)
+	request_probe_refresh()
 
 
 func set_floor_surface(style_id: String) -> void:
@@ -511,6 +549,25 @@ func set_floor_surface(style_id: String) -> void:
 		style_id = "default"
 	floor_surface_style = style_id
 	set_house_style(house_style)
+	request_probe_refresh()
+
+
+func request_probe_refresh() -> void:
+	# The interior reflection probe updates once, so re-capture it a few
+	# frames later after furniture, lighting or surface changes settle.
+	_probe_refresh_frames = maxi(_probe_refresh_frames, 2)
+
+
+func _refresh_interior_probe() -> void:
+	if _interior_probe == null or stage < 1:
+		return
+	# Re-assigning UPDATE_ONCE to a probe that is already ONCE is a no-op, so
+	# flip to ALWAYS for a couple of frames and then back to ONCE — that value
+	# change is what marks the probe dirty and forces a fresh capture.
+	_interior_probe.update_mode = ReflectionProbe.UPDATE_ALWAYS
+	_probe_settle_frames = 2
+	_probe_was_warm = _warm_light != null and _warm_light.light_energy > 0.8
+	_probe_refresh_timer = 3.0
 
 
 func _apply_surface_overrides() -> void:
@@ -573,6 +630,9 @@ func _apply_style_visibility() -> void:
 		_set_group_active(_sky_attic_suite_group, stage >= 2 and is_attic)
 	if _penthouse_skyline_group:
 		_set_group_active(_penthouse_skyline_group, stage >= 2 and is_highrise)
+	if _interior_traces_group:
+		# Classic/Nordic/Wabi interiors show lived-in traces; high-rise suites keep their staged look.
+		_set_group_active(_interior_traces_group, stage >= 1 and not is_highrise and not is_villa and not is_manor)
 
 
 func is_penthouse_style() -> bool:
@@ -768,6 +828,268 @@ func _build_window_shafts() -> void:
 		_window_shafts.append(shaft)
 
 
+func _build_interior_day_light() -> void:
+	# Soft diffuse sky light entering the lake-facing window; replaces the
+	# pendant lamp as the daytime key light so noon interiors read as daylight.
+	_day_fill_light = OmniLight3D.new()
+	_day_fill_light.name = "WindowSkyFill"
+	_day_fill_light.light_color = Color(0.82, 0.90, 1.0)
+	_day_fill_light.light_energy = 0.0
+	_day_fill_light.omni_range = 8.0
+	_day_fill_light.omni_attenuation = 1.3
+	_day_fill_light.position = Vector3(0.0, FLOOR_Y + 1.62, -1.45)
+	_day_fill_light.shadow_enabled = false
+	_stage1_group.add_child(_day_fill_light)
+
+	# Golden-hour shafts streaming from the panoramic window down onto the floor
+	_interior_shaft_mat = ShaderMaterial.new()
+	_interior_shaft_mat.shader = LIGHT_SHAFT_SHADER
+	_interior_shaft_mat.set_shader_parameter("u_color", Color(1.0, 0.78, 0.48, 1.0))
+	_interior_shaft_mat.set_shader_parameter("u_intensity", 0.0)
+	_interior_shaft_mat.set_shader_parameter("u_dust", 0.8)
+
+	var win_y := FLOOR_Y + 1.55
+	var win_z := -HALF_D
+	for i in range(3):
+		var source := Vector3(float(i - 1) * 1.35, win_y + 0.45, win_z + 0.06)
+		var target := Vector3(source.x * 1.25 + 0.35, FLOOR_Y + 0.04, win_z + 3.35)
+		var y_axis := (source - target).normalized()
+		var x_axis := Vector3.RIGHT
+		var z_axis := x_axis.cross(y_axis).normalized()
+		var length := source.distance_to(target)
+		var quad := QuadMesh.new()
+		quad.size = Vector2(1.18, length)
+		var shaft := MeshInstance3D.new()
+		shaft.name = "InteriorSunShaft%d" % i
+		shaft.mesh = quad
+		shaft.material_override = _interior_shaft_mat
+		shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		shaft.transform = Transform3D(Basis(x_axis, y_axis, z_axis), (source + target) * 0.5)
+		shaft.visible = false
+		_stage2_group.add_child(shaft)
+		_interior_shafts.append(shaft)
+
+	# Floating dust motes that catch the light inside the cabin
+	var soft_tex := ProceduralTextures.create_soft_circle_texture(24)
+	var proc := ParticleProcessMaterial.new()
+	proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	proc.emission_box_extents = Vector3(1.7, 0.75, 1.25)
+	proc.gravity = Vector3(0.012, 0.008, 0.006)
+	proc.initial_velocity_min = 0.012
+	proc.initial_velocity_max = 0.05
+	proc.turbulence_enabled = true
+	proc.turbulence_noise_strength = 0.22
+	proc.turbulence_noise_scale = 0.9
+	proc.scale_min = 0.35
+	proc.scale_max = 0.9
+	var quad_mesh := QuadMesh.new()
+	quad_mesh.size = Vector2(0.022, 0.022)
+	var dust_mat := StandardMaterial3D.new()
+	dust_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dust_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	dust_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	dust_mat.albedo_texture = soft_tex
+	dust_mat.albedo_color = Color(1.0, 0.92, 0.72, 0.30)
+	quad_mesh.material = dust_mat
+	_interior_dust = GPUParticles3D.new()
+	_interior_dust.name = "InteriorDustMotes"
+	_interior_dust.amount = 40
+	_interior_dust.lifetime = 11.0
+	_interior_dust.preprocess = 5.5
+	_interior_dust.position = Vector3(0.0, FLOOR_Y + 1.35, -1.45)
+	_interior_dust.visibility_aabb = AABB(Vector3(-2.4, -1.5, -1.9), Vector3(4.8, 3.0, 3.8))
+	_interior_dust.process_material = proc
+	_interior_dust.draw_pass_1 = quad_mesh
+	_interior_dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_interior_dust.emitting = false
+	_interior_dust.visible = false
+	_stage2_group.add_child(_interior_dust)
+
+	# Warm mullioned sun pool laid on the plank floor beneath the window
+	_sun_patch_mat = ShaderMaterial.new()
+	_sun_patch_mat.shader = SUN_PATCH_SHADER
+	_sun_patch_mat.set_shader_parameter("sun_tex", ProceduralTextures.create_sun_mottle_texture(128))
+	_sun_patch_mat.set_shader_parameter("u_color", Color(1.0, 0.84, 0.58, 1.0))
+	_sun_patch_mat.set_shader_parameter("u_intensity", 0.0)
+	var patch_quad := QuadMesh.new()
+	patch_quad.size = Vector2(4.1, 1.65)
+	_sun_patch_mesh = MeshInstance3D.new()
+	_sun_patch_mesh.name = "InteriorSunPatch"
+	_sun_patch_mesh.mesh = patch_quad
+	_sun_patch_mesh.material_override = _sun_patch_mat
+	_sun_patch_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sun_patch_mesh.position = Vector3(0.0, FLOOR_Y + 0.006, -HALF_D + 0.92)
+	_sun_patch_mesh.rotation.x = -PI * 0.5
+	_stage2_group.add_child(_sun_patch_mesh)
+
+
+func _build_interior_traces() -> void:
+	# Lived-in details that make the cabin feel inhabited: doormat, slippers,
+	# floor wear near the threshold and timber skirting along the walls.
+	var grp := Node3D.new()
+	grp.name = "InteriorTraces"
+	_interior_traces_group = grp
+	_stage1_group.add_child(grp)
+
+	var doormat_mat := ProceduralTextures.make_material(
+		"woven_rug", Color.hex(0x7a6650ff), 0.94, 0.0, Vector3(1.4, 1.4, 1.4), "woven_rug_normal", 0.85, false
+	)
+	var doormat := _make_box(Vector3(0.78, 0.022, 0.46), doormat_mat, Vector3(0.0, FLOOR_Y + 0.011, HALF_D - 0.48))
+	doormat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	grp.add_child(doormat)
+	var border_mat := StandardMaterial3D.new()
+	border_mat.albedo_color = Color.hex(0x44392cff)
+	border_mat.roughness = 0.95
+	for zz: float in [-0.212, 0.212]:
+		var strip := _make_box(Vector3(0.74, 0.024, 0.032), border_mat, Vector3(0.0, FLOOR_Y + 0.012, HALF_D - 0.48 + zz))
+		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		grp.add_child(strip)
+
+	# Felt slippers tucked beside the doormat, angled as if just stepped out of
+	var slipper_mat := ProceduralTextures.make_material(
+		"fabric", Color.hex(0x9c8872ff), 0.96, 0.0, Vector3(3.5, 3.5, 3.5), "fabric_normal", 0.7, false
+	)
+	var slipper_dark := StandardMaterial3D.new()
+	slipper_dark.albedo_color = Color.hex(0x4c3e30ff)
+	slipper_dark.roughness = 0.96
+	var slippers := Node3D.new()
+	slippers.name = "Slippers"
+	slippers.position = Vector3(-0.66, FLOOR_Y, HALF_D - 0.62)
+	slippers.rotation.y = 0.32
+	for side: float in [-0.075, 0.075]:
+		var sole := _make_box(Vector3(0.105, 0.032, 0.25), slipper_dark, Vector3(side, 0.016, 0.0))
+		sole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		slippers.add_child(sole)
+		var upper := _make_box(Vector3(0.108, 0.052, 0.15), slipper_mat, Vector3(side, 0.056, 0.028))
+		slippers.add_child(upper)
+		var toe := MeshInstance3D.new()
+		var toe_mesh := SphereMesh.new()
+		toe_mesh.radius = 0.054
+		toe_mesh.height = 0.09
+		toe.mesh = toe_mesh
+		toe.material_override = slipper_mat
+		toe.position = Vector3(side, 0.055, 0.082)
+		toe.scale = Vector3(1.0, 0.78, 1.15)
+		slippers.add_child(toe)
+		slippers.add_child(_make_box(Vector3(0.076, 0.008, 0.11), slipper_dark, Vector3(side, 0.084, -0.004)))
+	grp.add_child(slippers)
+
+	# Worn darker tracks on the plank floor where feet pass every day
+	var wear_tex := ProceduralTextures.create_wear_scuff_texture(128)
+	var wear_mat := StandardMaterial3D.new()
+	wear_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	wear_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wear_mat.albedo_texture = wear_tex
+	wear_mat.albedo_color = Color(0.26, 0.18, 0.12, 0.55)
+	wear_mat.disable_fog = true
+	wear_mat.no_depth_test = false
+	wear_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var wear_spots: Array[Vector4] = [
+		Vector4(0.05, FLOOR_Y + 0.004, 1.25, 0.82),
+		Vector4(-0.55, FLOOR_Y + 0.004, 0.35, 0.62),
+		Vector4(1.95, FLOOR_Y + 0.004, 1.20, 0.56),
+		Vector4(0.0, FLOOR_Y + 0.004, 2.05, 0.48),
+	]
+	for spot: Vector4 in wear_spots:
+		var quad := QuadMesh.new()
+		quad.size = Vector2(spot.w * 2.0, spot.w * 1.35)
+		var wear := MeshInstance3D.new()
+		wear.mesh = quad
+		wear.material_override = wear_mat
+		wear.position = Vector3(spot.x, spot.y, spot.z)
+		wear.rotation.x = -PI * 0.5
+		wear.rotation.z = spot.x * 1.7
+		wear.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		grp.add_child(wear)
+
+	# Painted timber skirting boards along the inner walls
+	var skirt_mat := ProceduralTextures.make_material(
+		"wood_planks", Color.hex(0x7b5a3bff), 0.82, 0.0, Vector3(0.8, 0.8, 0.8), "wood_planks_normal", 0.6, true
+	)
+	var skirt_h := 0.12
+	var skirt_y := FLOOR_Y + skirt_h * 0.5
+	for sx: float in [-1.0, 1.0]:
+		var side_skirt := _make_box(Vector3(0.035, skirt_h, HALF_D * 2.0 - 0.28), skirt_mat,
+				Vector3(sx * (HALF_W - 0.098), skirt_y, 0.0))
+		side_skirt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		grp.add_child(side_skirt)
+	var seg_w := HALF_W - 0.86
+	var seg_cx := -(HALF_W + 0.72) * 0.5
+	for sx: float in [-1.0, 1.0]:
+		var south_skirt := _make_box(Vector3(seg_w, skirt_h, 0.035), skirt_mat,
+				Vector3(sx * absf(seg_cx), skirt_y, HALF_D - 0.098))
+		south_skirt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		grp.add_child(south_skirt)
+
+	# Window-sill still life: clay pot with a succulent and a stacked pair of
+	# books on the left end of the panoramic sill.
+	var sill_y := FLOOR_Y + 0.46
+
+	var pot_mat := StandardMaterial3D.new()
+	pot_mat.albedo_color = Color.hex(0xb86a48ff)
+	pot_mat.roughness = 0.86
+	var pot := MeshInstance3D.new()
+	var pot_mesh := CylinderMesh.new()
+	pot_mesh.top_radius = 0.072
+	pot_mesh.bottom_radius = 0.052
+	pot_mesh.height = 0.10
+	pot.mesh = pot_mesh
+	pot.material_override = pot_mat
+	pot.position = Vector3(-2.18, sill_y + 0.05, -HALF_D + 0.115)
+	grp.add_child(pot)
+	var soil_mat := StandardMaterial3D.new()
+	soil_mat.albedo_color = Color.hex(0x3a2a1eff)
+	soil_mat.roughness = 0.96
+	var soil_mesh := CylinderMesh.new()
+	soil_mesh.top_radius = 0.064
+	soil_mesh.bottom_radius = 0.064
+	soil_mesh.height = 0.012
+	var soil := MeshInstance3D.new()
+	soil.mesh = soil_mesh
+	soil.material_override = soil_mat
+	soil.position = Vector3(-2.18, sill_y + 0.097, -HALF_D + 0.115)
+	grp.add_child(soil)
+	var succulent_mesh := MeshBuilder.plant_mesh(3, 0.10, 0.82, Color("#7ea36a"))
+	succulent_mesh.position = Vector3(-2.18, sill_y, -HALF_D + 0.115)
+	succulent_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	succulent_mesh.name = "SillSucculent"
+	grp.add_child(succulent_mesh)
+
+	var book_red := StandardMaterial3D.new()
+	book_red.albedo_color = Color.hex(0x8d4a3aff)
+	book_red.roughness = 0.88
+	var book_blue := StandardMaterial3D.new()
+	book_blue.albedo_color = Color.hex(0x465b73ff)
+	book_blue.roughness = 0.88
+	var page_mat := StandardMaterial3D.new()
+	page_mat.albedo_color = Color.hex(0xe6dcc4ff)
+	page_mat.roughness = 0.92
+	var books := Node3D.new()
+	books.name = "SillBooks"
+	books.position = Vector3(-1.86, sill_y, -HALF_D + 0.13)
+	books.rotation.y = 0.14
+	books.add_child(_make_box(Vector3(0.24, 0.034, 0.17), book_blue, Vector3(0.0, 0.017, 0.0)))
+	books.add_child(_make_box(Vector3(0.21, 0.026, 0.15), page_mat, Vector3(0.012, 0.018, 0.0)))
+	books.add_child(_make_box(Vector3(0.22, 0.030, 0.155), book_red, Vector3(0.018, 0.050, 0.004)))
+	books.add_child(_make_box(Vector3(0.19, 0.022, 0.135), page_mat, Vector3(0.028, 0.051, 0.004)))
+	grp.add_child(books)
+
+
+func _sync_interior_wear_frame() -> void:
+	# Interior wall weathering is evaluated in world space inside the shader,
+	# so refresh the cabin frame whenever the cabin is moved or rotated.
+	var xform := global_transform
+	if xform == _wear_frame:
+		return
+	_wear_frame = xform
+	var right := global_basis.x.normalized()
+	var forward := global_basis.z.normalized()
+	_siding.set_shader_parameter("interior_origin", global_position)
+	_siding.set_shader_parameter("interior_right", right)
+	_siding.set_shader_parameter("interior_forward", forward)
+
+
 func _make_glow_sprite(size: float, color: Color, tex: Texture2D) -> MeshInstance3D:
 	var quad := QuadMesh.new()
 	quad.size = Vector2(size, size)
@@ -890,7 +1212,9 @@ func is_on_deck(world_pos: Vector3) -> bool:
 	return pos.x >= -HALF_W - 0.2 and pos.x <= HALF_W + 0.2 and pos.z >= -5.25 and pos.z <= -HALF_D + 0.1
 
 
-func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: bool, weather: String = "clear") -> void:
+func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: bool, weather: String = "clear", time_of_day: float = -1.0) -> void:
+	_tod_local = time_of_day
+	_sync_interior_wear_frame()
 	var target_angle := -PI * 0.56 if door_open else 0.0
 	_current_door_angle = lerpf(_current_door_angle, target_angle, minf(1.0, dt * 7.5))
 	_door_pivot.rotation.y = _current_door_angle
@@ -904,19 +1228,56 @@ func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: 
 		_porch_glow_mat.emission_energy_multiplier = lerpf(0.12, 2.0, lamp_glow)
 
 	var should_glow := stage >= 1 and (night_factor > 0.28 or is_sheltered)
+	# In full daylight the warm pendant steps back behind the window sky fill;
+	# once the sun drops or the player steps inside sheltered, it comes back up.
+	var daylight_soft := clampf(1.0 - night_factor * 1.18, 0.0, 1.0)
+	var day_pendant_scale := lerpf(1.0, 0.34, daylight_soft) if not is_sheltered else lerpf(1.0, 0.72, daylight_soft)
 	var target_energy := (
-		lerpf(0.42, 4.8 if is_sheltered else 3.6, smoothstep(0.0, 0.75, night_factor)) * flicker
+		lerpf(0.42, 4.8 if is_sheltered else 3.6, smoothstep(0.0, 0.75, night_factor)) * flicker * day_pendant_scale
 		if should_glow
-		else (0.45 if stage >= 1 else 0.0)
+		else (0.24 if stage >= 1 else 0.0)
 	)
 	_warm_light.light_energy = lerpf(_warm_light.light_energy, target_energy, minf(1.0, dt * 4.5))
 	_lamp_bulb_mat.emission_energy_multiplier = 2.8 * flicker if should_glow else 0.3
+
+	# Daytime interior light: cool soft fill from the lake window replaces the
+	# warm pendant as the key light, plus a sun pool and golden-hour shafts.
+	var sun_day := clampf(1.0 - night_factor * 1.18, 0.0, 1.0)
+	if _day_fill_light:
+		_day_fill_light.light_energy = lerpf(_day_fill_light.light_energy, 1.15 * sun_day, minf(1.0, dt * 2.5))
+	# Gentle breathing in the lamp/fire bounce so night walls feel alive
+	if _warm_light:
+		_warm_light.omni_range = 15.5 + 0.35 * sin(elapsed * 1.7) * clampf(1.0 - night_factor * 0.4, 0.5, 1.0)
+	if _sun_patch_mat:
+		var patch_w := clampf(1.0 - night_factor * 1.35, 0.0, 1.0)
+		var patch_weather := 0.22 if weather == "heavy_rain" else (0.40 if weather == "rain" else (0.55 if weather == "snow" else (0.42 if weather == "mist" else 1.0)))
+		_sun_patch_mat.set_shader_parameter("u_time", elapsed)
+		_sun_patch_mat.set_shader_parameter("u_intensity", patch_w * patch_weather * 0.46)
+		if _sun_patch_mesh:
+			_sun_patch_mesh.visible = patch_w * patch_weather > 0.03
+	if _interior_shaft_mat:
+		var twilight := exp(-pow((night_factor - 0.5) * 3.4, 2.0))
+		var shaft_w := twilight * (0.25 if weather == "heavy_rain" else (0.5 if weather in ["rain", "snow"] else 1.0))
+		_interior_shaft_mat.set_shader_parameter("u_time", elapsed)
+		_interior_shaft_mat.set_shader_parameter("u_intensity", shaft_w * 0.30)
+		for shaft in _interior_shafts:
+			shaft.visible = shaft_w > 0.05
+	if _interior_dust:
+		var dust_on := stage >= 2 and sun_day > 0.25 and weather != "heavy_rain" and not is_highrise_style_id(house_style)
+		_interior_dust.visible = dust_on
+		_interior_dust.emitting = dust_on
 
 	# Smoothly blend raindrops on panoramic, skylight & sunroom glass
 	if _window_rain_mat:
 		var target_rain := 1.0 if weather == "heavy_rain" else (0.76 if weather == "rain" else (0.22 if weather == "mist" else 0.0))
 		_rain_glass_amount = lerpf(_rain_glass_amount, target_rain, minf(1.0, dt * 1.8))
 		_window_rain_mat.set_shader_parameter("rain_intensity", _rain_glass_amount)
+		# Cold-morning mist clings to the lower pane; never shows on warm clear afternoons
+		var morning_mist := exp(-pow((0.295 - _tod_local) * 22.0, 2.0)) if _tod_local >= 0.0 else 0.0
+		var target_cond := clampf(maxf(morning_mist, 0.30 if weather in ["rain", "heavy_rain", "mist", "snow"] else 0.0), 0.0, 1.0)
+		_glass_condensation = lerpf(_glass_condensation, target_cond, minf(1.0, dt * 0.8))
+		_window_rain_mat.set_shader_parameter("condensation", _glass_condensation)
+		_window_rain_mat.set_shader_parameter("sill_y", FLOOR_Y + 0.46)
 
 	# Global surface wetness: rises fast in rain, dries slowly after it stops
 	var target_wet := 1.0 if weather == "heavy_rain" else (0.78 if weather == "rain" else (0.42 if weather == "mist" else 0.0))
@@ -1008,6 +1369,26 @@ func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: 
 			if want_boosted != _campfire_sparks_boosted:
 				_campfire_sparks_boosted = want_boosted
 				_campfire_sparks.amount = 56 if want_boosted else 34
+
+	# Deferred interior reflection probe refresh after surface/furniture changes
+	if _probe_settle_frames > 0:
+		_probe_settle_frames -= 1
+		if _probe_settle_frames == 0 and _interior_probe:
+			_interior_probe.update_mode = ReflectionProbe.UPDATE_ONCE
+	elif _probe_refresh_frames > 0:
+		_probe_refresh_frames -= 1
+		if _probe_refresh_frames == 0:
+			_refresh_interior_probe()
+	# While the player is inside, keep reflections in step with lamp/sun changes:
+	# re-capture on a warm-light transition or at a slow cadence (UPDATE_ONCE is
+	# a 6-face re-render, so never do it every frame).
+	elif stage >= 1 and not is_highrise_style_id(house_style):
+		_probe_refresh_timer -= dt
+		var warm_now := _warm_light != null and _warm_light.light_energy > 0.8
+		if warm_now != _probe_was_warm:
+			request_probe_refresh()
+		elif _probe_refresh_timer <= 0.0 and is_sheltered:
+			request_probe_refresh()
 
 
 func _build_stage0_skeleton() -> void:
@@ -1287,6 +1668,8 @@ func _build_interior_pendant() -> void:
 	_warm_light.omni_attenuation = 1.45
 	_warm_light.shadow_enabled = true
 	_warm_light.shadow_bias = 0.04
+	_warm_light.shadow_blur = 2.4
+	_warm_light.omni_shadow_mode = OmniLight3D.SHADOW_CUBE
 	_warm_light.position = Vector3(0.0, -0.16, 0.0)
 	lamp.add_child(_warm_light)
 

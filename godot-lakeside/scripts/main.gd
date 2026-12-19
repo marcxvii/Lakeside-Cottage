@@ -216,6 +216,7 @@ func _ready() -> void:
 	placement.setup(player.camera)
 	placement.item_confirmed.connect(_on_placement_confirmed)
 	placement.placement_cancelled.connect(_on_placement_cancelled)
+	placement.placed_items_changed.connect(_on_placed_items_changed)
 
 	audio = AmbientAudio.new()
 	add_child(audio)
@@ -577,7 +578,8 @@ func _process(delta: float) -> void:
 		cabin.ignite_porch_lamp()
 	else:
 		cabin.reset_porch_lamp()
-	cabin.update_cabin(dt, _elapsed, night_factor, is_sheltered, time_weather.weather)
+	cabin.update_cabin(dt, _elapsed, night_factor, is_sheltered, time_weather.weather, time_weather.time_of_day)
+	placement.update_light_bounce(cabin, night_factor, time_weather.get_sun_direction())
 	var active_tool := equipped_tool if (game_mode == "story" and app_phase == "playing" and not photo_mode and not placement.is_active) else "none"
 	player.set_equipped_tool(active_tool)
 	scavenge.update_points(
@@ -2173,6 +2175,8 @@ func _handle_workbench_interact() -> void:
 
 
 func _on_placement_confirmed(saved_item: Dictionary) -> void:
+	if cabin:
+		cabin.request_probe_refresh()
 	if not _relocating_item.is_empty():
 		placed_items.append(saved_item)
 		var item_name := str(saved_item.get("blueprint", {}).get("name", "家具"))
@@ -2317,6 +2321,11 @@ func _on_blueprint_code_imported(code: String) -> void:
 	hud.clear_wish_import_input()
 	hud.set_wish_import_status("已导入「%s」到我的蓝图！" % str(bp.get("name", "物件")))
 	hud.show_toast("已导入好友分享的蓝图「%s」" % str(bp.get("name", "物件")))
+
+
+func _on_placed_items_changed() -> void:
+	if cabin:
+		cabin.request_probe_refresh()
 
 
 func _on_surface_style_selected(kind: String, style_id: String) -> void:
@@ -4120,6 +4129,8 @@ func _apply_graphics_quality(preset_id: String, show_feedback: bool = false) -> 
 
 	if time_weather:
 		time_weather.apply_quality_preset(preset_id)
+	if cabin:
+		cabin.set_quality_level(preset_id)
 	if hud:
 		hud.highlight_quality(preset_id)
 		if show_feedback:

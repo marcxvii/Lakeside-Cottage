@@ -233,8 +233,21 @@ static func _finish_material(kind: String) -> Material:
 	var params := ["repeat_rate", "matte", "metal", "emission", "weave", "stain"]
 	for i in params.size():
 		mat.set_shader_parameter(params[i], spec[i + 1])
+	mat.set_shader_parameter("backlight", 0.42 if kind == "Shade" else (0.16 if kind == "Linen" else 0.0))
 	_finishes[kind] = mat
 	return mat
+
+
+static func _mirror_material() -> StandardMaterial3D:
+	if _finishes.has("Mirror"):
+		return _finishes["Mirror"] as StandardMaterial3D
+	var mirror := StandardMaterial3D.new()
+	mirror.albedo_color = Color(0.80, 0.84, 0.88, 1.0)
+	mirror.metallic = 1.0
+	mirror.roughness = 0.035
+	mirror.metallic_specular = 0.9
+	_finishes["Mirror"] = mirror
+	return mirror
 
 
 static func _finish_model(root: Node, path: String, dye: Color) -> void:
@@ -250,6 +263,9 @@ static func _finish_model(root: Node, path: String, dye: Color) -> void:
 				var kind := mi.mesh.surface_get_material(i).resource_name
 				if kind == "Linen" and "rug" in path:
 					kind = "Rug"
+				if kind == "Metal" and path.ends_with("/standing_mirror.glb"):
+					mi.set_surface_override_material(i, _mirror_material())
+					continue
 				if fireplace_model and kind == "Glow":
 					# Baked flame geometry in the GLB is replaced by the live FireEffects rig.
 					if hidden_glow == null:

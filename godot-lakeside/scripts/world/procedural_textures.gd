@@ -860,3 +860,53 @@ static func create_snowflake_texture(size: int = 48) -> ImageTexture:
 	var tex := ImageTexture.create_from_image(img)
 	_util_cache[key] = tex
 	return tex
+
+
+## Soft mottled sunlight variation for the indoor floor sun pool.
+static func create_sun_mottle_texture(size: int = 128) -> ImageTexture:
+	var key := "_sun_mottle_%d" % size
+	if _util_cache.has(key):
+		return _util_cache[key] as ImageTexture
+	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	var n1 := FastNoiseLite.new()
+	n1.seed = 3517
+	n1.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	n1.frequency = 0.035
+	n1.fractal_octaves = 3
+	var inv := 1.0 / float(size)
+	for y in range(size):
+		for x in range(size):
+			var v := clampf(0.5 + n1.get_noise_2d(float(x), float(y)) * 0.5, 0.0, 1.0)
+			img.set_pixel(x, y, Color(v, v, v, 1.0))
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_util_cache[key] = tex
+	return tex
+
+
+## Subtle foot-worn scuff mask (worn patches near the door and workbench).
+static func create_wear_scuff_texture(size: int = 128) -> ImageTexture:
+	var key := "_wear_scuff_%d" % size
+	if _util_cache.has(key):
+		return _util_cache[key] as ImageTexture
+	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	var n1 := FastNoiseLite.new()
+	n1.seed = 6121
+	n1.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	n1.frequency = 0.05
+	n1.fractal_octaves = 3
+	var half := float(size) * 0.5
+	for y in range(size):
+		for x in range(size):
+			var dx := (float(x) + 0.5 - half) / half
+			var dy := (float(y) + 0.5 - half) / half
+			var r := sqrt(dx * dx + dy * dy)
+			var radial := clampf(1.0 - smoothstep(0.22, 1.0, r), 0.0, 1.0)
+			var n := clampf(0.5 + n1.get_noise_2d(float(x) * 0.7, float(y) * 1.6) * 0.5, 0.0, 1.0)
+			var grain := lerpf(0.45, 1.0, smoothstep(0.2, 0.85, n))
+			var a := radial * radial * 0.75 * grain
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_util_cache[key] = tex
+	return tex

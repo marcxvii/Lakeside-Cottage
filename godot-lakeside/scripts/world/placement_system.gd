@@ -3,6 +3,7 @@ extends Node3D
 
 signal item_confirmed(saved_item: Dictionary)
 signal placement_cancelled()
+signal placed_items_changed()
 
 const GRID_STEP := 0.25
 const ROTATION_STEP := PI * 0.25 # 45 degrees
@@ -23,6 +24,9 @@ var _preview_pos: Vector3 = Vector3.ZERO
 var _preview_dye_id: String = ""
 var _has_valid_position: bool = false
 var _anim_time: float = 0.0
+var _light_bounce: OmniLight3D
+var _light_bounce_target: float = 0.0
+var _light_bounce_lit: bool = false
 
 
 func _ready() -> void:
@@ -139,6 +143,7 @@ func spawn_placed_item(saved: Dictionary) -> Node3D:
 		var fx := node.get_node_or_null("FireEffects")
 		if fx is Node3D:
 			(fx as Node3D).visible = bool(saved.get("isLit", true))
+	placed_items_changed.emit()
 	return node
 
 
@@ -160,6 +165,59 @@ func set_placed_light(instance_id: String, lit: bool) -> void:
 	var fx := node.get_node_or_null("FireEffects")
 	if fx is Node3D:
 		(fx as Node3D).visible = lit
+	placed_items_changed.emit()
+
+
+func update_light_bounce(cabin: Cabin, night_factor: float, sun_dir: Vector3) -> void:
+	# Single soft warm bounce light inside the small cabin when any placed lamp
+	# or fireplace is burning; cheap stand-in for real GI bounce on furniture.
+	if cabin == null or not is_instance_valid(cabin):
+		return
+	if _light_bounce == null:
+		_light_bounce = OmniLight3D.new()
+		_light_bounce.name = "PlacedWarmBounce"
+		_light_bounce.light_color = Color(1.0, 0.68, 0.40)
+		_light_bounce.omni_range = 5.6
+		_light_bounce.omni_attenuation = 1.4
+		_light_bounce.shadow_enabled = false
+		_light_bounce.light_specular = 0.15
+		add_child(_light_bounce)
+	var lit_count := 0
+	var total_lights := 0
+	var lit_fires := 0
+	var total_fires := 0
+	for child in placed_group.get_children():
+		if not (child is Node3D):
+			continue
+		var np := child as Node3D
+		var light_node := np.get_node_or_null("BlueprintLight") as OmniLight3D
+		if light_node == null:
+			continue
+		var is_fire := np.has_node("FireEffects")
+		if is_fire:
+			total_fires += 1
+			var fx := np.get_node_or_null("FireEffects") as Node3D
+			if light_node.visible and fx != null and fx.visible:
+				lit_fires += 1
+		else:
+			total_lights += 1
+			if light_node.visible:
+				lit_count += 1
+	var lit_total := lit_count + lit_fires
+	_light_bounce_target = 0.0
+	if lit_total > 0 and cabin.stage >= 1:
+		var indoor := cabin.is_inside(_light_bounce.global_position) if _light_bounce.is_inside_tree() else false
+		if not indoor:
+			_light_bounce.position = cabin.to_global(Vector3(0.0, Cabin.FLOOR_Y + 1.25, -0.2))
+			indoor = cabin.is_inside(_light_bounce.global_position)
+		if indoor:
+			var k := clampf(float(lit_total) / 3.0, 0.0, 1.0)
+			_light_bounce_target = lerpf(0.45, 1.35, k) * lerpf(0.55, 1.0, night_factor)
+	if _light_bounce.visible:
+		_light_bounce.light_energy = lerpf(_light_bounce.light_energy, _light_bounce_target, 0.12)
+	else:
+		_light_bounce.light_energy = _light_bounce_target
+	_light_bounce.visible = _light_bounce.light_energy > 0.02
 
 
 func _ensure_fire_effects(node: Node3D) -> void:
@@ -464,6 +522,7 @@ func _set_emissive_recursive(node: Node, energy: float) -> void:
 func clear_all_placed() -> void:
 	for child in placed_group.get_children():
 		child.queue_free()
+	placed_items_changed.emit()
 
 
 func remove_placed_item(instance_id: String) -> bool:
@@ -471,6 +530,7 @@ func remove_placed_item(instance_id: String) -> bool:
 		if str(child.get_meta("instance_id", "")) == instance_id:
 			placed_group.remove_child(child)
 			child.queue_free()
+			placed_items_changed.emit()
 			return true
 	return false
 

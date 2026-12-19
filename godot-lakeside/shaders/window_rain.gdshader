@@ -16,6 +16,8 @@ render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
 uniform vec4 glass_tint : source_color = vec4(0.80, 0.90, 0.96, 0.030);
 uniform float rain_intensity : hint_range(0.0, 1.0) = 0.0;
 uniform float streak_scale : hint_range(0.5, 12.0) = 2.4;
+uniform float condensation : hint_range(0.0, 1.0) = 0.0;
+uniform float sill_y = -1000.0;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -122,6 +124,14 @@ void fragment() {
 	float alpha = glass_tint.a * 0.6 + fresnel * 0.03;
 
 	over(col, alpha, glass_tint.rgb * 0.75, edge_mist * 0.25);
+	// Cold sill condensation creeping up the bottom edge of the glass
+	if (condensation > 0.001) {
+		float height_above_sill = wpos.y - sill_y;
+		float band = 1.0 - smoothstep(0.0, 0.34, height_above_sill);
+		float wisp = 0.55 + 0.45 * sin(wpos.x * 17.0 + wpos.z * 13.0 + wpos.y * 9.0);
+		float cold = band * condensation * (0.55 + 0.45 * wisp);
+		over(col, alpha, vec3(0.84, 0.90, 0.95), cold * 0.20);
+	}
 	// Water bodies slightly darken and cool the view behind them like refraction.
 	over(col, alpha, vec3(0.05, 0.09, 0.13), body * 0.16 + trail * 0.06);
 	// Thin bright rim, lower crescent and pinpoint glint.

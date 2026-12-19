@@ -194,6 +194,19 @@ func _exercise(action: String) -> bool:
 				game.placed_items.append(item)
 				game.placement.spawn_placed_item(item)
 			return true
+		"furnish_v033":
+			if not await _exercise("furnish"):
+				return false
+			for spec: Array in [
+				["linen_curtains", -3.1, Cabin.FLOOR_Y, 0.42, PI / 2],
+				["standing_mirror", -2.7, Cabin.FLOOR_Y, 1.95, PI / 2 - 0.35],
+			]:
+				var id: String = "cat_" + spec[0]
+				var item := {"instanceId": id + "_v033", "blueprint": CraftCatalog.get_by_id(id),
+					"rotationY": spec[4], "position": [spec[1], spec[2], spec[3]]}
+				game.placed_items.append(item)
+				game.placement.spawn_placed_item(item)
+			return true
 		"hearth_sit":
 			game.visitor_system.set_cat_adopted(true)
 			game._evening_summary_shown_day = game.time_weather.get_day_count()

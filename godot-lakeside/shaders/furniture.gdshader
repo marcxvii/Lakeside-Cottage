@@ -13,6 +13,7 @@ uniform float metal = 0.0;
 uniform float emission = 0.0;
 uniform float weave = 0.0;
 uniform float stain = 0.0;
+uniform float backlight = 0.0;
 instance uniform vec4 palette = vec4(0.0);
 instance uniform float power = 1.0;
 
@@ -52,7 +53,8 @@ void fragment() {
 	NORMAL_MAP_DEPTH = 0.38 + 0.12 * weave;
 	ROUGHNESS = clamp(matte + (texture(finish_map, uv).r - 0.5) * 0.32 - 0.06 * coverage, 0.16, 1.0);
 	METALLIC = metal;
-	RIM = weave * 0.024;
+	RIM = weave * 0.024 + backlight * 0.18;
 	RIM_TINT = 0.75;
+	BACKLIGHT = base * backlight;
 	EMISSION = base * emission * power;
 }

@@ -1,0 +1,12 @@
+{
+  "biome": "lakeside", "houseStyle": "classic_log", "cabinStage": 2,
+  "weather": "clear", "timeOfDay": 0.42, "gameMode": "free_build",
+  "graphicsQuality": "high", "hud": false,
+  "shots": [
+    {"name": "01-interior-day", "action": "furnish", "pos": [1.9, 0.35, 2.05], "yaw": 0.6, "pitch": -0.12, "time": 0.42},
+    {"name": "02-interior-dusk", "pos": [1.9, 0.35, 2.05], "yaw": 0.6, "pitch": -0.12, "time": 0.76},
+    {"name": "03-interior-night", "pos": [1.9, 0.35, 2.05], "yaw": 0.6, "pitch": -0.12, "time": 0.93},
+    {"name": "04-interior-rain-night", "pos": [-1.4, 0.35, 2.1], "yaw": -0.55, "pitch": -0.1, "time": 0.93, "weather": "rain"},
+    {"name": "05-interior-hearth-night", "pos": [-1.2, 0.35, 0.9], "yaw": -0.78, "pitch": -0.22, "time": 0.94, "weather": "clear"}
+  ]
+}
