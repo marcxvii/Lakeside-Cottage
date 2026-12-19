@@ -58,12 +58,21 @@ var _rest_eye_height: float = 0.94
 var _rest_phase: float = 0.0
 
 var equipped_tool: String = "none"
+var show_hands: bool = true
 var _tool_pivot: Node3D
 var _tool_models: Dictionary = {}
+var _arm_model: Node3D
+var _arm_skeleton: Skeleton3D
+var _arm_rest: Dictionary = {}
+var _arm_grip: Node3D
 var _flashlight_beam: SpotLight3D
 var _tool_swing_t: float = 0.0
 var _tool_equip_t: float = 0.0
 var _tool_sway: Vector2 = Vector2.ZERO
+var _hand_phase: float = 0.0
+var _hand_breath: float = 0.0
+var _upper_phase: float = 0.0
+var _air_time: float = 0.0
 
 
 func _ready() -> void:
@@ -126,14 +135,16 @@ func set_pointer_locked(locked: bool) -> void:
 	pointer_lock_changed.emit(locked)
 
 
-func apply_comfort(motion_level: String, sensitivity_scale: float, invert_y_axis: bool) -> void:
+func apply_comfort(motion_level: String, sensitivity_scale: float, invert_y_axis: bool, hands_visible: bool = true) -> void:
 	motion_comfort = "reduced" if motion_level == "reduced" else "full"
 	look_sensitivity_scale = clampf(sensitivity_scale, 0.4, 2.5)
 	invert_y = invert_y_axis
+	show_hands = hands_visible
 	if motion_comfort == "reduced":
 		_land_dip = 0.0
 		_land_dip_vel = 0.0
 		_tool_sway = Vector2.ZERO
+	_refresh_tool_visibility()
 
 
 func _motion_scale() -> float:
@@ -271,6 +282,7 @@ func _physics_process(delta: float) -> void:
 		var rock_z := (sin(_rest_phase * 1.55) * 0.045 if _rest_pose_type == "rock" else 0.0) * rest_motion
 		head.position = head.position.lerp(Vector3(0.0, _rest_eye_height + breath, rock_z), minf(1.0, dt * 6.0))
 		head.rotation.x = lerpf(head.rotation.x, _pitch + rock_pitch, minf(1.0, dt * 10.0))
+		_refresh_tool_visibility()
 		return
 
 	if _jump_lockout > 0.0:
@@ -280,6 +292,7 @@ func _physics_process(delta: float) -> void:
 
 	var on_floor_now := is_on_floor()
 	if on_floor_now:
+		_air_time = 0.0
 		_coyote_timer = COYOTE_TIME
 		if not _was_on_floor and _last_air_vy < -2.2:
 			var impact := clampf(absf(_last_air_vy) / 11.0, 0.25, 1.0)
@@ -340,6 +353,7 @@ func _physics_process(delta: float) -> void:
 			velocity.z = 0.0
 
 	_was_on_floor = on_floor_now
+	_air_time = 0.0 if on_floor_now else _air_time + dt
 	move_and_slide()
 
 	# Keep player within world bounds
@@ -365,12 +379,19 @@ func set_equipped_tool(tool_id: String) -> void:
 	if clean != equipped_tool:
 		_tool_equip_t = 1.0
 	equipped_tool = clean
+	_refresh_tool_visibility()
+
+
+func _refresh_tool_visibility() -> void:
 	if _tool_pivot:
-		_tool_pivot.visible = (equipped_tool != "none" and not is_resting)
+		_tool_pivot.visible = show_hands and not is_resting
 	for tid: String in _tool_models:
 		var m: Node3D = _tool_models[tid]
 		m.visible = (tid == equipped_tool)
+	if _arm_model:
+		_arm_model.visible = equipped_tool != "none"
 	if _flashlight_beam:
+		# The beam stays useful even when the arm and tool visuals are hidden.
 		_flashlight_beam.visible = (equipped_tool == "flashlight" and not is_resting)
 
 
@@ -411,6 +432,12 @@ func _build_held_tools() -> void:
 	_tool_pivot.visible = false
 	camera.add_child(_tool_pivot)
 
+	# Grip node: tools are positioned so their handle passes through the hand.
+	_arm_grip = Node3D.new()
+	_arm_grip.name = "Grip"
+	_arm_grip.position = Vector3(-0.020, 0.012, -0.010)
+	_tool_pivot.add_child(_arm_grip)
+
 	var wood_mat := StandardMaterial3D.new()
 	wood_mat.albedo_color = Color(0.54, 0.34, 0.19)
 	wood_mat.roughness = 0.85
@@ -449,7 +476,7 @@ func _build_held_tools() -> void:
 		axe.add_child(_make_tool_box(Vector3(0.024, 0.11, 0.14), steel_mat, Vector3(0.0, 0.25, -0.055), Vector3(0.08, 0.0, 0.0)))
 		axe.add_child(_make_tool_box(Vector3(0.012, 0.125, 0.045), steel_mat, Vector3(0.0, 0.25, -0.135), Vector3(0.08, 0.0, 0.0)))
 	axe.visible = false
-	_tool_pivot.add_child(axe)
+	_arm_grip.add_child(axe)
 	_tool_models["axe"] = axe
 
 	# 2. Pickaxe (Prefer real Poly Haven CC0 picke_dirty_01.glb, grip centered in hand)
@@ -466,7 +493,7 @@ func _build_held_tools() -> void:
 		pick.add_child(_make_tool_box(Vector3(0.024, 0.028, 0.09), steel_mat, Vector3(0.0, 0.245, -0.17), Vector3(0.46, 0.0, 0.0)))
 		pick.add_child(_make_tool_box(Vector3(0.024, 0.028, 0.09), steel_mat, Vector3(0.0, 0.245, 0.13), Vector3(-0.34, 0.0, 0.0)))
 	pick.visible = false
-	_tool_pivot.add_child(pick)
+	_arm_grip.add_child(pick)
 	_tool_models["pickaxe"] = pick
 
 	# 3. Crowbar (Prefer real Poly Haven CC0 crowbar_01.glb, grip centered in hand)
@@ -481,28 +508,31 @@ func _build_held_tools() -> void:
 		crow.add_child(_make_tool_cyl(0.015, 0.015, 0.44, red_iron_mat, Vector3(0.0, 0.08, 0.0), Vector3(0.16, 0.0, 0.0)))
 		crow.add_child(_make_tool_box(Vector3(0.036, 0.014, 0.11), steel_mat, Vector3(0.0, 0.28, -0.075), Vector3(0.80, 0.0, 0.0)))
 	crow.visible = false
-	_tool_pivot.add_child(crow)
+	_arm_grip.add_child(crow)
 	_tool_models["crowbar"] = crow
 
 	# 4. Flashlight (Prefer real Poly Haven CC0 vintage_flashlight.glb, body held in hand)
 	var flash := Node3D.new()
 	var flash_glb := _load_tool_glb("res://assets/models/tools/flashlight.glb")
 	if flash_glb != null:
-		flash_glb.scale = Vector3.ONE * 0.86
-		flash_glb.position = Vector3(-0.006, -0.042, -0.012)
-		flash_glb.rotation = Vector3(0.04, PI, 0.0)
+		# Source model stands along +Y with the lens toward the top; lay it forward so it aims -Z.
+		flash_glb.scale = Vector3.ONE * 0.9
+		flash_glb.position = Vector3(0.0, 0.012, -0.01)
+		flash_glb.rotation = Vector3(-PI * 0.5 + 0.08, 0.0, 0.0)
 		flash.add_child(flash_glb)
 	else:
 		flash.add_child(_make_tool_cyl(0.024, 0.026, 0.24, brass_mat, Vector3(-0.006, 0.005, -0.02), Vector3(PI * 0.5, 0.0, 0.0)))
 		flash.add_child(_make_tool_cyl(0.036, 0.026, 0.06, brass_mat, Vector3(-0.006, 0.005, -0.15), Vector3(PI * 0.5, 0.0, 0.0)))
 		flash.add_child(_make_tool_cyl(0.032, 0.032, 0.012, lens_mat, Vector3(-0.006, 0.005, -0.182), Vector3(PI * 0.5, 0.0, 0.0)))
 	flash.visible = false
-	_tool_pivot.add_child(flash)
+	_arm_grip.add_child(flash)
 	_tool_models["flashlight"] = flash
+
+	_add_fp_arm()
 
 	_flashlight_beam = SpotLight3D.new()
 	_flashlight_beam.name = "FlashlightBeam"
-	_flashlight_beam.position = Vector3(0.0, 0.02, -0.20)
+	_flashlight_beam.position = Vector3(0.0, 0.03, -0.26)
 	_flashlight_beam.light_color = Color(1.0, 0.94, 0.80)
 	_flashlight_beam.light_energy = 4.6
 	_flashlight_beam.spot_range = 30.0
@@ -513,13 +543,80 @@ func _build_held_tools() -> void:
 	_tool_pivot.add_child(_flashlight_beam)
 
 
+func _add_fp_arm() -> void:
+	var scene := load("res://assets/models/characters/fp_arm.glb") as PackedScene
+	if scene == null:
+		return
+	var inst := scene.instantiate() as Node3D
+	if inst == null:
+		return
+	CharacterMaterials.apply(inst)
+	CharacterMaterials.disable_shadows(inst)
+	_arm_model = inst
+	_arm_model.name = "FpArm"
+	_arm_model.visible = false
+	# Lift the hand a little along the handle so the forearm and fingers sit inside the frame.
+	_arm_model.position = Vector3(0.006, 0.070, 0.022)
+	_arm_skeleton = CharacterMaterials.find_skeleton(_arm_model)
+	if _arm_skeleton != null:
+		for i in _arm_skeleton.get_bone_count():
+			_arm_rest[_arm_skeleton.get_bone_name(i)] = _arm_skeleton.get_bone_rest(i).basis.get_rotation_quaternion()
+	# Both the tools and the arm live under the grip node so the swing rotates around the hand.
+	_arm_grip.add_child(_arm_model)
+
+
+func _set_bone_rot(bone: String, rot: Vector3) -> void:
+	if _arm_skeleton == null:
+		return
+	var idx := _arm_skeleton.find_bone(bone)
+	if idx < 0:
+		return
+	# Pose rotations are absolute local poses; multiply the bound rest rotation by the delta.
+	var rest_q: Quaternion = _arm_rest.get(bone, Quaternion.IDENTITY)
+	_arm_skeleton.set_bone_pose_rotation(idx, rest_q * Quaternion.from_euler(rot))
+
+
+func _update_arm_pose(dt: float, motion: float, chop: float, equip_drop: float, swing_arc: float) -> void:
+	if _arm_skeleton == null:
+		return
+	var air := clampf(_air_time * 1.6, 0.0, 1.0)
+	_upper_phase = _bob_phase * 0.5
+	_hand_phase = _bob_phase * 0.5 + 0.6
+	var bob_amt := _bob_amount * motion
+	var idle_amt := 1.0 - clampf(_bob_amount, 0.0, 1.0)
+	_hand_breath += dt * (1.25 + 0.9 * motion)
+	var breath := sin(_hand_breath * 2.1) * 0.016 * idle_amt + sin(_hand_phase) * 0.055 * bob_amt
+	var roll_sync := cos(_upper_phase) * 0.032 * bob_amt
+	# Arm sways as one piece with the hand; gentle counter-rotation on landing.
+	_arm_model.position = Vector3(
+		0.006 + sin(_hand_phase * 0.5) * 0.006 * bob_amt,
+		0.070 + breath + equip_drop * -0.35 - _land_dip * 0.4 * motion,
+		0.022
+	)
+	_arm_model.rotation = Vector3(
+		-0.05 * air + chop * 0.12,
+		sin(_hand_phase * 0.5) * 0.018 * bob_amt,
+		roll_sync * 0.5 + sin(_hand_breath * 1.05) * 0.006
+	)
+	# Wrist breathing + roll, fingers flex slightly on the swing.
+	_set_bone_rot("Hand", Vector3(0.035 * sin(_hand_breath * 2.1) * idle_amt, roll_sync * 0.8, 0.02 * sin(_hand_phase * 0.5) * bob_amt))
+	_set_bone_rot("Forearm", Vector3(0.0, 0.0, -roll_sync * 0.6))
+	var squeeze := chop * 0.16 + swing_arc * 0.04
+	for fname: String in ["Index", "Middle", "Ring", "Pinky"]:
+		_set_bone_rot(fname + "1", Vector3(0.0, squeeze * 0.5, 0.0))
+		_set_bone_rot(fname + "2", Vector3(0.0, squeeze, 0.0))
+		_set_bone_rot(fname + "3", Vector3(0.0, squeeze * 0.8, 0.0))
+	_set_bone_rot("Thumb1", Vector3(0.0, squeeze * 0.4, 0.0))
+	_set_bone_rot("Thumb2", Vector3(0.0, squeeze * 0.7, 0.0))
+
+
 func _update_held_tool_anim(dt: float) -> void:
 	if _tool_pivot == null:
 		return
-	var show_tool := equipped_tool != "none" and not is_resting
+	var show_tool := show_hands and not is_resting
 	_tool_pivot.visible = show_tool
 	if _flashlight_beam:
-		_flashlight_beam.visible = (show_tool and equipped_tool == "flashlight")
+		_flashlight_beam.visible = (not is_resting) and equipped_tool == "flashlight"
 	if not show_tool:
 		return
 
@@ -532,8 +629,10 @@ func _update_held_tool_anim(dt: float) -> void:
 		_tool_sway = _tool_sway.lerp(Vector2.ZERO, minf(1.0, dt * 10.0))
 	else:
 		_tool_sway = Vector2.ZERO
+	if equipped_tool == "none":
+		return
 
-	# Clean Minecraft-style low-held tool swing: handle stays anchored at bottom-right, only tool swings!
+	# Swing: a winding pull-back followed by a forward-down chop, softened by the tool weight.
 	var swing_arc := sin(_tool_swing_t * PI)
 	var chop_snap := pow(swing_arc, 0.72)
 	var bob_x := cos(_bob_phase * 0.5) * 0.015 * _bob_amount * motion
@@ -543,15 +642,24 @@ func _update_held_tool_anim(dt: float) -> void:
 	var sway_y := _tool_sway.y * motion
 
 	_tool_pivot.position = Vector3(
-		0.34 + bob_x + sway_x - chop_snap * 0.09,
-		-0.34 + bob_y + sway_y - equip_drop - chop_snap * 0.02,
-		-0.46 - chop_snap * 0.11
+		0.30 + bob_x + sway_x - chop_snap * 0.06,
+		-0.30 + bob_y + sway_y - equip_drop + chop_snap * 0.07,
+		-0.46 - chop_snap * 0.05
 	)
 	_tool_pivot.rotation = Vector3(
-		-chop_snap * 0.88 - _tool_equip_t * 0.52 + sway_y * 1.2,
-		chop_snap * 0.28 + sway_x * 1.4,
-		chop_snap * 0.22
+		-_tool_equip_t * 0.42 + sway_y * 1.2,
+		sway_x * 1.4,
+		0.0
 	)
+	# Swing the tool around the grip origin inside the fist; the hand stays planted on the handle.
+	var held: Node3D = _tool_models.get(equipped_tool)
+	if held:
+		held.rotation = Vector3(
+			-chop_snap * 0.75,
+			-chop_snap * 0.32,
+			-chop_snap * 0.18
+		)
+	_update_arm_pose(dt, motion, chop_snap, equip_drop, swing_arc)
 
 
 func _make_tool_box(size: Vector3, mat: Material, pos: Vector3, rot: Vector3) -> MeshInstance3D:

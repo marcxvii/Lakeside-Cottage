@@ -1,0 +1,19 @@
+{
+  "biome": "lakeside", "houseStyle": "classic_log", "cabinStage": 2,
+  "weather": "clear", "timeOfDay": 0.42, "gameMode": "story",
+  "graphicsQuality": "balanced", "hud": false,
+  "shots": [
+    {"name": "01_fp_axe", "action": "tool_axe", "pos": [0, 0.05, 9.5], "ground": true, "yaw": 0.0, "pitch": 0.05},
+    {"name": "02_fp_pickaxe", "action": "tool_pickaxe"},
+    {"name": "03_fp_crowbar", "action": "tool_crowbar"},
+    {"name": "04_fp_flashlight", "action": "tool_flashlight"},
+    {"name": "05_fp_empty", "action": "tool_none"},
+    {"name": "06_fp_swing", "action": "tool_arc"},
+    {"name": "07_hands_hidden", "action": "tool_hide"},
+    {"name": "08_hands_restored", "action": "tool_restore"},
+    {"name": "09_cat_idle", "action": "play", "pos": [1.9, 0.05, 6.1], "ground": true, "yaw": -0.94, "pitch": -0.50},
+    {"name": "10_cat_pet", "action": "cat_pet"},
+    {"name": "11_traveler_near", "action": "play", "pos": [-5.6, 0.05, 4.7], "ground": true, "yaw": 0.25, "pitch": -0.04},
+    {"name": "12_traveler_rest", "action": "play", "pos": [-1.0, 0.05, 8.6], "ground": true, "yaw": 0.62, "pitch": -0.2}
+  ]
+}

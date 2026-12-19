@@ -1,10 +1,10 @@
 {
-  "version": "0.30.0",
-  "buildNumber": 52,
+  "version": "0.31.0",
+  "buildNumber": 53,
   "commit": "local",
   "date": "2026-12-19",
   "engine": "4.8",
-  "notes": "v0.30.0 单机家具图鉴。装修模式的北欧全景玻璃屋支持一键布置冬日会客厅。新增雾蓝亚麻窗帘与落日小相框，99 件图鉴物品均接入模型。更新家具材质、细节与换色。移除 AI 许愿和启动时自动检查更新，保留旧作品与离线蓝图码。",
+  "notes": "v0.31.0 第一人称手部与写实活物。新增可握持的右手臂与骨骼手部，斧、镐、撬棍和手电筒全部由手掌握持并接入待机呼吸、走路摆动与挥砍动作；设置中可一键隐藏手部与工具。旅人阿远和橘猫橘子替换为 Blender 绑定的写实比例模型，加入待机、坐下、迎客挥手、撸猫与炉边蜷卧等动作。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

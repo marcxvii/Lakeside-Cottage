@@ -27,7 +27,7 @@ ENUMS = {
     'weather': 'clear rain heavy_rain snow mist'.split(),
     'houseStyle': 'classic_log nordic_glass wabi_tea modern_villa nyc_penthouse sky_loft sky_attic european_manor'.split(),
     'gameMode': ['story', 'free_build', 'decorate'],
-    'action': 'winter_room furnish hearth_sit hearth_leave play settings inventory help catalog open close place gather up down surface_apply surface_tab dye_place plant_box water_box flower_wish flower_find flower_pick flower_box flower_note flower_vase flower_evening flower_mail flower_art mywishes firstday_collapse firstday_expand tutorial_pick_wish tutorial_pick tutorial_complete comfort_reduced settings_reduced comfort_reset onboarding onboarding_weather onboarding_start starter_ready starter_hint_line starter_pick starter_place starter_skip house_gate cabin_frame cabin_shell cabin_glazed cabin_extensions door_open door_close'.split(),
+    'action': 'winter_room furnish hearth_sit hearth_leave play settings inventory help catalog open close place gather up down surface_apply surface_tab dye_place plant_box water_box flower_wish flower_find flower_pick flower_box flower_note flower_vase flower_evening flower_mail flower_art mywishes firstday_collapse firstday_expand tutorial_pick_wish tutorial_pick tutorial_complete comfort_reduced settings_reduced comfort_reset onboarding onboarding_weather onboarding_start starter_ready starter_hint_line starter_pick starter_place starter_skip house_gate cabin_frame cabin_shell cabin_glazed cabin_extensions door_open door_close tool_axe tool_pickaxe tool_crowbar tool_flashlight tool_none tool_arc tool_hide tool_restore cat_pet'.split(),
 }
 
 

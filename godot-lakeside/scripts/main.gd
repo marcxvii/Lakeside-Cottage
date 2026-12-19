@@ -64,6 +64,7 @@ var tutorial_step: int = 0
 var comfort_motion: String = "full"
 var comfort_sensitivity: float = 1.0
 var comfort_invert_y: bool = false
+var comfort_show_hands: bool = true
 var journey_profile: Dictionary = {}
 var story_chapter: int = 0
 var camp_center: Vector2 = Vector2(0.0, 0.5)
@@ -806,6 +807,7 @@ func _handle_cat_interact() -> void:
 	if visitor_system.is_cat_adopted():
 		journal_stats["catPets"] = int(journal_stats.get("catPets", 0)) + 1
 		audio.play_cat_meow()
+		visitor_system.pet_cat()
 		_persist_state()
 		hud.show_toast("橘子舒服地眯起眼睛，尾巴轻轻扫过你的脚边")
 	else:
@@ -854,6 +856,7 @@ func _open_traveler_modal() -> void:
 		trade_label = "材料不足：还差 %d 个%s" % [maxi(0, want_cnt - have), CraftApi.get_material_name(want_mat)]
 	player.movement_enabled = false
 	player.set_pointer_locked(false)
+	visitor_system.greet_traveler()
 	hud.set_start_overlay_visible(false)
 	hud.open_visitor({
 		"kicker": "院前篝火旁的旅人 · 行者阿远",
@@ -3216,7 +3219,7 @@ func _persist_state() -> void:
 		"tutorialActive": tutorial_active,
 		"tutorialStep": tutorial_step,
 		"starterActive": _starter_active,
-		"comfort": {"motion": comfort_motion, "sensitivity": comfort_sensitivity, "invertY": comfort_invert_y},
+		"comfort": {"motion": comfort_motion, "sensitivity": comfort_sensitivity, "invertY": comfort_invert_y, "showHands": comfort_show_hands},
 		"keybinds": Keybindings.to_dict(),
 		"weather": time_weather.weather,
 		"cabinStage": cabin.stage,
@@ -3487,21 +3490,23 @@ func _on_comfort_changed(comfort: Dictionary) -> void:
 	comfort_motion = "reduced" if str(comfort.get("motion", "full")) == "reduced" else "full"
 	comfort_sensitivity = clampf(snappedf(float(comfort.get("sensitivity", 1.0)), 0.1), 0.5, 2.0)
 	comfort_invert_y = bool(comfort.get("invertY", false))
+	comfort_show_hands = bool(comfort.get("showHands", true))
 	_apply_comfort()
 	_persist_state()
 
 
 func _apply_comfort() -> void:
 	if player:
-		player.apply_comfort(comfort_motion, comfort_sensitivity, comfort_invert_y)
+		player.apply_comfort(comfort_motion, comfort_sensitivity, comfort_invert_y, comfort_show_hands)
 	if hud:
-		hud.set_comfort_settings({"motion": comfort_motion, "sensitivity": comfort_sensitivity, "invertY": comfort_invert_y})
+		hud.set_comfort_settings({"motion": comfort_motion, "sensitivity": comfort_sensitivity, "invertY": comfort_invert_y, "showHands": comfort_show_hands})
 
 
 func _load_comfort(data: Variant) -> void:
 	comfort_motion = "full"
 	comfort_sensitivity = 1.0
 	comfort_invert_y = false
+	comfort_show_hands = true
 	if data is Dictionary:
 		var d: Dictionary = data
 		comfort_motion = "reduced" if str(d.get("motion", "full")) == "reduced" else "full"
@@ -3509,6 +3514,7 @@ func _load_comfort(data: Variant) -> void:
 		if sens_v is float or sens_v is int:
 			comfort_sensitivity = clampf(snappedf(float(sens_v), 0.1), 0.5, 2.0)
 		comfort_invert_y = bool(d.get("invertY", false))
+		comfort_show_hands = bool(d.get("showHands", true))
 	_apply_comfort()
 
 

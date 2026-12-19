@@ -142,9 +142,11 @@ var _comfort_motion_buttons: Dictionary = {}
 var _comfort_sensitivity_slider: HSlider
 var _comfort_sensitivity_lbl: Label
 var _comfort_invert_btn: Button
+var _comfort_hands_btn: Button
 var _comfort_motion: String = "full"
 var _comfort_sensitivity: float = 1.0
 var _comfort_invert_y: bool = false
+var _comfort_show_hands: bool = true
 var _comfort_syncing: bool = false
 var _keybind_buttons: Dictionary = {}
 var _keybind_capture_action: String = ""
@@ -1776,6 +1778,13 @@ func _build_start_overlay() -> void:
 	_comfort_invert_btn.add_theme_font_size_override("font_size", 12)
 	_comfort_invert_btn.pressed.connect(_on_comfort_invert_pressed)
 	comfort_row_a.add_child(_comfort_invert_btn)
+	_comfort_hands_btn = Button.new()
+	_comfort_hands_btn.text = "显示手部与工具"
+	_comfort_hands_btn.custom_minimum_size = Vector2(140, 32)
+	_comfort_hands_btn.add_theme_font_size_override("font_size", 12)
+	_comfort_hands_btn.tooltip_text = "关闭后隐藏第一人称手臂与手持工具，只保留准星"
+	_comfort_hands_btn.pressed.connect(_on_comfort_hands_pressed)
+	comfort_row_a.add_child(_comfort_hands_btn)
 
 	var comfort_row_b := HBoxContainer.new()
 	comfort_row_b.add_theme_constant_override("separation", 8)
@@ -4247,13 +4256,14 @@ func _on_keybind_reset_pressed() -> void:
 
 
 func get_comfort_settings() -> Dictionary:
-	return {"motion": _comfort_motion, "sensitivity": _comfort_sensitivity, "invertY": _comfort_invert_y}
+	return {"motion": _comfort_motion, "sensitivity": _comfort_sensitivity, "invertY": _comfort_invert_y, "showHands": _comfort_show_hands}
 
 
 func set_comfort_settings(comfort: Dictionary) -> void:
 	_comfort_motion = "reduced" if str(comfort.get("motion", "full")) == "reduced" else "full"
 	_comfort_sensitivity = clampf(snappedf(float(comfort.get("sensitivity", 1.0)), 0.1), 0.5, 2.0)
 	_comfort_invert_y = bool(comfort.get("invertY", false))
+	_comfort_show_hands = bool(comfort.get("showHands", true))
 	_refresh_comfort_controls()
 
 
@@ -4271,6 +4281,9 @@ func _refresh_comfort_controls() -> void:
 	if _comfort_invert_btn:
 		_comfort_invert_btn.text = "✓ 反转 Y 轴" if _comfort_invert_y else "反转 Y 轴"
 		_apply_choice_button_style(_comfort_invert_btn, _comfort_invert_y, 12, 5)
+	if _comfort_hands_btn:
+		_comfort_hands_btn.text = "✓ 显示手部与工具" if _comfort_show_hands else "隐藏手部与工具"
+		_apply_choice_button_style(_comfort_hands_btn, _comfort_show_hands, 12, 5)
 	_comfort_syncing = false
 
 
@@ -4290,6 +4303,12 @@ func _on_comfort_slider_changed(value: float) -> void:
 
 func _on_comfort_invert_pressed() -> void:
 	_comfort_invert_y = not _comfort_invert_y
+	_refresh_comfort_controls()
+	comfort_changed.emit(get_comfort_settings())
+
+
+func _on_comfort_hands_pressed() -> void:
+	_comfort_show_hands = not _comfort_show_hands
 	_refresh_comfort_controls()
 	comfort_changed.emit(get_comfort_settings())
 

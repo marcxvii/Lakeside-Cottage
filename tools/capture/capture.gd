@@ -413,8 +413,8 @@ func _exercise(action: String) -> bool:
 			game._on_rest_state_changed(false, "")
 			return settled
 		"comfort_reduced":
-			game._on_comfort_changed({"motion": "reduced", "sensitivity": 1.5, "invertY": true})
-			return game.player.motion_comfort == "reduced" and is_equal_approx(game.player.look_sensitivity_scale, 1.5) and game.player.invert_y and hud._comfort_motion == "reduced" and is_equal_approx(hud._comfort_sensitivity, 1.5) and hud._comfort_invert_y and hud._comfort_motion_buttons["reduced"].text.begins_with("✓")
+			game._on_comfort_changed({"motion": "reduced", "sensitivity": 1.5, "invertY": true, "showHands": false})
+			return game.player.motion_comfort == "reduced" and is_equal_approx(game.player.look_sensitivity_scale, 1.5) and game.player.invert_y and game.player.show_hands == false and hud._comfort_motion == "reduced" and is_equal_approx(hud._comfort_sensitivity, 1.5) and hud._comfort_invert_y and hud._comfort_motion_buttons["reduced"].text.begins_with("✓") and hud._comfort_hands_btn.text.contains("隐藏") and not game.player._tool_pivot.visible
 		"settings_reduced":
 			if not await _exercise("comfort_reduced"):
 				return false
@@ -423,7 +423,41 @@ func _exercise(action: String) -> bool:
 		"comfort_reset":
 			game._on_comfort_changed({"motion": "full", "sensitivity": 1.0, "invertY": false})
 			hud.set_start_overlay_visible(false)
-			return game.player.motion_comfort == "full" and not game.player.invert_y
+			return game.player.motion_comfort == "full" and not game.player.invert_y and game.player.show_hands
+		"tool_axe", "tool_pickaxe", "tool_crowbar", "tool_flashlight":
+			var tid := action.trim_prefix("tool_")
+			game._on_select_tool(tid)
+			game.player.set_equipped_tool(tid)
+			for i in range(8):
+				game.player._update_held_tool_anim(0.06)
+			return game.equipped_tool == tid and game.player._tool_pivot.visible and game.player._arm_model != null and game.player._arm_model.visible
+		"tool_none":
+			game._on_select_tool("none")
+			game.player.set_equipped_tool("none")
+			game.player._update_held_tool_anim(0.016)
+			return game.equipped_tool == "none" and game.player._tool_pivot.visible and game.player._arm_model != null and not game.player._arm_model.visible
+		"tool_arc":
+			game._on_select_tool("axe")
+			game.player.set_equipped_tool("axe")
+			game.player.set_physics_process(false)
+			game.player._tool_swing_t = 0.55
+			game.player._update_held_tool_anim(0.0)
+			return is_equal_approx(game.player._tool_swing_t, 0.55) and game.player._arm_model.visible
+		"tool_hide":
+			game._on_comfort_changed({"motion": "full", "sensitivity": 1.0, "invertY": false, "showHands": false})
+			return not game.player.show_hands and not game.player._tool_pivot.visible
+		"tool_restore":
+			game._on_comfort_changed({"motion": "full", "sensitivity": 1.0, "invertY": false, "showHands": true})
+			game.player._tool_swing_t = 0.0
+			game.player.set_physics_process(false)
+			game.player._update_held_tool_anim(0.016)
+			return game.player.show_hands and game.player._tool_pivot.visible
+		"cat_pet":
+			var vs := game.visitor_system
+			vs.set_cat_adopted(true)
+			vs.pet_cat()
+			vs._cat_pet_timer = 1.2
+			return vs.is_cat_petting()
 		"onboarding":
 			game._on_new_journey_clicked()
 			return game.app_phase == "onboarding" and hud.is_onboarding_open and hud._onb_questions.size() == 2 and hud._onb_questions[0].key == "biome" and hud._onb_questions[1].key == "weather" and hud._onb_skip_btn.visible and hud._onb_answers.biome == "lakeside" and hud._onb_answers.weather == "rain" and hud._onb_answers.house_style == "classic_log"
