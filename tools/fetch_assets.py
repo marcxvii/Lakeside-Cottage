@@ -136,7 +136,36 @@ TEXTURE_SPECS = [
         ["dirty_window", "smudged_glass", "plastic_window", "window_frame"],
         ["building", "facade"],
     ),
+    # v0.28 terrain splat layers: lush grass / packed earth / beach sand / leaf litter
+    (
+        "terrain_grass",
+        ["grass_ground", "leafy_grass", "mossy_ground", "forest_floor"],
+        ["snow", "asphalt", "tile", "cobble", "path", "wall"],
+    ),
+    (
+        "terrain_dirt",
+        ["brown_mud", "mud_forest", "forest_ground", "dirt_floor"],
+        ["crack", "snow", "asphalt", "tile", "cobble", "gravel_road"],
+    ),
+    (
+        "terrain_sand",
+        ["coast_sand_01", "damp_beach_sand", "beach_sand", "park_sand"],
+        ["snow", "asphalt", "tile", "cobble", "underwater", "aerial"],
+    ),
+    (
+        "terrain_leaves",
+        ["forest_leaves_04", "brown_mud_leaves_01", "leaves_forest_ground", "dry_decay_leaves"],
+        ["snow", "asphalt", "tile", "cobble", "wall"],
+    ),
 ]
+
+# Exact Poly Haven IDs that must not be left to keyword scoring (avoids drift on re-fetch).
+PINNED_TEXTURE_IDS = {
+    "terrain_grass": "grass_ground",
+    "terrain_dirt": "brown_mud",
+    "terrain_sand": "coast_sand_01",
+    "terrain_leaves": "forest_leaves_04",
+}
 
 HDRI_SPECS = [
     (
@@ -203,7 +232,41 @@ MODEL_SPECS = [
         ["grass", "wild_grass", "grass_plant", "meadow_grass"],
         ["low_poly", "cartoon", "stylized", "indoor", "potted"],
     ),
+    # v0.28 nature ground dressing: mossy rock set, stump, twigs, shells, low shrubs
+    (
+        "moss_rocks.glb",
+        ["rock_moss_set_01", "rock_moss_set_02", "mossy_rock"],
+        ["low_poly", "cartoon", "stylized", "indoor", "cliff", "wall"],
+    ),
+    (
+        "tree_stump.glb",
+        ["tree_stump_01", "tree_stump_02", "tree_stump"],
+        ["low_poly", "cartoon", "stylized", "indoor", "potted"],
+    ),
+    (
+        "dry_branches.glb",
+        ["dry_branches_medium_01", "dry_branches", "dead_branch"],
+        ["low_poly", "cartoon", "stylized", "indoor", "potted"],
+    ),
+    (
+        "seashell.glb",
+        ["lambis_shell", "seashell", "shell"],
+        ["low_poly", "cartoon", "stylized", "indoor", "food"],
+    ),
+    (
+        "shrub_meadow.glb",
+        ["shrub_03", "shrub_02", "shrub_04", "shrub"],
+        ["low_poly", "cartoon", "stylized", "indoor", "potted", "flower"],
+    ),
 ]
+
+PINNED_MODEL_IDS = {
+    "moss_rocks.glb": "rock_moss_set_01",
+    "tree_stump.glb": "tree_stump_01",
+    "dry_branches.glb": "dry_branches_medium_01",
+    "seashell.glb": "lambis_shell",
+    "shrub_meadow.glb": "shrub_03",
+}
 
 
 def http_get_json(url: str, retries: int = 3) -> dict:
@@ -323,7 +386,7 @@ def fetch_textures(manifest: dict, only_missing: bool = False) -> None:
             print(f"  -> {subdir}: already present, skipping")
             continue
         out_dir.mkdir(parents=True, exist_ok=True)
-        asset_id = pick_best_asset(catalog, keywords, excludes, used)
+        asset_id = PINNED_TEXTURE_IDS.get(subdir) or pick_best_asset(catalog, keywords, excludes, used)
         if not asset_id:
             print(f"  [WARN] No matching texture found for {subdir}")
             continue
@@ -352,6 +415,12 @@ def fetch_textures(manifest: dict, only_missing: bool = False) -> None:
             if http_download(rough_url, dest):
                 entry["files"]["rough"] = f"res://assets/textures/{subdir}/{dest.name}"
                 print(f"     OK rough  -> {dest.name} ({dest.stat().st_size // 1024} KB)")
+        height_url, height_ext = find_map_url(files_json, ["Displacement", "disp", "height"])
+        if height_url:
+            dest = out_dir / f"height.{height_ext}"
+            if http_download(height_url, dest):
+                entry["files"]["height"] = f"res://assets/textures/{subdir}/{dest.name}"
+                print(f"     OK height -> {dest.name} ({dest.stat().st_size // 1024} KB)")
 
         manifest["textures"][subdir] = entry
 
@@ -462,17 +531,21 @@ def pack_gltf_to_glb(gltf_path: Path, glb_path: Path) -> bool:
     return True
 
 
-def fetch_models(manifest: dict) -> None:
+def fetch_models(manifest: dict, only_missing: bool = False) -> None:
     print("\n=== [3/3] Fetching Poly Haven CC0 Nature 3D Models (.glb) ===")
     catalog = http_get_json(f"{API_BASE}/assets?t=models")
     used: set[str] = set()
-    manifest["models"] = {}
+    existing_models = manifest.get("models", {}) if only_missing else {}
+    manifest["models"] = dict(existing_models)
     out_dir = ASSETS_DIR / "models" / "nature"
     out_dir.mkdir(parents=True, exist_ok=True)
     tmp_root = out_dir / "_tmp_gltf"
 
     for glb_name, keywords, excludes in MODEL_SPECS:
-        asset_id = pick_best_asset(catalog, keywords, excludes, used)
+        if only_missing and (out_dir / glb_name).exists():
+            print(f"  -> {glb_name}: already present, skipping")
+            continue
+        asset_id = PINNED_MODEL_IDS.get(glb_name) or pick_best_asset(catalog, keywords, excludes, used)
         if not asset_id:
             print(f"  [WARN] No matching model found for {glb_name}")
             continue
@@ -531,24 +604,30 @@ def fetch_models(manifest: dict) -> None:
 
 def main() -> int:
     only_missing = "--only-missing" in sys.argv
+    only_kind = ""
+    for arg in sys.argv[1:]:
+        if arg.startswith("--only="):
+            only_kind = arg.split("=", 1)[1]
     manifest_path = ASSETS_DIR / "polyhaven_manifest.json"
-    if only_missing and manifest_path.exists():
+    if (only_missing or only_kind) and manifest_path.exists():
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     else:
         manifest = {"source": "Poly Haven (CC0)", "textures": {}, "hdri": {}, "models": {}}
-    try:
-        fetch_textures(manifest, only_missing=only_missing)
-    except Exception as exc:
-        print(f"[ERROR] Textures fetch failed: {exc}")
-    if not only_missing:
+    if only_kind in ("", "textures"):
+        try:
+            fetch_textures(manifest, only_missing=only_missing)
+        except Exception as exc:
+            print(f"[ERROR] Textures fetch failed: {exc}")
+    if only_kind in ("", "models"):
+        try:
+            fetch_models(manifest, only_missing=only_missing)
+        except Exception as exc:
+            print(f"[ERROR] Models fetch failed: {exc}")
+    if not only_missing and not only_kind:
         try:
             fetch_hdris(manifest)
         except Exception as exc:
             print(f"[ERROR] HDRI fetch failed: {exc}")
-        try:
-            fetch_models(manifest)
-        except Exception as exc:
-            print(f"[ERROR] Models fetch failed: {exc}")
 
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")

@@ -14,6 +14,10 @@ uniform float u_roughness = 0.84;
 uniform float u_backlight = 0.34;
 uniform float u_fade_start = 0.0;
 uniform float u_fade_end = 0.0;
+// v0.28: grass card normals point up for soft even meadow lighting, plus player trample bend.
+uniform float u_normal_up = 0.0;
+uniform vec4 u_trample_pos = vec4(0.0, 0.0, 0.0, 0.0); // xyz world pos, w = radius (0 disables)
+uniform float u_trample_strength = 0.0;
 
 varying float v_height_t;
 varying vec4 v_inst_color;
@@ -35,6 +39,17 @@ void vertex() {
 	float phase = world_origin.x * 0.45 + world_origin.z * 0.38 + TIME * u_wind_speed;
 	float sway_x = (sin(phase) + 0.45 * sin(phase * 2.1 + 1.3)) * u_wind_strength * h * h;
 	float sway_z = (cos(phase * 0.85 + 0.7) + 0.35 * sin(phase * 1.7)) * u_wind_strength * 0.65 * h * h;
+
+	// Player trample: push blade tips away from the player's feet and flatten them slightly
+	if (u_trample_strength > 0.001 && u_trample_pos.w > 0.001) {
+		vec2 to_blade = world_origin.xz - u_trample_pos.xz;
+		float d = length(to_blade);
+		float push = (1.0 - smoothstep(0.0, u_trample_pos.w, d)) * u_trample_strength;
+		vec2 dir = d > 0.001 ? to_blade / d : vec2(1.0, 0.0);
+		sway_x += dir.x * push * 0.42 * h * h;
+		sway_z += dir.y * push * 0.42 * h * h;
+		VERTEX.y *= 1.0 - push * 0.38 * h;
+	}
 
 	VERTEX.x += sway_x;
 	VERTEX.z += sway_z;
@@ -60,4 +75,8 @@ void fragment() {
 	AO = mix(0.45, 1.0, v_height_t);
 	AO_LIGHT_AFFECT = 0.65;
 	BACKLIGHT = final_col * u_backlight;
+	if (u_normal_up > 0.001) {
+		vec3 up_view = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+		NORMAL = normalize(mix(NORMAL, up_view, u_normal_up));
+	}
 }

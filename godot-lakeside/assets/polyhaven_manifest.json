@@ -126,6 +126,46 @@
         "rough": "res://assets/textures/fabric/rough.jpg",
         "albedo": "res://assets/textures/fabric/albedo.jpg"
       }
+    },
+    "terrain_grass": {
+      "id": "grass_ground",
+      "name": "Grass Ground",
+      "files": {
+        "albedo": "res://assets/textures/terrain_grass/albedo.jpg",
+        "nor_gl": "res://assets/textures/terrain_grass/nor_gl.jpg",
+        "rough": "res://assets/textures/terrain_grass/rough.jpg",
+        "height": "res://assets/textures/terrain_grass/height.jpg"
+      }
+    },
+    "terrain_dirt": {
+      "id": "brown_mud",
+      "name": "Brown Mud",
+      "files": {
+        "albedo": "res://assets/textures/terrain_dirt/albedo.jpg",
+        "nor_gl": "res://assets/textures/terrain_dirt/nor_gl.jpg",
+        "rough": "res://assets/textures/terrain_dirt/rough.jpg",
+        "height": "res://assets/textures/terrain_dirt/height.jpg"
+      }
+    },
+    "terrain_sand": {
+      "id": "coast_sand_01",
+      "name": "Coast Sand 01",
+      "files": {
+        "albedo": "res://assets/textures/terrain_sand/albedo.jpg",
+        "nor_gl": "res://assets/textures/terrain_sand/nor_gl.jpg",
+        "rough": "res://assets/textures/terrain_sand/rough.jpg",
+        "height": "res://assets/textures/terrain_sand/height.jpg"
+      }
+    },
+    "terrain_leaves": {
+      "id": "forest_leaves_04",
+      "name": "Forest Leaves 04",
+      "files": {
+        "albedo": "res://assets/textures/terrain_leaves/albedo.jpg",
+        "nor_gl": "res://assets/textures/terrain_leaves/nor_gl.jpg",
+        "rough": "res://assets/textures/terrain_leaves/rough.jpg",
+        "height": "res://assets/textures/terrain_leaves/height.jpg"
+      }
     }
   },
   "hdri": {
@@ -170,6 +210,41 @@
       "res": "1k",
       "path": "res://assets/models/nature/fallen_log.glb",
       "size_kb": 4674
+    },
+    "moss_rocks.glb": {
+      "id": "rock_moss_set_01",
+      "name": "Rock Moss Set 01",
+      "res": "1k",
+      "path": "res://assets/models/nature/moss_rocks.glb",
+      "size_kb": 1887
+    },
+    "tree_stump.glb": {
+      "id": "tree_stump_01",
+      "name": "Tree Stump 01",
+      "res": "1k",
+      "path": "res://assets/models/nature/tree_stump.glb",
+      "size_kb": 3846
+    },
+    "dry_branches.glb": {
+      "id": "dry_branches_medium_01",
+      "name": "Dry Branches Medium 01",
+      "res": "1k",
+      "path": "res://assets/models/nature/dry_branches.glb",
+      "size_kb": 3173
+    },
+    "seashell.glb": {
+      "id": "lambis_shell",
+      "name": "Lambis Shell",
+      "res": "1k",
+      "path": "res://assets/models/nature/seashell.glb",
+      "size_kb": 2194
+    },
+    "shrub_meadow.glb": {
+      "id": "shrub_03",
+      "name": "Shrub 03",
+      "res": "1k",
+      "path": "res://assets/models/nature/shrub_meadow.glb",
+      "size_kb": 1587
     }
   }
 }

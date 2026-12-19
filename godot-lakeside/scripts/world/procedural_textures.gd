@@ -53,6 +53,23 @@ const PBR_PATHS: Dictionary = {
 	"woven_rug": "res://assets/textures/woven_rug/albedo.jpg",
 	"woven_rug_normal": "res://assets/textures/woven_rug/nor_gl.jpg",
 	"woven_rug_rough": "res://assets/textures/woven_rug/rough.jpg",
+	# v0.28 terrain splat layers
+	"terrain_grass": "res://assets/textures/terrain_grass/albedo.jpg",
+	"terrain_grass_normal": "res://assets/textures/terrain_grass/nor_gl.jpg",
+	"terrain_grass_rough": "res://assets/textures/terrain_grass/rough.jpg",
+	"terrain_grass_height": "res://assets/textures/terrain_grass/height.jpg",
+	"terrain_dirt": "res://assets/textures/terrain_dirt/albedo.jpg",
+	"terrain_dirt_normal": "res://assets/textures/terrain_dirt/nor_gl.jpg",
+	"terrain_dirt_rough": "res://assets/textures/terrain_dirt/rough.jpg",
+	"terrain_dirt_height": "res://assets/textures/terrain_dirt/height.jpg",
+	"terrain_sand": "res://assets/textures/terrain_sand/albedo.jpg",
+	"terrain_sand_normal": "res://assets/textures/terrain_sand/nor_gl.jpg",
+	"terrain_sand_rough": "res://assets/textures/terrain_sand/rough.jpg",
+	"terrain_sand_height": "res://assets/textures/terrain_sand/height.jpg",
+	"terrain_leaves": "res://assets/textures/terrain_leaves/albedo.jpg",
+	"terrain_leaves_normal": "res://assets/textures/terrain_leaves/nor_gl.jpg",
+	"terrain_leaves_rough": "res://assets/textures/terrain_leaves/rough.jpg",
+	"terrain_leaves_height": "res://assets/textures/terrain_leaves/height.jpg",
 }
 
 
@@ -187,6 +204,10 @@ static func get_bundle() -> Dictionary:
 		{"key": "fabric", "fallback": ""},
 		{"key": "brushed_metal", "fallback": "concrete"},
 		{"key": "woven_rug", "fallback": "fabric"},
+		{"key": "terrain_grass", "fallback": "ground_detail"},
+		{"key": "terrain_dirt", "fallback": "ground_detail"},
+		{"key": "terrain_sand", "fallback": "ground_detail"},
+		{"key": "terrain_leaves", "fallback": "ground_detail"},
 	]
 	for item: Dictionary in luxury_sets:
 		var k: String = str(item["key"])
@@ -194,16 +215,26 @@ static func get_bundle() -> Dictionary:
 		var tex_a := _load_pbr_texture(PBR_PATHS[k])
 		var tex_n := _load_pbr_texture(PBR_PATHS[k + "_normal"])
 		var tex_r := _load_pbr_texture(PBR_PATHS[k + "_rough"])
+		var fb_tex: Texture2D = _cache.get(fb, _cache["ground_detail"])
+		var fb_nor: Texture2D = _cache.get(fb + "_normal", _cache["ground_normal"])
+		var fb_rgh: Texture2D = _cache.get(fb + "_rough", _cache["ground_rough"])
 		if tex_a != null:
 			_cache[k] = tex_a
 		elif not fb.is_empty():
-			_cache[k] = _cache[fb]
+			_cache[k] = fb_tex
 		if tex_n != null:
 			_cache[k + "_normal"] = tex_n
 		elif not fb.is_empty():
-			_cache[k + "_normal"] = _cache[fb + "_normal"]
+			_cache[k + "_normal"] = fb_nor
 		if tex_r != null:
 			_cache[k + "_rough"] = tex_r
+		elif not fb.is_empty():
+			_cache[k + "_rough"] = fb_rgh
+		var tex_h := _load_pbr_texture(PBR_PATHS.get(k + "_height", ""))
+		if tex_h != null:
+			_cache[k + "_height"] = tex_h
+		elif not fb.is_empty():
+			_cache[k + "_height"] = fb_tex
 
 	return _cache
 
@@ -406,29 +437,31 @@ static func create_grass_blade_texture(size: int = 256) -> ImageTexture:
 	rng.seed = 6217
 	var f_size := float(size)
 
-	var blade_count := 18
+	# A fuller meadow tuft: more slender curved blades fanning from a common root
+	var blade_count := 30
 	for i in range(blade_count):
+		var root_x := f_size * (0.50 + rng.randf_range(-0.30, 0.30))
 		var base_x := f_size * (0.10 + float(i) / float(blade_count - 1) * 0.80 + rng.randf_range(-0.03, 0.03))
 		var base_y := f_size - 1.0
-		var height := f_size * rng.randf_range(0.46, 0.94)
-		var lean := f_size * rng.randf_range(-0.22, 0.22)
-		var base_w := f_size * rng.randf_range(0.018, 0.032)
-		var tone := rng.randf_range(0.76, 1.06)
+		var height := f_size * rng.randf_range(0.42, 0.95)
+		var lean := f_size * rng.randf_range(-0.26, 0.26)
+		var base_w := f_size * rng.randf_range(0.012, 0.024)
+		var tone := rng.randf_range(0.72, 1.08)
 
-		var steps := int(height * 1.25)
+		var steps := int(height * 1.4)
 		for s in range(steps + 1):
 			var t := float(s) / float(max(steps, 1))
-			var cx := base_x + lean * t * t
+			var cx := lerpf(root_x, base_x, t) + lean * t * t
 			var cy := base_y - height * t
-			var half_w := maxf(0.8, base_w * (1.0 - pow(t, 1.25)))
+			var half_w := maxf(0.7, base_w * (1.0 - pow(t, 1.15)))
 			var iy := int(cy)
 			if iy < 0 or iy >= size:
 				continue
-			var shade := lerpf(0.62, 1.08, t) * tone
+			var shade := lerpf(0.52, 1.10, t) * tone
 			var col := Color(
-				clampf(shade * 0.92, 0.0, 1.0),
+				clampf(shade * 0.90, 0.0, 1.0),
 				clampf(shade, 0.0, 1.0),
-				clampf(shade * 0.84, 0.0, 1.0),
+				clampf(shade * 0.80, 0.0, 1.0),
 				1.0
 			)
 			var x_start := maxi(0, int(floor(cx - half_w)))
@@ -440,6 +473,59 @@ static func create_grass_blade_texture(size: int = 256) -> ImageTexture:
 					var prev := img.get_pixel(ix, iy)
 					if a >= prev.a:
 						img.set_pixel(ix, iy, Color(col.r, col.g, col.b, maxf(prev.a, a)))
+
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_util_cache[key] = tex
+	return tex
+
+
+## Procedural tiny meadow wildflower cluster (stems + 5-petal blossoms) alpha-cutout texture
+static func create_wildflower_texture(size: int = 256) -> ImageTexture:
+	var key := "_wildflowers_%d" % size
+	if _util_cache.has(key):
+		return _util_cache[key] as ImageTexture
+	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4483
+	var fs := float(size)
+
+	var paint := func(cx: float, cy: float, r: float, col: Color) -> void:
+		var ir := int(ceil(r))
+		for oy in range(-ir, ir + 1):
+			for ox in range(-ir, ir + 1):
+				var ix := int(cx) + ox
+				var iy := int(cy) + oy
+				if ix < 0 or ix >= size or iy < 0 or iy >= size:
+					continue
+				var d := sqrt(float(ox * ox + oy * oy))
+				if d <= r:
+					var a := clampf(1.0 - d / maxf(r, 0.5) * 0.45, 0.0, 1.0)
+					var prev := img.get_pixel(ix, iy)
+					if a >= prev.a:
+						img.set_pixel(ix, iy, Color(col.r, col.g, col.b, maxf(prev.a, a)))
+
+	var stems := 7
+	for i in range(stems):
+		var sx := fs * (0.16 + float(i) / float(stems - 1) * 0.68 + rng.randf_range(-0.04, 0.04))
+		var sh := fs * rng.randf_range(0.42, 0.86)
+		var lean := fs * rng.randf_range(-0.12, 0.12)
+		var steps := int(sh * 1.2)
+		for s in range(steps + 1):
+			var t := float(s) / float(max(steps, 1))
+			var cx := sx + lean * t * t
+			var cy := fs - 2.0 - sh * t
+			paint.call(cx, cy, 1.7, Color(0.34, 0.48, 0.24, 1.0))
+		var hx := sx + lean
+		var hy := fs - 2.0 - sh
+		# Blossom colour: warm white, pale yellow, or soft lavender
+		var palette := [Color(0.98, 0.96, 0.88, 1.0), Color(0.98, 0.84, 0.36, 1.0), Color(0.84, 0.74, 0.96, 1.0)]
+		var petal: Color = palette[rng.randi_range(0, 2)]
+		for p in range(5):
+			var ang := float(p) / 5.0 * TAU + rng.randf_range(-0.2, 0.2)
+			paint.call(hx + cos(ang) * fs * 0.036, hy + sin(ang) * fs * 0.036, fs * 0.028, petal)
+		paint.call(hx, hy, fs * 0.018, Color(0.96, 0.70, 0.18, 1.0))
 
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)

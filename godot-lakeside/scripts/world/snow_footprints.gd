@@ -16,6 +16,7 @@ var _distance_accum: float = 0.0
 var _last_pos: Vector3 = Vector3.ZERO
 var _has_last_pos: bool = false
 var _left_foot: bool = true
+var _terrain_ref: TerrainLake = null
 
 
 func _ready() -> void:
@@ -55,6 +56,8 @@ func clear_all() -> void:
 		_meshes[i].visible = false
 	_distance_accum = 0.0
 	_has_last_pos = false
+	if _terrain_ref != null:
+		_terrain_ref.clear_snow_footprints()
 
 
 func update_footprints(
@@ -66,6 +69,7 @@ func update_footprints(
 	is_snowy: bool,
 	terrain: TerrainLake
 ) -> void:
+	_terrain_ref = terrain
 	# Fade existing footprints smoothly
 	for i in range(POOL_SIZE):
 		if not _active[i]:
@@ -113,6 +117,9 @@ func _spawn_print(pos: Vector3, yaw: float, terrain: TerrainLake) -> void:
 	var right_vec := Vector3(cos(yaw), 0.0, -sin(yaw))
 	var px := pos.x + right_vec.x * side
 	var pz := pos.z + right_vec.z * side
+	if terrain.has_splat_material():
+		terrain.push_snow_footprint(px, pz, yaw)
+		return
 	var py := terrain.get_height_at(px, pz) + 0.032
 
 	var idx := _cursor

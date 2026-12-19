@@ -1,10 +1,10 @@
 {
-  "version": "0.27.0",
-  "buildNumber": 49,
+  "version": "0.28.0",
+  "buildNumber": 50,
   "commit": "local",
   "date": "2026-12-19",
   "engine": "4.8",
-  "notes": "v0.27.0 光照与大气重做：切换 AgX 色调映射并开启 SSAO+SSIL，精致档启用 SDFGI 全局光照、屏幕空间反射与柔和体积雾；太阳轨迹改为东升西落，让木屋正面拥有方向性侧光与屋檐/门框投影；相机接入自动曝光，木屋新增室内反射探针；白天不再出现萤火虫浮球，雾天雾团更轻柔克制。画质攻坚总纲 v0.26 同步落地：新增美术资产规范 docs/ART_ASSET_SPEC.md、资产校验脚本 tools/check_assets.py 与四机位验收场景 scenarios/quality/benchmark.json。",
+  "notes": "v0.28.0 地表与自然生态重绘：新增四层地表 Splatmap 着色器（草地/泥土/岩石/沙滩按坡度高度与高度图自动混合，秋谷草层为落叶，附宏观色差与细节法线），雨天地面湿润反光并出现 SSR 积水洼，降雪时非雪生态表面积雪、雪地脚印改为着色器压痕；草簇更密更饱满并支持角色踩踏压弯，新增野花簇与扫描苔石、树桩、枯枝、贝壳、灌木等 MultiMesh 地表散件；新增 4 套 Poly Haven CC0 地表 PBR 贴图与 5 个扫描模型。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

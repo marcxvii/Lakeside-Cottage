@@ -614,7 +614,8 @@ func _process(delta: float) -> void:
 			_invite_cat_to_hearth()
 		visitor_system.update_system(dt, _elapsed, day_now, night_factor, player.global_position, inside, in_penthouse, is_sheltered)
 	_update_radio_captions(dt)
-	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor, time_weather.get_rain_intensity())
+	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor, time_weather.get_rain_intensity(), time_weather.weather)
+	terrain.set_trample_source(player.global_position, app_phase == "playing" and player.is_on_floor() and not player.is_resting and not in_penthouse)
 	terrain.update_harvestables(dt, _elapsed, player.global_position)
 	if mist_lights:
 		mist_lights.global_position = Vector3(camp_center.x, terrain.get_height_at(camp_center.x, camp_center.y), camp_center.y)

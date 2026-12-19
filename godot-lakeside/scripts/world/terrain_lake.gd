@@ -5,13 +5,23 @@ const WATER_LEVEL := -0.55
 const WATER_SHADER := preload("res://shaders/lake_water.gdshader")
 const WATER_SHADER_WEB := preload("res://shaders/lake_water_web.gdshader")
 const FOLIAGE_SHADER := preload("res://shaders/foliage_wind.gdshader")
+const TERRAIN_SPLAT_SHADER := preload("res://shaders/terrain_splat.gdshader")
 
 var _biome: Dictionary = {}
 var camp_center: Vector2 = Vector2(0.0, 0.5)
 var _root: Node3D
 var _water_mat: ShaderMaterial
-var _terrain_mat: StandardMaterial3D
+var _terrain_mat: Material
+var _terrain_splat_mat: ShaderMaterial
 var _terrain_base_roughness: float = 0.92
+var _snow_cover: float = 0.0
+var _snow_boost: float = 0.0
+var _snow_weather_prev: String = ""
+var _footprint_pushes: Array[Dictionary] = []
+var _footprint_clock: float = 0.0
+var _last_elapsed: float = 0.0
+const FOOTPRINT_LIFETIME := 18.0
+const FOOTPRINT_MAX := 16
 var _quay_lights: Array[OmniLight3D] = []
 var _quay_bulb: StandardMaterial3D
 var _quay_halo: StandardMaterial3D
@@ -23,7 +33,11 @@ var _lighthouse_beacon: OmniLight3D
 var _grass_multimesh: MultiMesh
 var _grass_max_instances: int = 0
 var _grass_density_scale: float = 0.58
+var _grass_mat: ShaderMaterial
+var _trample_pos: Vector4 = Vector4(0.0, 0.0, 0.0, 0.0)
+var _trample_active: bool = false
 var _glb_cache: Dictionary = {}
+var _glb_mesh_cache: Dictionary = {}
 static var _cosmo_tree_cache: Dictionary = {}
 var harvestable_trees: Array[Dictionary] = []
 var harvestable_rocks: Array[Dictionary] = []
@@ -51,6 +65,12 @@ func set_grass_density_scale(scale: float) -> void:
 			0,
 			_grass_max_instances
 		)
+
+
+func set_trample_source(world_pos: Vector3, active: bool) -> void:
+	_trample_active = active
+	if active:
+		_trample_pos = Vector4(world_pos.x, world_pos.y, world_pos.z, 0.95)
 
 
 func is_deep_water(x: float, z: float) -> bool:
@@ -113,6 +133,7 @@ func set_biome(biome: Dictionary) -> void:
 		_build_bamboo_lanterns()
 	_build_vegetation()
 	_build_ground_flora()
+	_build_ground_scatter()
 	_build_shore_rocks()
 
 
@@ -122,6 +143,13 @@ func _clear_root() -> void:
 			child.queue_free()
 	_water_mat = null
 	_terrain_mat = null
+	_terrain_splat_mat = null
+	_snow_cover = 0.0
+	_snow_boost = 0.0
+	_snow_weather_prev = ""
+	_footprint_pushes.clear()
+	_footprint_clock = 0.0
+	_last_elapsed = 0.0
 	_quay_lights.clear()
 	_quay_bulb = null
 	_quay_halo = null
@@ -131,6 +159,9 @@ func _clear_root() -> void:
 	_lighthouse_beacon = null
 	_grass_multimesh = null
 	_grass_max_instances = 0
+	_grass_mat = null
+	_trample_pos = Vector4(0.0, 0.0, 0.0, 0.0)
+	_trample_active = false
 
 
 func get_stream_center_z(x: float) -> float:
@@ -352,17 +383,24 @@ func _build_terrain() -> void:
 		else:
 			_terrain_base_roughness = 0.90
 		mat.metallic = 0.02
-	mat.roughness = _terrain_base_roughness
-	mat.uv1_triplanar = true
-	mat.uv1_triplanar_sharpness = 1.8
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	_terrain_mat = mat
+		mat.roughness = _terrain_base_roughness
+		mat.uv1_triplanar = true
+		mat.uv1_triplanar_sharpness = 1.8
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		_terrain_mat = mat
 
 	var terrain_inst := MeshInstance3D.new()
 	terrain_inst.name = "TerrainMesh"
 	terrain_inst.mesh = mesh
-	terrain_inst.material_override = mat
+	if is_city:
+		# City quay keeps the wet asphalt look; natural biomes use the 4-layer splat shader below.
+		terrain_inst.material_override = _terrain_mat
+	else:
+		_terrain_splat_mat = _build_terrain_splat_material(is_snow)
+		_terrain_mat = _terrain_splat_mat
+		terrain_inst.material_override = _terrain_splat_mat
 	terrain_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 	_root.add_child(terrain_inst)
 
 	# Native physics trimesh collision
@@ -373,6 +411,77 @@ func _build_terrain() -> void:
 	col_shape.shape = mesh.create_trimesh_shape()
 	body.add_child(col_shape)
 	_root.add_child(body)
+
+
+func _build_terrain_splat_material(is_snow: bool) -> ShaderMaterial:
+	var bundle := ProceduralTextures.get_bundle()
+	var mat := ShaderMaterial.new()
+	mat.shader = TERRAIN_SPLAT_SHADER
+	var biome_id: String = str(_biome["id"])
+	var is_autumn := biome_id == "autumn_valley"
+	var is_bamboo := bool(_biome.get("has_bamboo", false))
+	var is_coastal := bool(_biome.get("has_lighthouse", false))
+
+	# Grass layer: autumn valley swaps in leaf litter, others use the meadow grass PBR set
+	var grass_key := "terrain_leaves" if is_autumn else "terrain_grass"
+	mat.set_shader_parameter("u_grass_albedo", bundle[grass_key])
+	mat.set_shader_parameter("u_grass_normal", bundle[grass_key + "_normal"])
+	mat.set_shader_parameter("u_grass_rough", bundle[grass_key + "_rough"])
+	mat.set_shader_parameter("u_grass_height", bundle[grass_key + "_height"])
+	mat.set_shader_parameter("u_dirt_albedo", bundle["terrain_dirt"])
+	mat.set_shader_parameter("u_dirt_normal", bundle["terrain_dirt_normal"])
+	mat.set_shader_parameter("u_dirt_rough", bundle["terrain_dirt_rough"])
+	mat.set_shader_parameter("u_dirt_height", bundle["terrain_dirt_height"])
+	mat.set_shader_parameter("u_sand_albedo", bundle["terrain_sand"])
+	mat.set_shader_parameter("u_sand_normal", bundle["terrain_sand_normal"])
+	mat.set_shader_parameter("u_sand_rough", bundle["terrain_sand_rough"])
+	mat.set_shader_parameter("u_sand_height", bundle["terrain_sand_height"])
+	mat.set_shader_parameter("u_rock_albedo", bundle.get("stone_wall", bundle["terrain_grass"]))
+	mat.set_shader_parameter("u_rock_normal", bundle.get("stone_wall_normal", bundle["terrain_grass_normal"]))
+	mat.set_shader_parameter("u_rock_rough", bundle.get("stone_wall_rough", bundle["terrain_grass_rough"]))
+	mat.set_shader_parameter("u_rock_height", bundle["terrain_grass_height"])
+	mat.set_shader_parameter("u_snow_albedo", bundle["snow"])
+	mat.set_shader_parameter("u_snow_normal", bundle["snow_normal"])
+	mat.set_shader_parameter("u_snow_rough", bundle["snow_rough"])
+	mat.set_shader_parameter("u_water_level", WATER_LEVEL)
+
+	var grass_tint := Color(0.74, 0.98, 0.62)
+	var dirt_tint := Color(0.90, 0.86, 0.78)
+	var sand_tint := Color(1.02, 0.96, 0.86)
+	var rock_tint := Color(0.88, 0.92, 0.94)
+	var snow_amount := 0.0
+	if is_autumn:
+		grass_tint = Color(1.08, 0.96, 0.84)
+		dirt_tint = Color(1.05, 0.92, 0.80)
+		sand_tint = Color(1.0, 0.94, 0.84)
+		rock_tint = Color(0.98, 0.93, 0.88)
+	elif is_snow:
+		grass_tint = Color(0.84, 0.90, 0.88)
+		dirt_tint = Color(0.80, 0.82, 0.86)
+		sand_tint = Color(0.88, 0.90, 0.94)
+		rock_tint = Color(0.88, 0.92, 0.98)
+		snow_amount = 1.0
+	elif is_bamboo:
+		grass_tint = Color(0.88, 1.06, 0.84)
+		dirt_tint = Color(0.92, 0.94, 0.88)
+		rock_tint = Color(0.86, 0.92, 0.88)
+	elif is_coastal:
+		grass_tint = Color(0.96, 1.0, 0.84)
+		sand_tint = Color(1.08, 1.02, 0.90)
+	mat.set_shader_parameter("u_grass_tint", grass_tint)
+	mat.set_shader_parameter("u_dirt_tint", dirt_tint)
+	mat.set_shader_parameter("u_sand_tint", sand_tint)
+	mat.set_shader_parameter("u_rock_tint", rock_tint)
+	mat.set_shader_parameter("u_snow", snow_amount)
+	mat.set_shader_parameter("u_wetness", 0.0)
+	mat.set_shader_parameter("u_grass_tile", 0.24 if is_autumn else 0.30)
+	mat.set_shader_parameter("u_dirt_tile", 0.26)
+	mat.set_shader_parameter("u_sand_tile", 0.22)
+	mat.set_shader_parameter("u_rock_tile", 0.16)
+	mat.set_shader_parameter("u_snow_tile", 0.20)
+	mat.set_shader_parameter("u_normal_strength", 1.15)
+	_snow_cover = snow_amount
+	return mat
 
 
 func _get_terrain_only_height(x: float, z: float) -> float:
@@ -810,16 +919,17 @@ func _create_grass_tuft_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
+	# Three intersecting cards plus a low skirt of two shorter cards so the clump reads full from every angle
 	var planes := 3
-	var w := 0.56
-	var h := 0.52
+	var w := 0.58
+	var h := 0.42
 	for i in range(planes):
 		var a := float(i) / float(planes) * PI
 		var side := Vector3(cos(a), 0.0, sin(a)) * (w * 0.5)
 		var b0 := -side
 		var b1 := side
-		var t0 := -side + Vector3(0.0, h, 0.0)
-		var t1 := side + Vector3(0.0, h, 0.0)
+		var t0 := -side * 0.78 + Vector3(0.0, h, 0.0)
+		var t1 := side * 0.78 + Vector3(0.0, h, 0.0)
 
 		st.set_color(Color.WHITE)
 		st.set_uv(Vector2(0.0, 1.0))
@@ -835,6 +945,29 @@ func _create_grass_tuft_mesh() -> ArrayMesh:
 		st.add_vertex(t1)
 		st.set_uv(Vector2(0.0, 0.0))
 		st.add_vertex(t0)
+
+	# Low skirt cards for a denser base silhouette
+	for i in range(2):
+		var a2 := float(i) / 2.0 * PI + 0.6
+		var side2 := Vector3(cos(a2), 0.0, sin(a2)) * (w * 0.62)
+		var h2 := h * 0.62
+		var b2 := -side2
+		var b3 := side2
+		var t2 := -side2 * 0.7 + Vector3(0.0, h2, 0.0)
+		var t3 := side2 * 0.7 + Vector3(0.0, h2, 0.0)
+		st.set_color(Color.WHITE)
+		st.set_uv(Vector2(0.0, 1.0))
+		st.add_vertex(b2)
+		st.set_uv(Vector2(1.0, 1.0))
+		st.add_vertex(b3)
+		st.set_uv(Vector2(0.0, 0.35))
+		st.add_vertex(t2)
+		st.set_uv(Vector2(1.0, 1.0))
+		st.add_vertex(b3)
+		st.set_uv(Vector2(1.0, 0.35))
+		st.add_vertex(t3)
+		st.set_uv(Vector2(0.0, 0.35))
+		st.add_vertex(t2)
 
 	st.generate_normals()
 	return st.commit()
@@ -1377,11 +1510,13 @@ func _build_ground_flora() -> void:
 	var grass_tex := ProceduralTextures.create_grass_blade_texture(256)
 	var pal: Dictionary = _biome["palette"]
 	var ground_p: Color = pal["ground_primary"]
-	var grass_base := Color(0.56, 0.64, 0.68) if is_snow else (Color(0.54, 0.42, 0.22) if is_autumn else ground_p.darkened(0.06))
-	var grass_tip := Color(0.86, 0.91, 0.94) if is_snow else (Color(0.84, 0.66, 0.30) if is_autumn else ground_p.lightened(0.24))
-	var grass_mat := _make_foliage_material(grass_base, grass_tip, 0.12, 0.52, 0.42, grass_tex, 0.34, true)
+	var grass_base := Color(0.30, 0.46, 0.26) if is_snow else (Color(0.58, 0.42, 0.22) if is_autumn else Color(0.30, 0.46, 0.24))
+	var grass_tip := Color(0.80, 0.86, 0.84) if is_snow else (Color(0.90, 0.66, 0.28) if is_autumn else Color(0.54, 0.70, 0.36))
+	var grass_mat := _make_foliage_material(grass_base, grass_tip, 0.13, 0.56, 0.40, grass_tex, 0.36, true)
 	grass_mat.set_shader_parameter("u_fade_start", 26.0)
 	grass_mat.set_shader_parameter("u_fade_end", 48.0)
+	grass_mat.set_shader_parameter("u_normal_up", 0.72)
+	_grass_mat = grass_mat
 
 	var clump_noise := FastNoiseLite.new()
 	clump_noise.seed = 7717
@@ -1390,11 +1525,11 @@ func _build_ground_flora() -> void:
 	var grass_transforms: Array[Transform3D] = []
 	var grass_colors: Array[Color] = []
 	var is_web := OS.has_feature("web")
-	var grass_attempts := (160 if is_snow else 320) if is_web else (1150 if is_snow else 3400)
+	var grass_attempts := (160 if is_snow else 320) if is_web else (1150 if is_snow else 13000)
 
 	for i in range(grass_attempts):
-		# Concentrate 65% of grass in the lush 28m foreground around cabin & shoreline, 35% across wider valley
-		var near_ring := (i % 3 != 0)
+		# Concentrate 72% of grass in the lush 28m foreground around cabin & shoreline, 28% across wider valley
+		var near_ring := (i % 4 != 0)
 		var spread := 34.0 if near_ring else 70.0
 		var x := (camp_center.x if near_ring else 0.0) + (rng.randf() - 0.5) * spread
 		var z := (
@@ -1414,12 +1549,15 @@ func _build_ground_flora() -> void:
 		var y := _get_terrain_only_height(x, z)
 		if y < WATER_LEVEL + 0.28:
 			continue
+		# Thin out on the sandy shoreline band, keep the meadow lush further inland
+		if y < WATER_LEVEL + 0.62 and rng.randf() > 0.18:
+			continue
 
 		var n_clump := clampf((clump_noise.get_noise_2d(x, z) + 1.0) * 0.5, 0.0, 1.0)
-		var sc := rng.randf_range(0.72, 1.42) * lerpf(0.78, 1.22, n_clump)
+		var sc := rng.randf_range(0.86, 1.62) * lerpf(0.80, 1.24, n_clump)
 		var b := Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3(sc, sc * rng.randf_range(0.75, 1.32), sc))
 		grass_transforms.append(Transform3D(b, Vector3(x, y - 0.05, z)))
-		var tint := rng.randf_range(0.84, 1.14)
+		var tint := rng.randf_range(0.82, 1.12)
 		grass_colors.append(Color(tint, tint * rng.randf_range(0.96, 1.04), tint * 0.96, 1.0))
 
 	if not grass_transforms.is_empty():
@@ -1440,6 +1578,63 @@ func _build_ground_flora() -> void:
 		g_inst.material_override = grass_mat
 		g_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_root.add_child(g_inst)
+
+	# 1.5 Wildflower patches (meadow biomes only, denser near the cabin)
+	if not is_snow and not is_autumn:
+		var flower_tex := ProceduralTextures.create_wildflower_texture(256)
+		var flower_base := Color(0.34, 0.52, 0.26)
+		var flower_tip := Color(0.72, 0.82, 0.46) if not city_quay else Color(0.56, 0.68, 0.42)
+		var flower_mat := _make_foliage_material(flower_base, flower_tip, 0.14, 0.44, 0.30, flower_tex, 0.36, true)
+		flower_mat.set_shader_parameter("u_fade_start", 22.0)
+		flower_mat.set_shader_parameter("u_fade_end", 40.0)
+		flower_mat.set_shader_parameter("u_normal_up", 0.60)
+		var flower_noise := FastNoiseLite.new()
+		flower_noise.seed = 5521
+		flower_noise.frequency = 0.11
+		var flower_transforms: Array[Transform3D] = []
+		var flower_colors: Array[Color] = []
+		var flower_attempts := 90 if is_web else 1100
+		for i in range(flower_attempts):
+			var near := i % 4 != 0
+			var spread_f := 26.0 if near else 58.0
+			var fx := (camp_center.x if near else 0.0) + (rng.randf() - 0.5) * spread_f
+			var fz := (
+				(camp_center.y if near else 0.0) + (rng.randf() - 0.5) * spread_f
+				if is_stream
+				else (-4.0 + rng.randf() * (26.0 if near else 44.0))
+			)
+			if city_quay and absf(fx) < 26.0 and fz < 12.0:
+				continue
+			if absf(fx - camp_center.x) < 4.6 and absf(fz - camp_center.y) < 4.0:
+				continue
+			if is_stream and absf(fz - get_stream_center_z(fx)) < 2.4:
+				continue
+			var fy := _get_terrain_only_height(fx, fz)
+			if fy < WATER_LEVEL + 0.55:
+				continue
+			var patch := clampf((flower_noise.get_noise_2d(fx, fz) + 1.0) * 0.5, 0.0, 1.0)
+			if patch < 0.52:
+				continue
+			var fsc := rng.randf_range(0.62, 1.05) * lerpf(0.8, 1.15, patch)
+			var fb := Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3(fsc, fsc * rng.randf_range(0.85, 1.2), fsc))
+			flower_transforms.append(Transform3D(fb, Vector3(fx, fy - 0.03, fz)))
+			var ft := rng.randf_range(0.88, 1.10)
+			flower_colors.append(Color(ft, ft * rng.randf_range(0.95, 1.05), ft, 1.0))
+		if not flower_transforms.is_empty():
+			var fmm := MultiMesh.new()
+			fmm.transform_format = MultiMesh.TRANSFORM_3D
+			fmm.use_colors = true
+			fmm.mesh = _create_grass_tuft_mesh()
+			fmm.instance_count = flower_transforms.size()
+			for i in range(flower_transforms.size()):
+				fmm.set_instance_transform(i, flower_transforms[i])
+				fmm.set_instance_color(i, flower_colors[i])
+			var f_inst := MultiMeshInstance3D.new()
+			f_inst.name = "GroundWildflowers"
+			f_inst.multimesh = fmm
+			f_inst.material_override = flower_mat
+			f_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_root.add_child(f_inst)
 
 	# 2. Waterfront Swaying Reeds along shore / stream banks
 	var reed_base := Color(0.42, 0.48, 0.44) if is_snow else (Color(0.46, 0.42, 0.24) if is_autumn else Color(0.24, 0.42, 0.24))
@@ -1639,6 +1834,199 @@ func _build_ground_flora() -> void:
 			_root.add_child(a_inst)
 
 
+## Extracts centered mesh parts from a scanned Poly Haven .glb for MultiMesh scattering.
+func _load_glb_parts(path: String) -> Array[Dictionary]:
+	if _glb_mesh_cache.has(path):
+		return _glb_mesh_cache[path] as Array[Dictionary]
+	var out: Array[Dictionary] = []
+	var scene := _load_nature_glb(path)
+	if scene != null:
+		var inst := scene.instantiate()
+		if inst is Node3D:
+			for child in (inst as Node3D).find_children("*", "MeshInstance3D", true, false):
+				var mi := child as MeshInstance3D
+				if mi.mesh == null:
+					continue
+				var mat: Material = mi.get_active_material(0)
+				if mat == null and mi.mesh.get_surface_count() > 0:
+					mat = mi.mesh.surface_get_material(0)
+				var aabb := mi.mesh.get_aabb()
+				out.append({
+					"mesh": mi.mesh,
+					"material": mat,
+					"height": maxf(0.05, aabb.size.y),
+					"radius": maxf(0.05, maxf(aabb.size.x, aabb.size.z) * 0.5),
+				})
+		inst.free()
+	_glb_mesh_cache[path] = out
+	return out
+
+
+func _scatter_multimesh(parts: Array[Dictionary], node_name: String, transforms: Array[Transform3D], cast_shadow: bool = false) -> void:
+	if parts.is_empty() or transforms.is_empty():
+		return
+	for p_idx in range(parts.size()):
+		var part: Dictionary = parts[p_idx]
+		var xforms: Array[Transform3D] = []
+		for i in range(transforms.size()):
+			if i % parts.size() == p_idx:
+				xforms.append(transforms[i])
+		if xforms.is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = part["mesh"] as Mesh
+		mm.instance_count = xforms.size()
+		for i in range(xforms.size()):
+			mm.set_instance_transform(i, xforms[i])
+		var inst := MultiMeshInstance3D.new()
+		inst.name = "%s_%d" % [node_name, p_idx]
+		inst.multimesh = mm
+		var mat: Variant = part.get("material")
+		if mat is Material:
+			inst.material_override = mat as Material
+		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_root.add_child(inst)
+
+
+## v0.28 ground scatter: mossy rocks, stumps, dry twigs, meadow shrubs and seashells (scanned CC0 .glb, MultiMesh batched)
+func _build_ground_scatter() -> void:
+	if OS.has_feature("web"):
+		return
+	var rng := RandomNumberGenerator.new()
+	var biome_id: String = str(_biome["id"])
+	rng.seed = 17491 if biome_id == "lakeside" else (28903 if biome_id == "snowy_mountain" else (33767 if biome_id == "autumn_valley" else (41193 if biome_id == "coastal_lighthouse" else 52341)))
+	var is_snow: bool = biome_id == "snowy_mountain"
+	var is_stream: bool = _biome["water_mode"] == "stream"
+	var is_city: bool = bool(_biome.get("has_city_skyline", false))
+	var is_coastal: bool = bool(_biome.get("has_lighthouse", false))
+
+	var spots: Dictionary = _biome["scavenge_coords"]
+	var blocked_points: Array[Vector3] = [Vector3(camp_center.x, camp_center.y, 5.8)]
+	for key in spots:
+		var sc: Vector2 = spots[key]
+		blocked_points.append(Vector3(sc.x, sc.y, 3.4))
+
+	var blocked := func(x: float, z: float, y: float, pad: float) -> bool:
+		if y < WATER_LEVEL + 0.35:
+			return true
+		if absf(x - camp_center.x) < 4.8 + pad and absf(z - camp_center.y) < 4.2 + pad:
+			return true
+		if is_stream and absf(z - get_stream_center_z(x)) < 2.4 + pad:
+			return true
+		if is_city and absf(x) < 26.0 and z < 12.0:
+			return true
+		for bp in blocked_points:
+			if Vector2(x - bp.x, z - bp.y).length() < bp.z + pad:
+				return true
+		return false
+
+	var sample_pos := func(spread: float, z_center: float, z_span: float) -> Vector2:
+		var x := (rng.randf() - 0.5) * spread
+		var z := (rng.randf() - 0.5) * spread if is_stream else (z_center + rng.randf() * z_span)
+		return Vector2(x, z)
+
+	# 1. Mossy rocks (6 scanned variants) — natural ground cover, more on snowy/coastal/bamboo biomes
+	var moss_parts := _load_glb_parts("res://assets/models/nature/moss_rocks.glb")
+	if not moss_parts.is_empty():
+		var rock_xforms: Array[Transform3D] = []
+		var rock_target := 26 if is_snow else (34 if is_coastal else 44)
+		for _i in range(rock_target * 5):
+			if rock_xforms.size() >= rock_target:
+				break
+			var p: Vector2 = sample_pos.call(64.0, -5.0, 46.0)
+			var y := _get_terrain_only_height(p.x, p.y)
+			if blocked.call(p.x, p.y, y, 0.4):
+				continue
+			var part: Dictionary = moss_parts[rock_xforms.size() % moss_parts.size()]
+			var target_r := rng.randf_range(0.22, 0.62) if not is_coastal else rng.randf_range(0.3, 0.85)
+			var s := target_r / maxf(float(part["radius"]), 0.1)
+			var b := Basis.from_euler(Vector3(rng.randf_range(-0.12, 0.12), rng.randf() * TAU, rng.randf_range(-0.12, 0.12))).scaled(Vector3(s, s * rng.randf_range(0.75, 1.15), s))
+			rock_xforms.append(Transform3D(b, Vector3(p.x, y - float(part["height"]) * s * 0.12, p.y)))
+		_scatter_multimesh(moss_parts, "MossyRocks", rock_xforms)
+
+	# 2. Meadow shrubs (4 scanned variants) — replaces sparse procedural bushes on natural biomes
+	var shrub_parts := _load_glb_parts("res://assets/models/nature/shrub_meadow.glb")
+	if not shrub_parts.is_empty() and not is_snow:
+		var shrub_xforms: Array[Transform3D] = []
+		var shrub_target := 120 if biome_id == "bamboo_valley" else 80
+		for _i in range(shrub_target * 4):
+			if shrub_xforms.size() >= shrub_target:
+				break
+			var near := (shrub_xforms.size() % 3) != 0
+			var p: Vector2 = sample_pos.call(34.0 if near else 68.0, -4.0, 30.0 if near else 48.0)
+			var y := _get_terrain_only_height(p.x, p.y)
+			if blocked.call(p.x, p.y, y, 0.2):
+				continue
+			var part: Dictionary = shrub_parts[shrub_xforms.size() % shrub_parts.size()]
+			var h_target := rng.randf_range(0.32, 0.72)
+			var s := h_target / maxf(float(part["height"]), 0.1)
+			var b := Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3(s, s, s))
+			shrub_xforms.append(Transform3D(b, Vector3(p.x, y - 0.02, p.y)))
+		_scatter_multimesh(shrub_parts, "MeadowShrubs", shrub_xforms)
+
+	# 3. Dry twigs & fallen branches scattered on the forest floor
+	var twig_parts := _load_glb_parts("res://assets/models/nature/dry_branches.glb")
+	if not twig_parts.is_empty():
+		var twig_xforms: Array[Transform3D] = []
+		var twig_target := 16 if is_snow else 26
+		for _i in range(twig_target * 5):
+			if twig_xforms.size() >= twig_target:
+				break
+			var p: Vector2 = sample_pos.call(58.0, -4.0, 44.0)
+			var y := _get_terrain_only_height(p.x, p.y)
+			if blocked.call(p.x, p.y, y, 0.2):
+				continue
+			var part: Dictionary = twig_parts[twig_xforms.size() % twig_parts.size()]
+			var s := rng.randf_range(0.75, 1.45)
+			var b := Basis.from_euler(Vector3(rng.randf_range(-0.1, 0.1), rng.randf() * TAU, rng.randf_range(-0.1, 0.1))).scaled(Vector3(s, s, s))
+			twig_xforms.append(Transform3D(b, Vector3(p.x, y + 0.015, p.y)))
+		_scatter_multimesh(twig_parts, "DryTwigs", twig_xforms)
+
+	# 4. Tree stumps near forest edges (not on snow)
+	var stump_parts := _load_glb_parts("res://assets/models/nature/tree_stump.glb")
+	if not stump_parts.is_empty() and not is_snow:
+		var stump_xforms: Array[Transform3D] = []
+		var stump_target := 4 if is_city else 7
+		for _i in range(stump_target * 8):
+			if stump_xforms.size() >= stump_target:
+				break
+			var p: Vector2 = sample_pos.call(52.0, -2.0, 38.0)
+			if Vector2(p.x - camp_center.x, p.y - camp_center.y).length() < 9.5:
+				continue
+			var y := _get_terrain_only_height(p.x, p.y)
+			if blocked.call(p.x, p.y, y, 0.8):
+				continue
+			var part: Dictionary = stump_parts[0]
+			var s := rng.randf_range(0.55, 0.95) / maxf(float(part["radius"]), 0.3)
+			s = clampf(s, 0.5, 1.6)
+			var b := Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3(s, s, s))
+			stump_xforms.append(Transform3D(b, Vector3(p.x, y - float(part["height"]) * s * 0.28, p.y)))
+		_scatter_multimesh(stump_parts, "TreeStumps", stump_xforms, true)
+
+	# 5. Seashells along the sandy shoreline of coastal / lakeside biomes
+	if is_coastal or biome_id == "lakeside":
+		var shell_parts := _load_glb_parts("res://assets/models/nature/seashell.glb")
+		if not shell_parts.is_empty():
+			var shell_xforms: Array[Transform3D] = []
+			var shell_target := 26 if is_coastal else 12
+			for _i in range(shell_target * 8):
+				if shell_xforms.size() >= shell_target:
+					break
+				var x := (rng.randf() - 0.5) * 54.0
+				var z := get_lake_edge_z(x) + rng.randf_range(0.2, 2.6)
+				var y := _get_terrain_only_height(x, z)
+				if y < WATER_LEVEL + 0.06 or y > WATER_LEVEL + 0.75:
+					continue
+				if Vector2(x - camp_center.x, z - camp_center.y).length() < 5.2:
+					continue
+				var part: Dictionary = shell_parts[0]
+				var s := rng.randf_range(0.55, 1.15) / maxf(float(part["radius"]), 0.05)
+				var b := Basis.from_euler(Vector3(rng.randf_range(-0.25, 0.25), rng.randf() * TAU, rng.randf_range(-0.25, 0.25))).scaled(Vector3(s, s, s))
+				shell_xforms.append(Transform3D(b, Vector3(x, y + 0.012, z)))
+			_scatter_multimesh(shell_parts, "ShoreSeashells", shell_xforms)
+
+
 func _build_shore_rocks() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 9187
@@ -1791,7 +2179,49 @@ func _create_natural_rock_mesh(seed_val: int) -> ArrayMesh:
 	return st.commit()
 
 
-func update_water(elapsed: float, sun_dir: Vector3, sky_color: Color, night_factor: float, rain_intensity: float = 0.0) -> void:
+func has_splat_material() -> bool:
+	return _terrain_splat_mat != null
+
+
+func push_snow_footprint(x: float, z: float, yaw: float) -> void:
+	if _terrain_splat_mat == null:
+		return
+	_footprint_pushes.append({"x": x, "z": z, "yaw": yaw, "age": 0.0})
+	while _footprint_pushes.size() > FOOTPRINT_MAX:
+		_footprint_pushes.pop_front()
+
+
+func clear_snow_footprints() -> void:
+	_footprint_pushes.clear()
+
+
+func _update_footprint_uniforms(elapsed: float) -> void:
+	if _terrain_splat_mat == null:
+		return
+	var dt := clampf(elapsed - _last_elapsed, 0.0, 0.25)
+	_last_elapsed = elapsed
+	if dt > 0.0:
+		for i in range(_footprint_pushes.size() - 1, -1, -1):
+			var age: float = float(_footprint_pushes[i]["age"]) + dt
+			if age >= FOOTPRINT_LIFETIME:
+				_footprint_pushes.remove_at(i)
+			else:
+				_footprint_pushes[i]["age"] = age
+	var packed: Array[Vector4] = []
+	var max_fade := 0.0
+	for item: Dictionary in _footprint_pushes:
+		var age: float = float(item["age"])
+		var fade := 1.0 - smoothstep(FOOTPRINT_LIFETIME * 0.45, FOOTPRINT_LIFETIME, age)
+		packed.append(Vector4(float(item["x"]), float(item["z"]), float(item["yaw"]), fade))
+		max_fade = maxf(max_fade, fade)
+	while packed.size() < FOOTPRINT_MAX:
+		packed.append(Vector4.ZERO)
+	_terrain_splat_mat.set_shader_parameter("u_footprints", packed)
+	_terrain_splat_mat.set_shader_parameter("u_footprint_count", float(_footprint_pushes.size()))
+	_terrain_splat_mat.set_shader_parameter("u_footprint_fade", max_fade if _footprint_pushes.size() > 0 else 0.0)
+
+
+func update_water(elapsed: float, sun_dir: Vector3, sky_color: Color, night_factor: float, rain_intensity: float = 0.0, weather: String = "") -> void:
 	if _water_mat != null:
 		_water_mat.set_shader_parameter("u_time", elapsed)
 		_water_mat.set_shader_parameter("u_sun_dir", sun_dir)
@@ -1804,12 +2234,31 @@ func update_water(elapsed: float, sun_dir: Vector3, sky_color: Color, night_fact
 		)
 
 	# Dynamic rain wetness on terrain (glossy wet asphalt in city, darkened damp earth in nature)
-	if _terrain_mat != null:
+	if _terrain_mat is StandardMaterial3D:
+		var std_mat := _terrain_mat as StandardMaterial3D
 		var is_city: bool = bool(_biome.get("has_city_skyline", false))
 		var wet_rough := 0.22 if is_city else 0.58
-		_terrain_mat.roughness = lerpf(_terrain_base_roughness, wet_rough, rain_intensity)
+		std_mat.roughness = lerpf(_terrain_base_roughness, wet_rough, rain_intensity)
 		var damp_tint := lerpf(1.0, 0.76 if is_city else 0.88, rain_intensity)
-		_terrain_mat.albedo_color = Color(damp_tint, damp_tint, damp_tint, 1.0)
+		std_mat.albedo_color = Color(damp_tint, damp_tint, damp_tint, 1.0)
+
+	if _terrain_splat_mat != null:
+		_terrain_splat_mat.set_shader_parameter("u_wetness", rain_intensity)
+		# Non-snow biomes accumulate a light snow blanket during snowfall and melt it back afterwards
+		var snow_target := 0.0
+		if _biome["id"] != "snowy_mountain" and weather == "snow":
+			snow_target = 0.62
+		if weather != _snow_weather_prev:
+			_snow_weather_prev = weather
+			if snow_target <= 0.0:
+				_snow_boost = minf(_snow_boost, 0.25)
+		_snow_boost = move_toward(_snow_boost, snow_target, 0.06)
+		_terrain_splat_mat.set_shader_parameter("u_snow", clampf(maxf(_snow_cover, _snow_boost), 0.0, 1.0))
+		_update_footprint_uniforms(elapsed)
+
+	if _grass_mat != null:
+		_grass_mat.set_shader_parameter("u_trample_pos", _trample_pos)
+		_grass_mat.set_shader_parameter("u_trample_strength", 1.0 if _trample_active else 0.0)
 
 	if _puddle_mat != null:
 		var lamps := smoothstep(0.20, 0.72, night_factor)

@@ -214,14 +214,16 @@
 
 ---
 
-## v0.28 — 地表与自然生态重绘（规划）
+## v0.28 — 地表与自然生态重绘（已完成）
 > 目标：地面、草、树、石头全部换成真实资产与多层混合材质，消除「沙土平铺 + 卡通圆锥树」。
 
-- [ ] **地形着色器重写**：`terrain_lake.gd` 从单一 `StandardMaterial3D` 升级为 4 层 Splatmap（草地 / 泥土 / 岩石 / 沙滩）着色器，支持按坡度与高度自动混合、高度图过渡、细节法线、宏观色差（macro variation）打破平铺感。
-- [ ] **真实植被资产**：阔叶/针叶树改用 Poly Haven 扫描级模型或 Cosmo Tree Gen 高阶参数 + 真实枝干 PBR；草丛改为带透明通道的草簇网格 `MultiMeshInstance3D`（含法线朝上补偿、风动、角色踩踏压弯）；野花/蕨类/苔藓按生态配置。
-- [ ] **岩石与倒木**：全部替换为扫描 `.glb` 模型，结合苔藓/潮湿边缘混合着色器；新增碎石、枯枝、落叶、贝壳等地表散件（MultiMesh 随机散布）。
-- [ ] **雪与湿地表**：雪地启用积雪覆盖着色器（朝上表面逐层堆雪），雨后地面出现湿润反光与 SSR 积水洼，岸线增加湿沙过渡带。
-- [ ] **验收**：湖畔/雪山/秋谷/竹谷/海崖五张自然地图统一重拍；近看有材质颗粒、远看有层次，无平铺重复和低模轮廓。
+- [x] **地形着色器重写**：新增 `shaders/terrain_splat.gdshader`，自然生态地形从单一 `StandardMaterial3D` 升级为 4 层 Splatmap（草地 / 泥土 / 岩石 / 沙滩，秋谷草层换为落叶层），按坡度与高度自动混合、四套高度图（Displacement）过渡、细节法线叠加、双采样旋转与宏观色差（macro variation）打破平铺感。
+- [x] **真实植被资产**：草簇网格升级为 5 卡片交叉 + 低矮裙边、30 片弯曲草叶贴图，法线朝上补偿、角色踩踏压弯（`set_trample_source` / `u_trample_*`），前景草量提至 13000 株；新增草甸野花簇 `GroundWildflowers`；新增扫描灌木 `shrub_meadow.glb`（80–120 株 MultiMesh 合批）。
+- [x] **岩石与倒木**：新增扫描 `moss_rocks.glb`（6 种苔石）、`tree_stump.glb` 树桩、`dry_branches.glb` 枯枝、`seashell.glb` 贝壳（海崖/湖畔岸线），全部 MultiMesh 合批随机散布；保留原有倒木与湖岸大石。
+- [x] **雪与湿地表**：雪地/非雪生态降雪时启用朝上表面积雪混合（`u_snow`），雨天地面湿润变暗 + 低粗糙度反光与 SSR 积水洼（`u_wetness`），岸线增加湿沙过渡带；雪地脚印改为着色器压痕（`u_footprints[16]`）替代贴片。
+- [x] **验收**：`-Suite world` 六张生态地图（含湖畔/雪山/秋谷/竹谷/海崖/雨夜老城）统一重拍逐张目视检查；`benchmark.json` 四机位与低画质档复拍；`-Samples 180 -AllQualities` 湖畔精致档 720p 约 100 FPS（性能预算内）；`-Regression all` 存档 6 项 + 剧情 2 项 PASS，`interactions.json` 交互通过，`test_review.py` 8 项 OK。
+
+> 完成说明：新增 4 套 Poly Haven CC0 地表 PBR（`terrain_grass` grass_ground、`terrain_dirt` brown_mud、`terrain_sand` coast_sand_01、`terrain_leaves` forest_leaves_04，均含 `height` 高度图）与 5 个扫描 `.glb` 模型并登记进 `polyhaven_manifest.json`；`tools/fetch_assets.py` 支持 `--only=textures|models` 与 `PINNED_*_IDS` 固定 ID。`procedural_textures.gd` 新增 `terrain_*` 贴图注册与野花贴图生成；`main.gd` 传入天气名与踩踏源；`snow_footprints.gd` 在 Splat 地形上改用着色器压痕。雨夜老城保持原沥青湿地表。
 
 ---
 
