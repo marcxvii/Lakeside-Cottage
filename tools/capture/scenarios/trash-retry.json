@@ -1,0 +1,11 @@
+{
+  "biome":"lakeside", "houseStyle":"classic_log", "cabinStage":2, "gameMode":"story",
+  "graphicsQuality":"balanced", "weather":"clear", "timeOfDay":0.42, "hud":true,
+  "shots":[
+    {"name":"door", "action":"door_open", "pos":[0,0.25,4.15], "yaw":0, "pitch":-0.21},
+    {"name":"carry", "action":"trash_grab_demo", "pos":[-0.6,0.35,0.9], "yaw":1.391, "pitch":-0.716},
+    {"name":"aim", "action":"trash_aim_out", "pos":[0,0.35,2.35], "yaw":-2.55, "pitch":-0.56},
+    {"name":"miss", "action":"trash_miss", "pos":[0,0.35,1.6], "yaw":3.14159, "pitch":-0.48},
+    {"name":"retry", "action":"play", "pos":[-0.6,0.35,0.9], "yaw":1.391, "pitch":-0.716}
+  ]
+}

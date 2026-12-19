@@ -253,6 +253,9 @@ func _ready() -> void:
 	props_carry = PropsCarry.new()
 	cabin.add_child(props_carry)
 	props_carry.trash_binned.connect(_on_trash_binned)
+	props_carry.trash_returned.connect(func(in_hand: bool) -> void:
+		hud.show_toast("没投中，已回到手中 · 废料筐在出门左侧" if in_hand else "垃圾已放回屋内原位")
+	)
 	props_carry.trash_picked.connect(_on_trash_picked)
 	props_carry.trash_dropped.connect(_on_trash_dropped)
 
@@ -1689,7 +1692,7 @@ func _get_current_interact_target() -> Dictionary:
 
 func _update_interaction_prompt() -> void:
 	if props_carry and props_carry.is_carrying():
-		hud.set_prompt("左键 / 右键", "左键抛出垃圾（投进室外废料框 +1 材料） · 右键轻放")
+		hud.set_prompt("左键 / 右键", "对准出门左侧的废料筐，左键投放 · 右键轻放")
 		hud.set_clean_meter("手中拿着垃圾", 1.0)
 		return
 	var target := _get_current_interact_target()
@@ -1704,7 +1707,7 @@ func _update_interaction_prompt() -> void:
 			hud.set_clean_meter("", 0.0)
 			return
 	if target.get("kind") == "trash_prop":
-		hud.set_prompt(Keybindings.label("interact"), "抓起垃圾（左键抛入室外废料框，右键轻放）")
+		hud.set_prompt(Keybindings.label("interact"), "抓起垃圾 · 废料筐在出门左侧")
 		hud.set_clean_meter("", 0.0)
 		return
 	if _renovation_hint():
@@ -3518,7 +3521,7 @@ func _update_renovation_card(force := false) -> void:
 	var hint := "回到电闸按 [%s] 拍照。也可以先按 [%s] 拿滚筒，按住左键横刷墙面。" % [Keybindings.label("interact"), Keybindings.label("toggle_roller")]
 	if condition.remaining > 0:
 		title = "清走垃圾 · 剩 %d 件" % condition.remaining
-		hint = "先开门，再对准垃圾按 [%s] 抓起。站在门口，左键抛进屋外废料框。" % Keybindings.label("interact")
+		hint = "先开门，再对准垃圾按 [%s] 抓起。出门向左看，对准废料筐按左键。" % Keybindings.label("interact")
 	elif condition.grime < CleaningDecal.CHAIN_RATIO:
 		title = "擦净污渍 · %d%% / 90%%" % int(condition.grime * 100)
 		hint = "[%s] 拿拖把，按住左键扫过地板、墙面和窗户。" % Keybindings.label("toggle_mop")
@@ -3681,7 +3684,7 @@ func _on_trash_binned(material_id: String, world_pos: Vector3) -> void:
 	audio.play_prop_drop()
 	audio.play_pickup()
 	var remaining := props_carry.get_remaining_count() if props_carry else 0
-	hud.show_toast("垃圾入框 · 回收 %s ×1（还剩 %d 件垃圾）" % [mat_name, remaining])
+	hud.show_toast("垃圾入筐 · 回收 %s ×1（还剩 %d 件垃圾）" % [mat_name, remaining])
 
 
 func _on_trash_picked(kind: String) -> void:

@@ -7,6 +7,7 @@ extends Node3D
 signal trash_binned(material_id: String, world_pos: Vector3)
 signal trash_picked(kind: String)
 signal trash_dropped()
+signal trash_returned(in_hand: bool)
 
 const THROW_SPEED := 5.4
 const THROW_LIFT := 1.15
@@ -66,6 +67,7 @@ func _add_trash(kind: String, local_pos: Vector3, rot_y: float, material: String
 		"node": node,
 		"kind": kind,
 		"local_pos": local_pos,
+		"spawn_pos": local_pos,
 		"rot_y": rot_y,
 		"material": material,
 		"state": "rest",
@@ -344,18 +346,17 @@ func drop_carried() -> bool:
 		flat = Vector3(0.0, 0.0, -1.0)
 	flat = flat.normalized()
 	var local := to_local(camera.global_position + flat * 0.85)
-	# Keep the drop point inside the cabin walls except through the south doorway.
-	if local.z < Cabin.HALF_D - 0.3:
-		local.x = clampf(local.x, -(Cabin.HALF_W - 0.3), Cabin.HALF_W - 0.3)
-		local.z = clampf(local.z, -(Cabin.HALF_D - 0.3), Cabin.HALF_D - 0.3)
-	elif absf(local.x) > 0.78:
-		local.z = Cabin.HALF_D - 0.3
-	local.y = _ground_y_for_local(local)
-	node.position = local
-	node.rotation = Vector3(0.0, float(it["rot_y"]), 0.0)
-	it["local_pos"] = local
-	it["state"] = "rest"
 	carried_index = -1
+	# Outdoor ground, walls and the workbench can hide a dropped prop.
+	var blocked := absf(local.x) > Cabin.HALF_W - 0.4 or absf(local.z) > Cabin.HALF_D - 0.4
+	if blocked or (local.x > 1.0 and local.z > 0.65):
+		_restore_trash(idx, false)
+	else:
+		local.y = Cabin.FLOOR_Y
+		node.position = local
+		node.rotation = Vector3(0.0, float(it["rot_y"]), 0.0)
+		it["local_pos"] = local
+		it["state"] = "rest"
 	trash_dropped.emit()
 	return true
 
@@ -373,11 +374,16 @@ func _drop_carried_instant() -> void:
 	carried_index = -1
 
 
-func _ground_y_for_local(local_pos: Vector3) -> float:
-	if absf(local_pos.x) < Cabin.HALF_W - 0.25 and absf(local_pos.z) < Cabin.HALF_D - 0.25:
-		return Cabin.FLOOR_Y
-	# Outside the cabin the camp pad is flattened close to cabin origin height.
-	return 0.0
+func _restore_trash(idx: int, retry: bool) -> void:
+	var it: Dictionary = items[idx]
+	var node: Node3D = it.node
+	it.state = "rest"
+	it.local_pos = it.spawn_pos
+	node.position = it.spawn_pos
+	node.rotation = Vector3(0.0, float(it.rot_y), 0.0)
+	# A second pickup during flight must not be displaced by a missed throw.
+	var in_hand := retry and not is_carrying() and grab_trash(idx)
+	trash_returned.emit(in_hand)
 
 
 func update_props(dt: float) -> void:
@@ -395,7 +401,7 @@ func update_props(dt: float) -> void:
 		var local := to_local(global_pos)
 		# Cabin wall planes: stop against them and settle. The south doorway lets a lobbed bag pass out.
 		var hit_wall := false
-		if local.y > Cabin.FLOOR_Y - 0.2:
+		if local.y > Cabin.FLOOR_Y - 0.2 and local.z <= Cabin.HALF_D + 0.32:
 			if local.y > Cabin.FLOOR_Y + 2.62:
 				local.y = Cabin.FLOOR_Y + 2.62
 				hit_wall = true
@@ -413,13 +419,8 @@ func update_props(dt: float) -> void:
 		if bin_dist < BIN_CATCH_RADIUS and local.y < bin_local.y + 1.15 and local.y > bin_local.y - 0.55:
 			_finish_binned(idx)
 			continue
-		var floor_y := _ground_y_for_local(local) + 0.02
-		if local.y <= floor_y or hit_wall or float(f["age"]) > 4.0:
-			local.y = maxf(local.y, floor_y)
-			node.position = local
-			node.rotation = Vector3(0.0, float(it["rot_y"]) + _rng.randf_range(-0.8, 0.8), 0.0)
-			it["local_pos"] = local
-			it["state"] = "rest"
+		if local.y <= Cabin.FLOOR_Y or hit_wall or float(f["age"]) > 4.0:
+			_restore_trash(idx, true)
 			continue
 		node.global_position = to_global(local)
 		var spin: Vector3 = f["spin"]

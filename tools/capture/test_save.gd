@@ -533,6 +533,21 @@ func _test_m1_card1(store: RefCounted) -> bool:
 	var material: String = str(game.props_carry.items[trash_idx]["material"])
 	var mat_before := int(game.inventory.get(material, 0))
 	var remain_before: int = game.props_carry.get_remaining_count()
+	# A missed throw must not steal the next pickup or award a material.
+	game.player.reset_pose(game.cabin.global_position + Vector3(0, Cabin.FLOOR_Y, 1.6), PI, -0.48)
+	_click(MOUSE_BUTTON_LEFT)
+	var other: Vector3 = game.props_carry.to_global(game.props_carry.items[0].local_pos + Vector3.UP * 0.2)
+	_aim_from_floor(game, other)
+	_key(KEY_E)
+	for tick in range(120):
+		game.props_carry.update_props(1.0 / 60)
+	assert(game.props_carry.carried_index == 0 and game.props_carry.items[trash_idx].state == "rest")
+	game.player.reset_pose(game.cabin.global_position + Vector3(0, Cabin.FLOOR_Y, 3.5), PI, 0)
+	_click(MOUSE_BUTTON_RIGHT)
+	assert(not game.props_carry.is_carrying() and game.props_carry.items[0].local_pos == game.props_carry.items[0].spawn_pos)
+	_aim_from_floor(game, trash_pos)
+	_key(KEY_E)
+	assert(game.props_carry.carried_index == trash_idx and int(game.inventory.get(material, 0)) == mat_before)
 	game.player.reset_pose(game.cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.02, 1.6), -2.443, -0.17)
 	await physics_frame
 	await physics_frame
@@ -736,13 +751,26 @@ func _test_m1_card3() -> bool:
 		_aim_from_floor(game, center)
 		_key(KEY_E)
 		assert(game.props_carry.is_carrying())
+		# Reproduce throwing straight out of the open door before finding the bin.
+		var remaining := game.props_carry.get_remaining_count()
+		var before := int(game.inventory.get(item.material, 0))
+		game.player.reset_pose(room + Vector3(0, Cabin.FLOOR_Y, 1.6), PI, -0.48)
+		_click(MOUSE_BUTTON_LEFT)
+		assert(item.state == "flying")
+		for tick in range(120):
+			game.props_carry.update_props(1.0 / 60)
+		assert(item.state == "carried" and item.node.get_parent() == game.player.camera and item.node.visible)
+		assert(game.props_carry.get_remaining_count() == remaining and int(game.inventory.get(item.material, 0)) == before)
 		game.player.reset_pose(room + Vector3(0, Cabin.FLOOR_Y + 0.02, 1.6), -2.443, -0.17)
+		if remaining == 1:
+			game.player.reset_pose(room + Vector3(0, Cabin.FLOOR_Y, 3.45), -PI / 2, -0.7)
 		await physics_frame
 		await physics_frame
 		_click(MOUSE_BUTTON_LEFT)
 		for tick in range(240):
 			game.props_carry.update_props(1.0 / 60)
 		assert(item.state == "gone")
+		assert(int(game.inventory.get(item.material, 0)) == before + 1)
 	game._refresh_condition()
 	assert(house.stage == house.Stage.RUIN)
 	_key(KEY_6)

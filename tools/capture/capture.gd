@@ -407,8 +407,20 @@ func _exercise(action: String) -> bool:
 				return false
 			if not game.props_carry.grab_trash(idx):
 				return false
-			hud.set_prompt("左键 / 右键", "左键抛出垃圾（投进室外废料框 +1 材料） · 右键轻放")
-			hud.set_clean_meter("手中拿着垃圾", 1.0)
+			game._update_interaction_prompt()
+			return true
+		"trash_aim_out", "trash_miss":
+			if not game.props_carry.is_carrying():
+				return false
+			if action == "trash_miss":
+				var item: Dictionary = game.props_carry.items[game.props_carry.carried_index]
+				game.props_carry.throw_carried(Vector3.ZERO)
+				for i in range(120):
+					game.props_carry.update_props(1.0 / 60.0)
+				print("CHECK missed throw ", item.state, " at ", item.local_pos)
+				if item.state != "carried" or not game.props_carry.is_carrying():
+					return false
+			game._update_interaction_prompt()
 			return true
 		"trash_throw_demo":
 			if not game.props_carry.is_carrying():
