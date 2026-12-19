@@ -1,6 +1,6 @@
 # Lakeside Cottage（Godot 4 正式版）— Agent 开发规范
 
-本目录（`godot-lakeside/`）是 *Lakeside Cottage* 当前主开发工程，基于 **Godot 4.8 stable（Forward+，GDScript 2.0）**。请充分利用 Godot 4.8 的最新渲染、着色器与物理优化特性持续打磨游戏品质；每轮版本迭代验证通过后自动 `git commit` 并 `git push` 至远程仓库。
+本目录（`godot-lakeside/`）是 *Lakeside Cottage* 当前主开发工程，基于 **Godot 4.8 stable（Forward+，GDScript 2.0）**。请充分利用 Godot 4.8 的最新渲染、着色器与物理优化特性持续打磨游戏品质；每项任务（含单张任务卡）验证通过后自动 `git commit` 并 `git push` 至远程仓库。
 
 ## 产品愿景（设计新功能前请先阅读 `../VISION.md`）
 - **核心主题**：末世生存 / 宁静隐居体验——白天出门拾荒收集、搭建木屋骨架与外立面；晚上关上门在温暖、隔音的室内自由装修。
