@@ -360,6 +360,76 @@ func _exercise(action: String) -> bool:
 			await process_frame
 			var cnode := game.placement.get_placed_node("m2_curtains")
 			return game.get_night_physical_state().get("curtains_shielded", false) and cnode != null and cnode.get_node_or_null("ShieldPanels") != null and (cnode.get_node("ShieldPanels") as Node3D).visible
+		"m2_night_furnish":
+			var nroom := game.cabin.global_position
+			var ncurtain := {"instanceId": "m2_night_curtains", "blueprint": CraftCatalog.get_by_id("cat_linen_curtains"),
+				"rotationY": 0.0, "position": [nroom.x, nroom.y + Cabin.FLOOR_Y, nroom.z - 2.42]}
+			var nlamp := {"instanceId": "m2_night_lamp", "blueprint": CraftCatalog.get_by_id("cat_floor_lamp"),
+				"rotationY": 0.0, "position": [nroom.x - 1.3, nroom.y + Cabin.FLOOR_Y, nroom.z - 1.5]}
+			game.placed_items.append(ncurtain)
+			game.placed_items.append(nlamp)
+			game.placement.spawn_placed_item(ncurtain)
+			game.placement.spawn_placed_item(nlamp)
+			game.cabin.set_door_open(false)
+			game.cabin.set_door_bolted(false)
+			await process_frame
+			await process_frame
+			return game.placed_items.size() == 2 and game.night_director != null
+		"m2_night_knock":
+			if game.night_director.get_active_event_id() != "knock_01":
+				game.night_director.debug_start_event("knock_01", 0)
+			# Advance to the first handle-wiggle pulse peak for the still frame.
+			game.cabin.update_cabin(0.016, 1.0, 1.0, true, game.time_weather.weather, game.time_weather.time_of_day)
+			game.night_director.update_tick(0.06, game._build_night_director_ctx())
+			game.cabin.update_cabin(0.0, game._elapsed, 1.0, true, game.time_weather.weather, game.time_weather.time_of_day)
+			await RenderingServer.frame_post_draw
+			return game.night_director.get_active_event_id() == "knock_01"
+		"m2_night_knock_bolt":
+			if game.night_director.get_active_event_id() != "knock_01":
+				game.night_director.debug_start_event("knock_01", 0)
+			game.night_director.update_tick(0.05, game._build_night_director_ctx())
+			game.cabin.set_door_bolted(true)
+			game.night_physical_action.emit("door_bolt")
+			game.night_director.update_tick(0.05, game._build_night_director_ctx())
+			await process_frame
+			var paper: Node3D = game.cabin.get_node_or_null("NightPaperStrip")
+			return game.night_director.get_active_event_id().is_empty() \
+				and game.night_flags.get("note_under_door", false) \
+				and paper != null and paper.visible
+		"m2_night_window":
+			if game.night_director.get_active_event_id() != "window_stare":
+				game.night_director.debug_start_event("window_stare", 0)
+			game.night_director.update_tick(6.0, game._build_night_director_ctx())
+			game.cabin.update_cabin(0.016, 1.0, 1.0, true, game.time_weather.weather, game.time_weather.time_of_day)
+			await RenderingServer.frame_post_draw
+			var figure: Node3D = game.cabin.get_node_or_null("NightWindowFigure")
+			return game.night_director.get_active_event_id() == "window_stare" and figure != null and figure.visible
+		"m2_night_window_curtain":
+			if game.night_director.get_active_event_id() != "window_stare":
+				game.night_director.debug_start_event("window_stare", 0)
+				game.night_director.update_tick(6.0, game._build_night_director_ctx())
+			for item_v: Variant in game.placed_items:
+				if item_v is Dictionary and str((item_v as Dictionary).get("instanceId", "")) == "m2_night_curtains":
+					(item_v as Dictionary)["shieldClosed"] = true
+					game.placement.set_placed_shield("m2_night_curtains", true)
+			game.night_director.update_tick(0.05, game._build_night_director_ctx())
+			game.night_physical_action.emit("curtain_draw")
+			game.night_director.update_tick(1.6, game._build_night_director_ctx())
+			await process_frame
+			var figure2: Node3D = game.cabin.get_node_or_null("NightWindowFigure")
+			return game.night_director.get_active_event_id().is_empty() \
+				and game.night_flags.get("stare_blocked", false) \
+				and figure2 != null and not figure2.visible
+		"m2_night_morning":
+			if game.night_director.get_active_event_id() != "knock_01":
+				game.night_director.debug_start_event("knock_01", 0)
+			game.night_director.update_tick(0.05, game._build_night_director_ctx())
+			game.cabin.set_door_bolted(true)
+			game.night_physical_action.emit("door_bolt")
+			game._on_night_ended(0)
+			await process_frame
+			await process_frame
+			return game.hud._evening_weather_lbl.text.contains("湿纸条")
 		"m2_bolt_door":
 			game.cabin.set_door_open(false)
 			game.cabin.set_door_bolted(true)

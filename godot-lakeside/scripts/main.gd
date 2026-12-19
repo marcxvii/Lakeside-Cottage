@@ -5,7 +5,7 @@ const RebootData := preload("res://scripts/core/reboot_data.gd")
 var _save_store := SaveStore.new("user://save_data.json")
 var _save_failed := false
 
-# Physical night actions for the future night_director (M2 card 3):
+# Physical night actions consumed by night_director (M2 card 3):
 # "door_bolt" / "door_unbolt" / "door_open" / "curtain_draw" / "curtain_open" /
 # "lights_on" / "lights_off". Query state via get_night_physical_state().
 signal night_physical_action(action_id: String)
@@ -22,6 +22,7 @@ const MAIN_QUEST_2_REQS: Array[Dictionary] = [
 var time_weather: TimeWeather
 var day_cycle: DayCycle
 var light_network: LightNetwork
+var night_director
 var terrain: TerrainLake
 var cabin: Cabin
 var scavenge: ScavengePoints
@@ -59,6 +60,7 @@ var placed_items: Array = []
 var my_wishes: Array = []
 var cleaning_decal: CleaningDecal
 var props_carry: PropsCarry
+const NightDirectorScript := preload("res://scripts/world/night_director.gd")
 const HouseCondition := preload("res://scripts/world/house_condition.gd")
 const RepairSpots := preload("res://scripts/world/repair_spot.gd")
 const PaintStrips := preload("res://scripts/world/paint_strip.gd")
@@ -276,6 +278,10 @@ func _ready() -> void:
 	audio = AmbientAudio.new()
 	add_child(audio)
 
+	night_director = NightDirectorScript.new()
+	add_child(night_director)
+	night_director.setup(cabin, audio, night_flags)
+
 	updater = AutoUpdater.new()
 	add_child(updater)
 	updater.update_check_finished.connect(_on_update_check_finished)
@@ -338,6 +344,8 @@ func _ready() -> void:
 	day_cycle.dusk_warning.connect(_on_dusk_warning)
 	day_cycle.night_ended.connect(_on_night_ended)
 	day_cycle.settlement_finished.connect(_on_settlement_finished)
+	night_physical_action.connect(night_director.on_physical_action)
+	night_director.event_resolved.connect(_on_night_event_resolved)
 
 	touch_controls = TouchControls.new()
 	add_child(touch_controls)
@@ -671,6 +679,8 @@ func _process(delta: float) -> void:
 	cabin.breaker_controls_lamp = _renovation_available()
 	cabin.breaker_on = breaker_power
 	cabin.update_cabin(dt, _elapsed, night_factor, is_sheltered, time_weather.weather, time_weather.time_of_day)
+	if night_director != null:
+		night_director.update_tick(dt, _build_night_director_ctx())
 	placement.update_light_bounce(cabin, night_factor, time_weather.get_sun_direction())
 	var holding_trash := props_carry != null and props_carry.is_carrying()
 	var active_tool := equipped_tool if (game_mode == "story" and app_phase == "playing" and not photo_mode and not placement.is_active and not holding_trash) else "none"
@@ -2147,6 +2157,7 @@ func _handle_interact() -> void:
 					if festival and current_festival_id == "christmas" and new_t_lit:
 						festival.hasten_santa_visit(8.0)
 					_persist_state()
+					night_physical_action.emit("lights_on" if new_t_lit else "lights_off")
 					_evaluate_and_sync_journal()
 					hud.show_toast("璀璨圣诞树彩灯点亮！八音盒响起，或许能吸引圣诞老人路过哦~" if new_t_lit else "圣诞树彩灯已暂歇，八音盒余音袅袅")
 				"xmas_stocking":
@@ -2951,10 +2962,14 @@ func _on_night_ended(night_day: int) -> void:
 	var slept := _slept_in_bed
 	_slept_in_bed = false
 	var summary := light_network.settle_night(night_day)
+	var night_lines: Array[String] = night_director.finalize_at_settlement(night_day) if night_director != null else []
+	var weather_text := str(summary.get("text", ""))
+	if not night_lines.is_empty():
+		weather_text += "\n" + "\n".join(PackedStringArray(night_lines))
 	var options := {
 		"title": "清晨结算 · 第 %d 夜" % (night_day + 1),
 		"headline": "一觉睡到天亮，昨夜的小结" if slept else "天亮了，昨夜的小结",
-		"weather": str(summary.get("text", "")),
+		"weather": weather_text,
 		"sleptInBed": slept,
 	}
 	if player != null and player.is_resting:
@@ -3082,7 +3097,7 @@ func _placed_item_inside_cabin(f_item: Dictionary) -> bool:
 	return cabin.is_inside(pos)
 
 
-## Unified physical-state query for the future night_director (M2 card 3).
+## Unified physical-state query for the night_director (M2 card 3).
 ## Keys mirror night_events.json conditions: door_bolted, has_shield_furniture.
 func get_night_physical_state() -> Dictionary:
 	var shield_tier := "none"
@@ -3124,6 +3139,33 @@ func get_night_physical_state() -> Dictionary:
 		"lit_count": lit_count,
 		"house_powered": powered,
 	}
+
+
+func _build_night_director_ctx() -> Dictionary:
+	var phys := get_night_physical_state()
+	return {
+		"is_night": day_cycle.is_night(),
+		"night_day": day_cycle.get_night_day(),
+		"inside_cabin": cabin.visible and cabin.stage >= 1 and cabin.is_inside(player.global_position),
+		"cabin_stage": cabin.stage,
+		"is_penthouse": cabin.is_penthouse_style() or cabin.is_in_penthouse(player.global_position),
+		"story_mode": game_mode == "story",
+		"playing": app_phase == "playing",
+		"curtains_shielded": bool(phys.get("curtains_shielded", false)),
+		"has_shield_furniture": bool(phys.get("has_shield_furniture", false)),
+		"door_bolted": bool(phys.get("door_bolted", false)),
+		"interior_lights_off": bool(phys.get("interior_lights_off", false)),
+		"player_position": player.global_position,
+		"player_velocity": player.velocity,
+		"player_forward": -player.camera.global_basis.z,
+		"flashlight_active": player.is_flashlight_active(),
+	}
+
+
+func _on_night_event_resolved(event_id: String, trigger: String, _result: Dictionary) -> void:
+	_persist_state()
+	if event_id == "knock_01" and trigger == "door_open":
+		hud.show_toast("门外空无一人 · 地上一个旧布袋，灯油已收下")
 
 
 func _get_furniture_rest_pose(item_name: String) -> String:
@@ -3771,6 +3813,7 @@ func _use_breaker() -> void:
 	if condition.pull():
 		audio.play_switch_click(true)
 		hud.show_toast("室内灯已亮 · " + condition.hint())
+		night_physical_action.emit("lights_on")
 		_refresh_condition()
 	elif condition.stage < condition.Stage.POWERED:
 		hud.show_toast(condition.hint())
@@ -3999,6 +4042,8 @@ func _load_reboot_state(saved: Dictionary) -> void:
 	horizon_lights = normalized.horizon_lights
 	night_flags = normalized.night_flags
 	tool_tiers = normalized.tool_tiers
+	if night_director != null:
+		night_director.sync_flags(night_flags)
 
 
 func save_store_normalized(saved: Dictionary) -> Dictionary:

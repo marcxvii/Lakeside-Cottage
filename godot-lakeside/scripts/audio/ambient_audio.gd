@@ -474,6 +474,58 @@ func play_door_creak(opening: bool) -> void:
 	_play_pcm_wav(data)
 
 
+func play_door_knock(count: int = 3, volume: float = 1.0) -> void:
+	# Soft wooden knocks on the cabin door (night event knock_01). Each knock is
+	# a short pitch-dropping thud with a faint wood resonance; volume fades
+	# across repeats so a long unanswered knock sounds like it is giving up.
+	var safe_count := clampi(count, 1, 5)
+	var gain := clampf(volume, 0.08, 1.0)
+	var spacing := 0.26
+	var duration := spacing * float(safe_count) + 0.35
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var val := 0.0
+		for k in range(safe_count):
+			var kt := t - float(k) * spacing
+			if kt >= 0.0 and kt < 0.22:
+				var freq := lerpf(185.0, 58.0, clampf(kt / 0.14, 0.0, 1.0))
+				var env := exp(-kt * 26.0)
+				val += sin(kt * TAU * freq) * env * 0.5
+				val += sin(kt * TAU * 640.0) * exp(-kt * 55.0) * 0.05
+				if kt < 0.012:
+					val += _rng.randf_range(-1.0, 1.0) * 0.06 * (1.0 - kt / 0.012)
+		val *= gain
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	_play_pcm_wav(data)
+
+
+func play_frost_creep() -> void:
+	# Faint glass-frost crackle when the window-presence event starts.
+	var duration := 2.2
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var lp := 0.0
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var u := t / duration
+		var white := _rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * 0.08
+		var env := pow(sin(u * PI), 1.5)
+		var val := lp * 0.14 * env
+		if _rng.randf() < 0.0016:
+			val += _rng.randf_range(-1.0, 1.0) * 0.10 * env
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	_play_pcm_wav(data)
+
+
 func play_pickup() -> void:
 	var duration := 0.30
 	var samples := int(_mix_rate * duration)

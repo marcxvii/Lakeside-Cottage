@@ -1,0 +1,13 @@
+{
+  "biome": "lakeside", "houseStyle": "classic_log", "cabinStage": 2, "gameMode": "story",
+  "graphicsQuality": "balanced", "weather": "clear", "timeOfDay": 0.92, "hud": true,
+  "renovating": true,
+  "shots": [
+    {"name": "01-knock-before", "action": "m2_night_furnish", "pos": [0.5, 0.35, -1.4], "yaw": 3.02, "pitch": -0.04, "time": 0.92},
+    {"name": "02-knock-wiggle", "action": "m2_night_knock", "pos": [0.5, 0.35, -1.4], "yaw": 3.02, "pitch": -0.04, "time": 0.92},
+    {"name": "03-knock-bolt-paper", "action": "m2_night_knock_bolt", "pos": [0.5, 0.35, -0.6], "yaw": 3.02, "pitch": -0.22, "time": 0.92},
+    {"name": "04-window-stare", "action": "m2_night_window", "pos": [1.6, 0.35, 0.8], "yaw": 0.0, "pitch": 0.02, "time": 0.92},
+    {"name": "05-window-curtain-drawn", "action": "m2_night_window_curtain", "pos": [1.6, 0.35, 0.8], "yaw": 0.0, "pitch": 0.02, "time": 0.92},
+    {"name": "06-morning-settlement", "action": "m2_night_morning", "pos": [2.7, 0.35, 1.98], "yaw": 0.94, "pitch": -0.23, "time": 0.92}
+  ]
+}

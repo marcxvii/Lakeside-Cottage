@@ -138,6 +138,9 @@ func _run() -> void:
 	if not await _test_m2_card2(store):
 		quit(1)
 		return
+	if not await _test_m2_card3(store):
+		quit(1)
+		return
 	quit()
 
 
@@ -1230,6 +1233,256 @@ func _test_m2_card2(store: RefCounted) -> bool:
 	await process_frame
 	assert(store.reset() == OK)
 	print("PASS M2 card2 door bolt ritual, curtain shield, same-frame light switching, persistence and legacy defaults")
+	return true
+
+
+func _test_m2_card3(store: RefCounted) -> bool:
+	# Night director: first-night guarantee, physical branches, timeouts,
+	# same-night anti-retrigger, save restore and the morning summary line.
+	assert(store.reset() == OK)
+	assert(store.save({"version": 2, "gameMode": "story", "biomeId": "lakeside", "houseStyle": "classic_log",
+		"cabinStage": 2, "tutorialDone": true, "weather": "clear", "timeOfDay": 0.50, "dayCount": 0,
+		"storyChapter": 2, "journeyProfile": {"biome": "lakeside", "house_style": "classic_log", "mode": "story", "renovating": true}}) == OK)
+	var game := Game.new()
+	game._save_store = store
+	root.add_child(game)
+	game.hud.set_start_overlay_visible(false)
+	game.player.set_physics_process(false)
+	game.player.is_pointer_locked = true
+	game.player.camera.current = true
+	await physics_frame
+	await physics_frame
+	var room := game.cabin.global_position
+	var curtain_item := {"instanceId": "m2_curtains_card3", "blueprint": CraftCatalog.get_by_id("cat_linen_curtains"),
+		"position": [room.x, room.y + Cabin.FLOOR_Y, room.z - 2.42], "rotationY": 0.0}
+	game.placed_items.append(curtain_item)
+	game.placement.spawn_placed_item(curtain_item)
+	await physics_frame
+	await physics_frame
+	assert(game.night_director != null and game.night_director.get_active_event_id().is_empty())
+
+	# Daytime never draws.
+	var day_ctx: Dictionary = game._build_night_director_ctx()
+	assert(not bool(day_ctx.get("is_night", true)))
+	game.night_director.update_tick(20.0, day_ctx)
+	assert(game.night_director.get_active_event_id().is_empty(), "daytime must not draw night events")
+
+	# Night outside the cabin and penthouse context never draw.
+	game.time_weather.time_of_day = 0.95
+	game.day_cycle.sync_state(0.95, 0)
+	game.player.reset_pose(room + Vector3(0, 0.1, 6.0), 0.0, 0.0)
+	await physics_frame
+	assert(not bool(game._build_night_director_ctx().get("inside_cabin", true)))
+	game.night_director.update_tick(20.0, game._build_night_director_ctx())
+	assert(game.night_director.get_active_event_id().is_empty(), "outside at night must not draw")
+	game.player.reset_pose(room + Vector3(0, Cabin.FLOOR_Y, 0.5), 0.0, 0.0)
+	await physics_frame
+	var pent_ctx: Dictionary = game._build_night_director_ctx()
+	pent_ctx["is_penthouse"] = true
+	game.night_director.update_tick(20.0, pent_ctx)
+	assert(game.night_director.get_active_event_id().is_empty(), "penthouse must not draw")
+
+	# First night inside the own cabin: knock_01 is guaranteed after the grace.
+	game.night_director.update_tick(8.5, game._build_night_director_ctx())
+	assert(game.night_director.get_active_event_id() == "knock_01", "first night guarantees knock_01")
+	game.night_director.update_tick(0.06, game._build_night_director_ctx())
+	assert(absf(game.cabin.door_wiggle_offset) > 0.03, "knock shakes the door pivot: %f" % game.cabin.door_wiggle_offset)
+
+	# Branch: bolt the door -> wet paper strip + flags + settlement line.
+	game.cabin.set_door_bolted(true)
+	game.night_director.update_tick(0.05, game._build_night_director_ctx())
+	game.night_physical_action.emit("door_bolt")
+	assert(game.night_director.get_active_event_id().is_empty(), "bolt resolves the knock")
+	assert(bool(game.night_flags.get("knock_01_done", false)) and bool(game.night_flags.get("note_under_door", false)))
+	var paper: Node3D = game.cabin.get_node_or_null("NightPaperStrip")
+	assert(paper != null and paper.visible, "paper strip appears under the door")
+	var doortext := false
+	for line_text: String in game.night_director.get_settlement_lines(0):
+		doortext = doortext or line_text.contains("纸条")
+	assert(doortext, "bolt result recorded for the morning summary")
+
+	# Morning summary splices the night line after the light-network text.
+	game._on_night_ended(0)
+	assert(game.hud._evening_weather_lbl.text.contains("清晨结算"), game.hud._evening_weather_lbl.text)
+	assert(game.hud._evening_weather_lbl.text.contains("湿纸条"), game.hud._evening_weather_lbl.text)
+	assert(not paper.visible, "paper strip is taken in by morning")
+
+	# Branch: timeout pays the lamp-oil cost (1 -> 0, never negative).
+	game.night_flags = {"lamp_oil": 1}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.95, 1)
+	assert(game.night_director.debug_start_event("knock_01", 1))
+	game.night_director.update_tick(3.0, game._build_night_director_ctx())
+	assert(game.night_director.get_active_event_id() == "knock_01")
+	game.night_director.update_tick(33.0, game._build_night_director_ctx())
+	assert(game.night_director.get_active_event_id().is_empty(), "knock times out at 35s")
+	assert(bool(game.night_flags.get("knock_01_done_ignored", false)))
+	assert(int(game.night_flags.get("lamp_oil", -1)) == 0, "timeout cost deducts lamp oil once")
+
+	# Branch: lights off + stand still. Moving resets the still timer.
+	game.night_flags = {}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.95, 2)
+	assert(game.night_director.debug_start_event("knock_01", 2))
+	game.night_director.update_tick(0.05, game._build_night_director_ctx())
+	game.night_physical_action.emit("lights_off")
+	var move_ctx: Dictionary = game._build_night_director_ctx()
+	move_ctx["interior_lights_off"] = true
+	move_ctx["player_velocity"] = Vector3(2.0, 0.0, 0.0)
+	game.night_director.update_tick(3.0, move_ctx)
+	assert(game.night_director.get_active_event_id() == "knock_01", "moving breaks the stand-still")
+	var still_ctx: Dictionary = game._build_night_director_ctx()
+	still_ctx["interior_lights_off"] = true
+	still_ctx["player_velocity"] = Vector3.ZERO
+	game.night_director.update_tick(4.2, still_ctx)
+	assert(game.night_director.get_active_event_id().is_empty(), "dark and still resolves the knock")
+	assert(bool(game.night_flags.get("played_dead", false)))
+
+	# Branch: unbolt then open -> cloth bag, lamp oil granted on the spot.
+	game.night_flags = {}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.95, 3)
+	game.cabin.set_door_open(false)
+	game.cabin.set_door_bolted(true)
+	assert(game.night_director.debug_start_event("knock_01", 3))
+	game.night_director.update_tick(0.05, game._build_night_director_ctx())
+	game.night_physical_action.emit("door_unbolt")
+	assert(game.night_director.get_active_event_id() == "knock_01", "unbolting alone does not resolve")
+	# No tick between unbolt and open: _last_ctx still says bolted=true, so the
+	# director must read the fresh cabin state instead of the stale context.
+	game.cabin.set_door_bolted(false)
+	game.night_physical_action.emit("door_open")
+	assert(game.night_director.get_active_event_id().is_empty(), "opening resolves the knock")
+	assert(bool(game.night_flags.get("found_bag", false)) and int(game.night_flags.get("lamp_oil", 0)) == 1)
+	var bag: Node3D = game.cabin.get_node_or_null("NightClothBag")
+	assert(bag != null and bag.visible, "cloth bag left outside the door")
+
+	# Window branch: curtain draw retreats frost and figure; no same-night redraw.
+	game.night_flags = {}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.95, 4)
+	assert(game.night_director.debug_start_event("window_stare", 4))
+	game.night_director.update_tick(3.0, game._build_night_director_ctx())
+	var figure: Node3D = game.cabin.get_node_or_null("NightWindowFigure")
+	assert(figure != null and figure.visible, "figure stands outside the window")
+	game.night_director.update_tick(0.05, game._build_night_director_ctx())
+	game.night_physical_action.emit("curtain_draw")
+	assert(bool(game.night_flags.get("stare_blocked", false)))
+	game.night_director.update_tick(1.6, game._build_night_director_ctx())
+	assert(not figure.visible, "figure fades after the curtain draw")
+	game.night_director.update_tick(20.0, game._build_night_director_ctx())
+	assert(game.night_director.get_active_event_id() != "window_stare", "window event cannot redraw the same night")
+
+	# Window branch: peeking close to the glass at night gets noticed.
+	game.night_flags = {}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.95, 5)
+	game.player.reset_pose(room + Vector3(0.95, Cabin.FLOOR_Y, -2.15), 0.0, 0.0)
+	await physics_frame
+	assert(game.night_director.debug_start_event("window_stare", 5))
+	game.night_director.update_tick(0.9, game._build_night_director_ctx())
+	assert(bool(game.night_flags.get("stare_noticed", false)), "peeking resolves as noticed")
+	assert(game.night_director.get_active_event_id().is_empty())
+
+	# Window branch: flashlight aimed at the figure scares it off (+ noise).
+	game.night_flags = {}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.95, 6)
+	game.player.reset_pose(room + Vector3(0.95, Cabin.FLOOR_Y, 0.8), 0.0, 0.0)
+	await physics_frame
+	var flash_figure: Node3D = game.cabin.get_node_or_null("NightWindowFigure")
+	assert(game.night_director.debug_start_event("window_stare", 6))
+	var flash_ctx: Dictionary = game._build_night_director_ctx()
+	flash_ctx["flashlight_active"] = true
+	flash_ctx["player_forward"] = Vector3(0, 0, 1)
+	game.night_director.update_tick(0.6, flash_ctx)
+	assert(game.night_director.get_active_event_id() == "window_stare", "flashlight aimed away must not resolve")
+	flash_ctx["player_forward"] = (flash_figure.global_position + Vector3.UP * 1.25 - game.player.global_position).normalized()
+	game.night_director.update_tick(0.6, flash_ctx)
+	assert(bool(game.night_flags.get("stare_scared", false)), "flashlight resolves as scared")
+	assert(int(game.night_flags.get("noise_pollution", 0)) == 1)
+
+	# Window timeout: it leaves on its own near dawn.
+	game.night_flags = {}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.95, 7)
+	assert(game.night_director.debug_start_event("window_stare", 7))
+	game.night_director.update_tick(41.0, game._build_night_director_ctx())
+	assert(bool(game.night_flags.get("stare_timeout", false)))
+	assert(game.night_director.get_active_event_id().is_empty())
+
+	# Settlement while an event is still open: finalize applies its timeout.
+	game.night_flags = {"lamp_oil": 1}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.95, 9)
+	assert(game.night_director.debug_start_event("knock_01", 9))
+	game.night_director.update_tick(2.0, game._build_night_director_ctx())
+	game._on_night_ended(9)
+	assert(game.night_director.get_active_event_id().is_empty(), "settlement closes the open knock")
+	assert(bool(game.night_flags.get("knock_01_done_ignored", false)))
+	assert(int(game.night_flags.get("lamp_oil", -1)) == 0, "finalized timeout pays the lamp-oil cost")
+	assert(game.hud._evening_weather_lbl.text.contains("敲门声持续了一会儿"), game.hud._evening_weather_lbl.text)
+
+	# Natural draw path: with knock already done, window_stare draws on its own
+	# (seeded per night) and cannot redraw once resolved the same night.
+	game.night_flags = {"knock_01_done": true}
+	game.night_director.sync_flags(game.night_flags)
+	game.player.reset_pose(room + Vector3(0, Cabin.FLOOR_Y, 0.5), PI, 0.0)
+	await physics_frame
+	var found_night := -1
+	for n in range(20, 40):
+		game.day_cycle.sync_state(0.95, n)
+		game.night_director.update_tick(9.0, game._build_night_director_ctx())
+		if game.night_director.get_active_event_id() == "window_stare":
+			found_night = n
+			break
+	assert(found_night >= 20, "window_stare draws naturally within 20 nights")
+	game.night_director.update_tick(41.0, game._build_night_director_ctx())
+	assert(bool(game.night_flags.get("stare_timeout", false)))
+	game.night_director.update_tick(20.0, game._build_night_director_ctx())
+	assert(game.night_director.get_active_event_id().is_empty(), "no third event the same night")
+
+	# Save roundtrip: resolved flags and morning lines survive a reload.
+	game.night_flags = {"lamp_oil": 2}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.95, 8)
+	game.cabin.set_door_bolted(true)
+	assert(game.night_director.debug_start_event("knock_01", 8))
+	game.night_director.update_tick(0.05, game._build_night_director_ctx())
+	game.night_physical_action.emit("door_bolt")
+	game.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	var saved_state: Dictionary = store.load_state()
+	assert(bool(saved_state.night_flags.get("knock_01_done", false)), "knock flags persisted")
+	assert(int(saved_state.night_flags.get("lamp_oil", 0)) == 2)
+	assert(saved_state.night_flags.get("night_result_lines", {}).has("8"), "morning lines persisted")
+	game.queue_free()
+	await process_frame
+	await process_frame
+	var reloaded := Game.new()
+	reloaded._save_store = store
+	root.add_child(reloaded)
+	reloaded.hud.set_start_overlay_visible(false)
+	await physics_frame
+	await physics_frame
+	await process_frame
+	assert(bool(reloaded.night_flags.get("knock_01_done", false)), "knock flags restored")
+	assert(reloaded.night_director.has_flag("note_under_door"))
+	var restored_paper: Node3D = reloaded.cabin.get_node_or_null("NightPaperStrip")
+	assert(restored_paper != null and restored_paper.visible, "paper strip restored on load")
+	var restored_line := false
+	for line_text2: String in reloaded.night_director.get_settlement_lines(8):
+		restored_line = restored_line or line_text2.contains("纸条")
+	assert(restored_line, "morning line restored on load")
+	# After that night's settlement the paper is taken in for good: re-syncing
+	# the same flags (a later reload) must not resurrect it.
+	reloaded._on_night_ended(8)
+	assert(not restored_paper.visible)
+	reloaded.night_director.sync_flags(reloaded.night_flags)
+	assert(not restored_paper.visible, "settled paper strip stays hidden after reload")
+	reloaded.queue_free()
+	await process_frame
+	assert(store.reset() == OK)
+	print("PASS M2 card3 knock and window-stare physical events, first night, settlement lines and save restore")
 	return true
 
 

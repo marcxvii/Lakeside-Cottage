@@ -8,21 +8,20 @@
 ## 一、下一条提示词（直接复制到新窗口）
 
 ```
-继续 Lakeside Cottage 的 M2 卡 3（v0.35-c：night_director 物理第一夜 —— knock_01 与 window_stare 无弹窗事件 + 清晨小结）。
-先读 CLAUDE.md、ROADMAP.md、docs/HANDOFF.md、docs/REBOOT_BLUEPRINT.md §6、§7、§9、§10、§12.3、§13，并看 git log 最近三笔提交（M2 卡 1、卡 2 已推送）。
-参考：main.gd 的 night_physical_action 信号（door_bolt/door_unbolt/door_open/curtain_draw/curtain_open/lights_on/lights_off）、get_night_physical_state()（door_bolted/curtains_shielded/shield_tier/has_shield_furniture/interior_light_tier/interior_lights_off/interior_lights_low/interior_lights_at_most_low/lit_count/house_powered）、day_cycle.gd 的 settlement 信号与 _update_light_network、cabin.gd 的 door_bolted/门闩动画、placement_system.gd 的 shieldClosed/ShieldPanels、data/night_events.json（knock_01：door_open 需 door_bolted=false、door_bolt、lights_off_stand_still、timeout；window_stare：curtain_draw 需 has_shield_furniture、flashlight_window、peek_window、timeout）、audio/ambient_audio.gd 现有敲门/开关音效、tools/capture/test_save.gd 的 _test_m2_card2 写法。
+继续 Lakeside Cottage 的 M2 卡 4 / 收尾（v0.35.0：真人第一夜盲测 + M2 合并验收）。
+先读 CLAUDE.md、ROADMAP.md、docs/HANDOFF.md、docs/REBOOT_BLUEPRINT.md §7、§9、§13 M2，并看 git log 最近三笔提交（M2 卡 1/2/3 已推送，卡 3 = v0.35-c night_director）。
+参考：scripts/world/night_director.gd（knock_01 第一夜必出、window_stare、手电/偷看判定、事件间隔与同夜防重）、main.gd 的 _on_night_ended 清晨结算拼接与 _build_night_director_ctx、scenarios/m2-night.json 六张、docs/HANDOFF.md「M2 技术回归记录」v0.35-c 条（已知限制：玻璃 shader 偏亮使窗外人影呈雾中剪影、清晨结算卡与任务卡叠放为既有 HUD 布局）。
 
-本轮范围（新建 night_director.gd 并接入 main.gd，不往 main.gd 堆事件逻辑）：
-1. 夜晚抽取与窗口：仅在 day_cycle 夜晚阶段、玩家在自家木屋内（stage≥1、非 penthouse）时按 night_events.json 条件抽取 knock_01（第 1 夜必出）与 window_stare（有窗未遮挡时），每夜至多 1–2 个，响应窗口 35/40 秒；事件结束（买断/超时/结算）后写 night_flags 防重触发，状态可随存档恢复。
-2. knock_01 物理表现（无文字弹窗）：门外三下轻敲（空间音效）+ 门把手微动/门闩附近细节异变；玩家物理动作自动结算 —— 拉门闩（door_bolt 信号）→ 门底湿纸条结果；抽开门闩再开门（door_open 且未 bolted）→ 门外旧布袋（灯油材料 + 线索，次日清晨小结呈现，不弹选项框）；关灯静立（lights_off 后保持静止数秒）→ 提前结束；超时 → 敲门声渐弱。判定组合动作时注意 _door_just_unbolted 的 5 秒开门窗口。
-3. window_stare 物理表现：室外人影静立窗外 + 玻璃边缘起霜的视觉线索；拉窗帘（curtain_draw 且 curtains_shielded）→ 霜退人影散；未遮挡时凑近窗户（可用 placement 射线/玩家与窗面距离+朝向近似）→ peek 结果；超时天快亮自散。手电照窗分支若现有手电实现可支撑则一并接入，否则在本卡内明确记录为占位不做，不留假按钮。
-4. 清晨小结：把事件结果写入既有清晨结算（light_network.settle_night 文本之外追加夜晚事件一句），door_open 奖励在开门当场或结算时发放需二选一并在卡内写明；无一击必杀/Game Over，代价只限蓝图 §7.4 的材料/污渍/纸条类软代价。
-禁止：M3 委托/老顾/蓄电池搬运、新增夜晚事件（scratch_roof 等留 M4/M6）、文字选项弹窗、新家具/新货币/新地形；不改 docs/REBOOT_BLUEPRINT.md 与 night_events.json 的触发器命名（如需补条件语义只做兼容扩展并说明）；不破坏 save v3 原子存档、M1 翻新主线与卡 2 门闩/窗帘/开关灯节奏。
+本轮范围（M2 收尾，不新增夜晚事件/家具/地形）：
+1. 真人盲测：无场外提示，玩家从黄昏独自在自家木屋过第一夜；记录是否察觉敲门/窗外人影、是否用拉门闩/开门/关灯静立/拉帘/手电/偷看做出选择、次日清晨结算能否复述「昨晚发生了什么」；日志 0 报错（参照 M1 三轮盲测的记录方式写入 HANDOFF 状态表）。试玩入口沿用 capture 隔离进程或既有 Play-M1.cmd 方式另行说明，禁止自动弹前台窗口。
+2. 只修盲测暴露的卡点（提示可达性、判定距离、手电/偷看误触、结算文本），不改 night_events.json 触发器命名与已冻结的卡 2 操作节奏；人影可见度问题若需调，只能调 figure/frost 呈现参数并复拍 m2-night 对照，不得大改玻璃 shader 基线。
+3. 合并验收：-Suite all -Fixed 全量截图逐张检查受影响场景、-Regression all 全绿、test_review.py 通过；把 godot-lakeside/version.json 升到 0.35.0（buildNumber +1、notes 写 M2 物理第一夜）并在 CLAUDE.md 补一行 v0.35.0 说明（如与既有惯例一致）。
+禁止：进入 M3（commission_manager/老顾/蓄电池）、新增夜晚事件、正文弹窗选项、新货币/新家具；不破坏 save v3、M1 翻新主线与第一夜必出节奏。
 
 验收与提交纪律：
-- 新增 scenarios/m2-night.json 真实 GPU 截图场景拍基线/复拍并逐张看图（敲门前后门把手、窗外人影与霜、拉帘后变化、清晨小结卡），隔离桌面运行，禁止直接用 Godot 执行测试脚本。
-- pwsh -NoProfile -File tools/capture/capture.ps1 -Regression all 保持 save/story 全部 PASS（预期计数随新增卡同步 regression.py），test_save.gd 追加卡 3 回归项：必出第一夜、三种物理分支、超时、重触发禁止、存档恢复、非自家/白天不触发。
-- 更新 docs/HANDOFF.md（已完成项移入状态表，写 M2 卡 4/收尾的下一条提示词）、ROADMAP.md，按约定 git add -A、commit（feat(v0.35-c): ...）、push 并核对远端分支。
+- 真实 GPU 截图并逐张看图（m2-night、m2-manual、m2-daynight 复拍与基线对比），隔离桌面运行，禁止直接用 Godot 执行测试脚本。
+- pwsh -NoProfile -File tools/capture/capture.ps1 -Regression all 全 PASS；盲测结论如实写入 HANDOFF（通过/未通过与卡点），未做真人盲测时不得宣称 M2 DoD 达成。
+- 更新 docs/HANDOFF.md（M2 卡 4 收尾移入状态表，写 M3 卡 1 的下一条提示词）、ROADMAP.md M2 状态，按约定 git add -A、commit（feat(v0.35.0): ...）、push 并核对远端分支。
 ```
 
 ---
@@ -42,8 +41,9 @@
 | M1 真人盲测 | **已完成并通过（三轮）** | 21:25 首轮未完成（找不到废料筐、垃圾丢屋外）；21:33 修复投偏回手与方位提示。21:34 第二轮完整通关，首次亮灯 177.402 秒，未给场外提示；卡点：最后一块脏污难找；最爽：敲东西和搭起壁炉。22:19 第三轮（v0.34.2 末段金色微光引导后）首次亮灯 86.608 秒并完整通电 86.608 秒，玩家确认无场外提示、只看了游戏内右上角任务提示，反馈「没有卡住」，最爽原话「敲击和建造温馨壁炉」，日志 0 报错，交付前后照片已核查。M1 验收通过。 |
 | M2 卡 1 v0.35-a | **已完成并推送** | `day_cycle.gd`（清晨/白天/黄昏/夜晚/清晨结算五时段，12 分钟一天，黄昏日落 toast，夜间上床睡觉跳夜，清晨结算 10 秒提示）+ `light_network.gd`（家具光源 + 木屋主灯，同标签取最高档，HUD 光域/亮灯数，油电消耗计数与清晨结算文本，门廊灯仅通电且天黑/夜晚亮起）。`scenarios/m2-daynight.json`、`test_save` 第 11 项 |
 | M2 卡 2 v0.35-b | **已完成并推送** | 手动门闩（`cabin.door_bolted` + 室内滑杆/门框承口动画 + 存档 `doorBolted`；夜间屋内关门后先拉门闩，抽开后 5 秒内再按 E 推门，白天/屋外维持原开门节奏）、窗帘遮蔽（Shield 家具新动作 `shield`，`cat_linen_curtains` 拉上时中心帘片覆盖中缝，`shieldClosed` 存入 `placedItems` 并随重摆/读档恢复；竹屏风等其余 Shield 家具仅切换逻辑状态，暂无形变）、开关灯同帧同步（`_update_light_network(0)` 后 toast 显示室内光域档位，灯/壁炉/圣诞树共用）、统一接口（`night_physical_action` 信号 + `get_night_physical_state()` 含 `door_bolted`/`curtains_shielded`/`interior_lights_off|low|at_most_low`，键名对齐 `night_events.json`）、状态栏后缀「门闩已拉 / 窗帘已拉」。`scenarios/m2-manual.json` 7 张（白天帘开/帘合纯对照、夜晚灯开/关、夜门未栓/已栓、白天已栓）逐张看图；`m2-daynight` 改前基线 vs 改后 RMSE≈0（5 号机位除外为动作时序差 3.57）；save 12 项、story 2 项、`test_review.py` 8 项通过 |
-| M2 卡 3 v0.35-c | **待开始（下一条）** | `night_director.gd` 实现 knock_01 / window_stare 无弹窗物理事件 + 清晨小结，见上方提示词 |
-| M2 卡 3–4 / M3–M8 | 排队 | 见 `ROADMAP.md` 与 `docs/REBOOT_BLUEPRINT.md` §13 |
+| M2 卡 3 v0.35-c | **已完成并推送** | 新建 `scripts/world/night_director.gd`（preload 接入，不依赖全局类缓存）：仅夜晚+自家屋内（stage≥1、非 penthouse、story 模式）抽取，入屋夜内 8 秒宽限后 knock_01 第一夜必出（错过第一夜则在首个合格夜晚补出）、同夜可间隔 6 秒续抽 window_stare（按夜种子 70% 概率），每夜至多 2 个、响应窗口读 JSON 的 35/40 秒。knock_01：三下敲门声（`ambient_audio.play_door_knock`，11/22 秒渐弱重敲）+ 门轴微动（`cabin.door_wiggle_offset`）；拉门闩→门底湿纸条道具 `NightPaperStrip`，抽闩再开门→门外旧布袋 `NightClothBag` 且奖励**当场**发放（JSON `fuel` 不新增背包材料，映射 `night_flags.lamp_oil` 计数，超时扣 1 不为负），关灯后静立 4 秒（移动重置）→提前结束，超时结算。window_stare：窗外静立人影（雾玻璃后剪影）+ 玻璃四边霜带（`play_frost_creep`）；拉窗帘→霜退人影散，手电持续照向人影 0.5 秒→散（`noise_pollution` 计入 night_flags），距玻璃 0.55 米内朝窗持续 0.8 秒→偷看被注意，超时自散。全部结果写 `night_flags`（含 `night_result_lines` 按夜存文本）防重触发并随存档恢复，`main._on_night_ended` 拼接进清晨结算，睡眠/天亮时未决事件按 timeout 结算；`scenarios/m2-night.json` 6 张逐张看图（纸条、人影与霜、拉帘后、两句小结均成立；门轴微动在静帧上不明显，机制由 test_save 断言 `door_wiggle_offset` 覆盖）；`m2-manual`/`m2-daynight` 改前基线 vs 改后 14 张 RMSE 全 0；save 13 项、story 2 项、`test_review.py` 8 项通过 |
+| M2 卡 4 / 收尾 v0.35.0 | **待开始（下一条）** | 真人第一夜盲测 + 版本合并验收（升 version.json 至 0.35.0），见上方提示词 |
+| M3–M8 | 排队 | 见 `ROADMAP.md` 与 `docs/REBOOT_BLUEPRINT.md` §13 |
 
 ---
 
@@ -55,6 +55,7 @@
 
 ### M2 技术回归记录
 
+- v0.35-c：`scenarios/m2-night.json` 均衡档 1280×720，6 张逐张看图：01 门前无事 → 02 敲门中（门轴微动峰值帧，静帧差异小，机制由测试断言）→ 03 拉门闩后湿纸条在门垫旁、状态栏「门闩已拉」→ 04 窗外人影立于右窗格、四边起霜（雾玻璃使其呈淡影，霜带清晰）→ 05 拉帘后中心帘覆盖、人影消失（霜退由测试覆盖，静帧以帘合为准）→ 06 清晨结算卡在耗电/耗油行后追加「你把门闩拉上了。门底塞进一张湿纸条。」「窗帘一拉，玻璃上的霜退了。」两句（结算卡与任务卡叠放为既有 HUD 布局）。改前基线 `m2c-baseline-manual/daynight` 与改后 `m2c-manual-after/daynight-after` 对照 RMSE 全 0（14/14）。`test_save` 第 13 项覆盖：白天/屋外/顶层不触发、第一夜必出与门轴微动、拉闩/开门（含先抽闩不结算）/关灯静立（含移动重置）/超时（灯油扣减不为负）四分支、窗帘/偷看/手电/超时四分支、同夜窗事件不重抽、存档往返（含按夜结算行与纸条恢复）；save 13、story 2、`test_review.py` 8 项通过。已知限制：人影在偏亮的玻璃 shader 后呈雾中剪影（M2 卡 4 盲测若反馈看不见再调呈现参数）。提交前审查（无 Critical/High）修复：`door_open` 改读新鲜门闩状态（抽闩后背靠背开门不丢布袋）、手电/偷看判定限屋内、霜淡出从当前值起退、清晨结算后纸条/布袋不再随重读档复现、圣诞树与电闸补发 `lights_on/off` 且 `lights_on` 解除静立武装；新增未决事件结算、自然抽窗与手电朝向反例用例，save 13 项复跑全过。
 - v0.35-b：`scenarios/m2-manual.json` 均衡档 1280×720，7 张逐张看图：白天窗帘拉开（中缝透湖光、提示「拉上窗帘」）vs 拉上（中心帘片覆盖中缝、状态栏「窗帘已拉」、提示「拉开窗帘」）纯对照成立；夜晚灯开时状态栏「室内中 · 亮灯 2（门廊灯）」、关灯后「室内无 · 亮灯 0」且画面暗下；夜晚门未栓 vs 已栓（滑杆横跨门框、状态栏「门闩已拉」）、白天已栓滑杆位置清晰（门边亮条为既有门框立柱受光面，非门缝漏光）。`test_save` 第 12 项覆盖门闩不变量与夜间栓→抽→开→关→栓序列、窗帘开关与状态查询、灯开关同帧档位变化、`night_physical_action` 信号、存档往返（`doorBolted`/`shieldClosed`/灯关）与旧档默认未栓；save 12、story 2、`test_review.py` 8 项通过。改前基线 `m2b-baseline-daynight` 与改后 `m2b-daynight-after` 对照 RMSE≈0（01–04、06、07 ≤0.12，05 拉闸动作帧 3.57）。首轮帘片左片过白已改 fabric 程序化材质复拍确认色调统一。
 - v0.35-a：`scenarios/m2-daynight.json` 均衡档 1280×720，7 张逐张看图：清晨/黄昏/夜晚状态栏时段与光域正确，黄昏日落提示 toast 出现；未通电夜晚门廊灯熄灭，拉闸后门廊灯与室内灯亮起（05 闸箱、06 门廊、07 室内含床与落地灯）。同日 `scenarios/m2-daynight-before` 基线中夜晚门廊灯在未通电时也亮，已由本轮修正。存档 11 项、剧情 2 项、`test_review.py` 8 项通过；`test_save` 新增卡 1 五时段、黄昏提示一次、睡觉跳夜与结算、光域取最高档、门廊通电条件、油电计数、状态栏、读档与旧档兼容校验。
 

@@ -158,6 +158,9 @@ var stage: int = 0
 var house_style: String = "classic_log"
 var door_open: bool = false
 var door_bolted: bool = false
+## Extra pivot yaw (radians) driven by the night director while someone knocks
+## from outside; update_cabin adds it on top of the open/closed angle.
+var door_wiggle_offset: float = 0.0
 var campfire_lit: bool = true
 var _campfire_boost: float = 0.0
 var _campfire_sparks_boosted: bool = false
@@ -1250,7 +1253,7 @@ func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: 
 	_sync_interior_wear_frame()
 	var target_angle := -PI * 0.56 if door_open else 0.0
 	_current_door_angle = lerpf(_current_door_angle, target_angle, minf(1.0, dt * 7.5))
-	_door_pivot.rotation.y = _current_door_angle
+	_door_pivot.rotation.y = _current_door_angle + door_wiggle_offset
 	_current_bolt = lerpf(_current_bolt, 1.0 if door_bolted else 0.0, minf(1.0, dt * 6.0))
 	if _door_bolt_bar:
 		_door_bolt_bar.position.x = lerpf(0.60, 0.96, _current_bolt)
