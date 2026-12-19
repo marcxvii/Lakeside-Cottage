@@ -52,6 +52,8 @@ var placed_items: Array = []
 var my_wishes: Array = []
 var cleaning_decal: CleaningDecal
 var props_carry: PropsCarry
+var repairs := preload("res://scripts/world/repair_spot.gd").new()
+var paint := preload("res://scripts/world/paint_strip.gd").new()
 var _scrub_button_down := false
 var _mop_swing_clock := 0.0
 var _mop_was_scrubbing := false
@@ -245,6 +247,8 @@ func _ready() -> void:
 	cleaning_decal.all_cleaned.connect(_on_grime_all_cleaned)
 	props_carry = PropsCarry.new()
 	cabin.add_child(props_carry)
+	cabin.add_child(repairs)
+	cabin.add_child(paint)
 	props_carry.trash_binned.connect(_on_trash_binned)
 	props_carry.trash_picked.connect(_on_trash_picked)
 	props_carry.trash_dropped.connect(_on_trash_dropped)
@@ -1386,6 +1390,12 @@ func _input(event: InputEvent) -> void:
 			if key.keycode == KEY_5 or key.keycode == KEY_0:
 				_on_select_tool("none")
 				return
+			if _is_action_key(key, "toggle_hammer"):
+				_on_select_tool("none" if equipped_tool == "hammer" else "hammer")
+				return
+			if _is_action_key(key, "toggle_roller"):
+				_on_select_tool("none" if equipped_tool == "roller" else "roller")
+				return
 			if _is_action_key(key, "toggle_mop"):
 				_on_select_tool("none" if equipped_tool == "mop" else "mop")
 				return
@@ -1414,6 +1424,13 @@ func _input(event: InputEvent) -> void:
 			# Allow T/R while resting to enjoy changing time & weather from your chair!
 			if not _is_action_key(key, "toggle_time") and not _is_action_key(key, "cycle_weather"):
 				return
+
+		if equipped_tool == "roller" and _is_action_key(key, "recolor"):
+			var palette := paint.COLORS.keys()
+			paint.shade = palette[(palette.find(paint.shade) + 1) % palette.size()]
+			audio.play_switch_click(true)
+			hud.show_toast("滚筒 · " + str(paint.COLORS[paint.shade][0]))
+			return
 
 		# Placement mode keys
 		if placement.is_active:
@@ -1544,7 +1561,10 @@ func _input(event: InputEvent) -> void:
 					props_carry.throw_carried(player.velocity)
 					audio.play_prop_throw()
 					return
-				if equipped_tool == "mop":
+				if equipped_tool == "hammer":
+					_strike_repair()
+					return
+				if equipped_tool in ["mop", "roller"]:
 					_scrub_button_down = true
 					return
 				_handle_primary_click()
@@ -1663,6 +1683,14 @@ func _update_interaction_prompt() -> void:
 		hud.set_clean_meter("手中拿着垃圾", 1.0)
 		return
 	var target := _get_current_interact_target()
+	if target.is_empty() and equipped_tool not in ["hammer", "roller", "mop"] and _renovation_available() and cabin.is_inside(player.global_position):
+		var fault := repairs.aimed(player.camera.global_position, -player.camera.global_basis.z)
+		if not fault.is_empty() and fault.step < fault.fixed.size():
+			hud.set_prompt(Keybindings.label("toggle_hammer"), "拿起修补锤 · " + str(fault.label))
+			hud.set_clean_meter("", 0.0)
+			return
+	if _renovation_hint():
+		return
 	var mop_target := _mop_aim_hint()
 	if not mop_target.is_empty() and (bool(mop_target.get("priority", false)) or target.is_empty()):
 		hud.set_prompt("左键按住", str(mop_target["text"]))
@@ -1855,7 +1883,7 @@ func _handle_interact() -> void:
 
 	match target["kind"]:
 		"trash_prop":
-			if equipped_tool == "mop":
+			if equipped_tool in ["mop", "hammer", "roller"]:
 				_on_select_tool("none")
 			if props_carry.grab_trash(int(target["index"])):
 				audio.play_prop_grab()
@@ -3354,6 +3382,8 @@ func _load_save_data() -> Dictionary:
 func _sync_reboot_cleaning_to_cabin(rebuild: bool = false) -> void:
 	if cleaning_decal == null or props_carry == null or cabin == null:
 		return
+	repairs.visible = _renovation_available()
+	paint.visible = repairs.visible
 	if rebuild or cleaning_decal.total <= 0:
 		cleaning_decal.build_for_cabin()
 		props_carry.build_for_cabin()
@@ -3416,12 +3446,70 @@ func _mop_aim_hint() -> Dictionary:
 	return {}
 
 
+func _renovation_available() -> bool:
+	return _is_reboot_cabin_context() and cabin.visible and cabin.stage >= 1
+
+func _aim_renovation() -> Dictionary:
+	if not _renovation_available() or not cabin.is_inside(player.global_position):
+		return {}
+	var cam := player.camera
+	if equipped_tool == "hammer":
+		return repairs.aimed(cam.global_position, -cam.global_basis.z)
+	return paint.aimed(cam.global_position, -cam.global_basis.z)
+
+func _strike_repair() -> void:
+	var spot := _aim_renovation()
+	if not repairs.strike(spot):
+		return
+	player.trigger_tool_swing()
+	player.impact = 1
+	audio.play_tool_hit("pickaxe" if spot.id == "install_fuse" else "axe", 0.9 + 0.16 * spot.step)
+	if spot.step == spot.fixed.size():
+		create_tween().tween_interval(0.12).finished.connect(audio.play_switch_click.bind(true))
+		hud.show_toast(spot.label + " · 已修好")
+
+func _renovation_hint() -> bool:
+	if equipped_tool not in ["hammer", "roller"]:
+		return false
+	var target := _aim_renovation()
+	if target.is_empty():
+		return false
+	if equipped_tool == "hammer":
+		var done: bool = target.step == target.fixed.size()
+		hud.set_prompt("修补锤", target.label + (" · 已修好" if done else " · 逐次点击左键"))
+		hud.set_clean_meter("%d / %d" % [target.step, target.fixed.size()], float(target.step) / target.fixed.size())
+	else:
+		var done: bool = target.color == paint.shade
+		hud.set_prompt("滚筒", "%s · %s 换色 · 按住左键横扫" % [paint.COLORS[paint.shade][0], Keybindings.label("recolor")])
+		hud.set_clean_meter("已上色" if done else "滚涂", 1.0 if done else target.progress)
+	return true
+
+func _update_renovation(dt: float, can_work: bool) -> void:
+	repairs.visible = _renovation_available()
+	paint.visible = repairs.visible
+	repairs.cooldown = maxf(0, repairs.cooldown - dt)
+	player.roller_lift = move_toward(player.roller_lift, 0, dt * 5)
+	if not can_work or not _scrub_button_down or equipped_tool != "roller" or props_carry.is_carrying():
+		return
+	var strip := _aim_renovation()
+	if strip.is_empty():
+		return
+	if strip.color != paint.shade and strip.pending != paint.shade:
+		audio.play_mop_scrub(true)
+	if paint.roll(strip, dt):
+		audio.play_stain_chain_finish()
+		player.impact = 0.55
+		hud.show_toast("整面墙焕然一新")
+	if strip.progress > 0:
+		player.roller_lift = strip.progress
+
 func _update_reboot_cleaning(dt: float) -> void:
 	if cleaning_decal == null or props_carry == null:
 		return
 	var can_clean := app_phase == "playing" and not photo_mode and not placement.is_active and not player.is_resting and player.is_pointer_locked and not hud.is_wish_open and not hud.is_backpack_open and _is_reboot_cabin_context() and cabin.stage >= 0
 	cleaning_decal.set_active(cabin.visible and cabin.stage >= 0 and _is_reboot_cabin_context())
 	props_carry.visible = cabin.visible and cabin.stage >= 0 and _is_reboot_cabin_context()
+	_update_renovation(dt, can_clean)
 	if can_clean:
 		cleaning_decal.update_cleaning(dt)
 		props_carry.update_props(dt)
@@ -4406,6 +4494,10 @@ func _on_select_tool(tool_id: String) -> void:
 	if not hud.is_backpack_open:
 		if tool_id == "none":
 			hud.show_toast("已收起工具（空手）")
+		elif tool_id == "hammer":
+			hud.show_toast("修补锤 · 对准破损处逐次点击左键")
+		elif tool_id == "roller":
+			hud.show_toast("滚筒 · 按住左键刷墙 · %s 换色" % Keybindings.label("recolor"))
 		elif tool_id == "mop":
 			hud.show_toast("已手持：旧棉线拖把 · 按住左键扫擦污渍")
 		else:
@@ -4413,7 +4505,7 @@ func _on_select_tool(tool_id: String) -> void:
 
 
 func _cycle_tool(step: int) -> void:
-	var order: Array[String] = ["axe", "pickaxe", "crowbar", "flashlight", "mop", "none"]
+	var order: Array[String] = ["axe", "pickaxe", "crowbar", "flashlight", "mop", "hammer", "roller", "none"]
 	var idx := order.find(equipped_tool)
 	if idx < 0:
 		idx = 0

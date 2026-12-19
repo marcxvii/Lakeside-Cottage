@@ -1,0 +1,131 @@
+extends Node3D
+
+## Local dimensions follow Cabin._build_stage1_walls_and_roof.
+const COLORS := {
+	"warm_gray": ["莫兰迪暖灰", Color("#95877d")],
+	"ivory": ["暖白", Color("#fff4dd")],
+	"sand": ["浅米", Color("#e3cda8")],
+	"ash": ["淡木", Color("#d5a777")],
+	"sage": ["鼠尾草绿", Color("#91aa96")],
+}
+const DURATION := 0.55
+var shade := "warm_gray"
+var strips: Array[Dictionary] = []
+var finished := {}
+
+func _ready() -> void:
+	# Each wall faces inward along its local +Z.
+	for side in [-1, 1]:
+		var wall := _wall(Vector3(side * 3.12, Cabin.FLOOR_Y, 0), -side * PI / 2)
+		for x in range(-2, 3):
+			_add(wall, x, 1.0, [[0, 2.9]])
+	var south := _wall(Vector3(0, Cabin.FLOOR_Y, 2.52), PI)
+	for side in [-1, 1]:
+		for x in [1.29, 2.51]:
+			_add(south, side * x, 1.22, [[0, 2.9]])
+	_add(south, 0, 1.36, [[2.28, 2.9]])
+	var north := _wall(Vector3(0, Cabin.FLOOR_Y, -2.52), 0)
+	for i in range(6):
+		var x := (i - 2.5) * 1.04
+		var parts := [[0, 0.46], [2.62, 2.9]]
+		if i == 0 or i == 5:
+			parts.append([0.46, 2.62, 0.21 * signf(x), 0.62])
+		_add(north, x, 1.04, parts)
+
+func _wall(pos: Vector3, angle: float) -> Node3D:
+	var wall := Node3D.new()
+	add_child(wall)
+	wall.position = pos
+	wall.rotation.y = angle
+	return wall
+
+func _add(wall: Node3D, x: float, width: float, parts: Array) -> void:
+	var base := Node3D.new()
+	wall.add_child(base)
+	base.position = Vector3(x, 0, 0.003)
+	for part: Array in parts:
+		var face := MeshInstance3D.new()
+		var quad := QuadMesh.new()
+		quad.size = Vector2(part[3] if part.size() > 2 else width, part[1] - part[0])
+		face.mesh = quad
+		face.position = Vector3(part[2] if part.size() > 2 else 0, (part[0] + part[1]) / 2.0, 0)
+		face.layers |= 1 << Cabin.DECAL_SURFACE_LAYER_BIT
+		face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		base.add_child(face)
+	base.hide()
+	var wet := base.duplicate() as Node3D
+	wall.add_child(wet)
+	wet.position.z = 0.005
+	strips.append({"base": base, "wet": wet, "color": "", "pending": "", "progress": 0.0})
+
+func aimed(origin: Vector3, direction: Vector3) -> Dictionary:
+	for strip in strips:
+		var base: Node3D = strip.base
+		var local := base.to_local(origin)
+		var ray := base.global_basis.inverse() * direction
+		if ray.z >= -0.001 or local.z <= 0 or local.z > -3.0 * ray.z:
+			continue
+		var hit := local - ray * (local.z / ray.z)
+		for face: MeshInstance3D in base.get_children():
+			var size: Vector2 = face.mesh.size
+			if Rect2(Vector2(face.position.x, face.position.y) - size / 2, size).has_point(Vector2(hit.x, hit.y)):
+				return strip
+	return {}
+
+func roll(strip: Dictionary, dt: float) -> bool:
+	if strip.color == shade and strip.pending.is_empty():
+		return false
+	if strip.color == shade or strip.pending != shade:
+		strip.progress = 0.0
+		strip.pending = "" if strip.color == shade else shade
+		strip.wet.hide()
+		if strip.color == shade:
+			return false
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = COLORS[shade][1]
+		mat.albedo_texture = get_parent()._wall_mat.albedo_texture
+		mat.roughness = 0.26
+		mat.normal_enabled = true
+		mat.normal_texture = get_parent()._wall_mat.normal_texture
+		mat.normal_scale = 0.28
+		mat.uv1_scale = Vector3.ONE * 0.42
+		mat.uv1_triplanar = true
+		mat.uv1_world_triplanar = true
+		for face in strip.wet.get_children():
+			face.material_override = mat
+	strip.progress = minf(1, strip.progress + dt / DURATION)
+	strip.wet.show()
+	# Grow only within solid spans, skipping the glass between sill and lintel.
+	for face in strip.wet.get_children():
+		var original: MeshInstance3D = strip.base.get_child(face.get_index())
+		var height: float = original.mesh.size.y
+		var bottom := original.position.y - height / 2
+		var amount: float = strip.progress
+		if strip.wet.get_child_count() == 3:
+			amount = clampf((strip.progress * Cabin.WALL_H - bottom) / height, 0, 1)
+		elif strip.wet.get_child_count() == 2:
+			# Window-only strips skip the empty distance across the glass.
+			var offset := 0.0 if bottom < 0.01 else 0.46
+			amount = clampf((strip.progress * 0.74 - offset) / height, 0, 1)
+		face.visible = amount > 0
+		face.scale.y = maxf(0.001, amount)
+		face.position.y = bottom + height * amount / 2
+	if strip.progress < 1:
+		return false
+	strip.color = shade
+	strip.progress = 0.0
+	strip.pending = ""
+	strip.wet.hide()
+	strip.base.show()
+	var dry: StandardMaterial3D = strip.wet.get_child(0).material_override
+	for face in strip.base.get_children():
+		face.material_override = dry
+	create_tween().tween_property(dry, "roughness", 0.64, 1.4)
+	var wall: Node3D = strip.base.get_parent()
+	if finished.has(wall):
+		return false
+	for other in strips:
+		if other.base.get_parent() == wall and other.color == "":
+			return false
+	finished[wall] = true
+	return true

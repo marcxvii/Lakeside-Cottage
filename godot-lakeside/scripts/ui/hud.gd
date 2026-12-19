@@ -1255,6 +1255,8 @@ func _build_help_overlay() -> void:
 	])
 	_build_help_category(cat_grid, "采集  /  GATHER", [
 		[["1", "2", "3", "4"], "选择手斧 / 矿镐 / 撬棍 / 手电"],
+		[[Keybindings.label("toggle_hammer")], "修补锤 · 左键逐次敲击"],
+		[[Keybindings.label("toggle_roller")], "滚筒 · 按住左键，%s 换色" % Keybindings.label("recolor")],
 		[[Keybindings.label("toggle_mop")], "拿起 / 收起旧棉线拖把"],
 		[["5"], "空手，收起所有工具"],
 		[["左键"], "用当前工具敲采，连续敲至拆完"],
@@ -2492,8 +2494,8 @@ func _apply_hotbar_slot_style(btn: Button, selected: bool) -> void:
 func _build_tool_hotbar() -> void:
 	_hotbar_panel = PanelContainer.new()
 	_hotbar_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_hotbar_panel.offset_left = -226.0
-	_hotbar_panel.offset_right = 226.0
+	_hotbar_panel.offset_left = -245.0
+	_hotbar_panel.offset_right = 245.0
 	_hotbar_panel.offset_top = -62.0
 	_hotbar_panel.offset_bottom = -12.0
 	_hotbar_panel.add_theme_stylebox_override(

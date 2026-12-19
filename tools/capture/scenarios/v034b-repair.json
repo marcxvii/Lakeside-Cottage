@@ -1,0 +1,78 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "cabinStage": 2,
+  "gameMode": "story",
+  "graphicsQuality": "balanced",
+  "weather": "clear",
+  "timeOfDay": 0.42,
+  "hud": true,
+  "shots": [
+    {
+      "name": "repair_ready",
+      "action": "repair_ready",
+      "pos": [
+        -1.15,
+        0.35,
+        -0.5
+      ],
+      "yaw": 1.570796,
+      "pitch": -0.12
+    },
+    {
+      "name": "repair_step",
+      "action": "repair_step",
+      "pos": [
+        -1.15,
+        0.35,
+        -0.5
+      ],
+      "yaw": 1.570796,
+      "pitch": -0.12
+    },
+    {
+      "name": "repair_done",
+      "action": "repair_done",
+      "pos": [
+        -1.15,
+        0.35,
+        -0.5
+      ],
+      "yaw": 1.570796,
+      "pitch": -0.12
+    },
+    {
+      "name": "paint_ready",
+      "action": "paint_ready",
+      "pos": [
+        -1.15,
+        0.35,
+        0.5
+      ],
+      "yaw": 1.570796,
+      "pitch": -0.12
+    },
+    {
+      "name": "paint_step",
+      "action": "paint_step",
+      "pos": [
+        -1.15,
+        0.35,
+        0.5
+      ],
+      "yaw": 1.570796,
+      "pitch": -0.12
+    },
+    {
+      "name": "paint_done",
+      "action": "paint_done",
+      "pos": [
+        -1.15,
+        0.35,
+        0.5
+      ],
+      "yaw": 1.570796,
+      "pitch": -0.12
+    }
+  ]
+}

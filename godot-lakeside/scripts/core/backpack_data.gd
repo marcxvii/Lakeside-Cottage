@@ -10,6 +10,8 @@ const TOOL_ORDER: Array[String] = [
 	"crowbar",
 	"flashlight",
 	"mop",
+	"hammer",
+	"roller",
 ]
 
 const TOOL_DEFS: Dictionary = {
@@ -52,6 +54,14 @@ const TOOL_DEFS: Dictionary = {
 		"shortName": "拖把",
 		"desc": "按住左键左右扫擦墙、地与窗上的污渍；清理达 90% 后残余污渍会自动冲净",
 		"accent": Color(0.76, 0.84, 0.88),
+	},
+	"hammer": {
+		"id": "hammer", "slot": 7, "name": "修补锤", "shortName": "修补锤",
+		"desc": "对准破损处，逐次点击左键修补", "accent": Color(0.93, 0.75, 0.51),
+	},
+	"roller": {
+		"id": "roller", "slot": 8, "name": "滚筒", "shortName": "滚筒",
+		"desc": "按住左键横扫墙面，换色键切换色号", "accent": Color(0.93, 0.75, 0.51),
 	},
 }
 

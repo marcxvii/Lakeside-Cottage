@@ -67,6 +67,8 @@ var _arm_rest: Dictionary = {}
 var _arm_grip: Node3D
 var _flashlight_beam: SpotLight3D
 var _tool_swing_t: float = 0.0
+var roller_lift := 0.0
+var impact := 0.0
 var _mop_scrubbing: bool = false
 var _mop_scrub: float = 0.0
 var _mop_phase: float = 0.0
@@ -373,7 +375,8 @@ func _physics_process(delta: float) -> void:
 		_land_dip_vel = 0.0
 	var bob_y := sin(_bob_phase) * 0.042 * _bob_amount * motion
 	var bob_x := cos(_bob_phase * 0.5) * 0.018 * _bob_amount * motion
-	head.position = Vector3(bob_x, EYE_HEIGHT + bob_y + _land_dip, 0.0)
+	impact = move_toward(impact, 0, dt * 8)
+	head.position = Vector3(bob_x, EYE_HEIGHT + bob_y + _land_dip + 0.022 * motion * impact * sin(impact * TAU), 0.0)
 	_update_held_tool_anim(dt)
 
 
@@ -571,6 +574,23 @@ func _build_held_tools() -> void:
 	_arm_grip.add_child(mop)
 	_tool_models["mop"] = mop
 
+	var hammer := Node3D.new()
+	hammer.add_child(_make_tool_cyl(0.019, 0.022, 0.46, mop_wood, Vector3(0, 0.11, 0), Vector3.ZERO))
+	hammer.add_child(_make_tool_box(Vector3(0.069, 0.073, 0.17), mop_clamp, Vector3(0, 0.295, 0.018), Vector3.ZERO))
+	hammer.add_child(_make_tool_cyl(0.038, 0.032, 0.055, mop_clamp, Vector3(0, 0.295, -0.085), Vector3(PI/2, 0, 0)))
+	hammer.hide()
+	_arm_grip.add_child(hammer)
+	_tool_models["hammer"] = hammer
+
+	var roller := Node3D.new()
+	roller.add_child(_make_tool_cyl(0.023, 0.026, 0.24, mop_wood, Vector3.ZERO, Vector3.ZERO))
+	roller.add_child(_make_tool_cyl(0.008, 0.008, 0.16, mop_clamp, Vector3(0.066, 0.16, 0), Vector3(0, 0, -1.0)))
+	roller.add_child(_make_tool_cyl(0.008, 0.008, 0.14, mop_clamp, Vector3(0.133, 0.27, 0), Vector3.ZERO))
+	roller.add_child(_make_tool_cyl(0.046, 0.046, 0.27, mop_cotton, Vector3(0, 0.335, 0), Vector3(0, 0, PI/2)))
+	roller.hide()
+	_arm_grip.add_child(roller)
+	_tool_models["roller"] = roller
+
 	_add_fp_arm()
 
 	_flashlight_beam = SpotLight3D.new()
@@ -703,6 +723,11 @@ func _update_held_tool_anim(dt: float) -> void:
 			-chop_snap * 0.32,
 			-chop_snap * 0.18
 		)
+		if equipped_tool == "roller":
+			_tool_pivot.position.y += roller_lift * 0.115
+			held_rot.x = -0.94
+		if equipped_tool == "hammer":
+			held_rot.x -= 0.66
 		if equipped_tool == "mop":
 			# Left/right scrubbing sweep while pressing the button, with a forward lunge.
 			var sweep := sin(_mop_phase) * _mop_scrub

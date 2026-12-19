@@ -23,6 +23,10 @@ static func get_icon(item_id: String) -> Texture2D:
 			_draw_crowbar(img)
 		"flashlight":
 			_draw_flashlight(img)
+		"hammer", "roller":
+			_draw_line(img, 25, 19, 40, 55, 7, Color("#d49354"))
+			_draw_line(img, 10, 26, 43, 12, 13 if item_id == "roller" else 9,
+				Color("#fff3ce") if item_id == "roller" else Color("#93a9bc"))
 		"mop":
 			_draw_mop(img)
 		"none", "hand":

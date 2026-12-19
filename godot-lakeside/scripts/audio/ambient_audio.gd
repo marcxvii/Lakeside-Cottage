@@ -807,7 +807,7 @@ func play_gift_open() -> void:
 	_play_pcm_wav(data)
 
 
-func play_tool_hit(tool_id: String) -> void:
+func play_tool_hit(tool_id: String, pitch: float = 1.0) -> void:
 	var duration := 0.22
 	var samples := int(_mix_rate * duration)
 	var data := PackedByteArray()
@@ -835,7 +835,7 @@ func play_tool_hit(tool_id: String) -> void:
 		data[i * 2] = s16 & 0xFF
 		data[i * 2 + 1] = (s16 >> 8) & 0xFF
 
-	_play_pcm_wav(data)
+	_play_pcm_wav(data, pitch)
 
 
 func play_storm_alert() -> void:
@@ -904,9 +904,9 @@ func play_paper_rustle() -> void:
 	_play_pcm_wav(data)
 
 
-func play_mop_scrub() -> void:
+func play_mop_scrub(rolling: bool = false) -> void:
 	# Wet cloth swish with a randomized pitch so repeated scrubs stay lively.
-	var duration := 0.24
+	var duration := 0.52 if rolling else 0.24
 	var samples := int(_mix_rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
@@ -922,6 +922,9 @@ func play_mop_scrub() -> void:
 		var env := sin(u * PI) * (0.55 + 0.45 * sin(t * TAU * 7.0 * pitch_bias))
 		var wet := band2 * 0.34 + band * 0.05
 		var squeak := sin(t * TAU * 1240.0 * pitch_bias) * 0.012 * exp(-t * 14.0)
+		if rolling:
+			squeak = 0
+			env = sin(u * PI) * (0.8 + 0.2 * sin(t * TAU * 22 * pitch_bias))
 		var val := (wet + squeak) * env * 0.72
 		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
 		data[i * 2] = s16 & 0xFF
@@ -1076,10 +1079,10 @@ func play_thunder(volume: float = 1.0) -> void:
 	_play_pcm_wav(data)
 
 
-func _play_pcm_wav(pcm_data: PackedByteArray) -> void:
+func _play_pcm_wav(pcm_data: PackedByteArray, pitch: float = 1.0) -> void:
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = int(_mix_rate)
+	wav.mix_rate = int(_mix_rate * pitch)
 	wav.stereo = false
 	wav.data = pcm_data
 

@@ -24,6 +24,8 @@ const DEFAULT_KEYS: Dictionary = {
 	"recolor": KEY_C,
 	"stoke": KEY_G,
 	"toggle_mop": KEY_6,
+	"toggle_roller": KEY_8,
+	"toggle_hammer": KEY_7,
 }
 
 const REBINDABLE_ACTIONS: Array[Dictionary] = [
@@ -46,6 +48,8 @@ const REBINDABLE_ACTIONS: Array[Dictionary] = [
 	{"id": "dismantle", "label": "拆解家具"},
 	{"id": "recolor", "label": "家具换色"},
 	{"id": "stoke", "label": "添柴生火"},
+	{"id": "toggle_hammer", "label": "拿起 / 收起修补锤"},
+	{"id": "toggle_roller", "label": "拿起 / 收起滚筒"},
 	{"id": "toggle_mop", "label": "拿起 / 收起拖把"},
 ]
 

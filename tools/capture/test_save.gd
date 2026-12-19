@@ -129,7 +129,7 @@ func _run() -> void:
 	if not await _test_reboot_m0(store):
 		quit(1)
 		return
-	if not await _test_m1_card1(store):
+	if not await _test_m1_card1(store) or not await _test_m1_card2(store):
 		quit(1)
 		return
 	quit()
@@ -553,3 +553,76 @@ func _mouse_button(button: MouseButton, pressed: bool) -> void:
 	ev.pressed = pressed
 	root.push_input(ev)
 
+
+
+func _test_m1_card2(store: RefCounted) -> bool:
+	assert(store.reset() == OK)
+	assert(store.save({"version": 2, "gameMode": "story", "biomeId": "lakeside", "cabinStage": 2,
+		"houseStyle": "classic_log", "tutorialDone": true, "timeOfDay": 0.5, "weather": "clear"}) == OK)
+	var game := Game.new()
+	game._save_store = store
+	root.add_child(game)
+	game.hud.set_start_overlay_visible(false)
+	game.player.set_physics_process(false)
+	game.player.is_pointer_locked = true
+	game.player.camera.current = true
+	await physics_frame
+	_key(KEY_7)
+	assert(game.equipped_tool == "hammer" and game.repairs.spots.size() == 4)
+	for spot in game.repairs.spots:
+		var mount: Node3D = spot.mount
+		var feet := mount.global_position + mount.global_basis.z * 1.6
+		feet.y = game.cabin.global_position.y + Cabin.FLOOR_Y
+		var aim := (mount.global_position - feet - Vector3.UP * PlayerController.EYE_HEIGHT).normalized()
+		game.player.reset_pose(feet, atan2(-aim.x, -aim.z), asin(aim.y))
+		assert(mount.global_position.y - feet.y <= 2.4)
+		for i in range(spot.fixed.size()):
+			game._update_reboot_cleaning(0.36)
+			_mouse_button(MOUSE_BUTTON_LEFT, true)
+			game._update_reboot_cleaning(0.15)
+			_mouse_button(MOUSE_BUTTON_LEFT, false)
+			_click(MOUSE_BUTTON_LEFT)
+			_mouse_button(MOUSE_BUTTON_LEFT, true)
+			game._update_reboot_cleaning(0.5)
+			_mouse_button(MOUSE_BUTTON_LEFT, false)
+			assert(spot.step == i + 1 and spot.fixed[i].visible and not spot.loose[i].visible, spot.id)
+		game._update_reboot_cleaning(0.4)
+		_click(MOUSE_BUTTON_LEFT)
+		assert(spot.step == spot.fixed.size())
+	_key(KEY_8)
+	assert(game.equipped_tool == "roller" and game.paint.shade == "warm_gray")
+	assert(game.paint.strips.size() == 21)
+	var room := game.cabin.global_position
+	assert(game.paint.aimed(room + Vector3(0, 1.8, 0), Vector3.FORWARD).is_empty(), "window")
+	assert(game.paint.aimed(room + Vector3(0, 1.8, 0), Vector3.BACK).is_empty(), "door")
+	assert(game.paint.aimed(room + Vector3(0, 1.8, 0), Vector3.LEFT).is_empty(), "out of range")
+	_mouse_button(MOUSE_BUTTON_LEFT, true)
+	for i in range(5):
+		game.player.reset_pose(room + Vector3(-1.3, Cabin.FLOOR_Y, 2 - i), PI/2, 0)
+		var strip := game._aim_renovation()
+		assert(not strip.is_empty())
+		for tick in range(10):
+			game._update_reboot_cleaning(0.05)
+		assert(strip.color == "" and strip.progress > 0.89)
+		game._update_reboot_cleaning(0.06)
+		assert(strip.color == "warm_gray")
+	_mouse_button(MOUSE_BUTTON_LEFT, false)
+	assert(game.paint.finished.size() == 1)
+	for i in range(5):
+		_key(KEY_C)
+	assert(game.paint.shade == "warm_gray")
+	_key(KEY_C)
+	assert(game.paint.shade == "ivory")
+	game._update_reboot_cleaning(0.6)
+	assert(game._aim_renovation().color == "warm_gray")
+	_mouse_button(MOUSE_BUTTON_LEFT, true)
+	game._update_reboot_cleaning(0.6)
+	_mouse_button(MOUSE_BUTTON_LEFT, false)
+	assert(game._aim_renovation().color == "ivory" and game.paint.finished.size() == 1)
+	_key(KEY_6)
+	assert(game.equipped_tool == "mop")
+	game.queue_free()
+	await process_frame
+	assert(store.reset() == OK)
+	print("PASS M1 card2 four repairs, timing, continuous rolling, openings and repaint")
+	return true

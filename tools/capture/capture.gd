@@ -258,6 +258,35 @@ func _exercise(action: String) -> bool:
 			await process_frame
 			await process_frame
 			return hud._active_catalog_tab == "lighting"
+		"repair_ready", "repair_step", "repair_done", "paint_ready", "paint_step", "paint_done":
+			var repair := action.begins_with("repair")
+			if action.ends_with("ready"):
+				_key(KEY_7 if repair else KEY_8)
+			var target := game._aim_renovation()
+			if target.is_empty():
+				return false
+			game.player.set_equipped_tool(game.equipped_tool)
+			for i in range(12):
+				game.player._update_held_tool_anim(0.04)
+			if not action.ends_with("ready"):
+				var click := InputEventMouseButton.new()
+				click.button_index = MOUSE_BUTTON_LEFT
+				for i in range(2 if action == "repair_done" else 1):
+					game._update_renovation(0.36, true)
+					click.pressed = true
+					game._input(click)
+					if not repair:
+						game._update_renovation(0.32, true)
+						game.player._update_held_tool_anim(0.04)
+					click.pressed = false
+					game._input(click)
+			game._update_interaction_prompt()
+			match action:
+				"repair_step": return target.step == 1
+				"repair_done": return target.step == 3
+				"paint_step": return target.progress > 0
+				"paint_done": return target.color == game.paint.shade
+			return true
 		"mop_equip":
 			game._on_select_tool("mop")
 			game.player.set_equipped_tool("mop")
