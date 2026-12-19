@@ -4,7 +4,7 @@
 
 ## 后台桌面
 
-存档和剧情从仓库根目录运行 `powershell -NoProfile -File tools/capture/capture.ps1 -Regression all`，单独运行可改为 `save` 或 `story`。默认在临时目录生成 save.log 和 story.log，可用 -Output 指定新目录。它们也会创建图形窗口，禁止直接用引擎执行脚本。脚本测试仅模拟锁定状态，系统鼠标保持可见。Claude Code 项目钩子检查常见的直接启动命令，不能替代隔离入口。
+存档和剧情从仓库根目录运行 `pwsh -NoProfile -File tools/capture/capture.ps1 -Regression all`，单独运行可改为 `save` 或 `story`。默认在临时目录生成 save.log 和 story.log，可用 -Output 指定新目录。它们也会创建图形窗口，禁止直接用引擎执行脚本。脚本测试仅模拟锁定状态，系统鼠标保持可见。Claude Code 项目钩子检查常见的直接启动命令，不能替代隔离入口。
 
 Windows 下 `capture.ps1` 和 `review.py run` 默认把每个 Godot 进程放在独立的 Win32 桌面，不切换用户桌面。原有命令、画质、真实 GPU 渲染和存档隔离保持不变。直接运行 `capture.gd` 或编辑器 F5 不经过此入口。指定官方 `_console.exe` 时会直接启动同目录的同名引擎 `.exe`，请保留两个文件。
 
@@ -12,7 +12,7 @@ Windows 下 `capture.ps1` 和 `review.py run` 默认把每个 Godot 进程放在
 
 ## 一次修改怎么验证
 
-```powershell
+```pwsh
 $run = Join-Path $env:TEMP ("LC-" + [guid]::NewGuid())
 $scene = 'scenarios/biomes/lakeside.json'
 .\tools\capture\capture.ps1 -Fixed -Scenario $scene -Resolution 960x540 -Output "$run\before"
@@ -39,7 +39,7 @@ $scene = 'scenarios/biomes/lakeside.json'
 
 ## 对比、性能和录像
 
-```powershell
+```pwsh
 # 已有目录可直接对比，支持单场景及同一套件
 .\tools\capture\compare.ps1 -Before "$run\before" -After "$run\after" -CellWidth 480
 

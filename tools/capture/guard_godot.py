@@ -20,7 +20,7 @@ def unsafe(command):
 
 if __name__ == '__main__':
     if unsafe(json.load(sys.stdin.buffer)['tool_input']['command']):
-        print('Foreground Godot blocked. From the repo root use powershell -NoProfile -File '
+        print('Foreground Godot blocked. From the repo root use pwsh -NoProfile -File '
               'tools/capture/capture.ps1 -Regression all (or save/story). '
               'For GPU screenshots use capture.ps1 -Scenario scenarios/ui.json. '
               'Do not run test scripts directly.', file=sys.stderr)

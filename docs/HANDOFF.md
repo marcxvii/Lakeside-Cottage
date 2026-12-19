@@ -21,7 +21,7 @@
 
 验收与提交纪律：
 - 新增 scenarios/m2-night.json 真实 GPU 截图场景拍基线/复拍并逐张看图（敲门前后门把手、窗外人影与霜、拉帘后变化、清晨小结卡），隔离桌面运行，禁止直接用 Godot 执行测试脚本。
-- powershell -NoProfile -File tools/capture/capture.ps1 -Regression all 保持 save/story 全部 PASS（预期计数随新增卡同步 regression.py），test_save.gd 追加卡 3 回归项：必出第一夜、三种物理分支、超时、重触发禁止、存档恢复、非自家/白天不触发。
+- pwsh -NoProfile -File tools/capture/capture.ps1 -Regression all 保持 save/story 全部 PASS（预期计数随新增卡同步 regression.py），test_save.gd 追加卡 3 回归项：必出第一夜、三种物理分支、超时、重触发禁止、存档恢复、非自家/白天不触发。
 - 更新 docs/HANDOFF.md（已完成项移入状态表，写 M2 卡 4/收尾的下一条提示词）、ROADMAP.md，按约定 git add -A、commit（feat(v0.35-c): ...）、push 并核对远端分支。
 ```
 

@@ -5,19 +5,41 @@
 >
 > **引擎与发布约定**：
 > - **面向 Godot 4.8 最新特性开发**：优先充分利用 Godot 4.8 Forward+ 引擎的最新画质与性能能力（如 Vulkan 1.4、AgX/ACES 色调映射、VolumetricFog、SSAO/SSIL/SDFGI、Jolt 物理引擎、GPUParticles3D、MultiMeshInstance3D 等）持续提升游戏质感，无需为了兼容旧版 4.0–4.3 而妥协。
-> - **迭代自动提交推送（附带版本号 · 全量纳入未跟踪资产）**：每项任务（含单张任务卡）完成并通过相应验证后，**自动执行 `git add -A`、`git commit` 并 `git push` 推送到远程仓库**，并核对远程分支已包含本次提交，无需用户额外提醒或等待里程碑收尾；必须将所有新增/未接入版本管理的贴图、模型、`.import` / `.uid` 等资产一并纳入提交（忽略项由 `.gitignore` 过滤）；**凡涉及游戏版本更新（与官网实时同步），提交信息必须附带当前版本号**（如 `feat(v0.6.8): ...`）。
+> - **迭代自动提交推送（附带版本号 · 全量纳入未跟踪资产）**：每项任务（含单张任务卡）完成并通过相应验证后，**自动执行 `git add -A`、`git commit` 并 `git push` 推送到远程仓库**，并核对远程分支已包含本次提交，无需用户额外提醒或等待里程碑收尾；必须将所有新增/未接入版本管理的贴图、模型、`.import` / `.uid` 等资产一并纳入提交（忽略项由 `.gitignore` 过滤）；**凡涉及游戏版本更新（与官网实时同步），提交信息必须附带当前版本号**（如 `feat(v0.6.8): ...`）；提交与推送前须按下方《提交与推送前门禁》执行（触发时先审查、最多 1 轮修复；用户明确要求本次不提交/不推送时以用户指令为准）。
 >
 > **产品愿景红线**：在设计任何新玩法、新地形或新 UI 之前，必须先阅读 [VISION.md](./VISION.md)。核心定位：末世余生 / 主动隐居体验（白天出门拾荒与搭建房屋外部结构，晚上关门在温暖隔音的室内装修）；**零门槛「图鉴挑选 → 发布任务 → 出门收集 → 一键打造摆放」循环**（严禁引入繁琐的配方记忆或九宫格合成表）；未来同时拓展更多自然生态地形与传统大城市生活场景。
 
 ## 视觉和交互验证
 
-- 存档和剧情也会创建游戏窗口。必须从仓库根目录运行 `powershell -NoProfile -File tools/capture/capture.ps1 -Regression all`（也可单选 save 或 story），严禁直接用 Godot 执行测试脚本。Dummy 只静音。
+- 存档和剧情也会创建游戏窗口。必须从仓库根目录运行 `pwsh -NoProfile -File tools/capture/capture.ps1 -Regression all`（也可单选 save 或 story；无 `pwsh` 环境时回退系统自带 `powershell`），严禁直接用 Godot 执行测试脚本。Dummy 只静音。
 - Windows 自动测试默认在后台运行。所有 Agent 通过下方 capture.ps1 或 review.py 启动图形测试，每次自动创建独立 Win32 桌面。禁止绕过入口直接在用户桌面运行游戏、切换桌面、模拟系统键鼠或自动弹出报告。隔离失败时保留日志，先排查，确需占用前台须用户明确同意。网页自动化默认用独立临时配置的本机 Chrome（Playwright `channel: 'chrome', headless: true`），需要已有登录态时遵循用户指定的会话和验收条件。
 - 每次修改画质、模型、材质、灯光、天气、场景或 UI，先用同机位截基线，再复拍并用图片工具检查实际 PNG。使用 Godot 4.8 Forward+ 图形桌面，禁止用 headless 截图。玩家主存档由测试入口隔离。
 - 从仓库根目录使用 `.\tools\capture\capture.ps1 -Fixed -Scenario scenarios/biomes/lakeside.json -Output <新目录>`。把示例换成受影响的场景。修改后追加 `-Before <基线目录>`，使用另一个新输出目录。查看 HTML、拼图和关键原图，检查遮挡、穿插、亮度、边缘、倒影、雾和文字。发现问题就修复并复拍。
 - 只改局部优先跑对应场景。公共渲染改动用 `-Suite world`，跨系统或版本验收用 `-Suite all`。UI、房屋环绕、交互分别有 `scenarios/ui.json`、`scenarios/orbit.json`、`scenarios/interactions.json`。涉及交互还须验证实际受影响的操作路径，不能把截图或函数级测试当成完整输入验收。
 - 性能敏感改动单独用 `-Samples 180 -AllQualities` 同机对照。动态效果用 `-Scenario scenarios/motion.json -VideoSeconds 4`。固定帧、录像与性能测试分开运行。
 - 遇到错误、缺图或配置不匹配，先查日志，禁止通过改名补图、放宽阈值或屏蔽新错误来通过验收。交付时提供报告路径、机位、画质、验证结果与限制。工具维护后执行 `python -B tools/capture/test_review.py` 和相关 GPU 场景。详见 [截图和回归指南](tools/capture/README.md)。
+
+## 提交与推送前门禁（Commit & Push Gate）
+
+完成开发与本地验证后，在执行 `git commit` 和 `git push` 之前严格按以下流程执行：
+
+1. **自动触发审查的条件**（满足任一即触发）：
+   - 完成一个完整功能模块或任务卡；
+   - 改动涉及 **3 个及以上代码脚本**（如 `.gd` / `.py`，不计入纯 `.tscn` / `.tres` / `.json` / 文档等非代码文件）；
+   - 修改了核心底层逻辑（如存档序列化、Autoload/全局状态、跨场景节点引用、信号管理或核心状态机）。
+   - *免检例外*：纯数值微调、纯场景/资源/文案调整、单脚本小修小补，或用户明确指令“跳过审查”时，直接提交推送。
+
+2. **审查方式（按当前工具能力自动降级）**：
+   - **优先**：若当前环境已配置 `reviewer` 只读子代理，直接委派 `reviewer` 审查当前未提交的 `git diff`。
+   - **次选**：若无 `reviewer` 但支持派生通用子代理，则派生一个独立只读子代理审查 `git diff`（禁止修改文件）。
+   - **兜底**：若当前工具不支持子代理，由主代理直接执行 `git diff`，切换至严格只读审查视角，逐项核对逻辑回归、空引用/边界条件、异常吞噬、状态同步与缺失测试。
+
+3. **分级修复闭环（上限 1 轮）**：
+   - 按 `Critical / High / Medium / Low` 分级输出问题（附文件路径与行号）。
+   - **Critical / High**：必须全部修复，并在修复后重新执行构建/测试确认通过。
+   - **Medium**：仅修复明确且低成本的真实隐患；大范围重构或主观风格建议跳过并在汇报中一句话带过。
+   - **Low**：直接忽略。
+   - 最多执行 **1 轮** 审查与修复，验证通过后直接 `git commit` + `git push`，禁止多轮循环。
 
 ## Godot 4.8 主工程（`godot-lakeside/`）
 - **引擎**：Godot 4.8 stable（Forward+，MSAA 4x，ACES 色调映射，Glow 泛光，VolumetricFog 体积雾）

@@ -30,13 +30,13 @@ Lakeside Cottage 是一款第一人称 3D **废土翻新模拟**游戏。仓库�
 
 ### Godot 工程（无独立构建命令，由编辑器/CLI 直接运行）
 
-```powershell
+```pwsh
 # 在 Godot 4.8 编辑器中打开 godot-lakeside/project.godot 按 F5 运行（主入口 scenes/boot.tscn -> scenes/main.tscn）
 # 纯逻辑脚本变更可无头启动验证（仅用于脚本逻辑，禁止用于截图）
 godot --path godot-lakeside --headless --quit
 
 # 存档/剧情回归（可选 save、story、all）。Git Bash 也使用这一条命令。
-powershell -NoProfile -File tools/capture/capture.ps1 -Regression all
+pwsh -NoProfile -File tools/capture/capture.ps1 -Regression all
 ```
 
 所有图形回归均走隔离桌面，包括存档和剧情。禁止用 Godot 可执行文件或变量直接运行测试脚本，Dummy 只静音。找不到引擎时给 capture.ps1 传 `-Godot` 绝对路径。失败先查日志，禁止循环直接拉起游戏。
@@ -45,7 +45,7 @@ powershell -NoProfile -File tools/capture/capture.ps1 -Regression all
 
 统一入口 `tools/capture/capture.ps1`，Windows 下自动在独立后台 Win32 桌面运行，不抢焦点，不弹出报告窗口。禁止用 `--headless` 截图，禁止直接用 `capture.gd` 或前台启动游戏。完整参数见 `tools/capture/README.md`。
 
-```powershell
+```pwsh
 # 单场景改动：先截基线，再改后复拍并对比（-Output 必须是新目录）
 .\tools\capture\capture.ps1 -Fixed -Scenario scenarios/biomes/lakeside.json -Output <新目录>
 .\tools\capture\capture.ps1 -Fixed -Scenario scenarios/biomes/lakeside.json -Output <另一个新目录> -Before <基线目录>
@@ -72,7 +72,7 @@ python -B tools/capture/test_review.py
 
 ### 官网与旧网页原型
 
-```powershell
+```pwsh
 # 旧版 Three.js 原型（仅当明确修改 src/ 时）
 npm run dev
 npm run typecheck

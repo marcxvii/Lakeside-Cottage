@@ -378,7 +378,7 @@
 - 继续极简 `main.tscn` + 脚本 `_ready()` 程序化装配；新系统做成**独立脚本模块 + 信号**接入 `main.gd`，不把逻辑堆回 `main.gd`。
 - GDScript 2.0 避坑：`const` 不用 `Color.hex()`；无类型/含 `null` 三元不用 `:=`；`Image.create_empty()`。
 - 存档：`save_store.gd` 原子写入 + `.bak` / `.damaged` 恢复 + 拒绝旧版覆盖新版，保持不变。主线存档升至 **v3**；读 v1/v2 旧档做迁移（保留已摆放家具、图鉴进度，默认进入序章清晨）。自由沙盒独立文件。
-- 验证：`tools/capture/capture.ps1` 隔离桌面真实 GPU 截图/录像；禁止 headless 截图、禁止前台直接拉起游戏；每个新动词/夜晚事件都要有 `scenarios/` 场景 + 实际操作路径回归；`powershell -NoProfile -File tools/capture/capture.ps1 -Regression all` 保持通过。
+- 验证：`tools/capture/capture.ps1` 隔离桌面真实 GPU 截图/录像；禁止 headless 截图、禁止前台直接拉起游戏；每个新动词/夜晚事件都要有 `scenarios/` 场景 + 实际操作路径回归；`pwsh -NoProfile -File tools/capture/capture.ps1 -Regression all` 保持通过。
 - 版本与提交：每个里程碑验收通过后 `git add -A`、`git commit`（带版本号如 `feat(v0.34): ...`）、`git push`。
 
 ---

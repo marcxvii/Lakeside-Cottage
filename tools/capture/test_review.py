@@ -22,7 +22,7 @@ class ReviewTests(unittest.TestCase):
             self.assertTrue(guard_godot.unsafe(cmd), cmd)
         for cmd in ('godot --path godot-lakeside --headless --quit', 'godot --version',
                     'cat /c/tools/godot.cmd', 'python -B tools/capture/test_review.py',
-                    'powershell -File tools/capture/capture.ps1 -Regression all -Godot C:/tools/godot.exe'):
+                    'pwsh -File tools/capture/capture.ps1 -Regression all -Godot C:/tools/godot.exe'):
             self.assertFalse(guard_godot.unsafe(cmd), cmd)
 
     @unittest.skipUnless(sys.platform == 'win32', 'Windows desktop isolation')
