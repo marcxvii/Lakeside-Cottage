@@ -25,7 +25,8 @@ func _build_lanterns() -> void:
 	halo_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	halo_mat.albedo_texture = soft_tex
 	halo_mat.albedo_color = Color(1.0, 0.74, 0.40, 0.55)
-	halo_mat.no_depth_test = true
+	# Depth-tested so the far lake lanterns never bleed through the cabin roof.
+	halo_mat.no_depth_test = false
 
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.34

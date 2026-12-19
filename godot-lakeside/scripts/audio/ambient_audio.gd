@@ -922,6 +922,35 @@ func play_radio_tune() -> void:
 	_play_pcm_wav(data)
 
 
+func play_thunder(volume: float = 1.0) -> void:
+	# Distant rolling thunder: low rumble with a quick crackle onset and a long
+	# filtered tail. Pitch-randomised per strike so repeats don't sound canned.
+	var duration := 2.6
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var lp := 0.0
+	var lp2 := 0.0
+	var crack := 0.0
+	var crack_phase := _rng.randf_range(0.0, 0.18)
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var white := _rng.randf_range(-1.0, 1.0)
+		# Two-stage low-pass for a deep rolling rumble
+		lp += (white - lp) * 0.022
+		lp2 += (lp - lp2) * 0.10
+		var env := minf(1.0, t / 0.04) * exp(-t * 1.35) * (0.65 + 0.35 * sin(t * 5.2 + 0.7))
+		var crackle := 0.0
+		if t > crack_phase and t < crack_phase + 0.22:
+			crack += (white - crack) * 0.55
+			crackle = crack * exp(-(t - crack_phase) * 14.0) * 0.55
+		var val := (lp2 * 4.2 * env + crackle * env) * 0.62 * volume
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	_play_pcm_wav(data)
+
+
 func _play_pcm_wav(pcm_data: PackedByteArray) -> void:
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS

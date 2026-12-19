@@ -36,11 +36,25 @@ var _mist_particles: GPUParticles3D
 var _mist_mat: StandardMaterial3D
 var _snow_particles: GPUParticles3D
 var _snow_mat: StandardMaterial3D
+var _snow_near_particles: GPUParticles3D
+var _snow_near_mat: StandardMaterial3D
+var _dust_particles: GPUParticles3D
 var _firefly_particles: GPUParticles3D
 var _roof_collider: GPUParticlesCollisionBox3D
 var _roof_base_pos: Vector3 = Vector3.ZERO
 var _roof_yaw: float = 0.0
 var _rain_intensity: float = 0.0
+var _snow_intensity: float = 0.0
+var _lightning_timer: float = 5.0
+var _lightning_flash: float = 0.0
+var _lightning_bolt: MeshInstance3D
+var _lightning_bolt_mat: StandardMaterial3D
+var _lightning_bolt_life: float = 0.0
+var _lightning_bolt_seed: int = 0
+var _lightning_bolt_points: PackedVector3Array = PackedVector3Array()
+var _lightning_bolt_mesh: ImmediateMesh
+var _thunder_played: bool = false
+var _thunder_delay: float = 0.0
 
 var _current_sky_horizon: Color = Color.hex(0xd5ecfaff)
 var _current_fog_color: Color = Color.hex(0xc8e3f2ff)
@@ -540,10 +554,13 @@ func _build_weather_particles() -> void:
 	_mist_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_mist_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_mist_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_mist_mat.billboard_keep_scale = true
 	_mist_mat.vertex_color_use_as_albedo = true
 	_mist_mat.albedo_texture = wisp_tex
 	_mist_mat.albedo_color = Color(0.90, 0.94, 0.98, 0.65)
 	_mist_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_mist_mat.disable_fog = false
+	_mist_mat.no_depth_test = false
 	mist_mesh.material = _mist_mat
 
 	_mist_particles = GPUParticles3D.new()
@@ -598,6 +615,96 @@ func _build_weather_particles() -> void:
 	_snow_particles.emitting = false
 	add_child(_snow_particles)
 
+	# 2b. Near-field large soft snowflakes that drift lazily across the camera lens
+	var near_proc := ParticleProcessMaterial.new()
+	near_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	near_proc.emission_box_extents = Vector3(7.0, 1.2, 7.0)
+	near_proc.direction = Vector3(0.16, -1.0, 0.09).normalized()
+	near_proc.spread = 22.0
+	near_proc.initial_velocity_min = 0.8
+	near_proc.initial_velocity_max = 1.7
+	near_proc.gravity = Vector3(0.24, -0.34, 0.14)
+	near_proc.turbulence_enabled = true
+	near_proc.turbulence_noise_strength = 2.1
+	near_proc.turbulence_noise_scale = 2.6
+	near_proc.scale_min = 0.55
+	near_proc.scale_max = 1.35
+	near_proc.collision_mode = ParticleProcessMaterial.COLLISION_HIDE_ON_CONTACT
+	var near_mesh := QuadMesh.new()
+	near_mesh.size = Vector2(0.030, 0.030)
+	_snow_near_mat = StandardMaterial3D.new()
+	_snow_near_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_snow_near_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_snow_near_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_snow_near_mat.albedo_texture = soft_tex
+	_snow_near_mat.albedo_color = Color(0.98, 0.99, 1.0, 0.42)
+	near_mesh.material = _snow_near_mat
+	_snow_near_particles = GPUParticles3D.new()
+	_snow_near_particles.name = "SnowNearParticles"
+	_snow_near_particles.amount = 40 if is_web else 200
+	_snow_near_particles.lifetime = 5.2
+	_snow_near_particles.preprocess = 2.6
+	_snow_near_particles.visibility_aabb = AABB(Vector3(-10, -8, -10), Vector3(20, 12, 20))
+	_snow_near_particles.process_material = near_proc
+	_snow_near_particles.draw_pass_1 = near_mesh
+	_snow_near_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_snow_near_particles.emitting = false
+	add_child(_snow_near_particles)
+
+	# 2c. Drifting sunlit dust motes around the cabin yard
+	var dust_proc := ParticleProcessMaterial.new()
+	dust_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	dust_proc.emission_box_extents = Vector3(9.0, 1.8, 9.0)
+	dust_proc.gravity = Vector3(0.02, 0.015, 0.01)
+	dust_proc.initial_velocity_min = 0.03
+	dust_proc.initial_velocity_max = 0.12
+	dust_proc.turbulence_enabled = true
+	dust_proc.turbulence_noise_strength = 0.45
+	dust_proc.turbulence_noise_scale = 1.6
+	dust_proc.scale_min = 0.4
+	dust_proc.scale_max = 1.1
+	var dust_mesh := QuadMesh.new()
+	dust_mesh.size = Vector2(0.022, 0.022)
+	var dust_mat := StandardMaterial3D.new()
+	dust_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dust_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	dust_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	dust_mat.albedo_texture = soft_tex
+	dust_mat.albedo_color = Color(1.0, 0.94, 0.78, 0.16)
+	dust_mesh.material = dust_mat
+	_dust_particles = GPUParticles3D.new()
+	_dust_particles.name = "DustMoteParticles"
+	_dust_particles.amount = 24 if is_web else 70
+	_dust_particles.lifetime = 9.0
+	_dust_particles.preprocess = 4.5
+	_dust_particles.position = Vector3(0.0, 1.6, 0.0)
+	_dust_particles.visibility_aabb = AABB(Vector3(-14, -4, -14), Vector3(28, 10, 28))
+	_dust_particles.process_material = dust_proc
+	_dust_particles.draw_pass_1 = dust_mesh
+	_dust_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_dust_particles.emitting = false
+	_dust_particles.visible = false
+	add_child(_dust_particles)
+
+	# 4. Lightning: jittered bolt ribbon + short-lived sky flash light
+	_lightning_bolt_mat = StandardMaterial3D.new()
+	_lightning_bolt_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_lightning_bolt_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_lightning_bolt_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_lightning_bolt_mat.albedo_color = Color(0.86, 0.92, 1.0, 0.0)
+	_lightning_bolt_mat.disable_fog = true
+	_lightning_bolt_mat.no_depth_test = false
+	_lightning_bolt_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_lightning_bolt_mesh = ImmediateMesh.new()
+	_lightning_bolt = MeshInstance3D.new()
+	_lightning_bolt.name = "LightningBolt"
+	_lightning_bolt.mesh = _lightning_bolt_mesh
+	_lightning_bolt.material_override = _lightning_bolt_mat
+	_lightning_bolt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_lightning_bolt.visible = false
+	add_child(_lightning_bolt)
+
 	# 3. Warm golden fireflies / sunlight motes
 	var ff_proc := ParticleProcessMaterial.new()
 	ff_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
@@ -643,6 +750,16 @@ func set_biome(biome: Dictionary, apply_defaults: bool = false) -> void:
 
 func set_weather(new_weather: String) -> void:
 	if BiomeConfig.is_valid_weather(new_weather):
+		if new_weather == "snow" and weather != "snow":
+			# Kick snowfall in immediately so the first flakes appear on the same frame
+			_snow_intensity = maxf(_snow_intensity, 0.6)
+		elif new_weather != "snow" and weather == "snow":
+			# Clear airborne snow at once so switching away never leaves flakes hanging
+			_snow_intensity = 0.0
+			_snow_particles.emitting = false
+			_snow_near_particles.emitting = false
+			_snow_particles.restart()
+			_snow_near_particles.restart()
 		weather = new_weather
 
 
@@ -701,6 +818,10 @@ func get_sky_horizon_color() -> Color:
 
 
 func get_rain_intensity() -> float:
+	return _rain_intensity
+
+
+func get_wetness() -> float:
 	return _rain_intensity
 
 
@@ -829,6 +950,20 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 	env.ambient_light_energy = lerpf(0.62, 0.10, night_factor) * lerpf(1.0, 0.86, 1.0 - weather_sun_scale)
 	env.ambient_light_sky_contribution = lerpf(0.66, 0.50, night_factor)
 
+	# Thunderstorm lightning: random strikes with a two-pulse flash, jagged bolt & sky fill
+	_update_lightning(dt, night_factor)
+	if _lightning_flash > 0.001:
+		var flash_col := Color(0.80, 0.88, 1.0)
+		sun_light.light_color = sun_light.light_color.lerp(flash_col, minf(1.0, _lightning_flash * 0.85))
+		sun_light.light_energy += _lightning_flash * (5.5 if night_now else 3.2)
+		env.ambient_light_energy += _lightning_flash * 0.9
+		env.background_energy_multiplier = env.background_energy_multiplier + _lightning_flash * 0.55
+
+	# Floating dust motes only read in daytime sunlight on clear days
+	var dust_on := not _harbor_sky_active and night_factor < 0.35 and weather == "clear"
+	_dust_particles.visible = dust_on
+	_dust_particles.emitting = dust_on
+
 	# Fireflies are a night-only spectacle; hide them in daylight so they don't read as floating orbs
 	_firefly_particles.visible = not _harbor_sky_active and night_factor > 0.42
 	_firefly_particles.emitting = _firefly_particles.visible
@@ -870,6 +1005,8 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 		_mist_mat.albedo_color = Color(m_col.r, m_col.g, m_col.b, m_alpha * lerpf(1.0, 0.52, night_factor))
 	if _snow_mat != null:
 		_snow_mat.albedo_color = Color(0.98, 0.99, 1.0, 0.90).lerp(Color(0.68, 0.78, 0.92, 0.76), night_factor)
+	if _snow_near_mat != null:
+		_snow_near_mat.albedo_color = Color(0.98, 0.99, 1.0, 0.40).lerp(Color(0.70, 0.80, 0.94, 0.34), night_factor)
 
 	# Follow player with precipitation emitters
 	var emitter_pos := Vector3(player_pos.x, player_pos.y + 16.0, player_pos.z)
@@ -878,6 +1015,13 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 	_rain_splash_particles.position = Vector3(player_pos.x, maxf(-0.22, player_pos.y - 1.35), player_pos.z)
 	_mist_particles.position = Vector3(player_pos.x, maxf(0.4, player_pos.y + 0.6), player_pos.z)
 	_snow_particles.position = emitter_pos
+	_snow_near_particles.position = Vector3(player_pos.x, player_pos.y + 4.5, player_pos.z)
+	_dust_particles.position = Vector3(player_pos.x, maxf(0.6, player_pos.y + 1.4), player_pos.z)
+
+	# Snowfall density eases in/out so layering and accumulation feel gradual
+	_snow_intensity = lerpf(_snow_intensity, 1.0 if weather == "snow" else 0.0, minf(1.0, dt * (0.9 if weather == "snow" else 0.6)))
+	_snow_particles.amount_ratio = clampf(_snow_intensity, 0.05, 1.0)
+	_snow_near_particles.amount_ratio = clampf(_snow_intensity, 0.05, 1.0)
 
 	# Enable roof mask only when cabin has roof (stage >= 1), following cabin position & yaw
 	_roof_collider.visible = has_roof
@@ -895,4 +1039,120 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 	# hung in front of the glass as large white blobs, and the harbour vista
 	# already supplies its own haze/fog layer.
 	_mist_particles.emitting = (weather == "mist" or is_raining) and not _harbor_sky_active
-	_snow_particles.emitting = weather == "snow"
+	_snow_particles.emitting = _snow_intensity > 0.02
+	_snow_near_particles.emitting = weather == "snow" and _snow_intensity > 0.02
+	# Hide the emitters outright once snowfall stops so leftover flakes never
+	# linger for their full lifetime after a weather switch.
+	_snow_particles.visible = _snow_intensity > 0.02
+	_snow_near_particles.visible = _snow_intensity > 0.02
+
+
+func _update_lightning(dt: float, night_factor: float) -> void:
+	var is_heavy := weather == "heavy_rain"
+	# Flash decay: a fast double-pulse envelope
+	if _lightning_flash > 0.0:
+		_lightning_flash = maxf(0.0, _lightning_flash - dt * (2.6 if is_heavy else 3.4))
+	if _thunder_delay > 0.0:
+		_thunder_delay -= dt
+		if _thunder_delay <= 0.0:
+			_thunder_played = true
+	if not is_heavy or _harbor_sky_active:
+		_lightning_timer = 2.5
+		_lightning_bolt_life = 0.0
+		_lightning_bolt.visible = false
+		_lightning_flash = 0.0
+		return
+	_lightning_timer -= dt
+	if _lightning_timer <= 0.0:
+		_lightning_timer = randf_range(4.5, 11.0)
+		_trigger_lightning(night_factor)
+	if _lightning_bolt_life > 0.0:
+		_lightning_bolt_life -= dt
+		var flick := 0.55 + 0.45 * absf(sin(_lightning_bolt_life * 42.0 + float(_lightning_bolt_seed)))
+		_lightning_bolt_mat.albedo_color = Color(0.86, 0.92, 1.0, clampf(_lightning_bolt_life * 5.0, 0.0, 1.0) * flick)
+		if _lightning_bolt_life <= 0.0:
+			_lightning_bolt.visible = false
+
+
+func _trigger_lightning(night_factor: float) -> void:
+	_lightning_flash = 1.0
+	_lightning_bolt_life = 0.34
+	_lightning_bolt_seed = randi()
+	_thunder_played = false
+	_thunder_delay = randf_range(0.35, 1.25)
+	_build_lightning_bolt()
+
+
+## Deterministic strike for capture/regression screenshots.
+func trigger_lightning_now() -> void:
+	if weather != "heavy_rain":
+		return
+	_trigger_lightning(get_night_factor())
+	_lightning_bolt_life = 0.8
+	_lightning_flash = 1.0
+	_lightning_bolt_mat.albedo_color = Color(0.86, 0.92, 1.0, 1.0)
+
+
+func consume_thunder() -> bool:
+	if _thunder_played:
+		_thunder_played = false
+		return true
+	return false
+
+
+func _build_lightning_bolt() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = _lightning_bolt_seed
+	var cam := get_viewport().get_camera_3d()
+	var center := Vector3.ZERO
+	var forward := Vector3(0.0, 0.0, -1.0)
+	if cam != null:
+		center = cam.global_position
+		forward = -cam.global_basis.z
+		forward.y = 0.0
+		if forward.length_squared() < 0.001:
+			forward = Vector3(0.0, 0.0, -1.0)
+		forward = forward.normalized()
+	var right := forward.cross(Vector3.UP).normalized()
+	var side := rng.randf_range(-0.55, 0.55) * 70.0
+	var dist := rng.randf_range(55.0, 95.0)
+	var top := center + forward * dist + right * side + Vector3.UP * 42.0
+	var bottom := center + forward * (dist + 6.0) + right * (side + rng.randf_range(-10.0, 10.0)) + Vector3.UP * 4.0
+	var pts := PackedVector3Array()
+	var segs := 14
+	var jitter := 4.2
+	for i in range(segs + 1):
+		var t := float(i) / float(segs)
+		var p := top.lerp(bottom, t)
+		if i > 0 and i < segs:
+			p += right * rng.randf_range(-jitter, jitter) + forward * rng.randf_range(-jitter * 0.5, jitter * 0.5)
+			jitter *= 0.86
+		pts.append(p)
+	_lightning_bolt_points = pts
+	# One short branch
+	var branch_start := int(segs * 0.42)
+	var bpts := PackedVector3Array()
+	var bp := pts[branch_start]
+	var bdir := (right * rng.randf_range(-1.0, 1.0) + forward * 0.4 + Vector3.DOWN * 0.8).normalized()
+	for i in range(6):
+		bpts.append(bp)
+		bp += bdir * rng.randf_range(2.6, 4.2) + right * rng.randf_range(-1.5, 1.5)
+	_lightning_bolt_mesh.clear_surfaces()
+	_lightning_bolt_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cam_pos := center
+	for poly: PackedVector3Array in [pts, bpts]:
+		for i in range(poly.size() - 1):
+			var a := poly[i]
+			var b := poly[i + 1]
+			var to_cam := (cam_pos - a).normalized()
+			var side_v := (b - a).cross(to_cam).normalized()
+			var w := 0.28 if poly == pts else 0.14
+			var a0 := a - side_v * w
+			var a1 := a + side_v * w
+			var b0 := b - side_v * w * 0.8
+			var b1 := b + side_v * w * 0.8
+			for v: Vector3 in [a0, a1, b1, a0, b1, b0]:
+				_lightning_bolt_mesh.surface_add_vertex(v)
+	_lightning_bolt_mesh.surface_end()
+	_lightning_bolt_mat.albedo_color = Color(0.86, 0.92, 1.0, 1.0)
+	_lightning_bolt.visible = true

@@ -40,11 +40,19 @@ static func build_blueprint(blueprint: Dictionary, preview_mode: bool = false) -
 		var dye_id := str(blueprint.get("dyeId", "")).strip_edges()
 		var dye_color := CraftCatalog.get_dye_color(dye_id)
 		var has_dye := dye_color.a > 0.01
+		var fire_cat_id := str(blueprint.get("catalogId", ""))
+		if fire_cat_id.is_empty():
+			fire_cat_id = str(blueprint.get("id", ""))
+		var is_fireplace := fire_cat_id in ["cat_stone_fireplace", "cat_modern_stone_fireplace"]
 		var parts: Array = blueprint.get("parts", [])
+		var skip_baked_flame := is_fireplace and not preview_mode
 		for item in parts:
 			if not (item is Dictionary):
 				continue
 			var part: Dictionary = item
+			# Fireplaces use the live FireEffects flame rig; skip the baked flame primitives.
+			if skip_baked_flame and _is_baked_flame_part(part):
+				continue
 			var mesh := _create_part_mesh(part)
 			var mat: StandardMaterial3D
 			if preview_mode:
@@ -230,6 +238,8 @@ static func _finish_material(kind: String) -> Material:
 
 
 static func _finish_model(root: Node, path: String, dye: Color) -> void:
+	var fireplace_model := path.ends_with("/stone_fireplace.glb") or path.ends_with("/modern_stone_fireplace.glb")
+	var hidden_glow: StandardMaterial3D = null
 	for node in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if path.begins_with(CraftCatalog.WORKSHOP):
@@ -240,6 +250,16 @@ static func _finish_model(root: Node, path: String, dye: Color) -> void:
 				var kind := mi.mesh.surface_get_material(i).resource_name
 				if kind == "Linen" and "rug" in path:
 					kind = "Rug"
+				if fireplace_model and kind == "Glow":
+					# Baked flame geometry in the GLB is replaced by the live FireEffects rig.
+					if hidden_glow == null:
+						hidden_glow = StandardMaterial3D.new()
+						hidden_glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+						hidden_glow.albedo_color = Color(0, 0, 0, 0)
+						hidden_glow.cull_mode = BaseMaterial3D.CULL_DISABLED
+						hidden_glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+					mi.set_surface_override_material(i, hidden_glow)
+					continue
 				mi.set_surface_override_material(i, _finish_material(kind))
 		elif dye.a > 0.01:
 			for i in mi.mesh.get_surface_count():
@@ -372,6 +392,17 @@ static func _create_part_material(part: Dictionary) -> StandardMaterial3D:
 		mat.emission = Color.html(str(part["emissive"]))
 		mat.emission_energy_multiplier = 1.5
 	return mat
+
+
+static func _is_baked_flame_part(part: Dictionary) -> bool:
+	var shape := str(part.get("shape", ""))
+	if shape != "cone" and shape != "sphere":
+		return false
+	if not str(part.get("emissive", "")).begins_with("#"):
+		return false
+	var col := Color.html(str(part.get("color", "#000000")))
+	# Warm orange / amber flame tones only
+	return col.r > 0.9 and col.g > 0.35 and col.g < 0.8 and col.b < 0.45
 
 
 static func _create_preview_material() -> StandardMaterial3D:

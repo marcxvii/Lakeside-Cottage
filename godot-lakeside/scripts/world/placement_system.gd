@@ -8,6 +8,9 @@ const GRID_STEP := 0.25
 const ROTATION_STEP := PI * 0.25 # 45 degrees
 const FINE_ROTATION_STEP := PI / 12.0 # 15 degrees
 
+const FLAME_SHADER := preload("res://shaders/flame.gdshader")
+const FIRE_BLUEPRINTS: Array[String] = ["cat_stone_fireplace", "cat_modern_stone_fireplace"]
+
 var is_active: bool = false
 var placed_group: Node3D
 
@@ -131,6 +134,11 @@ func spawn_placed_item(saved: Dictionary) -> Node3D:
 		set_placed_light(inst_id, false)
 	if bool(bp.get("growable", false)) or saved.has("growthStage"):
 		apply_plant_growth(inst_id, int(saved.get("growthStage", 0)))
+	if FIRE_BLUEPRINTS.has(CraftCatalog.catalog_id(bp)):
+		_ensure_fire_effects(node)
+		var fx := node.get_node_or_null("FireEffects")
+		if fx is Node3D:
+			(fx as Node3D).visible = bool(saved.get("isLit", true))
 	return node
 
 
@@ -149,6 +157,115 @@ func set_placed_light(instance_id: String, lit: bool) -> void:
 	if light_node is OmniLight3D:
 		(light_node as OmniLight3D).visible = lit
 	_set_emissive_recursive(node, 1.5 if lit else 0.0)
+	var fx := node.get_node_or_null("FireEffects")
+	if fx is Node3D:
+		(fx as Node3D).visible = lit
+
+
+func _ensure_fire_effects(node: Node3D) -> void:
+	if node.has_node("FireEffects"):
+		return
+	var fx := Node3D.new()
+	fx.name = "FireEffects"
+	var blueprint_id := str(node.get_meta("blueprint_id", ""))
+	var is_modern := blueprint_id == "cat_modern_stone_fireplace"
+	var origin_y := 0.58 if is_modern else 0.40
+	var origin_z := 0.24 if is_modern else 0.07
+	var origin_x := 0.0 if is_modern else -0.02
+
+	# Two crossed quads with the procedural flame shader
+	var flame_quad := QuadMesh.new()
+	flame_quad.size = Vector2(0.86, 0.46) if is_modern else Vector2(0.32, 0.46)
+	var flame_mat := ShaderMaterial.new()
+	flame_mat.shader = FLAME_SHADER
+	flame_mat.set_shader_parameter("u_time", 0.0)
+	flame_mat.set_shader_parameter("u_speed", 1.3)
+	flame_mat.set_shader_parameter("u_intensity", 1.1)
+	flame_mat.set_meta("fire_fx", true)
+	for i in range(2):
+		var tongue := MeshInstance3D.new()
+		tongue.name = "Flame%d" % i
+		tongue.mesh = flame_quad
+		tongue.material_override = flame_mat
+		tongue.position = Vector3(origin_x, origin_y, origin_z)
+		tongue.rotation.y = float(i) * PI * 0.5
+		tongue.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fx.add_child(tongue)
+
+	# Rising embers
+	var spark_proc := ParticleProcessMaterial.new()
+	spark_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	spark_proc.emission_sphere_radius = 0.12
+	spark_proc.direction = Vector3(0.05, 1.0, 0.08).normalized()
+	spark_proc.spread = 20.0
+	spark_proc.initial_velocity_min = 0.35
+	spark_proc.initial_velocity_max = 0.95
+	spark_proc.gravity = Vector3(0.0, 0.22, 0.0)
+	spark_proc.scale_min = 0.4
+	spark_proc.scale_max = 0.95
+	var spark_mesh := QuadMesh.new()
+	spark_mesh.size = Vector2(0.032, 0.032)
+	var spark_mat := StandardMaterial3D.new()
+	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	spark_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	spark_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	spark_mat.albedo_texture = ProceduralTextures.create_soft_circle_texture(16)
+	spark_mat.albedo_color = Color(1.0, 0.66, 0.28, 0.95)
+	spark_mesh.material = spark_mat
+	var embers := GPUParticles3D.new()
+	embers.name = "Embers"
+	embers.position = Vector3(0.0, origin_y + 0.04, origin_z)
+	embers.amount = 14
+	embers.lifetime = 1.3
+	embers.process_material = spark_proc
+	embers.draw_pass_1 = spark_mesh
+	embers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fx.add_child(embers)
+
+	# Thin hearth smoke
+	var smoke_proc := ParticleProcessMaterial.new()
+	smoke_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	smoke_proc.emission_sphere_radius = 0.08
+	smoke_proc.direction = Vector3(0.05, 1.0, 0.1).normalized()
+	smoke_proc.spread = 10.0
+	smoke_proc.initial_velocity_min = 0.22
+	smoke_proc.initial_velocity_max = 0.42
+	smoke_proc.gravity = Vector3(0.04, 0.08, 0.02)
+	smoke_proc.scale_min = 0.35
+	smoke_proc.scale_max = 0.7
+	var smoke_grad := Gradient.new()
+	smoke_grad.offsets = PackedFloat32Array([0.0, 0.25, 0.7, 1.0])
+	smoke_grad.colors = PackedColorArray([
+		Color(0.95, 0.72, 0.48, 0.0),
+		Color(0.80, 0.78, 0.76, 0.16),
+		Color(0.78, 0.80, 0.84, 0.08),
+		Color(0.80, 0.84, 0.88, 0.0),
+	])
+	var smoke_ramp := GradientTexture1D.new()
+	smoke_ramp.gradient = smoke_grad
+	smoke_proc.color_ramp = smoke_ramp
+	var smoke_mesh := QuadMesh.new()
+	smoke_mesh.size = Vector2(0.42, 0.42)
+	var smoke_mat := StandardMaterial3D.new()
+	smoke_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smoke_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smoke_mat.vertex_color_use_as_albedo = true
+	smoke_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	smoke_mat.billboard_keep_scale = true
+	smoke_mat.albedo_texture = ProceduralTextures.create_smoke_wisp_texture(128)
+	smoke_mesh.material = smoke_mat
+	var smoke := GPUParticles3D.new()
+	smoke.name = "Smoke"
+	smoke.position = Vector3(0.0, origin_y + 0.30, origin_z - 0.04)
+	smoke.amount = 12
+	smoke.lifetime = 2.8
+	smoke.process_material = smoke_proc
+	smoke.draw_pass_1 = smoke_mesh
+	smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fx.add_child(smoke)
+
+	node.add_child(fx)
 
 
 func trigger_placed_steam(instance_id: String, tint: Color = Color(0.98, 0.96, 0.94, 0.34), lifetime: float = 14.0, origin_y: float = 0.98, scale_mult: float = 1.0) -> void:
@@ -306,6 +423,21 @@ func update_placed_animations(dt: float, vinyl_playing: bool) -> void:
 				gp.set_meta("steam_timer", rem)
 				if rem <= 0.0:
 					gp.emitting = false
+		var fire_fx := child.get_node_or_null("FireEffects")
+		if fire_fx is Node3D and (fire_fx as Node3D).visible:
+			for fchild in fire_fx.get_children():
+				if fchild is MeshInstance3D:
+					var fmat := (fchild as MeshInstance3D).material_override
+					if fmat is ShaderMaterial and (fmat as ShaderMaterial).get_meta("fire_fx", false):
+						(fmat as ShaderMaterial).set_shader_parameter("u_time", _anim_time)
+			var fire_light := child.get_node_or_null("BlueprintLight")
+			if fire_light is OmniLight3D:
+				var fl := fire_light as OmniLight3D
+				if not fl.has_meta("base_energy"):
+					fl.set_meta("base_energy", fl.light_energy)
+				var base_fl := float(fl.get_meta("base_energy"))
+				var fire_flicker := 1.0 + sin(_anim_time * 8.3 + child.position.x) * 0.10 + sin(_anim_time * 15.1) * 0.05
+				fl.light_energy = base_fl * fire_flicker
 		if vinyl_playing and child.name.find("vinyl") != -1:
 			var content := child.get_node_or_null("Content")
 			if content and content.get_child_count() > 2:

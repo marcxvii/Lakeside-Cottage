@@ -3,6 +3,8 @@ extends Node3D
 
 const WINDOW_RAIN_SHADER := preload("res://shaders/window_rain.gdshader")
 const CITY_BUILDING_SHADER := preload("res://shaders/city_building.gdshader")
+const FLAME_SHADER := preload("res://shaders/flame.gdshader")
+const LIGHT_SHAFT_SHADER := preload("res://shaders/light_shaft.gdshader")
 
 const FLOOR_Y := 0.35
 const HALF_W := 3.2
@@ -207,12 +209,25 @@ var _lamp_bulb_mat: StandardMaterial3D
 var _chimney_smoke: GPUParticles3D
 var _campfire_light: OmniLight3D
 var _campfire_flame: MeshInstance3D
+var _campfire_flame_mat: ShaderMaterial
 var _campfire_sparks: GPUParticles3D
+var _campfire_smoke: GPUParticles3D
 var _porch_glow_mat: StandardMaterial3D
 var _porch_lamp_auto: bool = false
 var _porch_lamp_fade: float = 0.0
 var _window_rain_mat: ShaderMaterial
 var _rain_glass_amount: float = 0.0
+var _wetness: float = 0.0
+var _snow_accum: float = 0.0
+var _eave_drips: Array[GPUParticles3D] = []
+var _eave_drip_mat: StandardMaterial3D
+var _window_shafts: Array[MeshInstance3D] = []
+var _window_shaft_mat: ShaderMaterial
+var _warm_glow_mat: StandardMaterial3D
+var _porch_glow_sprite_mat: StandardMaterial3D
+var _warm_glow_sprite_mat: StandardMaterial3D
+var _campfire_glow_mat: StandardMaterial3D
+var _roof_blankets: Array[MeshInstance3D] = []
 var _wind_chime_pivot: Node3D
 var _wind_chime_impulse: float = 0.0
 var _expansion_lights: Array[OmniLight3D] = []
@@ -305,7 +320,9 @@ func _build_roof(stone: Material) -> void:
 		_stage1_group.add_child(plane)
 		var blanket := _part("Slab", snow, center + Vector3.UP * 0.17, Vector3(3.89, 0.14, 6.53))
 		blanket.rotation.z = -side * 0.36
+		blanket.set_meta("base_scale", blanket.scale)
 		_roof_snow_group.add_child(blanket)
+		_roof_blankets.append(blanket)
 		_stage1_group.add_child(_part("Gutter", metal, Vector3(3.69 * side, top - 0.07, 0)))
 		for end: float in [-1.0, 1.0]:
 			var fascia := _joinery(Vector3(3.87, 0.18, 0.104), _beam_mat,
@@ -347,6 +364,8 @@ func _ready() -> void:
 	_build_yard_campfire()
 	_build_stage1_walls_and_roof()
 	_build_stage2_lakeside_window()
+	_build_eave_drips()
+	_build_window_shafts()
 	_build_style_variants()
 	_build_expansions()
 
@@ -371,6 +390,7 @@ func _ready() -> void:
 	set_roof_snow(false)
 	set_door_open(false)
 	set_campfire_lit(true)
+	_build_porch_glow_sprite()
 	for exp_id: String in EXPANSION_ORDER:
 		set_expansion_built(exp_id, false)
 
@@ -633,6 +653,10 @@ func set_campfire_lit(lit: bool) -> void:
 		_campfire_sparks.emitting = lit
 		_campfire_sparks.amount = 34
 		_campfire_sparks_boosted = false
+	if _campfire_smoke:
+		_campfire_smoke.emitting = lit
+	if _campfire_glow_mat:
+		_campfire_glow_mat.albedo_color.a = 0.0 if not lit else _campfire_glow_mat.albedo_color.a
 	if _campfire_light and not lit:
 		_campfire_light.light_energy = 0.0
 
@@ -654,7 +678,130 @@ func get_campfire_boost() -> float:
 
 func set_roof_snow(enabled: bool) -> void:
 	_snow_enabled = enabled
+	if enabled:
+		_snow_accum = 1.0
+	elif _snow_accum > 0.0 and stage < 1:
+		_snow_accum = 0.0
 	_roof_snow_group.visible = enabled and stage >= 1
+	_apply_roof_snow_visual()
+
+
+func _apply_roof_snow_visual() -> void:
+	var visible_snow := _snow_enabled or _snow_accum > 0.02
+	_roof_snow_group.visible = visible_snow and stage >= 1
+	if not _roof_snow_group.visible:
+		return
+	var amount := 1.0 if _snow_enabled else _snow_accum
+	for blanket in _roof_blankets:
+		var base: Vector3 = blanket.get_meta("base_scale", Vector3.ONE)
+		blanket.scale = Vector3(base.x, base.y * (0.04 + amount * 0.96), base.z)
+
+
+func _build_eave_drips() -> void:
+	# Water dripping off the gutter line along both long eaves
+	var drip_tex := ProceduralTextures.create_water_drop_texture(32)
+	var drop_mesh := QuadMesh.new()
+	drop_mesh.size = Vector2(0.030, 0.17)
+	_eave_drip_mat = StandardMaterial3D.new()
+	_eave_drip_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_eave_drip_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_eave_drip_mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	_eave_drip_mat.albedo_texture = drip_tex
+	_eave_drip_mat.albedo_color = Color(0.80, 0.90, 1.0, 0.62)
+	_eave_drip_mat.no_depth_test = false
+	drop_mesh.material = _eave_drip_mat
+
+	var top := FLOOR_Y + WALL_H
+	var eave_y := top - 0.06
+	var eave_x := 3.69
+	for side: float in [-1.0, 1.0]:
+		for end: float in [-1.0, 1.0]:
+			var proc := ParticleProcessMaterial.new()
+			proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+			proc.emission_box_extents = Vector3(0.08, 0.02, 1.65)
+			proc.direction = Vector3(0.0, -1.0, 0.0)
+			proc.spread = 1.5
+			proc.initial_velocity_min = 0.35
+			proc.initial_velocity_max = 0.7
+			proc.gravity = Vector3(0.0, -9.8, 0.0)
+			proc.scale_min = 0.65
+			proc.scale_max = 1.25
+			proc.collision_mode = ParticleProcessMaterial.COLLISION_HIDE_ON_CONTACT
+
+			var drip := GPUParticles3D.new()
+			drip.name = "EaveDrip"
+			drip.position = Vector3(side * eave_x, eave_y, end * 1.75)
+			drip.amount = 34
+			drip.lifetime = 0.95
+			drip.preprocess = 0.8
+			drip.visibility_aabb = AABB(Vector3(-1.5, -4.5, -2.2), Vector3(3.0, 5.5, 4.4))
+			drip.process_material = proc
+			drip.draw_pass_1 = drop_mesh
+			drip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			drip.emitting = false
+			_stage1_group.add_child(drip)
+			_eave_drips.append(drip)
+
+
+func _build_window_shafts() -> void:
+	# Soft night-time window-light beams spilling out across the porch and yard
+	_window_shaft_mat = ShaderMaterial.new()
+	_window_shaft_mat.shader = LIGHT_SHAFT_SHADER
+	_window_shaft_mat.set_shader_parameter("u_color", Color(1.0, 0.82, 0.52, 1.0))
+	_window_shaft_mat.set_shader_parameter("u_intensity", 0.0)
+
+	var win_y := FLOOR_Y + 1.55
+	var win_z := -HALF_D
+	var quad := QuadMesh.new()
+	quad.size = Vector2(3.4, 4.2)
+	for i in range(3):
+		var shaft := MeshInstance3D.new()
+		shaft.name = "WindowLightShaft%d" % i
+		shaft.mesh = quad
+		shaft.material_override = _window_shaft_mat
+		shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		shaft.position = Vector3(float(i - 1) * 1.15, win_y + 0.1, win_z - 2.1)
+		# Quad +Y is the far end: tilt down/away so the beam spills out over the yard
+		shaft.rotation = Vector3(-1.02, PI + (float(i) - 1.0) * 0.16, 0.0)
+		shaft.visible = false
+		_stage2_group.add_child(shaft)
+		_window_shafts.append(shaft)
+
+
+func _make_glow_sprite(size: float, color: Color, tex: Texture2D) -> MeshInstance3D:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(size, size)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.albedo_texture = tex
+	mat.albedo_color = color
+	mat.disable_fog = true
+	var mi := MeshInstance3D.new()
+	mi.mesh = quad
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+func _build_porch_glow_sprite() -> void:
+	var soft_tex := ProceduralTextures.create_soft_circle_texture(64)
+	# Porch lantern halo
+	var porch_halo := _make_glow_sprite(1.5, Color(1.0, 0.72, 0.38, 0.0), soft_tex)
+	porch_halo.name = "PorchLanternHalo"
+	porch_halo.position = Vector3(1.05, FLOOR_Y + 2.02, HALF_D + 0.34)
+	porch_halo.layers = 2
+	_porch_glow_sprite_mat = porch_halo.material_override as StandardMaterial3D
+	_stage0_group.add_child(porch_halo)
+	# Interior pendant halo
+	var warm_halo := _make_glow_sprite(2.0, Color(1.0, 0.76, 0.44, 0.0), soft_tex)
+	warm_halo.name = "PendantHalo"
+	warm_halo.position = Vector3(0.0, FLOOR_Y + WALL_H - 0.5, -0.1)
+	warm_halo.layers = 2
+	_warm_glow_sprite_mat = warm_halo.material_override as StandardMaterial3D
+	_stage1_group.add_child(warm_halo)
 
 
 func set_door_open(open: bool) -> void:
@@ -770,8 +917,40 @@ func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: 
 		var target_rain := 1.0 if weather == "heavy_rain" else (0.76 if weather == "rain" else (0.22 if weather == "mist" else 0.0))
 		_rain_glass_amount = lerpf(_rain_glass_amount, target_rain, minf(1.0, dt * 1.8))
 		_window_rain_mat.set_shader_parameter("rain_intensity", _rain_glass_amount)
-		_siding.set_shader_parameter("rain", _rain_glass_amount)
-		_slate.set_shader_parameter("rain", _rain_glass_amount)
+
+	# Global surface wetness: rises fast in rain, dries slowly after it stops
+	var target_wet := 1.0 if weather == "heavy_rain" else (0.78 if weather == "rain" else (0.42 if weather == "mist" else 0.0))
+	_wetness = lerpf(_wetness, target_wet, minf(1.0, dt * (1.6 if target_wet > _wetness else 0.16)))
+	_siding.set_shader_parameter("rain", _wetness)
+	_slate.set_shader_parameter("rain", _wetness)
+
+	# Dynamic roof snow: builds while snowing, melts back slowly when it stops
+	var target_snow := 1.0 if (_snow_enabled or weather == "snow") else (0.55 if weather == "mist" else 0.0)
+	_snow_accum = lerpf(_snow_accum, target_snow, minf(1.0, dt * (0.55 if target_snow > _snow_accum else 0.10)))
+	_apply_roof_snow_visual()
+
+	# Realistic flame shader time & eave drip intensity
+	if _campfire_flame_mat:
+		_campfire_flame_mat.set_shader_parameter("u_time", elapsed)
+	for drip: GPUParticles3D in _eave_drips:
+		var want_drip := (weather == "rain" or weather == "heavy_rain") and _wetness > 0.25
+		if drip.emitting != want_drip:
+			drip.emitting = want_drip
+		drip.amount_ratio = 1.0 if weather == "heavy_rain" else 0.55
+
+	# Night-time window light shafts only read against the dark
+	if _window_shaft_mat:
+		var shaft_energy := clampf(night_factor * 1.25, 0.0, 1.0) * (0.35 if weather == "heavy_rain" else (0.55 if weather == "rain" else 1.0))
+		_window_shaft_mat.set_shader_parameter("u_time", elapsed)
+		_window_shaft_mat.set_shader_parameter("u_intensity", shaft_energy * 0.42)
+		for shaft in _window_shafts:
+			shaft.visible = shaft_energy > 0.04
+
+	# Warm light bloom sprites follow the lantern brightness
+	if _porch_glow_sprite_mat:
+		_porch_glow_sprite_mat.albedo_color.a = 0.34 * lamp_glow
+	if _warm_glow_sprite_mat:
+		_warm_glow_sprite_mat.albedo_color.a = 0.30 * clampf((_warm_light.light_energy - 0.3) / 3.5, 0.0, 1.0)
 
 	# Gentle wind chime sway (stronger in rain/snow or when rung by player)
 	if _wind_chime_pivot:
@@ -820,6 +999,10 @@ func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: 
 				(0.90 + sin(elapsed * 11.4) * 0.16) * (1.0 + boost_ratio * 0.24),
 				0.96 + cos(elapsed * 8.6) * 0.08
 			)
+			if _campfire_flame_mat:
+				_campfire_flame_mat.set_shader_parameter("u_intensity", 0.85 + boost_ratio * 0.35)
+		if _campfire_glow_mat:
+			_campfire_glow_mat.albedo_color.a = (0.16 + 0.06 * fire_flicker) * (1.0 + boost_ratio * 0.25)
 		if _campfire_sparks:
 			var want_boosted := _campfire_boost > 0.0
 			if want_boosted != _campfire_sparks_boosted:
@@ -2837,25 +3020,28 @@ func _build_yard_campfire() -> void:
 		l.rotation = Vector3(0.28, float(i) * (TAU / 3.0), PI * 0.5 - 0.25)
 		camp.add_child(l)
 
-	# Glowing flame core
-	var flame_mesh := CylinderMesh.new()
-	flame_mesh.top_radius = 0.0
-	flame_mesh.bottom_radius = 0.22
-	flame_mesh.height = 0.52
-	flame_mesh.radial_segments = 8
-	var flame_mat := StandardMaterial3D.new()
-	flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	flame_mat.albedo_color = Color(1.0, 0.62, 0.18, 0.92)
-	flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	flame_mat.emission_enabled = true
-	flame_mat.emission = Color.hex(0xff7a1cff)
-	flame_mat.emission_energy_multiplier = 2.4
+	# Procedural flame tongues: two crossed quads with the shared flame shader
+	var flame_quad := QuadMesh.new()
+	flame_quad.size = Vector2(0.78, 1.05)
+	_campfire_flame_mat = ShaderMaterial.new()
+	_campfire_flame_mat.shader = FLAME_SHADER
+	_campfire_flame_mat.set_shader_parameter("u_time", 0.0)
+	_campfire_flame_mat.set_shader_parameter("u_speed", 1.15)
+	_campfire_flame_mat.set_shader_parameter("u_intensity", 0.9)
 	_campfire_flame = MeshInstance3D.new()
-	_campfire_flame.mesh = flame_mesh
-	_campfire_flame.material_override = flame_mat
-	_campfire_flame.position = Vector3(0.0, 0.34, 0.0)
+	_campfire_flame.name = "CampfireFlame"
+	_campfire_flame.mesh = flame_quad
+	_campfire_flame.material_override = _campfire_flame_mat
+	_campfire_flame.position = Vector3(0.0, 0.52, 0.0)
 	_campfire_flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	camp.add_child(_campfire_flame)
+	var flame_cross := MeshInstance3D.new()
+	flame_cross.mesh = flame_quad
+	flame_cross.material_override = _campfire_flame_mat
+	flame_cross.position = Vector3(0.0, 0.0, 0.0)
+	flame_cross.rotation.y = PI * 0.5
+	flame_cross.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_campfire_flame.add_child(flame_cross)
 
 	# Rising glowing embers with warm color ramp fade-out
 	var spark_grad := Gradient.new()
@@ -2900,6 +3086,63 @@ func _build_yard_campfire() -> void:
 	_campfire_sparks.draw_pass_1 = spark_mesh
 	_campfire_sparks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	camp.add_child(_campfire_sparks)
+
+	# Thin rising wood smoke above the flames
+	var fire_smoke_proc := ParticleProcessMaterial.new()
+	fire_smoke_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	fire_smoke_proc.emission_sphere_radius = 0.12
+	fire_smoke_proc.direction = Vector3(0.12, 1.0, 0.06).normalized()
+	fire_smoke_proc.spread = 10.0
+	fire_smoke_proc.initial_velocity_min = 0.45
+	fire_smoke_proc.initial_velocity_max = 0.85
+	fire_smoke_proc.gravity = Vector3(0.16, 0.10, 0.06)
+	fire_smoke_proc.damping_min = 0.05
+	fire_smoke_proc.damping_max = 0.12
+	fire_smoke_proc.scale_min = 0.45
+	fire_smoke_proc.scale_max = 0.85
+	fire_smoke_proc.turbulence_enabled = true
+	fire_smoke_proc.turbulence_noise_strength = 0.35
+	fire_smoke_proc.turbulence_noise_scale = 2.4
+	var fire_smoke_grad := Gradient.new()
+	fire_smoke_grad.offsets = PackedFloat32Array([0.0, 0.2, 0.65, 1.0])
+	fire_smoke_grad.colors = PackedColorArray([
+		Color(0.95, 0.72, 0.46, 0.0),
+		Color(0.82, 0.80, 0.78, 0.20),
+		Color(0.78, 0.80, 0.84, 0.10),
+		Color(0.80, 0.84, 0.88, 0.0),
+	])
+	var fire_smoke_ramp := GradientTexture1D.new()
+	fire_smoke_ramp.gradient = fire_smoke_grad
+	fire_smoke_proc.color_ramp = fire_smoke_ramp
+	var fire_smoke_mesh := QuadMesh.new()
+	fire_smoke_mesh.size = Vector2(0.75, 0.75)
+	var fire_smoke_mat := StandardMaterial3D.new()
+	fire_smoke_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fire_smoke_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fire_smoke_mat.vertex_color_use_as_albedo = true
+	fire_smoke_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	fire_smoke_mat.billboard_keep_scale = true
+	fire_smoke_mat.albedo_texture = ProceduralTextures.create_smoke_wisp_texture(128)
+	fire_smoke_mesh.material = fire_smoke_mat
+	_campfire_smoke = GPUParticles3D.new()
+	_campfire_smoke.name = "CampfireSmoke"
+	_campfire_smoke.position = Vector3(0.0, 0.78, 0.0)
+	_campfire_smoke.amount = 18
+	_campfire_smoke.lifetime = 4.2
+	_campfire_smoke.preprocess = 2.0
+	_campfire_smoke.visibility_aabb = AABB(Vector3(-2.5, -1.0, -2.5), Vector3(5.0, 7.0, 5.0))
+	_campfire_smoke.process_material = fire_smoke_proc
+	_campfire_smoke.draw_pass_1 = fire_smoke_mesh
+	_campfire_smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	camp.add_child(_campfire_smoke)
+
+	# Soft additive glow halo around the flame core
+	var camp_glow := _make_glow_sprite(1.9, Color(1.0, 0.60, 0.26, 0.0), ProceduralTextures.create_soft_circle_texture(64))
+	camp_glow.name = "CampfireHalo"
+	camp_glow.position = Vector3(0.0, 0.62, 0.0)
+	camp_glow.layers = 2
+	_campfire_glow_mat = camp_glow.material_override as StandardMaterial3D
+	camp.add_child(camp_glow)
 
 	_campfire_light = OmniLight3D.new()
 	_campfire_light.light_color = Color.hex(0xff8c38ff)

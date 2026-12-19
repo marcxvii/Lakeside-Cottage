@@ -1,0 +1,18 @@
+{
+  "biome": "lakeside", "houseStyle": "classic_log", "cabinStage": 2,
+  "weather": "clear", "timeOfDay": 0.44, "gameMode": "free_build",
+  "graphicsQuality": "high", "hud": false,
+  "shots": [
+    {"name": "01-day-clear", "pos": [0.0, 0.05, 9.5], "ground": true, "yaw": 0.0, "pitch": 0.02},
+    {"name": "02-day-rain", "weather": "rain", "time": 0.5, "pos": [2.4, 0.05, 6.0], "ground": true, "yaw": -0.35, "pitch": -0.36},
+    {"name": "03-night-storm-lightning", "weather": "heavy_rain", "time": 0.92, "pos": [-1.6, 0.05, 10.4], "ground": true, "yaw": 0.38, "pitch": -0.03},
+    {"name": "04-day-snow", "weather": "snow", "time": 0.46, "pos": [0.0, 0.05, 9.5], "ground": true, "yaw": 0.0, "pitch": 0.02},
+    {"name": "05-day-mist", "weather": "mist", "time": 0.44, "pos": [0.0, 0.05, 9.5], "ground": true, "yaw": 0.0, "pitch": 0.02},
+    {"name": "06-lake-day", "weather": "clear", "time": 0.44, "pos": [3.2, 0.05, -5.2], "ground": true, "yaw": 0.85, "pitch": -0.14},
+    {"name": "07-lake-dusk", "time": 0.76, "pos": [-3.2, 0.05, -5.2], "ground": true, "yaw": -0.85, "pitch": -0.14},
+    {"name": "08-lake-cabin-night", "time": 0.93, "pos": [0.0, 0.05, -11.5], "ground": true, "yaw": 3.14159, "pitch": 0.06},
+    {"name": "09-campfire-night", "time": 0.94, "pos": [-3.0, 0.05, 5.2], "ground": true, "yaw": 0.62, "pitch": -0.28},
+    {"name": "10-hearth-fire", "action": "hearth_sit", "weather": "clear", "time": 0.95, "pos": [-1.5, 0.35, 1.0], "yaw": -1.570796, "pitch": -0.65},
+    {"name": "11-hearth-stand", "action": "hearth_leave"}
+  ]
+}

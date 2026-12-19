@@ -5,6 +5,8 @@ uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_lin
 uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 uniform sampler2D u_normal_tex_a : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D u_normal_tex_b : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform mat4 u_projection;
+uniform mat4 u_view;
 
 uniform float u_time = 0.0;
 uniform float u_flow_speed = 0.0;
@@ -15,6 +17,7 @@ uniform vec3 u_shallow_color : source_color = vec3(0.14, 0.54, 0.66);
 uniform vec3 u_spec_color : source_color = vec3(1.0, 0.96, 0.86);
 uniform float u_night_factor = 0.0;
 uniform float u_rain_intensity : hint_range(0.0, 1.0) = 0.0;
+uniform float u_wind_strength : hint_range(0.0, 1.0) = 0.35;
 uniform float u_city_neon : hint_range(0.0, 1.0) = 0.0;
 
 varying vec3 v_world_pos;
@@ -41,6 +44,46 @@ float value_noise(vec2 p) {
 	float c = hash21(i + vec2(0.0, 1.0));
 	float d = hash21(i + vec2(1.0, 1.0));
 	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+// Cheap in-shader screen-space reflection for the transparent water surface:
+// marches the reflected ray in world space and tests it against the opaque
+// depth buffer, so shoreline trees, rocks and the cabin reflect on the lake.
+// World -> view is derived from INV_VIEW_MATRIX (inverse of view).
+vec4 trace_water_reflection(vec3 origin, vec3 refl_dir, float max_dist, mat4 inv_proj) {
+	vec4 hit_col = vec4(0.0);
+	float step_len = 0.55;
+	vec3 p = origin;
+	for (int i = 1; i <= 14; i++) {
+		p += refl_dir * (step_len * (1.0 + float(i) * 0.32));
+		vec4 view_p = u_view * vec4(p, 1.0);
+		vec4 clip = u_projection * view_p;
+		if (clip.w <= 0.001) {
+			break;
+		}
+		vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+		if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+			break;
+		}
+		float depth_raw = texture(depth_texture, uv).r;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		vec3 ndc = vec3(uv * 2.0 - 1.0, depth_raw * 2.0 - 1.0);
+#else
+		vec3 ndc = vec3(uv * 2.0 - 1.0, depth_raw);
+#endif
+		vec4 vs = inv_proj * vec4(ndc, 1.0);
+		float scene_z = -vs.z / vs.w;
+		float ray_z = -view_p.z;
+		if (ray_z > max_dist) {
+			break;
+		}
+		if (scene_z < ray_z && ray_z - scene_z < 1.1 + float(i) * 0.24) {
+			vec3 c = texture(screen_texture, uv).rgb;
+			hit_col = vec4(c, 1.0 - float(i) / 15.0);
+			break;
+		}
+	}
+	return hit_col;
 }
 
 // Concentric raindrop ripple normal perturbation (3 staggered cellular layers)
@@ -136,11 +179,17 @@ void fragment() {
 	vec2 rain_rip = compute_rain_ripples(xz, u_time, u_rain_intensity * rain_fade);
 
 	float detail_fade = clamp(1.0 - smoothstep(35.0, 115.0, cam_dist), 0.25, 1.0);
+	float wind = clamp(u_wind_strength, 0.0, 1.0);
+	// Wind-driven fine capillary ripples: two crossing wave trains that speed up with wind
+	float wind_a = sin(xz.x * 2.35 - u_time * (1.8 + wind * 1.6) + sin(xz.y * 1.15) * 1.2) * 0.030 * (0.45 + wind * 0.85);
+	float wind_b = sin(xz.y * 3.05 + xz.x * 0.85 - u_time * (2.2 + wind * 1.3)) * 0.022 * (0.40 + wind * 0.80);
 	float nx = (n_tex_a.x * 0.15 + n_tex_b.x * 0.11) * detail_fade
 			 + cos(xz.x * 1.15 - flow + u_time * 1.35) * 0.035
+			 + wind_a + wind_b
 			 + rain_rip.x * 0.42;
 	float nz = (n_tex_a.y * 0.15 + n_tex_b.y * 0.11) * detail_fade
 			 + sin(xz.y * 1.25 + u_time * 1.18) * 0.035
+			 + wind_b - wind_a * 0.8
 			 + rain_rip.y * 0.42;
 
 	vec3 world_normal = normalize(vec3(nx, 1.0, nz));
@@ -199,6 +248,14 @@ void fragment() {
 	float horizon_band = clamp(1.0 - abs(refl_dir.y) * 2.2, 0.0, 1.0);
 	vec3 sky_zenith = mix(u_sky_color * 0.72, u_deep_color * 1.15, 0.35);
 	vec3 refl_col = mix(sky_zenith, u_sky_color * mix(1.08, 0.85, u_rain_intensity), horizon_band);
+
+	// Screen-space reflection of real shoreline geometry (cabin, trees, rocks)
+	// for camera rays that look across the lake; fades out as the ray dives.
+	if (cam_dist < 78.0 && refl_dir.y > -0.08) {
+		vec4 ssr_hit = trace_water_reflection(v_world_pos + vec3(0.0, 0.04, 0.0), refl_dir, 38.0, INV_PROJECTION_MATRIX);
+		float ssr_fade = clamp(1.0 - cam_dist / 78.0, 0.0, 1.0) * smoothstep(-0.08, 0.10, refl_dir.y);
+		refl_col = mix(refl_col, ssr_hit.rgb, ssr_hit.a * ssr_fade * 0.92);
+	}
 
 	// Subtle rainy sheen & sky-lit raindrop ripple sparkle
 	float ripple_ring_glow = length(rain_rip) * u_rain_intensity * 0.42;

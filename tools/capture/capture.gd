@@ -708,6 +708,8 @@ func run_capture() -> void:
 			game.player.reset_pose(position, yaw, pitch)
 		if fixed:
 			game.harbor_vista._anim_time = 0.0
+			if game.time_weather.weather == "heavy_rain":
+				game.time_weather.trigger_lightning_now()
 			var particle_id := 0
 			for particles: GPUParticles3D in game.find_children("*", "GPUParticles3D", true, false):
 				particle_id += 1

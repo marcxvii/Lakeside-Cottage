@@ -16,6 +16,8 @@ var _terrain_splat_mat: ShaderMaterial
 var _terrain_base_roughness: float = 0.92
 var _snow_cover: float = 0.0
 var _snow_boost: float = 0.0
+var _wetness: float = 0.0
+var _wet_last_elapsed: float = -1.0
 var _snow_weather_prev: String = ""
 var _footprint_pushes: Array[Dictionary] = []
 var _footprint_clock: float = 0.0
@@ -537,6 +539,7 @@ func _build_water() -> void:
 	_water_mat.set_shader_parameter("u_spec_color", Color.hex(0xfff4dcff))
 	_water_mat.set_shader_parameter("u_night_factor", 0.0)
 	_water_mat.set_shader_parameter("u_rain_intensity", 0.0)
+	_water_mat.set_shader_parameter("u_wind_strength", 0.35)
 	if not is_web:
 		_water_mat.set_shader_parameter("u_normal_tex_a", ProceduralTextures.create_water_normal_texture(3101, 0.038, 5.2))
 		_water_mat.set_shader_parameter("u_normal_tex_b", ProceduralTextures.create_water_normal_texture(7417, 0.072, 4.4))
@@ -2228,12 +2231,30 @@ func _update_footprint_uniforms(elapsed: float) -> void:
 
 
 func update_water(elapsed: float, sun_dir: Vector3, sky_color: Color, night_factor: float, rain_intensity: float = 0.0, weather: String = "") -> void:
+	# Persistent wetness: tracks rain intensity with fast wetting and slow drying
+	var target_wet := clampf(rain_intensity, 0.0, 1.0)
+	var wet_dt := clampf(elapsed - _wet_last_elapsed, 0.0, 0.25) if _wet_last_elapsed >= 0.0 else 0.016
+	_wet_last_elapsed = elapsed
+	var wet_rate := 1.8 if target_wet > _wetness else 0.09
+	_wetness = move_toward(_wetness, target_wet, wet_dt * wet_rate)
 	if _water_mat != null:
 		_water_mat.set_shader_parameter("u_time", elapsed)
+		var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+		if cam != null:
+			_water_mat.set_shader_parameter("u_projection", cam.get_camera_projection())
+			_water_mat.set_shader_parameter("u_view", cam.global_transform.affine_inverse())
 		_water_mat.set_shader_parameter("u_sun_dir", sun_dir)
 		_water_mat.set_shader_parameter("u_sky_color", sky_color)
 		_water_mat.set_shader_parameter("u_night_factor", night_factor)
 		_water_mat.set_shader_parameter("u_rain_intensity", rain_intensity)
+		var wind_strength := 0.30
+		if weather == "heavy_rain":
+			wind_strength = 0.85
+		elif weather == "rain":
+			wind_strength = 0.65
+		elif weather == "snow":
+			wind_strength = 0.42
+		_water_mat.set_shader_parameter("u_wind_strength", wind_strength)
 		_water_mat.set_shader_parameter(
 			"u_spec_color",
 			Color.hex(0xdbeeffff) if night_factor > 0.5 else Color.hex(0xfff5dcff)
@@ -2244,12 +2265,12 @@ func update_water(elapsed: float, sun_dir: Vector3, sky_color: Color, night_fact
 		var std_mat := _terrain_mat as StandardMaterial3D
 		var is_city: bool = bool(_biome.get("has_city_skyline", false))
 		var wet_rough := 0.22 if is_city else 0.58
-		std_mat.roughness = lerpf(_terrain_base_roughness, wet_rough, rain_intensity)
-		var damp_tint := lerpf(1.0, 0.76 if is_city else 0.88, rain_intensity)
+		std_mat.roughness = lerpf(_terrain_base_roughness, wet_rough, _wetness)
+		var damp_tint := lerpf(1.0, 0.76 if is_city else 0.88, _wetness)
 		std_mat.albedo_color = Color(damp_tint, damp_tint, damp_tint, 1.0)
 
 	if _terrain_splat_mat != null:
-		_terrain_splat_mat.set_shader_parameter("u_wetness", rain_intensity)
+		_terrain_splat_mat.set_shader_parameter("u_wetness", _wetness)
 		# Non-snow biomes accumulate a light snow blanket during snowfall and melt it back afterwards
 		var snow_target := 0.0
 		if _biome["id"] != "snowy_mountain" and weather == "snow":

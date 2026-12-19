@@ -813,6 +813,31 @@ static func create_rain_streak_texture(width: int = 24, height: int = 96) -> Ima
 	return tex
 
 
+## Thin bright water-film / drip streak used by eave drips and splash droplets
+static func create_water_drop_texture(size: int = 32) -> ImageTexture:
+	var key := "_water_drop_%d" % size
+	if _util_cache.has(key):
+		return _util_cache[key] as ImageTexture
+	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	var half := float(size) * 0.5
+	for y in range(size):
+		for x in range(size):
+			var dx := (float(x) + 0.5 - half) / half
+			var dy := (float(y) + 0.5 - half) / half
+			# Elongated teardrop: narrow top, round bright bottom head
+			var stretch_y := (dy + 0.25) / 1.25
+			var d := sqrt(dx * dx * 2.6 + stretch_y * stretch_y * 1.4)
+			var a := clampf(1.0 - smoothstep(0.22, 0.88, d), 0.0, 1.0)
+			var head := clampf(1.0 - smoothstep(0.0, 0.42, Vector2(dx, dy - 0.34).length()), 0.0, 1.0)
+			var alpha := clampf(pow(a, 1.6) + head * 0.55, 0.0, 1.0)
+			var shade := lerpf(0.80, 1.0, head)
+			img.set_pixel(x, y, Color(shade * 0.86, shade * 0.94, shade, alpha))
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_util_cache[key] = tex
+	return tex
+
+
 ## Delicate 6-fold soft crystalline snowflake texture for immersive snowfall
 static func create_snowflake_texture(size: int = 48) -> ImageTexture:
 	var key := "_snowflake_%d" % size

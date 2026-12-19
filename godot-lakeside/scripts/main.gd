@@ -548,6 +548,9 @@ func _process(delta: float) -> void:
 	var has_roof := cabin.visible and cabin.stage >= 1
 	var weather_focus_pos := _preview_camera.global_position if (app_phase == "onboarding" or app_phase == "site_aerial") else player.global_position
 	time_weather.update_weather(dt, weather_focus_pos, has_roof)
+	if time_weather.consume_thunder() and audio != null:
+		var inside_thunder := cabin.visible and cabin.is_inside(player.global_position) and cabin.stage == 2
+		audio.play_thunder(0.55 if inside_thunder else 1.0)
 	var day_now := time_weather.get_day_count()
 	if day_now != _last_day_seen:
 		var wrapped := day_now > _last_day_seen

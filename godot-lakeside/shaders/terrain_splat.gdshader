@@ -180,15 +180,18 @@ void fragment() {
 		rough = mix(rough, 0.55, snow_press);
 	}
 
-	// Rain wetness + wet shoreline band + SSR puddles on flat ground
+	// Rain wetness + wet shoreline band + SSR puddles on flat ground.
+	// u_wetness is a persistent dampness value: puddles need active rain (or
+	// recent rain) while the darkened, glossy damp film lingers as it dries.
 	float shore_wet = smoothstep(u_water_level + 0.30, u_water_level - 0.02, y);
 	float wet = clamp(max(u_wetness, shore_wet * 0.9), 0.0, 1.0) * (1.0 - snow_w * 0.75);
-	albedo *= mix(1.0, 0.58, wet);
-	rough = mix(rough, 0.22, wet * 0.85);
+	float wet_patch = 0.78 + 0.22 * fbm3(wp * 0.21 + vec2(1.7, 6.3));
+	albedo *= mix(1.0, 0.56, wet * wet_patch);
+	rough = mix(rough, 0.20, wet * 0.88);
 
 	float flat_mask = 1.0 - smoothstep(0.03, 0.09, slope);
 	float pn = fbm3(wp * 0.28 + vec2(5.7, 2.3));
-	float puddle = smoothstep(0.52, 0.66, pn) * smoothstep(0.18, 0.75, u_wetness) * flat_mask * (1.0 - snow_w);
+	float puddle = smoothstep(0.52, 0.66, pn) * smoothstep(0.45, 0.85, u_wetness) * flat_mask * (1.0 - snow_w);
 	puddle *= smoothstep(u_water_level + 0.25, u_water_level + 0.70, y);
 	albedo = mix(albedo, vec3(0.045, 0.055, 0.07), puddle * 0.86);
 	rough = mix(rough, 0.025, puddle);
