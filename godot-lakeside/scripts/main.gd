@@ -3003,6 +3003,11 @@ func _material_hint(mat_id: String, fallback: String) -> String:
 func _update_guide_hint() -> void:
 	if hud == null or scavenge == null or player == null:
 		return
+	if _guiding_renovation():
+		var renov_hint := _renovation_guide_hint()
+		if not renov_hint.is_empty():
+			hud.update_guide_hint(renov_hint)
+			return
 	if _guiding_renovation() or app_phase != "playing" or not scavenge.visible or photo_mode or hud.is_wish_open or hud.is_mailbox_open or hud.is_backpack_open or hud.is_help_open or hud.is_reading_open or hud.is_radio_open or hud.is_visitor_open:
 		hud.update_guide_hint("")
 		return
@@ -3457,6 +3462,7 @@ func _mop_aim_hint() -> Dictionary:
 	var forward := -player.camera.global_basis.z
 	var idx := cleaning_decal.find_aimed_spot(origin, forward)
 	var pct := int(round(cleaning_decal.get_ratio() * 100.0))
+	var remaining := cleaning_decal.count_remaining()
 	if equipped_tool == "mop":
 		if idx >= 0:
 			var spot: Dictionary = cleaning_decal.spots[idx]
@@ -3468,8 +3474,11 @@ func _mop_aim_hint() -> Dictionary:
 				"value": prog,
 				"priority": true,
 			}
+		var ready := "拖把就绪 · 对准污渍按住左键并移动准星扫擦 · 已清理 %d%%" % pct
+		if remaining > 0 and remaining <= CleaningDecal.ASSIST_REMAINING and not cleaning_decal.chain_done:
+			ready += "（剩 %d 处）" % remaining
 		return {
-			"text": "拖把就绪 · 对准污渍按住左键并移动准星扫擦 · 已清理 %d%%" % pct,
+			"text": ready,
 			"meter": "清洁度 %d%%" % pct,
 			"value": 0.0,
 			"priority": false,
@@ -3523,7 +3532,7 @@ func _update_renovation_card(force := false) -> void:
 		title = "清走垃圾 · 剩 %d 件" % condition.remaining
 		hint = "先开门，再对准垃圾按 [%s] 抓起。出门向左看，对准废料筐按左键。" % Keybindings.label("interact")
 	elif condition.grime < CleaningDecal.CHAIN_RATIO:
-		title = "擦净污渍 · %d%% / 90%%" % int(condition.grime * 100)
+		title = "擦净污渍 · %d%% / 90%%" % int(round(condition.grime * 100.0))
 		hint = "[%s] 拿拖把，按住左键扫过地板、墙面和窗户。" % Keybindings.label("toggle_mop")
 	elif not condition.missing.is_empty() or not condition.fuse_installed:
 		title = condition.missing if not condition.missing.is_empty() else "装保险丝"
@@ -3537,6 +3546,23 @@ func _update_renovation_card(force := false) -> void:
 		title = "点亮木屋"
 		hint = "找到门边电箱旁的橙色手柄，按 [%s] 拉闸。" % Keybindings.label("interact")
 	hud.update_quest({"label": "湖畔翻新", "title": title, "flavor": hint, "footerNote": "施工进度仅本次有效 · 照片永久保留"})
+
+func _renovation_guide_hint() -> String:
+	if cleaning_decal == null or condition == null or app_phase != "playing" or photo_mode:
+		return ""
+	if condition.remaining > 0 or condition.grime >= CleaningDecal.CHAIN_RATIO:
+		return ""
+	var remaining := cleaning_decal.count_remaining()
+	if remaining <= 0:
+		return ""
+	var near := cleaning_decal.nearest_remaining_world(player.global_position)
+	if near.is_empty():
+		return ""
+	if remaining > CleaningDecal.ASSIST_REMAINING:
+		return "◇ 剩余 %d 处污渍 · 最近在%s · 约 %d 米" % [remaining, str(near["area"]), roundi(float(near["distance"]))]
+	var np: Vector3 = near["world_pos"]
+	return "◆ 只剩 %d 处污渍 · 在%s（约 %d 米 · %s）· 金色微光处" % [remaining, str(near["area"]), roundi(float(near["distance"])), _compass_dir(player.global_position, np)]
+
 
 func _refresh_condition() -> void:
 	condition.refresh(props_carry.get_remaining_count(), cleaning_decal.get_ratio(), repairs.spots, paint.finished.size())
@@ -3664,6 +3690,9 @@ func _update_reboot_cleaning(dt: float) -> void:
 
 func _on_grime_spot_cleaned(world_pos: Vector3, cleaned: int, total: int) -> void:
 	audio.play_stain_clean()
+	var remaining := cleaning_decal.count_remaining()
+	if remaining == CleaningDecal.ASSIST_REMAINING and not cleaning_decal.chain_done:
+		hud.show_toast("还剩 %d 处污渍 · 金色微光标记位置，右上角提示方位" % remaining)
 
 
 func _on_grime_chain_started(remaining: int) -> void:

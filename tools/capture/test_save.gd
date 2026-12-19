@@ -512,6 +512,20 @@ func _test_m1_card1(store: RefCounted) -> bool:
 	_mouse_button(MOUSE_BUTTON_LEFT, false)
 	game._update_reboot_cleaning(0.016)
 	assert(game.cleaning_decal.get_ratio() > ratio_before, "hold-LMB sweep should clean a spot")
+	# Late-cleaning assist: remaining spots get a golden glint; cleaned ones stay dark.
+	game.cleaning_decal.debug_leave_only([2, 7])
+	assert(game.cleaning_decal.count_remaining() == 2 and game.cleaning_decal.spots[2]["glint"] != null)
+	game.cleaning_decal.update_cleaning(0.016)
+	assert(game.cleaning_decal.spots[2]["glint"].visible and game.cleaning_decal.spots[7]["glint"].visible)
+	var done_glint: Sprite3D = game.cleaning_decal.spots[0]["glint"]
+	assert(not done_glint.visible, "cleaned spots must not glint")
+	var near: Dictionary = game.cleaning_decal.nearest_remaining_world(game.player.global_position)
+	assert(not near.is_empty() and str(near["area"]) != "" and float(near["distance"]) > 0.0, "nearest remaining spot")
+	game.cleaning_decal.auto_clear_all()
+	game.cleaning_decal.update_cleaning(0.016)
+	assert(game.cleaning_decal.count_remaining() == 0, "auto clear leaves nothing")
+	game.cleaning_decal.build_for_cabin()
+	assert(game.cleaning_decal.count_remaining() == game.cleaning_decal.total)
 	# >=90% triggers the auto chain-clear and finishes within ~0.5s.
 	game.cleaning_decal.debug_mark_progress(0.9)
 	assert(game.cleaning_decal.trigger_chain_if_needed())
@@ -773,6 +787,20 @@ func _test_m1_card3() -> bool:
 		assert(int(game.inventory.get(item.material, 0)) == before + 1)
 	game._refresh_condition()
 	assert(house.stage == house.Stage.RUIN)
+	# Late-cleaning guide: the quest card names the nearest remaining spot and its compass bearing.
+	game.cleaning_decal.debug_leave_only([4, 12])
+	game.cleaning_decal.update_cleaning(0.016)
+	game.player.reset_pose(room + Vector3(0.4, Cabin.FLOOR_Y, 1.4), 0.0, 0.0)
+	game._update_guide_hint()
+	assert(game.hud._guide_lbl.visible and game.hud._guide_lbl.text.contains("只剩 2 处污渍") and game.hud._guide_lbl.text.contains("金色微光"), game.hud._guide_lbl.text)
+	game.cleaning_decal.build_for_cabin()
+	game._refresh_condition()
+	game._update_guide_hint()
+	assert(game.hud._guide_lbl.visible and game.hud._guide_lbl.text.contains("剩余"), game.hud._guide_lbl.text)
+	game.condition.grime = 1.0
+	game._update_guide_hint()
+	assert(not game.hud._guide_lbl.visible, "guide hint clears once cleaning criteria are met")
+	game._refresh_condition()
 	_key(KEY_6)
 	_mouse_button(MOUSE_BUTTON_LEFT, true)
 	for spot in game.cleaning_decal.spots:

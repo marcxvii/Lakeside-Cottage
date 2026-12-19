@@ -368,6 +368,29 @@ func _exercise(action: String) -> bool:
 				"paint_step": return target.progress > 0
 				"paint_done": return target.color == game.paint.shade
 			return true
+		"mop_last_five":
+			# Late-cleaning visual fixture: only a handful of spots remain, showing glints and the guide hint.
+			if not game.props_carry.items.is_empty():
+				for i in range(game.props_carry.items.size()):
+					game.props_carry._finish_binned(i)
+			var keep: Array[int] = []
+			for i in range(game.cleaning_decal.spots.size()):
+				if str(game.cleaning_decal.spots[i]["kind"]) == "quad" and keep.size() < 2:
+					keep.append(i)
+			for i in range(game.cleaning_decal.spots.size()):
+				if keep.size() >= 5:
+					break
+				if not (i in keep) and str(game.cleaning_decal.spots[i]["kind"]) == "decal":
+					keep.append(i)
+			game.cleaning_decal.debug_leave_only(keep)
+			game._refresh_condition()
+			game._on_select_tool("mop")
+			game.player.set_equipped_tool("mop")
+			for i in range(6):
+				game.player._update_held_tool_anim(0.05)
+			game._update_guide_hint()
+			game._update_interaction_prompt()
+			return game.cleaning_decal.count_remaining() == 5 and game.equipped_tool == "mop"
 		"mop_equip":
 			game._on_select_tool("mop")
 			game.player.set_equipped_tool("mop")
@@ -858,7 +881,7 @@ func run_capture() -> void:
 	game = CaptureGame.new()
 	game.save_override = {
 		"journeyProfile": {"biome": config.get("biome", "rainy_rooftop"),
-			"renovating": not shots.is_empty() and shots[0].get("action", "") in ["breaker_missing", "repair_ready"],
+			"renovating": not shots.is_empty() and shots[0].get("action", "") in ["breaker_missing", "repair_ready", "mop_last_five"],
 			"house_style": config.get("houseStyle", "nyc_penthouse"),
 			"weather": config.get("weather", "clear"), "mode": config.get("gameMode", "free_build")},
 		"biomeId": str(config.get("biome", "rainy_rooftop")),

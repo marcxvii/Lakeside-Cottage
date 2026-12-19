@@ -1,10 +1,10 @@
 {
-  "version": "0.34.1",
-  "buildNumber": 57,
+  "version": "0.34.2",
+  "buildNumber": 58,
   "commit": "local",
   "date": "2026-12-19",
   "engine": "4.8",
-  "notes": "第一人称默认只显示工具，可在设置里隐藏。斧头斜劈、镐头重落、撬棍侧挥、修补锤短敲，碰到目标才结算并播放撞击声。挥空有惯性，出手后切换工具可中断。低动态模式收小挥幅。",
+  "notes": "末段清洁引导：剩余 5 处以内污渍会出现金色微光提示位置，右上角任务卡同步显示剩余数量、最近区域和方向。修正清理进度四舍五入。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

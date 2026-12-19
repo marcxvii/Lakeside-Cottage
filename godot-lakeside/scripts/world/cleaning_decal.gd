@@ -18,6 +18,7 @@ const MAX_REACH := 3.3
 const AIM_RADIUS_FLOOR := 0.46
 const AIM_RADIUS_WALL := 0.44
 const CHAIN_RATIO := 0.9
+const ASSIST_REMAINING := 5
 
 const GRIME_COLORS: Array[Color] = [
 	Color(0.24, 0.19, 0.14, 0.88),
@@ -32,6 +33,8 @@ var chain_done: bool = false
 var _all_emitted: bool = false
 var _demo_freeze: bool = false
 var _grime_tex: ImageTexture
+var _glint_tex: ImageTexture
+var _glint_time: float = 0.0
 var _foam: GPUParticles3D
 var _active_scrub: Dictionary = {}
 var _spot_nodes: Array[Node] = []
@@ -40,6 +43,7 @@ var _spot_nodes: Array[Node] = []
 func _ready() -> void:
 	name = "CleaningDecal"
 	_build_grime_texture()
+	_build_glint_texture()
 	_build_foam_particles()
 
 
@@ -65,6 +69,57 @@ func _build_grime_texture() -> void:
 			img.set_pixel(x, y, Color(shade, shade * 0.94, shade * 0.86, a))
 	var tex := ImageTexture.create_from_image(img)
 	_grime_tex = tex
+
+
+func _build_glint_texture() -> void:
+	if _glint_tex != null:
+		return
+	const SIZE := 64
+	var img := Image.create_empty(SIZE, SIZE, false, Image.FORMAT_RGBA8)
+	var half := SIZE * 0.5
+	for y in range(SIZE):
+		for x in range(SIZE):
+			var dx := (float(x) + 0.5 - half) / half
+			var dy := (float(y) + 0.5 - half) / half
+			var d := sqrt(dx * dx + dy * dy)
+			var halo := clampf(1.0 - smoothstep(0.0, 0.55, d), 0.0, 1.0)
+			var star_h := clampf(1.0 - absf(dy) * 9.0, 0.0, 1.0) * clampf(1.0 - absf(dx) * 1.15, 0.0, 1.0)
+			var star_v := clampf(1.0 - absf(dx) * 9.0, 0.0, 1.0) * clampf(1.0 - absf(dy) * 1.15, 0.0, 1.0)
+			var a := clampf(halo * halo * 0.8 + (star_h + star_v) * 0.8, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1.0, 0.93, 0.72, a))
+	_glint_tex = ImageTexture.create_from_image(img)
+
+
+func _glint_offset(local_pos: Vector3, kind: String) -> Vector3:
+	if kind == "quad":
+		return Vector3(0.0, 0.0, 0.07)
+	if local_pos.y < 0.7:
+		return Vector3(0.0, 0.07, 0.0)
+	if local_pos.x < -(Cabin.HALF_W - 0.4):
+		return Vector3(0.09, 0.0, 0.0)
+	if local_pos.x > Cabin.HALF_W - 0.4:
+		return Vector3(-0.09, 0.0, 0.0)
+	if local_pos.z > Cabin.HALF_D - 0.4:
+		return Vector3(0.0, 0.0, -0.08)
+	return Vector3(0.0, 0.0, 0.07)
+
+
+func _add_glint(local_pos: Vector3, kind: String) -> Sprite3D:
+	var glint := Sprite3D.new()
+	glint.name = "GrimeGlint_%d" % spots.size()
+	glint.texture = _glint_tex
+	glint.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	glint.shaded = false
+	glint.transparent = true
+	glint.double_sided = true
+	glint.pixel_size = 0.0068
+	glint.position = local_pos + _glint_offset(local_pos, kind)
+	glint.modulate = Color(1.0, 0.86, 0.46, 0.0)
+	glint.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	glint.visible = false
+	add_child(glint)
+	_spot_nodes.append(glint)
+	return glint
 
 
 func _build_foam_particles() -> void:
@@ -174,6 +229,7 @@ func build_for_cabin() -> void:
 	chain_done = false
 	_all_emitted = false
 	_demo_freeze = false
+	_glint_time = 0.0
 
 
 func _make_material() -> StandardMaterial3D:
@@ -205,9 +261,11 @@ func _add_decal_spot(local_pos: Vector3, size: Vector3, rot: Vector3, aim_radius
 	add_child(decal)
 	decal.top_level = false
 	_spot_nodes.append(decal)
+	var glint := _add_glint(local_pos, "decal")
 	spots.append({
 		"kind": "decal",
 		"node": decal,
+		"glint": glint,
 		"local_pos": local_pos,
 		"base_size": size,
 		"base_rot": rot,
@@ -233,9 +291,11 @@ func _add_quad_spot(local_pos: Vector3, quad_size: Vector2, rot_z: float) -> voi
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	_spot_nodes.append(mi)
+	var glint := _add_glint(local_pos, "quad")
 	spots.append({
 		"kind": "quad",
 		"node": mi,
+		"glint": glint,
 		"local_pos": local_pos,
 		"base_size": Vector3(quad_size.x, quad_size.y, 1.0),
 		"base_rot": Vector3(0.0, 0.0, rot_z),
@@ -261,6 +321,7 @@ func clear() -> void:
 	_all_emitted = false
 	_active_scrub = {}
 	_demo_freeze = false
+	_glint_time = 0.0
 
 
 func set_active(active: bool) -> void:
@@ -280,6 +341,64 @@ func get_stats() -> Dictionary:
 func _world_center(spot: Dictionary) -> Vector3:
 	var local_pos: Vector3 = spot["local_pos"]
 	return to_global(local_pos)
+
+
+func count_remaining() -> int:
+	return total - cleaned_count
+
+
+func nearest_remaining_world(origin_world: Vector3) -> Dictionary:
+	var best := -1
+	var best_dist := INF
+	for i in range(spots.size()):
+		var st := str(spots[i]["state"])
+		if st != "dirty" and st != "scrubbing":
+			continue
+		var c := _world_center(spots[i])
+		var d := c.distance_to(origin_world)
+		if d < best_dist:
+			best_dist = d
+			best = i
+	if best < 0:
+		return {}
+	var spot: Dictionary = spots[best]
+	var local_pos: Vector3 = spot["local_pos"]
+	var area := "地板"
+	if str(spot["kind"]) == "quad":
+		area = "窗玻璃"
+	elif local_pos.y >= 0.7:
+		if local_pos.x < -(Cabin.HALF_W - 0.4):
+			area = "西墙"
+		elif local_pos.x > Cabin.HALF_W - 0.4:
+			area = "东墙"
+		elif local_pos.z > Cabin.HALF_D - 0.4:
+			area = "南墙"
+		else:
+			area = "墙面"
+	return {"local_pos": local_pos, "world_pos": _world_center(spot), "area": area, "distance": best_dist}
+
+
+func _update_glints() -> void:
+	var remaining := count_remaining()
+	var assist := remaining <= ASSIST_REMAINING and remaining > 0 and not chain_done
+	for i in range(spots.size()):
+		var spot: Dictionary = spots[i]
+		var glint: Sprite3D = spot.get("glint", null)
+		if glint == null or not is_instance_valid(glint):
+			continue
+		var st := str(spot["state"])
+		if not assist or (st != "dirty" and st != "scrubbing"):
+			if glint.visible:
+				glint.visible = false
+			continue
+		glint.visible = true
+		var pulse := 0.62 + 0.38 * sin(_glint_time * 3.2 + float(i) * 1.7)
+		var a := 0.55 + 0.42 * pulse
+		if st == "scrubbing":
+			a = 1.0
+		glint.modulate = Color(1.0, 0.86, 0.46, clampf(a, 0.0, 1.0))
+		var sc := 0.92 + 0.22 * pulse
+		glint.scale = Vector3(sc, sc, sc)
 
 
 func find_aimed_spot(origin: Vector3, forward: Vector3) -> int:
@@ -354,6 +473,30 @@ func _begin_dissolve(idx: int, chained: bool) -> void:
 	var pos := _world_center(spot)
 	_emit_foam(pos)
 	spot_cleaned.emit(pos, cleaned_count, total)
+
+
+func debug_leave_only(indices: Array[int]) -> void:
+	_demo_freeze = false
+	_emit_all_cleaned_guard_reset()
+	chain_done = false
+	cleaned_count = 0
+	for i in range(spots.size()):
+		var spot: Dictionary = spots[i]
+		var node: Node = spot["node"]
+		if i in indices:
+			spot["state"] = "dirty"
+			spot["dissolve"] = 0.0
+			spot["scrub"] = 0.0
+			if node is Node3D:
+				(node as Node3D).visible = true
+			_apply_dissolve_visual(spot, 0.0)
+		else:
+			spot["state"] = "done"
+			spot["dissolve"] = 1.0
+			if node is Node3D:
+				(node as Node3D).visible = false
+			cleaned_count += 1
+	update_cleaning(0.0)
 
 
 func debug_mark_progress(ratio: float) -> void:
@@ -463,6 +606,7 @@ func _apply_dissolve_visual(spot: Dictionary, t: float) -> void:
 func update_cleaning(dt: float) -> void:
 	if _demo_freeze:
 		return
+	_glint_time += dt
 	# Queue chain-clears so the last few spots dissolve one after another within ~0.5s.
 	for i in range(spots.size()):
 		var spot: Dictionary = spots[i]
@@ -483,6 +627,7 @@ func update_cleaning(dt: float) -> void:
 					_emit_all_cleaned()
 	if chain_done and cleaned_count >= total:
 		_emit_all_cleaned()
+	_update_glints()
 
 
 func auto_clear_all() -> void:
@@ -490,7 +635,3 @@ func auto_clear_all() -> void:
 		_begin_dissolve(i, true)
 	chain_done = true
 	_emit_all_cleaned()
-
-
-func count_remaining() -> int:
-	return total - cleaned_count
