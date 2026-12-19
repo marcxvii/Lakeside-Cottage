@@ -1,0 +1,10 @@
+{
+  "biome": "lakeside", "houseStyle": "classic_log", "gameMode": "free_build",
+  "graphicsQuality": "high", "hud": false,
+  "shots": [
+    {"name":"open-door", "action":"door_open", "pos":[0,0.25,4.15], "yaw":0, "pitch":-0.21},
+    {"name":"close-door", "action":"door_close", "pos":[0,0.25,4.15], "yaw":0, "pitch":-0.21},
+    {"name":"strip", "action":"cabin_frame", "pos":[6,2,8], "yaw":0.65, "pitch":-0.2},
+    {"name":"restore", "action":"cabin_glazed", "pos":[6,2,8], "yaw":0.65, "pitch":-0.2}
+  ]
+}

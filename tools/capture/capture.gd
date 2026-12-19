@@ -150,6 +150,24 @@ func _exercise(action: String) -> bool:
 	hud.set_start_overlay_visible(false)
 	game.player.is_pointer_locked = true  # Simulate gameplay without capturing the desktop mouse.
 	match action:
+		"door_open", "door_close":
+			var opening := action == "door_open"
+			if game.cabin.door_open == opening or game._get_current_interact_target().get("kind") != "door":
+				return false
+			_key(KEY_E)
+			await create_timer(0.75).timeout
+			var angle: float = absf(game.cabin._door_pivot.rotation.y)
+			return game.cabin.door_open == opening and game.cabin._door_collider.disabled == opening and (angle > 1.5 if opening else angle < 0.05)
+		"cabin_frame", "cabin_shell", "cabin_glazed":
+			var stage: int = ["cabin_frame", "cabin_shell", "cabin_glazed"].find(action)
+			game.cabin.set_stage(stage)
+			return game.cabin.stage == stage
+		"cabin_extensions":
+			for id: String in ["lakeside_deck", "sunroom", "yard_fence"]:
+				game.cabin.set_expansion_built(id, true)
+				if not game.cabin.is_expansion_built(id):
+					return false
+			return true
 		"hearth_sit":
 			game.visitor_system.set_cat_adopted(true)
 			game._evening_summary_shown_day = game.time_weather.get_day_count()

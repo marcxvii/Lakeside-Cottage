@@ -1,0 +1,14 @@
+{
+  "biome":"lakeside", "houseStyle":"classic_log", "gameMode":"free_build",
+  "graphicsQuality":"high", "timeOfDay":0.48, "hud":false,
+  "shots":[
+    {"name":"frame","action":"cabin_frame","pos":[6,2,8],"yaw":0.65,"pitch":-0.2},
+    {"name":"shell","action":"cabin_shell","pos":[0,0.4,-7],"yaw":3.14159,"pitch":0},
+    {"name":"glazed","action":"cabin_glazed","pos":[0,0.4,-7],"yaw":3.14159,"pitch":0},
+    {"name":"entry","pos":[0.8,0.2,4.9],"yaw":0.32,"pitch":-0.08},
+    {"name":"eaves","pos":[4.9,1.2,4.3],"yaw":0.79,"pitch":0.14},
+    {"name":"rain","pos":[0,0.35,0],"weather":"rain","yaw":0,"pitch":0},
+    {"name":"deck","weather":"clear","action":"cabin_extensions","pos":[6,3,-9],"yaw":2.55,"pitch":-0.32},
+    {"name":"gate","pos":[4,1,9],"yaw":0.46,"pitch":-0.14}
+  ]
+}

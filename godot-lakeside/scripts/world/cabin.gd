@@ -169,6 +169,7 @@ var _stage0_group: Node3D
 var _stage1_group: Node3D
 var _stage2_group: Node3D
 var _roof_snow_group: Node3D
+var _snow_enabled := false
 var _workbench_node: Node3D
 var _camp_lantern_group: Node3D
 var _camp_lantern_light: OmniLight3D
@@ -218,6 +219,106 @@ var _expansion_lights: Array[OmniLight3D] = []
 var _current_door_angle: float = 0.0
 
 
+# Separate display meshes from the physics shapes and attachment points.
+const KIT_PATH := "res://assets/architecture/cabin.glb"
+const SURFACE_SHADER := preload("res://shaders/cabin_surface.gdshader")
+var _kit: Dictionary[String, Mesh] = {}
+var _siding := ShaderMaterial.new()
+var _slate := ShaderMaterial.new()
+var _glazing := ShaderMaterial.new()
+var _porch: MeshInstance3D
+var _wall_sections: Array[MeshInstance3D] = []
+
+
+func _load_kit() -> void:
+	var source := MeshBuilder.build_blueprint({"id": "cabin", "modelPath": KIT_PATH})
+	for part: MeshInstance3D in source.find_children("*", "MeshInstance3D", true, false):
+		_kit[part.name] = part.mesh
+	source.free()
+	_siding.shader = SURFACE_SHADER
+	_slate.shader = SURFACE_SHADER
+	_slate.set_shader_parameter("slate", true)
+	_glazing.shader = preload("res://shaders/cabin_glass.gdshader")
+	_glazing.next_pass = _window_rain_mat
+
+
+func _sync_envelope() -> void:
+	for surface: ShaderMaterial in [_siding, _slate]:
+		var mat := _roof_mat if surface == _slate else _wall_mat
+		surface.set_shader_parameter("base_map", mat.albedo_texture)
+		surface.set_shader_parameter("normal_map", mat.normal_texture)
+		surface.set_shader_parameter("rough_map", mat.roughness_texture)
+		surface.set_shader_parameter("tint", mat.albedo_color)
+	var wood := house_style in ["classic_log", "nordic_glass"] and wall_surface_style == "default"
+	for section in _wall_sections:
+		var size: Vector3 = section.get_meta("section_size")
+		var rows := clampi(roundi(size.y / 0.242), 1, 12)
+		section.mesh = _kit["Boards%d" % rows if wood else "Panel"]
+		section.scale = size / section.mesh.get_aabb().size
+
+
+func _part(key: String, mat: Material, pos: Vector3, size := Vector3.ZERO) -> MeshInstance3D:
+	var part := MeshInstance3D.new()
+	part.mesh = _kit[key]
+	part.material_override = mat
+	part.position = pos
+	if size != Vector3.ZERO:
+		part.scale = size / part.mesh.get_aabb().size
+	return part
+
+
+func _joinery(size: Vector3, mat: Material, pos: Vector3) -> MeshInstance3D:
+	var sideways := size.z > size.x
+	var span := Vector3(size.z, size.y, size.x) if sideways else size
+	var key := "Rail"
+	if mat == _wall_mat:
+		key = "Panel"
+		mat = _siding
+	elif mat == _window_rain_mat:
+		key = "Pane"
+		mat = _glazing
+	elif size.y > maxf(size.x, size.z):
+		key = "Post"
+	elif span.z > 0.35:
+		key = "Slab"
+	var piece := _part(key, mat, pos, span)
+	if sideways:
+		piece.rotation.y = PI * 0.5
+	if key == "Panel":
+		piece.set_meta("section_size", span)
+		_wall_sections.append(piece)
+	return piece
+
+
+func _build_roof(stone: Material) -> void:
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color.html("#514b40")
+	metal.metallic = 0.78
+	metal.roughness = 0.44
+	var top := FLOOR_Y + WALL_H
+	var snow := ProceduralTextures.make_material("snow", Color.WHITE, 0.78, 0.02,
+			Vector3.ONE * 1.6, "snow_normal", 0.65, true, "snow_rough")
+	for side: float in [-1.0, 1.0]:
+		var center := Vector3(side * 1.79, top + 0.67, 0)
+		var plane := _part("Slate", _slate, center)
+		plane.basis = Basis(Vector3.UP, PI if side > 0 else 0.0) * Basis(Vector3.BACK, 0.36)
+		_stage1_group.add_child(plane)
+		var blanket := _part("Slab", snow, center + Vector3.UP * 0.17, Vector3(3.89, 0.14, 6.53))
+		blanket.rotation.z = -side * 0.36
+		_roof_snow_group.add_child(blanket)
+		_stage1_group.add_child(_part("Gutter", metal, Vector3(3.69 * side, top - 0.07, 0)))
+		for end: float in [-1.0, 1.0]:
+			var fascia := _joinery(Vector3(3.87, 0.18, 0.104), _beam_mat,
+					center + Vector3(0, -0.045, 3.205 * end))
+			fascia.rotation.z = -side * 0.36
+			_stage1_group.add_child(fascia)
+		var base := Vector3(0, top, side * HALF_D)
+		_stage1_group.add_child(_part("Gable", _siding, base))
+		_stage1_group.add_child(_part("Truss", _beam_mat, base + Vector3(0, 0, side * 0.048)))
+	_stage1_group.add_child(_part("Ridge", _slate, Vector3(0, top + 1.455, 0)))
+	_stage1_group.add_child(_part("Chimney", stone, Vector3(-1.55, top + 1.35, -0.75)))
+
+
 func _ready() -> void:
 	name = "Cabin"
 	_stage0_group = Node3D.new()
@@ -235,6 +336,7 @@ func _ready() -> void:
 	_window_rain_mat.set_shader_parameter("rain_intensity", 0.0)
 	_window_rain_mat.set_shader_parameter("streak_scale", 2.4)
 
+	_load_kit()
 	add_child(_stage0_group)
 	_build_stage0_skeleton()
 	_build_door()
@@ -279,6 +381,7 @@ func set_stage(new_stage: int) -> void:
 	_set_group_active(_stage0_group, has_house)
 	_set_group_active(_stage1_group, stage >= 1)
 	_set_group_active(_stage2_group, stage >= 2)
+	set_roof_snow(_snow_enabled)
 	if _chimney_smoke:
 		_chimney_smoke.emitting = stage >= 1
 	if _workbench_node:
@@ -361,6 +464,17 @@ func set_house_style(style_id: String) -> void:
 				_floor_mat.albedo_color = Color.hex(0xe6d3bcff)
 
 		_apply_surface_overrides()
+		var finish := "wood_planks"
+		if wall_surface_style != "default":
+			finish = str(WALL_SURFACE_DEFS[wall_surface_style].get("tex", finish))
+		elif house_style == "european_manor":
+			finish = "brick"
+		elif house_style in ["modern_villa", "wabi_tea"]:
+			finish = "plaster"
+		elif is_highrise_style_id(house_style):
+			finish = "concrete"
+		_wall_mat.roughness_texture = bundle.get(finish + "_rough")
+		_sync_envelope()
 
 	_apply_style_visibility()
 
@@ -415,6 +529,8 @@ func _apply_style_visibility() -> void:
 	var is_attic := house_style == "sky_attic"
 	var is_highrise := is_penthouse or is_loft or is_attic
 	var use_panoramic_sides := is_nordic or is_villa
+	if _porch:
+		_porch.visible = stage >= 1 and house_style == "classic_log"
 	if _west_wall_mesh:
 		_west_wall_mesh.visible = stage >= 1 and not use_panoramic_sides
 	if _east_wall_mesh:
@@ -537,7 +653,8 @@ func get_campfire_boost() -> float:
 
 
 func set_roof_snow(enabled: bool) -> void:
-	_roof_snow_group.visible = enabled
+	_snow_enabled = enabled
+	_roof_snow_group.visible = enabled and stage >= 1
 
 
 func set_door_open(open: bool) -> void:
@@ -653,6 +770,8 @@ func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: 
 		var target_rain := 1.0 if weather == "heavy_rain" else (0.76 if weather == "rain" else (0.22 if weather == "mist" else 0.0))
 		_rain_glass_amount = lerpf(_rain_glass_amount, target_rain, minf(1.0, dt * 1.8))
 		_window_rain_mat.set_shader_parameter("rain_intensity", _rain_glass_amount)
+		_siding.set_shader_parameter("rain", _rain_glass_amount)
+		_slate.set_shader_parameter("rain", _rain_glass_amount)
 
 	# Gentle wind chime sway (stronger in rain/snow or when rung by player)
 	if _wind_chime_pivot:
@@ -716,28 +835,28 @@ func _build_stage0_skeleton() -> void:
 		"wood_floor", Color.hex(0xe6d3bcff), 0.78, 0.0, Vector3(0.45, 0.45, 0.45), "wood_floor_normal", 0.85, true
 	)
 	_beam_mat = ProceduralTextures.make_material(
-		"bark", Color.hex(0x8c6340ff), 0.88, 0.0, Vector3(0.60, 0.60, 0.60), "bark_normal", 0.85, true
+		"wood_planks", Color.hex(0x8c6340ff), 0.88, 0.0, Vector3.ONE * 0.48, "wood_planks_normal", 0.85, true
 	)
 	var floor_mat := _floor_mat
 	var beam_mat := _beam_mat
 
 	# Stone masonry foundation
-	_stage0_group.add_child(_make_box(Vector3(HALF_W * 2.0 + 0.32, FLOOR_Y, HALF_D * 2.0 + 0.32), foundation_mat, Vector3(0.0, FLOOR_Y * 0.5 - 0.05, 0.0)))
+	_stage0_group.add_child(_part("Masonry", foundation_mat, Vector3(0, FLOOR_Y * 0.5 - 0.05, 0)))
 
 	# Warm textured wooden floor planks + walkable & placement-floor collider
 	var floor_size := Vector3(HALF_W * 2.0, 0.12, HALF_D * 2.0)
 	var floor_pos := Vector3(0.0, FLOOR_Y - 0.06, 0.0)
-	_stage0_group.add_child(_make_box(floor_size, floor_mat, floor_pos))
+	_stage0_group.add_child(_joinery(floor_size, floor_mat, floor_pos))
 	_stage0_group.add_child(_make_collider(floor_size, floor_pos, LAYER_WORLD | LAYER_FLOOR))
 
 	# Front wooden entry steps (2 visual tiers + smooth invisible ramp collider so walking inside never snags)
 	var step_low_size := Vector3(1.9, 0.16, 0.72)
 	var step_low_pos := Vector3(0.0, 0.08, HALF_D + 0.56)
-	_stage0_group.add_child(_make_box(step_low_size, floor_mat, step_low_pos))
+	_stage0_group.add_child(_joinery(step_low_size, floor_mat, step_low_pos))
 
 	var step_high_size := Vector3(1.8, 0.28, 0.42)
 	var step_high_pos := Vector3(0.0, 0.14, HALF_D + 0.22)
-	_stage0_group.add_child(_make_box(step_high_size, floor_mat, step_high_pos))
+	_stage0_group.add_child(_joinery(step_high_size, floor_mat, step_high_pos))
 
 	# Smooth walkable ramp from outdoor ground (z = HALF_D + 1.05, y = -0.04) up to cabin floor (z = HALF_D - 0.12, y = FLOOR_Y)
 	_stage0_group.add_child(_make_ramp_collider(1.85, 1.25, -0.04, FLOOR_Y, Vector3(0.0, 0.0, HALF_D + 0.46), 0.0))
@@ -752,24 +871,24 @@ func _build_stage0_skeleton() -> void:
 		Vector2(HALF_W, 0.0),
 	]
 	for p in pillars:
-		_stage0_group.add_child(_make_box(Vector3(0.22, WALL_H, 0.22), beam_mat, Vector3(p.x, FLOOR_Y + WALL_H * 0.5, p.y)))
+		_stage0_group.add_child(_joinery(Vector3(0.22, WALL_H, 0.22), beam_mat, Vector3(p.x, FLOOR_Y + WALL_H * 0.5, p.y)))
 
 	# Top perimeter wall plates
-	_stage0_group.add_child(_make_box(Vector3(HALF_W * 2.0 + 0.22, 0.2, 0.22), beam_mat, Vector3(0.0, FLOOR_Y + WALL_H, HALF_D)))
-	_stage0_group.add_child(_make_box(Vector3(HALF_W * 2.0 + 0.22, 0.2, 0.22), beam_mat, Vector3(0.0, FLOOR_Y + WALL_H, -HALF_D)))
-	_stage0_group.add_child(_make_box(Vector3(0.22, 0.2, HALF_D * 2.0 + 0.22), beam_mat, Vector3(-HALF_W, FLOOR_Y + WALL_H, 0.0)))
-	_stage0_group.add_child(_make_box(Vector3(0.22, 0.2, HALF_D * 2.0 + 0.22), beam_mat, Vector3(HALF_W, FLOOR_Y + WALL_H, 0.0)))
+	_stage0_group.add_child(_joinery(Vector3(HALF_W * 2.0 + 0.22, 0.2, 0.22), beam_mat, Vector3(0.0, FLOOR_Y + WALL_H, HALF_D)))
+	_stage0_group.add_child(_joinery(Vector3(HALF_W * 2.0 + 0.22, 0.2, 0.22), beam_mat, Vector3(0.0, FLOOR_Y + WALL_H, -HALF_D)))
+	_stage0_group.add_child(_joinery(Vector3(0.22, 0.2, HALF_D * 2.0 + 0.22), beam_mat, Vector3(-HALF_W, FLOOR_Y + WALL_H, 0.0)))
+	_stage0_group.add_child(_joinery(Vector3(0.22, 0.2, HALF_D * 2.0 + 0.22), beam_mat, Vector3(HALF_W, FLOOR_Y + WALL_H, 0.0)))
 
 	# Door frame posts & lintel
-	_stage0_group.add_child(_make_box(Vector3(0.16, 2.25, 0.22), beam_mat, Vector3(-0.68, FLOOR_Y + 1.125, HALF_D)))
-	_stage0_group.add_child(_make_box(Vector3(0.16, 2.25, 0.22), beam_mat, Vector3(0.68, FLOOR_Y + 1.125, HALF_D)))
-	_stage0_group.add_child(_make_box(Vector3(1.52, 0.16, 0.22), beam_mat, Vector3(0.0, FLOOR_Y + 2.28, HALF_D)))
+	_stage0_group.add_child(_joinery(Vector3(0.16, 2.25, 0.22), beam_mat, Vector3(-0.68, FLOOR_Y + 1.125, HALF_D)))
+	_stage0_group.add_child(_joinery(Vector3(0.16, 2.25, 0.22), beam_mat, Vector3(0.68, FLOOR_Y + 1.125, HALF_D)))
+	_stage0_group.add_child(_joinery(Vector3(1.52, 0.215, 0.22), beam_mat, Vector3(0.0, FLOOR_Y + 2.28, HALF_D)))
 
 	# Panoramic north window frame
-	_stage0_group.add_child(_make_box(Vector3(5.2, 0.14, 0.26), beam_mat, Vector3(0.0, FLOOR_Y + 0.45, -HALF_D)))
-	_stage0_group.add_child(_make_box(Vector3(5.2, 0.14, 0.26), beam_mat, Vector3(0.0, FLOOR_Y + 2.65, -HALF_D)))
-	_stage0_group.add_child(_make_box(Vector3(0.16, 2.25, 0.26), beam_mat, Vector3(-2.52, FLOOR_Y + 1.55, -HALF_D)))
-	_stage0_group.add_child(_make_box(Vector3(0.16, 2.25, 0.26), beam_mat, Vector3(2.52, FLOOR_Y + 1.55, -HALF_D)))
+	_stage0_group.add_child(_joinery(Vector3(5.2, 0.14, 0.26), beam_mat, Vector3(0.0, FLOOR_Y + 0.45, -HALF_D)))
+	_stage0_group.add_child(_joinery(Vector3(5.2, 0.14, 0.26), beam_mat, Vector3(0.0, FLOOR_Y + 2.65, -HALF_D)))
+	_stage0_group.add_child(_joinery(Vector3(0.16, 2.25, 0.26), beam_mat, Vector3(-2.52, FLOOR_Y + 1.55, -HALF_D)))
+	_stage0_group.add_child(_joinery(Vector3(0.16, 2.25, 0.26), beam_mat, Vector3(2.52, FLOOR_Y + 1.55, -HALF_D)))
 
 	# Perimeter wall colliders (leaving door opening clear)
 	var wall_center_y := FLOOR_Y + WALL_H * 0.5
@@ -787,10 +906,9 @@ func _build_door() -> void:
 	_door_pivot.position = Vector3(-0.6, FLOOR_Y, HALF_D)
 
 	var door_mat := ProceduralTextures.make_material(
-		"wood_planks", Color.hex(0xd9be9eff), 0.80, 0.0, Vector3(1.5, 2.0, 1.5), "wood_planks_normal", 0.55
+		"wood_planks", Color.hex(0xd9be9eff), 0.80, 0.0, Vector3.ONE * 0.46, "wood_planks_normal", 0.55
 	)
-	var trim_mat := StandardMaterial3D.new()
-	trim_mat.albedo_color = Color.hex(0x7a5536ff)
+	var trim_mat := ProceduralTextures.make_material("wood_planks", Color.html("#986843"), 0.84, 0.0, Vector3.ONE * 0.45, "wood_planks_normal", 0.7, true)
 	trim_mat.roughness = 0.84
 
 	var handle_mat := StandardMaterial3D.new()
@@ -798,9 +916,10 @@ func _build_door() -> void:
 	handle_mat.roughness = 0.3
 	handle_mat.metallic = 0.8
 
-	_door_pivot.add_child(_make_box(Vector3(1.18, 2.18, 0.08), door_mat, Vector3(0.59, 1.09, 0.0)))
-	_door_pivot.add_child(_make_box(Vector3(1.08, 0.14, 0.11), trim_mat, Vector3(0.59, 1.75, 0.0)))
-	_door_pivot.add_child(_make_box(Vector3(1.08, 0.14, 0.11), trim_mat, Vector3(0.59, 0.45, 0.0)))
+	_door_pivot.add_child(_part("Door", door_mat, Vector3(0.59, 1.09, 0.0)))
+	_door_pivot.add_child(_part("Hardware", handle_mat, Vector3(0.59, 1.09, 0.0)))
+	_door_pivot.add_child(_joinery(Vector3(1.08, 0.14, 0.11), trim_mat, Vector3(0.59, 1.75, 0.0)))
+	_door_pivot.add_child(_joinery(Vector3(1.08, 0.14, 0.11), trim_mat, Vector3(0.59, 0.45, 0.0)))
 
 	var knob := SphereMesh.new()
 	knob.radius = 0.052
@@ -999,7 +1118,6 @@ func _build_stage1_walls_and_roof() -> void:
 		"roof_shingles", Color.hex(0xd6cfc8ff), 0.84, 0.0, Vector3(0.48, 0.48, 0.48), "roof_shingles_normal", 0.95, true
 	)
 	var wall_mat := _wall_mat
-	var roof_mat := _roof_mat
 	var ceiling_mat := ProceduralTextures.make_material(
 		"wood_floor", Color.hex(0xd9c0a3ff), 0.85, 0.0, Vector3(0.45, 0.45, 0.45), "wood_floor_normal", 0.70, true
 	)
@@ -1010,42 +1128,30 @@ func _build_stage1_walls_and_roof() -> void:
 	var wall_center_y := FLOOR_Y + WALL_H * 0.5
 
 	# West & East walls (stored so Nordic Glass style can swap them for panoramic glass)
-	_west_wall_mesh = _make_box(Vector3(0.16, WALL_H, HALF_D * 2.0), wall_mat, Vector3(-HALF_W, wall_center_y, 0.0))
+	_west_wall_mesh = _joinery(Vector3(0.16, WALL_H, HALF_D * 2.0), wall_mat, Vector3(-HALF_W, wall_center_y, 0.0))
 	_stage1_group.add_child(_west_wall_mesh)
-	_east_wall_mesh = _make_box(Vector3(0.16, WALL_H, HALF_D * 2.0), wall_mat, Vector3(HALF_W, wall_center_y, 0.0))
+	_east_wall_mesh = _joinery(Vector3(0.16, WALL_H, HALF_D * 2.0), wall_mat, Vector3(HALF_W, wall_center_y, 0.0))
 	_stage1_group.add_child(_east_wall_mesh)
 
 	# South wall segments around door
 	var south_w := HALF_W - 0.68
-	_stage1_group.add_child(_make_box(Vector3(south_w, WALL_H, 0.16), wall_mat, Vector3(-(HALF_W + 0.68) * 0.5, wall_center_y, HALF_D)))
-	_stage1_group.add_child(_make_box(Vector3(south_w, WALL_H, 0.16), wall_mat, Vector3((HALF_W + 0.68) * 0.5, wall_center_y, HALF_D)))
-	_stage1_group.add_child(_make_box(Vector3(1.4, 0.62, 0.16), wall_mat, Vector3(0.0, FLOOR_Y + 2.59, HALF_D)))
+	_stage1_group.add_child(_joinery(Vector3(south_w, WALL_H, 0.16), wall_mat, Vector3(-(HALF_W + 0.68) * 0.5, wall_center_y, HALF_D)))
+	_stage1_group.add_child(_joinery(Vector3(south_w, WALL_H, 0.16), wall_mat, Vector3((HALF_W + 0.68) * 0.5, wall_center_y, HALF_D)))
+	_stage1_group.add_child(_joinery(Vector3(1.36, 0.62, 0.16), wall_mat, Vector3(0.0, FLOOR_Y + 2.59, HALF_D)))
 
 	# North wall framing around panoramic window
-	_stage1_group.add_child(_make_box(Vector3(HALF_W * 2.0, 0.46, 0.16), wall_mat, Vector3(0.0, FLOOR_Y + 0.23, -HALF_D)))
-	_stage1_group.add_child(_make_box(Vector3(HALF_W * 2.0, 0.28, 0.16), wall_mat, Vector3(0.0, FLOOR_Y + WALL_H - 0.14, -HALF_D)))
-	_stage1_group.add_child(_make_box(Vector3(0.7, WALL_H, 0.16), wall_mat, Vector3(-HALF_W + 0.35, wall_center_y, -HALF_D)))
-	_stage1_group.add_child(_make_box(Vector3(0.7, WALL_H, 0.16), wall_mat, Vector3(HALF_W - 0.35, wall_center_y, -HALF_D)))
+	_stage1_group.add_child(_joinery(Vector3(5.0, 0.46, 0.16), wall_mat, Vector3(0.0, FLOOR_Y + 0.23, -HALF_D)))
+	_stage1_group.add_child(_joinery(Vector3(5.0, 0.28, 0.16), wall_mat, Vector3(0.0, FLOOR_Y + WALL_H - 0.14, -HALF_D)))
+	_stage1_group.add_child(_joinery(Vector3(0.7, WALL_H, 0.16), wall_mat, Vector3(-HALF_W + 0.35, wall_center_y, -HALF_D)))
+	_stage1_group.add_child(_joinery(Vector3(0.7, WALL_H, 0.16), wall_mat, Vector3(HALF_W - 0.35, wall_center_y, -HALF_D)))
 
 	# Inner ceiling + ceiling placement collider
 	var ceil_size := Vector3(HALF_W * 2.0, 0.1, HALF_D * 2.0)
 	var ceil_pos := Vector3(0.0, FLOOR_Y + WALL_H - 0.04, 0.0)
-	_stage1_group.add_child(_make_box(ceil_size, ceiling_mat, ceil_pos))
+	_stage1_group.add_child(_joinery(ceil_size, ceiling_mat, ceil_pos))
 	_stage1_group.add_child(_make_collider(ceil_size, ceil_pos, LAYER_CEILING))
 
-	# Sloped pitched gable roof
-	var roof_slope_w := 4.05
-	var roof_len := HALF_D * 2.0 + 1.25
-	var roof_left := _make_box(Vector3(roof_slope_w, 0.16, roof_len), roof_mat, Vector3(-1.72, FLOOR_Y + WALL_H + 0.68, 0.0))
-	roof_left.rotation.z = 0.36
-	_stage1_group.add_child(roof_left)
-
-	var roof_right := _make_box(Vector3(roof_slope_w, 0.16, roof_len), roof_mat, Vector3(1.72, FLOOR_Y + WALL_H + 0.68, 0.0))
-	roof_right.rotation.z = -0.36
-	_stage1_group.add_child(roof_right)
-
-	# Stone chimney + realistic wispy billowing smoke (noise wisp texture + grow/rotate/fade-out)
-	_stage1_group.add_child(_make_box(Vector3(0.68, 1.55, 0.68), stone_mat, Vector3(-1.55, FLOOR_Y + WALL_H + 1.35, -0.75)))
+	_build_roof(stone_mat)
 
 	var smoke_curve := Curve.new()
 	smoke_curve.add_point(Vector2(0.0, 0.38))
@@ -1111,53 +1217,23 @@ func _build_stage1_walls_and_roof() -> void:
 	_chimney_smoke.emitting = false
 	_stage1_group.add_child(_chimney_smoke)
 
-	# Gable triangles (using PrismMesh)
-	var gable_prism := PrismMesh.new()
-	gable_prism.size = Vector3(HALF_W * 2.0, 1.32, 0.16)
-	var gable_front := MeshInstance3D.new()
-	gable_front.mesh = gable_prism
-	gable_front.material_override = wall_mat
-	gable_front.position = Vector3(0.0, FLOOR_Y + WALL_H + 0.66, HALF_D)
-	_stage1_group.add_child(gable_front)
-
-	var gable_back := MeshInstance3D.new()
-	gable_back.mesh = gable_prism
-	gable_back.material_override = wall_mat
-	gable_back.position = Vector3(0.0, FLOOR_Y + WALL_H + 0.66, -HALF_D)
-	_stage1_group.add_child(gable_back)
-
-	# Roof snow blanket (visible in snowy_mountain biome — CC0 Snow PBR)
-	var snow_mat := ProceduralTextures.make_material(
-		"snow", Color.hex(0xf4f8fcff), 0.78, 0.02, Vector3(1.6, 1.6, 1.6), "snow_normal", 0.65, true, "snow_rough"
-	)
-
-	var snow_left := _make_box(Vector3(roof_slope_w + 0.08, 0.14, roof_len + 0.08), snow_mat, Vector3(-1.72, FLOOR_Y + WALL_H + 0.80, 0.0))
-	snow_left.rotation.z = 0.36
-	_roof_snow_group.add_child(snow_left)
-
-	var snow_right := _make_box(Vector3(roof_slope_w + 0.08, 0.14, roof_len + 0.08), snow_mat, Vector3(1.72, FLOOR_Y + WALL_H + 0.80, 0.0))
-	snow_right.rotation.z = -0.36
-	_roof_snow_group.add_child(snow_right)
-
 
 func _build_stage2_lakeside_window() -> void:
-	var frame_mat := StandardMaterial3D.new()
-	frame_mat.albedo_color = Color.hex(0x6b4a2eff)
-	frame_mat.roughness = 0.76
+	var frame_mat := _beam_mat
 
 	var win_w := 4.92
 	var win_h := 2.16
 	var win_y := FLOOR_Y + 1.55
 	var win_z := -HALF_D
 
-	var glass := _make_box(Vector3(win_w, win_h, 0.03), _window_rain_mat, Vector3(0.0, win_y, win_z))
+	var glass := _joinery(Vector3(win_w, win_h, 0.03), _window_rain_mat, Vector3(0.0, win_y, win_z))
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_stage2_group.add_child(glass)
 
 	for mx in [-1.22, 0.0, 1.22]:
-		_stage2_group.add_child(_make_box(Vector3(0.08, win_h, 0.14), frame_mat, Vector3(mx, win_y, win_z)))
+		_stage2_group.add_child(_joinery(Vector3(0.08, win_h, 0.14), frame_mat, Vector3(mx, win_y, win_z)))
 
-	_stage2_group.add_child(_make_box(Vector3(win_w, 0.07, 0.14), frame_mat, Vector3(0.0, win_y + 0.45, win_z)))
+	_stage2_group.add_child(_joinery(Vector3(win_w, 0.07, 0.14), frame_mat, Vector3(0.0, win_y + 0.45, win_z)))
 
 
 func _build_wind_chime() -> void:
@@ -1225,33 +1301,39 @@ func _build_style_variants() -> void:
 
 	for sx: float in [-HALF_W, HALF_W]:
 		# Lower kick wall & upper header
-		_nordic_glass_group.add_child(_make_box(Vector3(0.14, 0.42, HALF_D * 2.0), steel_mat, Vector3(sx, FLOOR_Y + 0.21, 0.0)))
-		_nordic_glass_group.add_child(_make_box(Vector3(0.14, 0.22, HALF_D * 2.0), steel_mat, Vector3(sx, FLOOR_Y + WALL_H - 0.11, 0.0)))
+		_nordic_glass_group.add_child(_joinery(Vector3(0.14, 0.42, HALF_D * 2.0), steel_mat, Vector3(sx, FLOOR_Y + 0.21, 0.0)))
+		_nordic_glass_group.add_child(_joinery(Vector3(0.14, 0.22, HALF_D * 2.0), steel_mat, Vector3(sx, FLOOR_Y + WALL_H - 0.11, 0.0)))
 		# Sleek vertical steel mullions
 		for mz: float in [-1.6, 0.0, 1.6]:
-			_nordic_glass_group.add_child(_make_box(Vector3(0.10, WALL_H - 0.5, 0.09), steel_mat, Vector3(sx, FLOOR_Y + 1.55, mz)))
+			_nordic_glass_group.add_child(_joinery(Vector3(0.10, WALL_H - 0.5, 0.09), steel_mat, Vector3(sx, FLOOR_Y + 1.55, mz)))
 		# Wide panoramic side glass
-		var side_glass := _make_box(Vector3(0.03, 2.26, HALF_D * 2.0 - 0.2), _window_rain_mat, Vector3(sx, FLOOR_Y + 1.55, 0.0))
+		var side_glass := _joinery(Vector3(0.03, 2.26, HALF_D * 2.0 - 0.2), _window_rain_mat, Vector3(sx, FLOOR_Y + 1.55, 0.0))
 		side_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_nordic_glass_group.add_child(side_glass)
 
+	var front := Vector3(0, 0, HALF_D)
+	_porch = _part("Porch", _beam_mat, front)
+	_stage1_group.add_child(_porch)
+	_nordic_glass_group.add_child(_part("Fins", steel_mat, front))
 	_stage1_group.add_child(_nordic_glass_group)
 
 	# 2. Wabi-Sabi Tea House accents (shoji timber lattice + warm paper lantern + deep eave trim)
 	_wabi_accent_group = Node3D.new()
 	_wabi_accent_group.name = "StyleWabiTea"
-	var dark_timber := StandardMaterial3D.new()
+	var dark_timber := ProceduralTextures.make_material("wood_planks", Color.WHITE, 0.84, 0.0, Vector3.ONE * 0.48, "wood_planks_normal", 0.7, true)
 	dark_timber.albedo_color = Color.hex(0x3f2d21ff)
 	dark_timber.roughness = 0.84
 
+	_wabi_accent_group.add_child(_part("Lattice", dark_timber, front))
+
 	# Fine shoji-style horizontal & vertical lattice across north panoramic window
 	for lx: float in [-1.84, -0.61, 0.61, 1.84]:
-		_wabi_accent_group.add_child(_make_box(Vector3(0.045, 2.16, 0.10), dark_timber, Vector3(lx, FLOOR_Y + 1.55, -HALF_D)))
+		_wabi_accent_group.add_child(_joinery(Vector3(0.045, 2.16, 0.10), dark_timber, Vector3(lx, FLOOR_Y + 1.55, -HALF_D)))
 	for ly: float in [FLOOR_Y + 0.95, FLOOR_Y + 1.55, FLOOR_Y + 2.15]:
-		_wabi_accent_group.add_child(_make_box(Vector3(4.92, 0.045, 0.10), dark_timber, Vector3(0.0, ly, -HALF_D)))
+		_wabi_accent_group.add_child(_joinery(Vector3(4.92, 0.045, 0.10), dark_timber, Vector3(0.0, ly, -HALF_D)))
 
 	# Deep dark-wood front eave overhang beam & warm hanging paper lantern
-	_wabi_accent_group.add_child(_make_box(Vector3(HALF_W * 2.0 + 0.8, 0.12, 0.55), dark_timber, Vector3(0.0, FLOOR_Y + WALL_H - 0.02, HALF_D + 0.35)))
+	_wabi_accent_group.add_child(_joinery(Vector3(HALF_W * 2.0 + 0.8, 0.12, 0.55), dark_timber, Vector3(0.0, FLOOR_Y + WALL_H - 0.02, HALF_D + 0.35)))
 	var paper_mat := StandardMaterial3D.new()
 	paper_mat.albedo_color = Color.hex(0xfff1d6ff)
 	paper_mat.emission_enabled = true
@@ -1304,20 +1386,20 @@ func _build_style_modern_villa() -> void:
 	led_mat.emission_energy_multiplier = 2.4
 
 	# Sleek architectural flat roof fascia cantilevered overhang
-	_modern_villa_group.add_child(_make_box(Vector3(HALF_W * 2.0 + 1.4, 0.24, HALF_D * 2.0 + 1.5), black_steel, Vector3(0.0, FLOOR_Y + WALL_H + 0.14, 0.0)))
+	_modern_villa_group.add_child(_joinery(Vector3(HALF_W * 2.0 + 1.4, 0.24, HALF_D * 2.0 + 1.5), black_steel, Vector3(0.0, FLOOR_Y + WALL_H + 0.14, 0.0)))
 	# Warm honey-oak ceiling soffit inside
-	_modern_villa_group.add_child(_make_box(Vector3(HALF_W * 2.0 - 0.12, 0.08, HALF_D * 2.0 - 0.12), warm_oak_ceil, Vector3(0.0, FLOOR_Y + WALL_H - 0.04, 0.0)))
+	_modern_villa_group.add_child(_joinery(Vector3(HALF_W * 2.0 - 0.12, 0.08, HALF_D * 2.0 - 0.12), warm_oak_ceil, Vector3(0.0, FLOOR_Y + WALL_H - 0.04, 0.0)))
 	# Exposed black steel interior ceiling I-beams (signature Image 1 chalet-modern look)
 	for bz: float in [-1.65, 0.0, 1.65]:
-		_modern_villa_group.add_child(_make_box(Vector3(HALF_W * 2.0 - 0.08, 0.16, 0.12), black_steel, Vector3(0.0, FLOOR_Y + WALL_H - 0.12, bz)))
+		_modern_villa_group.add_child(_joinery(Vector3(HALF_W * 2.0 - 0.08, 0.16, 0.12), black_steel, Vector3(0.0, FLOOR_Y + WALL_H - 0.12, bz)))
 	# Architectural stone accent pillar at northwest interior corner
-	_modern_villa_group.add_child(_make_box(Vector3(0.55, WALL_H - 0.08, 0.55), accent_stone, Vector3(-HALF_W + 0.34, FLOOR_Y + (WALL_H - 0.08) * 0.5, -HALF_D + 0.34)))
+	_modern_villa_group.add_child(_joinery(Vector3(0.55, WALL_H - 0.08, 0.55), accent_stone, Vector3(-HALF_W + 0.34, FLOOR_Y + (WALL_H - 0.08) * 0.5, -HALF_D + 0.34)))
 	# Modern cantilevered front entrance glass/steel canopy + warm LED strip
-	_modern_villa_group.add_child(_make_box(Vector3(2.8, 0.12, 1.35), black_steel, Vector3(0.0, FLOOR_Y + 2.52, HALF_D + 0.68)))
-	_modern_villa_group.add_child(_make_box(Vector3(2.5, 0.03, 0.06), led_mat, Vector3(0.0, FLOOR_Y + 2.45, HALF_D + 1.22)))
+	_modern_villa_group.add_child(_joinery(Vector3(2.8, 0.12, 1.35), black_steel, Vector3(0.0, FLOOR_Y + 2.52, HALF_D + 0.68)))
+	_modern_villa_group.add_child(_joinery(Vector3(2.5, 0.03, 0.06), led_mat, Vector3(0.0, FLOOR_Y + 2.45, HALF_D + 1.22)))
 	# Sleek recessed interior LED cove strips along north & south top beams
-	_modern_villa_group.add_child(_make_box(Vector3(5.4, 0.03, 0.05), led_mat, Vector3(0.0, FLOOR_Y + WALL_H - 0.18, -HALF_D + 0.16)))
-	_modern_villa_group.add_child(_make_box(Vector3(5.4, 0.03, 0.05), led_mat, Vector3(0.0, FLOOR_Y + WALL_H - 0.18, HALF_D - 0.16)))
+	_modern_villa_group.add_child(_joinery(Vector3(5.4, 0.03, 0.05), led_mat, Vector3(0.0, FLOOR_Y + WALL_H - 0.18, -HALF_D + 0.16)))
+	_modern_villa_group.add_child(_joinery(Vector3(5.4, 0.03, 0.05), led_mat, Vector3(0.0, FLOOR_Y + WALL_H - 0.18, HALF_D - 0.16)))
 
 	_stage1_group.add_child(_modern_villa_group)
 
@@ -1341,29 +1423,30 @@ func _build_style_european_manor() -> void:
 	lamp_glow.emission_energy_multiplier = 2.2
 
 	# Classic cream stone cornice band & corner pilasters
-	_european_manor_group.add_child(_make_box(Vector3(HALF_W * 2.0 + 0.42, 0.22, HALF_D * 2.0 + 0.42), cream_trim, Vector3(0.0, FLOOR_Y + WALL_H + 0.04, 0.0)))
+	_european_manor_group.add_child(_joinery(Vector3(HALF_W * 2.0 + 0.42, 0.22, HALF_D * 2.0 + 0.42), cream_trim, Vector3(0.0, FLOOR_Y + WALL_H + 0.04, 0.0)))
 	for cx: float in [-HALF_W - 0.05, HALF_W + 0.05]:
 		for cz: float in [-HALF_D - 0.05, HALF_D + 0.05]:
-			_european_manor_group.add_child(_make_box(Vector3(0.32, WALL_H + 0.1, 0.32), cream_trim, Vector3(cx, FLOOR_Y + WALL_H * 0.5, cz)))
+			_european_manor_group.add_child(_joinery(Vector3(0.32, WALL_H + 0.1, 0.32), cream_trim, Vector3(cx, FLOOR_Y + WALL_H * 0.5, cz)))
 
 	# French-grid white mullions across north panoramic window
 	for lx: float in [-1.84, -0.61, 0.61, 1.84]:
-		_european_manor_group.add_child(_make_box(Vector3(0.055, 2.16, 0.12), cream_trim, Vector3(lx, FLOOR_Y + 1.55, -HALF_D)))
+		_european_manor_group.add_child(_joinery(Vector3(0.055, 2.16, 0.12), cream_trim, Vector3(lx, FLOOR_Y + 1.55, -HALF_D)))
 	for ly: float in [FLOOR_Y + 1.05, FLOOR_Y + 1.65, FLOOR_Y + 2.22]:
-		_european_manor_group.add_child(_make_box(Vector3(4.92, 0.055, 0.12), cream_trim, Vector3(0.0, ly, -HALF_D)))
+		_european_manor_group.add_child(_joinery(Vector3(4.92, 0.055, 0.12), cream_trim, Vector3(0.0, ly, -HALF_D)))
 
 	# Wrought-iron Juliet balcony rail outside the north window
-	_european_manor_group.add_child(_make_box(Vector3(5.0, 0.05, 0.05), iron_mat, Vector3(0.0, FLOOR_Y + 1.02, -HALF_D - 0.24)))
-	_european_manor_group.add_child(_make_box(Vector3(5.0, 0.05, 0.05), iron_mat, Vector3(0.0, FLOOR_Y + 0.42, -HALF_D - 0.24)))
+	_european_manor_group.add_child(_joinery(Vector3(5.0, 0.05, 0.05), iron_mat, Vector3(0.0, FLOOR_Y + 1.02, -HALF_D - 0.24)))
+	_european_manor_group.add_child(_joinery(Vector3(5.0, 0.05, 0.05), iron_mat, Vector3(0.0, FLOOR_Y + 0.42, -HALF_D - 0.24)))
 	for bx_i in range(-10, 11):
-		_european_manor_group.add_child(_make_box(Vector3(0.025, 0.60, 0.025), iron_mat, Vector3(float(bx_i) * 0.24, FLOOR_Y + 0.72, -HALF_D - 0.24)))
+		_european_manor_group.add_child(_joinery(Vector3(0.025, 0.60, 0.025), iron_mat, Vector3(float(bx_i) * 0.24, FLOOR_Y + 0.72, -HALF_D - 0.24)))
 
 	# Classical front door pediment & dual bronze coach lanterns
-	_european_manor_group.add_child(_make_box(Vector3(2.2, 0.18, 0.48), cream_trim, Vector3(0.0, FLOOR_Y + 2.48, HALF_D + 0.20)))
+	_european_manor_group.add_child(_joinery(Vector3(2.2, 0.18, 0.48), cream_trim, Vector3(0.0, FLOOR_Y + 2.48, HALF_D + 0.20)))
 	for lx_s: float in [-1.05, 1.05]:
-		_european_manor_group.add_child(_make_box(Vector3(0.16, 0.28, 0.16), iron_mat, Vector3(lx_s, FLOOR_Y + 1.92, HALF_D + 0.18)))
-		_european_manor_group.add_child(_make_box(Vector3(0.11, 0.18, 0.11), lamp_glow, Vector3(lx_s, FLOOR_Y + 1.92, HALF_D + 0.18)))
+		_european_manor_group.add_child(_joinery(Vector3(0.16, 0.28, 0.16), iron_mat, Vector3(lx_s, FLOOR_Y + 1.92, HALF_D + 0.18)))
+		_european_manor_group.add_child(_joinery(Vector3(0.11, 0.18, 0.11), lamp_glow, Vector3(lx_s, FLOOR_Y + 1.92, HALF_D + 0.18)))
 
+	_european_manor_group.add_child(_part("Portico", cream_trim, Vector3(0, 0, HALF_D)))
 	_stage1_group.add_child(_european_manor_group)
 
 
@@ -2115,10 +2198,10 @@ func _build_expansion_lakeside_deck() -> void:
 	grp.name = "ExpansionLakesideDeck"
 
 	var plank_mat := ProceduralTextures.make_material(
-		"wood_floor", Color.hex(0xdcb892ff), 0.82, 0.0, Vector3(2.8, 1.8, 2.8), "wood_floor_normal", 0.55
+		"wood_floor", Color.hex(0xdcb892ff), 0.82, 0.0, Vector3.ONE * 0.48, "wood_floor_normal", 0.55, true
 	)
 	var post_mat := ProceduralTextures.make_material(
-		"bark", Color.hex(0x7d5837ff), 0.86, 0.0, Vector3(1.0, 2.0, 1.0), "bark_normal", 0.55
+		"bark", Color.hex(0x7d5837ff), 0.86, 0.0, Vector3.ONE * 0.48, "bark_normal", 0.55, true
 	)
 	var lantern_mat := StandardMaterial3D.new()
 	lantern_mat.albedo_color = Color.hex(0xfff1c9ff)
@@ -2129,32 +2212,32 @@ func _build_expansion_lakeside_deck() -> void:
 	# Deck floor extending toward lake/stream (-Z)
 	var deck_size := Vector3(HALF_W * 2.0, 0.14, 2.45)
 	var deck_pos := Vector3(0.0, FLOOR_Y - 0.07, -HALF_D - 1.25)
-	grp.add_child(_make_box(deck_size, plank_mat, deck_pos))
+	grp.add_child(_part("Deck", plank_mat, deck_pos))
 	grp.add_child(_make_collider(deck_size, deck_pos, LAYER_WORLD | LAYER_FLOOR))
 
 	# Support pilings into shoreline
 	for px: float in [-3.0, -1.0, 1.0, 3.0]:
-		grp.add_child(_make_box(Vector3(0.18, 1.45, 0.18), post_mat, Vector3(px, FLOOR_Y - 0.78, -HALF_D - 2.32)))
+		grp.add_child(_joinery(Vector3(0.18, 1.45, 0.18), post_mat, Vector3(px, FLOOR_Y - 0.78, -HALF_D - 2.32)))
 
 	# North & east railings (west side has open steps to yard)
 	for rx: float in [-3.1, -1.55, 0.0, 1.55, 3.1]:
-		grp.add_child(_make_box(Vector3(0.11, 0.92, 0.11), post_mat, Vector3(rx, FLOOR_Y + 0.46, -HALF_D - 2.42)))
-	grp.add_child(_make_box(Vector3(6.36, 0.08, 0.12), plank_mat, Vector3(0.0, FLOOR_Y + 0.90, -HALF_D - 2.42)))
-	grp.add_child(_make_box(Vector3(6.36, 0.06, 0.08), post_mat, Vector3(0.0, FLOOR_Y + 0.48, -HALF_D - 2.42)))
+		grp.add_child(_joinery(Vector3(0.11, 0.92, 0.11), post_mat, Vector3(rx, FLOOR_Y + 0.46, -HALF_D - 2.42)))
+	grp.add_child(_joinery(Vector3(6.36, 0.08, 0.12), plank_mat, Vector3(0.0, FLOOR_Y + 0.90, -HALF_D - 2.42)))
+	grp.add_child(_joinery(Vector3(6.36, 0.06, 0.08), post_mat, Vector3(0.0, FLOOR_Y + 0.48, -HALF_D - 2.42)))
 	grp.add_child(_make_collider(Vector3(6.36, 0.95, 0.16), Vector3(0.0, FLOOR_Y + 0.48, -HALF_D - 2.42), LAYER_WORLD))
 
 	# East side railing
-	grp.add_child(_make_box(Vector3(0.12, 0.08, 2.45), plank_mat, Vector3(3.12, FLOOR_Y + 0.90, -HALF_D - 1.22)))
-	grp.add_child(_make_box(Vector3(0.08, 0.06, 2.45), post_mat, Vector3(3.12, FLOOR_Y + 0.48, -HALF_D - 1.22)))
+	grp.add_child(_joinery(Vector3(0.12, 0.08, 2.45), plank_mat, Vector3(3.12, FLOOR_Y + 0.90, -HALF_D - 1.22)))
+	grp.add_child(_joinery(Vector3(0.08, 0.06, 2.45), post_mat, Vector3(3.12, FLOOR_Y + 0.48, -HALF_D - 1.22)))
 
 	# West side access steps down to ground + smooth ramp collider
 	var step1 := Vector3(0.68, 0.18, 1.65)
 	var step1_pos := Vector3(-HALF_W - 0.34, 0.09, -HALF_D - 1.15)
-	grp.add_child(_make_box(step1, plank_mat, step1_pos))
+	grp.add_child(_joinery(step1, plank_mat, step1_pos))
 	grp.add_child(_make_ramp_collider(1.65, 1.25, -0.04, FLOOR_Y, Vector3(-HALF_W - 0.46, 0.0, -HALF_D - 1.15), -PI * 0.5))
 
 	# Cozy deck corner lantern
-	grp.add_child(_make_box(Vector3(0.14, 0.20, 0.14), lantern_mat, Vector3(3.10, FLOOR_Y + 1.04, -HALF_D - 2.42)))
+	grp.add_child(_joinery(Vector3(0.14, 0.20, 0.14), lantern_mat, Vector3(3.10, FLOOR_Y + 1.04, -HALF_D - 2.42)))
 	var d_light := OmniLight3D.new()
 	d_light.light_color = Color.hex(0xffbf70ff)
 	d_light.light_energy = 1.6
@@ -2173,9 +2256,9 @@ func _build_expansion_sunroom() -> void:
 	grp.name = "ExpansionSunroom"
 
 	var floor_mat := ProceduralTextures.make_material(
-		"wood_floor", Color.hex(0xe4cfb6ff), 0.80, 0.0, Vector3(1.8, 2.0, 1.8), "wood_floor_normal", 0.55
+		"wood_floor", Color.hex(0xe4cfb6ff), 0.80, 0.0, Vector3.ONE * 0.48, "wood_floor_normal", 0.55, true
 	)
-	var frame_mat := StandardMaterial3D.new()
+	var frame_mat := ProceduralTextures.make_material("wood_planks", Color.WHITE, 0.78, 0.0, Vector3.ONE * 0.5, "wood_planks_normal", 0.7, true)
 	frame_mat.albedo_color = Color.hex(0x6e4e33ff)
 	frame_mat.roughness = 0.78
 
@@ -2187,45 +2270,53 @@ func _build_expansion_sunroom() -> void:
 	# Floor platform & walkable/placement collider
 	var fl_size := Vector3(sr_w, 0.14, sr_d)
 	var fl_pos := Vector3(sr_x, FLOOR_Y - 0.07, 0.0)
-	grp.add_child(_make_box(fl_size, floor_mat, fl_pos))
+	grp.add_child(_joinery(fl_size, floor_mat, fl_pos))
 	grp.add_child(_make_collider(fl_size, fl_pos, LAYER_WORLD | LAYER_FLOOR))
 
 	# Stone base beneath sunroom
 	var stone_mat := ProceduralTextures.make_material(
 		"stone_wall", Color.hex(0xd6d2caff), 0.92, 0.0, Vector3(1.5, 1.0, 2.0)
 	)
-	grp.add_child(_make_box(Vector3(sr_w + 0.16, FLOOR_Y, sr_d + 0.16), stone_mat, Vector3(sr_x, FLOOR_Y * 0.5 - 0.06, 0.0)))
+	grp.add_child(_part("Masonry", stone_mat, Vector3(sr_x, FLOOR_Y * 0.5 - 0.06, 0.0), Vector3(sr_w + 0.16, FLOOR_Y, sr_d + 0.16)))
 
 	# South entry step so player can walk in smoothly from front yard
 	var step_size := Vector3(1.55, 0.18, 0.64)
 	var step_pos := Vector3(sr_x, 0.09, sr_d * 0.5 + 0.32)
-	grp.add_child(_make_box(step_size, floor_mat, step_pos))
+	grp.add_child(_joinery(step_size, floor_mat, step_pos))
 	grp.add_child(_make_ramp_collider(1.55, 1.25, -0.04, FLOOR_Y, Vector3(sr_x, 0.0, sr_d * 0.5 + 0.46), 0.0))
 
 	# Outer corner timber posts
 	for pz: float in [-2.0, 0.0, 2.0]:
-		grp.add_child(_make_box(Vector3(0.14, sr_h, 0.14), frame_mat, Vector3(HALF_W + sr_w, FLOOR_Y + sr_h * 0.5, pz)))
-	grp.add_child(_make_box(Vector3(0.14, 0.14, sr_d + 0.16), frame_mat, Vector3(HALF_W + sr_w, FLOOR_Y + sr_h, 0.0)))
-	grp.add_child(_make_box(Vector3(sr_w, 0.12, 0.12), frame_mat, Vector3(sr_x, FLOOR_Y + sr_h + 0.22, -2.0)))
-	grp.add_child(_make_box(Vector3(sr_w, 0.12, 0.12), frame_mat, Vector3(sr_x, FLOOR_Y + sr_h + 0.22, 2.0)))
+		grp.add_child(_joinery(Vector3(0.14, sr_h, 0.14), frame_mat, Vector3(HALF_W + sr_w, FLOOR_Y + sr_h * 0.5, pz)))
+	grp.add_child(_joinery(Vector3(0.14, 0.14, sr_d + 0.16), frame_mat, Vector3(HALF_W + sr_w, FLOOR_Y + sr_h, 0.0)))
+	# Keep the high edge below the gutter and the low edge on the outer plate.
+	var pitch := -0.055
+	var roof_y := FLOOR_Y + sr_h + 0.155
+	for z: float in [-2.0, 0.0, 2.0]:
+		var rafter := _joinery(Vector3(sr_w, 0.12, 0.12), frame_mat, Vector3(sr_x, roof_y - 0.075, z))
+		rafter.rotation.z = pitch
+		grp.add_child(rafter)
 
 	# Rain-reactive glass walls (East & North) + sloped skylight roof
-	var east_glass := _make_box(Vector3(0.04, sr_h - 0.12, sr_d - 0.16), _window_rain_mat, Vector3(HALF_W + sr_w, FLOOR_Y + sr_h * 0.5, 0.0))
+	var east_glass := _joinery(Vector3(0.04, sr_h - 0.12, sr_d - 0.16), _window_rain_mat, Vector3(HALF_W + sr_w, FLOOR_Y + sr_h * 0.5, 0.0))
 	east_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	grp.add_child(east_glass)
 	grp.add_child(_make_collider(Vector3(0.14, sr_h, sr_d), Vector3(HALF_W + sr_w, FLOOR_Y + sr_h * 0.5, 0.0), LAYER_WORLD | LAYER_WALL))
 
-	var north_glass := _make_box(Vector3(sr_w - 0.16, sr_h - 0.12, 0.04), _window_rain_mat, Vector3(sr_x, FLOOR_Y + sr_h * 0.5, -2.0))
+	var north_glass := _joinery(Vector3(sr_w - 0.16, sr_h - 0.12, 0.04), _window_rain_mat, Vector3(sr_x, FLOOR_Y + sr_h * 0.5, -2.0))
 	north_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	grp.add_child(north_glass)
 	grp.add_child(_make_collider(Vector3(sr_w, sr_h, 0.14), Vector3(sr_x, FLOOR_Y + sr_h * 0.5, -2.0), LAYER_WORLD))
 
-	var roof_glass := _make_box(Vector3(sr_w + 0.26, 0.05, sr_d + 0.2), _window_rain_mat, Vector3(sr_x, FLOOR_Y + sr_h + 0.22, 0.0))
-	roof_glass.rotation.z = -0.18
+	var roof_glass := _part("Pane", _glazing, Vector3(sr_x, roof_y, 0), Vector3(sr_w + 0.26, sr_d + 0.2, 0.05))
+	roof_glass.rotation.x = PI * 0.5
+	roof_glass.rotate(Vector3.BACK, pitch)
 	roof_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	grp.add_child(roof_glass)
 
 	# Warm sunroom pendant light
+	grp.add_child(_joinery(Vector3(0.018, 0.21, 0.018), frame_mat, Vector3(sr_x, roof_y - 0.207, 0)))
+	grp.add_child(_joinery(Vector3(0.09, 0.065, 0.09), frame_mat, Vector3(sr_x, roof_y - 0.255, 0)))
 	var bulb_mat := StandardMaterial3D.new()
 	bulb_mat.albedo_color = Color.hex(0xfff0c8ff)
 	bulb_mat.emission_enabled = true
@@ -2258,7 +2349,7 @@ func _build_expansion_yard_fence() -> void:
 	grp.name = "ExpansionYardFence"
 
 	var post_mat := ProceduralTextures.make_material(
-		"bark", Color.hex(0x7c5838ff), 0.88, 0.0, Vector3(1.0, 1.5, 1.0), "bark_normal", 0.55
+		"bark", Color.hex(0x7c5838ff), 0.88, 0.0, Vector3.ONE * 0.48, "bark_normal", 0.55, true
 	)
 	var rail_mat := ProceduralTextures.make_material(
 		"wood_planks", Color.hex(0xb88f64ff), 0.84, 0.0, Vector3(2.0, 1.0, 1.0)
@@ -2273,12 +2364,12 @@ func _build_expansion_yard_fence() -> void:
 	var south_z := 5.4
 	for px: float in [-6.4, -4.6, -2.8, -1.25, 1.25, 2.8, 4.6, 6.2]:
 		var h := 2.35 if absf(px) < 1.3 else 1.05
-		grp.add_child(_make_box(Vector3(0.14, h, 0.14), post_mat, Vector3(px, h * 0.5, south_z)))
+		grp.add_child(_joinery(Vector3(0.14, h, 0.14), post_mat, Vector3(px, h * 0.5, south_z)))
 
 	# Entrance timber arch beam + two warm gate lanterns
-	grp.add_child(_make_box(Vector3(2.9, 0.14, 0.18), post_mat, Vector3(0.0, 2.38, south_z)))
+	grp.add_child(_part("Arch", post_mat, Vector3(0.0, 2.38, south_z)))
 	for lx: float in [-1.25, 1.25]:
-		grp.add_child(_make_box(Vector3(0.16, 0.22, 0.16), lamp_mat, Vector3(lx, 2.52, south_z)))
+		grp.add_child(_joinery(Vector3(0.16, 0.22, 0.16), lamp_mat, Vector3(lx, 2.52, south_z)))
 		var g_light := OmniLight3D.new()
 		g_light.light_color = Color.hex(0xffbc68ff)
 		g_light.light_energy = 1.6
@@ -2289,20 +2380,20 @@ func _build_expansion_yard_fence() -> void:
 		_expansion_lights.append(g_light)
 
 	# South fence horizontal rails + colliders
-	grp.add_child(_make_box(Vector3(5.15, 0.09, 0.07), rail_mat, Vector3(-3.82, 0.82, south_z)))
-	grp.add_child(_make_box(Vector3(5.15, 0.09, 0.07), rail_mat, Vector3(-3.82, 0.42, south_z)))
+	grp.add_child(_joinery(Vector3(5.15, 0.09, 0.07), rail_mat, Vector3(-3.82, 0.82, south_z)))
+	grp.add_child(_joinery(Vector3(5.15, 0.09, 0.07), rail_mat, Vector3(-3.82, 0.42, south_z)))
 	grp.add_child(_make_collider(Vector3(5.15, 1.0, 0.18), Vector3(-3.82, 0.5, south_z), LAYER_WORLD))
 
-	grp.add_child(_make_box(Vector3(4.95, 0.09, 0.07), rail_mat, Vector3(3.72, 0.82, south_z)))
-	grp.add_child(_make_box(Vector3(4.95, 0.09, 0.07), rail_mat, Vector3(3.72, 0.42, south_z)))
+	grp.add_child(_joinery(Vector3(4.95, 0.09, 0.07), rail_mat, Vector3(3.72, 0.82, south_z)))
+	grp.add_child(_joinery(Vector3(4.95, 0.09, 0.07), rail_mat, Vector3(3.72, 0.42, south_z)))
 	grp.add_child(_make_collider(Vector3(4.95, 1.0, 0.18), Vector3(3.72, 0.5, south_z), LAYER_WORLD))
 
 	# West yard fence enclosing campfire area
 	var west_x := -6.4
 	for pz: float in [-1.2, 0.4, 2.0, 3.7]:
-		grp.add_child(_make_box(Vector3(0.14, 1.05, 0.14), post_mat, Vector3(west_x, 0.525, pz)))
-	grp.add_child(_make_box(Vector3(0.07, 0.09, 6.6), rail_mat, Vector3(west_x, 0.82, 2.1)))
-	grp.add_child(_make_box(Vector3(0.07, 0.09, 6.6), rail_mat, Vector3(west_x, 0.42, 2.1)))
+		grp.add_child(_joinery(Vector3(0.14, 1.05, 0.14), post_mat, Vector3(west_x, 0.525, pz)))
+	grp.add_child(_joinery(Vector3(0.07, 0.09, 6.6), rail_mat, Vector3(west_x, 0.82, 2.1)))
+	grp.add_child(_joinery(Vector3(0.07, 0.09, 6.6), rail_mat, Vector3(west_x, 0.42, 2.1)))
 	grp.add_child(_make_collider(Vector3(0.18, 1.0, 6.6), Vector3(west_x, 0.5, 2.1), LAYER_WORLD))
 
 	add_child(grp)
