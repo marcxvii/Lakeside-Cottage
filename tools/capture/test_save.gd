@@ -141,6 +141,9 @@ func _run() -> void:
 	if not await _test_m2_card3(store):
 		quit(1)
 		return
+	if not await _test_m2_trial():
+		quit(1)
+		return
 	quit()
 
 
@@ -1483,6 +1486,37 @@ func _test_m2_card3(store: RefCounted) -> bool:
 	await process_frame
 	assert(store.reset() == OK)
 	print("PASS M2 card3 knock and window-stare physical events, first night, settlement lines and save restore")
+	return true
+
+
+func _test_m2_trial() -> bool:
+	# Human first-night launcher (Play-M2.cmd): isolated save, glazed cabin
+	# at dusk with curtains/lamp placed, timing recorded, and the base
+	# morning settlement still runs (trial callback must not shadow it).
+	var folder := OS.get_temp_dir().path_join("cottage-m2trial-%s" % ResourceUID.create_id())
+	assert(DirAccess.make_dir_absolute(folder) == OK)
+	var launcher: Script = load(get_script().resource_path.get_base_dir().path_join("trial_m2.gd"))
+	var game: Game = launcher.start_trial(root, folder)
+	assert(game != null and game._save_store.path == folder.path_join("trial.json"))
+	await physics_frame
+	await physics_frame
+	game.player.set_physics_process(false)
+	assert(game.cabin.stage == 2 and game.night_director != null)
+	assert(game.condition.folder == folder.path_join("photos"))
+	assert(game.get_night_physical_state().get("has_shield_furniture", false))
+	var timing_path := folder.path_join("timing.json")
+	assert(FileAccess.file_exists(timing_path))
+	var timing: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(timing_path))
+	assert(timing.knock_started_ms == null and timing.morning_ms == null)
+	game.day_cycle.night_ended.emit(0)
+	assert(bool(game.night_flags.get("night_props_cleared", false)), "base _on_night_ended ran finalize")
+	assert(game.hud._evening_weather_lbl.text.contains("清晨结算"), game.hud._evening_weather_lbl.text)
+	timing = JSON.parse_string(FileAccess.get_file_as_string(timing_path))
+	assert(timing.morning_ms != null and int(timing.morning_night_day) == 0)
+	game.queue_free()
+	await process_frame
+	await process_frame
+	print("PASS M2 first-night human launcher isolation, staging and settlement recording")
 	return true
 
 

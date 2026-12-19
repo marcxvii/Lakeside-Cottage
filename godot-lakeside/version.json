@@ -1,10 +1,10 @@
 {
-  "version": "0.34.2",
-  "buildNumber": 58,
+  "version": "0.35.0",
+  "buildNumber": 59,
   "commit": "local",
-  "date": "2026-12-19",
+  "date": "2026-12-20",
   "engine": "4.8",
-  "notes": "末段清洁引导：剩余 5 处以内污渍会出现金色微光提示位置，右上角任务卡同步显示剩余数量、最近区域和方向。修正清理进度四舍五入。",
+  "notes": "M2 物理第一夜：昼夜五时段与光源网络、手动门闩/窗帘/开关灯、敲门与窗外凝视两个无弹窗物理事件、清晨小结。真人第一夜盲测入口为根目录 Play-M2.cmd。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"
