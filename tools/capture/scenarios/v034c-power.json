@@ -1,0 +1,10 @@
+{
+  "biome":"lakeside", "houseStyle":"classic_log", "cabinStage":2, "gameMode":"story",
+  "graphicsQuality":"balanced", "weather":"clear", "timeOfDay":0.87, "hud":true,
+  "shots":[
+    {"name":"breaker","action":"play","pos":[2.08,0.35,1.25],"yaw":3.14159,"pitch":-0.18},
+    {"name":"room","action":"play","hud":false,"pos":[2.7,0.35,1.98],"yaw":0.94,"pitch":-0.23},
+    {"name":"powered","action":"play","hud":true,"pos":[2.08,0.35,1.25],"yaw":3.14159,"pitch":-0.18},
+    {"name":"after","action":"play","hud":false,"pos":[2.7,0.35,1.98],"yaw":0.94,"pitch":-0.23}
+  ]
+}

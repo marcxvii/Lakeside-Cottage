@@ -206,6 +206,8 @@ var _penthouse_lights: Array[OmniLight3D] = []
 var _penthouse_skyline_mats: Array[ShaderMaterial] = []
 var _penthouse_pano_mat: ShaderMaterial
 
+var breaker_controls_lamp := false
+var breaker_on := false
 var _warm_light: OmniLight3D
 var _porch_light: OmniLight3D
 var _lamp_bulb_mat: StandardMaterial3D
@@ -1245,8 +1247,14 @@ func update_cabin(dt: float, elapsed: float, night_factor: float, is_sheltered: 
 		if should_glow
 		else (0.24 if stage >= 1 else 0.0)
 	)
-	_warm_light.light_energy = lerpf(_warm_light.light_energy, target_energy, minf(1.0, dt * 4.5))
-	_lamp_bulb_mat.emission_energy_multiplier = 2.8 * flicker if should_glow else 0.3
+	if breaker_controls_lamp:
+		should_glow = breaker_on
+		target_energy = maxf(2.2, target_energy) if breaker_on else 0.0
+	if breaker_controls_lamp and not breaker_on:
+		_warm_light.light_energy = 0.0
+	else:
+		_warm_light.light_energy = lerpf(_warm_light.light_energy, target_energy, minf(1.0, dt * 4.5))
+	_lamp_bulb_mat.emission_energy_multiplier = 2.8 * flicker if should_glow else (0.0 if breaker_controls_lamp else 0.3)
 
 	# Daytime interior light: cool soft fill from the lake window replaces the
 	# warm pendant as the key light, plus a sun pool and golden-hour shafts.

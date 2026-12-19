@@ -604,6 +604,9 @@ func _build_held_tools() -> void:
 	_flashlight_beam.shadow_enabled = false
 	_flashlight_beam.visible = false
 	_tool_pivot.add_child(_flashlight_beam)
+	# Keep first-person hands out of the independent renovation camera.
+	for mesh: MeshInstance3D in _tool_pivot.find_children("*", "MeshInstance3D", true, false):
+		mesh.layers = 1 << 18
 
 
 func _add_fp_arm() -> void:

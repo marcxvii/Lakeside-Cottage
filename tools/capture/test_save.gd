@@ -129,7 +129,7 @@ func _run() -> void:
 	if not await _test_reboot_m0(store):
 		quit(1)
 		return
-	if not await _test_m1_card1(store) or not await _test_m1_card2(store):
+	if not await _test_m1_card1(store) or not await _test_m1_card2(store) or not await _test_m1_card3(store):
 		quit(1)
 		return
 	quit()
@@ -625,4 +625,107 @@ func _test_m1_card2(store: RefCounted) -> bool:
 	await process_frame
 	assert(store.reset() == OK)
 	print("PASS M1 card2 four repairs, timing, continuous rolling, openings and repaint")
+	return true
+
+
+func _test_m1_card3(store: RefCounted) -> bool:
+	assert(store.save({"version": 3, "gameMode": "story", "biomeId": "lakeside", "cabinStage": 2,
+		"houseStyle": "classic_log", "tutorialDone": true, "timeOfDay": 0.87}) == OK)
+	var game := Game.new()
+	game._save_store = store
+	root.add_child(game)
+	game.hud.set_start_overlay_visible(false)
+	game.player.set_physics_process(false)
+	game.player.is_pointer_locked = true
+	var house := game.condition
+	house.folder = OS.get_temp_dir().path_join("cottage-test-%s" % ResourceUID.create_id())
+	var gates := game.HouseCondition.new()
+	gates.refresh(1, 1.0, game.repairs.spots, 0)
+	assert(gates.stage == gates.Stage.RUIN)
+	gates.refresh(0, 0.899, game.repairs.spots, 0)
+	assert(gates.stage == gates.Stage.RUIN)
+	gates.refresh(0, 0.9, game.repairs.spots, 0)
+	assert(gates.stage == gates.Stage.CLEARED)
+	gates.free()
+	var stages := []
+	house.stage_changed.connect(func(value): stages.append(value))
+	var room := game.cabin.global_position
+	var panel := room + Vector3(2.08, Cabin.FLOOR_Y, 0.45)
+	game.player.reset_pose(panel, PI, -0.11)
+	for i in range(4):
+		await process_frame
+	assert(house.before != null and house.before.get_size() == Vector2i(1600, 900))
+	assert(game._get_current_interact_target().get("kind") == "breaker")
+	_key(KEY_E)
+	for night in [0.0, 1.0]:
+		game.cabin.update_cabin(0.35, 0.0, night, false, "clear", 0.5)
+		assert(game.cabin._warm_light.light_energy == 0.0)
+	assert(not house.breaker_on and house.hint().contains("缺保险丝"))
+	_key(KEY_7)
+	for spot in game.repairs.spots:
+		var mount: Node3D = spot.mount
+		var feet := mount.global_position + mount.global_basis.z * 1.6
+		feet.y = room.y + Cabin.FLOOR_Y
+		var aim := (mount.global_position - feet - Vector3.UP * PlayerController.EYE_HEIGHT).normalized()
+		game.player.reset_pose(feet, atan2(-aim.x, -aim.z), asin(aim.y))
+		for i in range(spot.fixed.size()):
+			game._update_reboot_cleaning(0.36)
+			_click(MOUSE_BUTTON_LEFT)
+		assert(spot.step == spot.fixed.size())
+	game.player.reset_pose(panel, PI, -0.11)
+	_key(KEY_E)
+	assert(house.breaker_on and house.stage == house.Stage.RUIN)
+	_key(KEY_E)
+	assert(not house.busy and house.last_pair.is_empty())
+	for night in [0.0, 1.0]:
+		await process_frame
+		game.cabin.update_cabin(0.35, 0.0, night, false, "clear", 0.5)
+		assert(game.cabin._warm_light.light_energy > 2.0)
+	for item in game.props_carry.items:
+		var center: Vector3 = game.props_carry.to_global(item.local_pos + Vector3.UP * 0.2)
+		var eye := center + Vector3(0.9, 0.45, 0)
+		game.player.reset_pose(eye - Vector3.UP * PlayerController.EYE_HEIGHT, PI / 2, -0.464)
+		_key(KEY_E)
+		assert(game.props_carry.is_carrying())
+		game.player.reset_pose(room + Vector3(0, Cabin.FLOOR_Y + 0.02, 1.6), -2.443, -0.17)
+		await physics_frame
+		await physics_frame
+		_click(MOUSE_BUTTON_LEFT)
+		for tick in range(240):
+			game.props_carry.update_props(1.0 / 60)
+		assert(item.state == "gone")
+	game._refresh_condition()
+	assert(house.stage == house.Stage.RUIN)
+	_key(KEY_6)
+	_mouse_button(MOUSE_BUTTON_LEFT, true)
+	for spot in game.cleaning_decal.spots:
+		var center: Vector3 = game.cleaning_decal.to_global(spot.local_pos)
+		var eye := center + Vector3(0.65, 0.65, 0)
+		game.player.reset_pose(eye - Vector3.UP * PlayerController.EYE_HEIGHT, PI / 2, -PI / 4)
+		for tick in range(12):
+			game._update_reboot_cleaning(0.05)
+	_mouse_button(MOUSE_BUTTON_LEFT, false)
+	assert(stages == [house.Stage.CLEARED, house.Stage.SEALED, house.Stage.POWERED], str(stages))
+	game.player.reset_pose(panel, PI, -0.11)
+	var previous := ""
+	for i in range(2):
+		_key(KEY_E)
+		await RenderingServer.frame_post_draw
+		await process_frame
+		assert(not house.last_pair.is_empty() and previous != house.last_pair)
+		previous = house.last_pair
+		var original := Image.load_from_file(previous + "_before.png")
+		var result := Image.load_from_file(previous + "_after.png")
+		assert(original.get_size() == result.get_size() and original.get_data() != result.get_data())
+	game.player.reset_pose(panel, 0.0, 0.0)
+	assert(game._get_current_interact_target().get("kind") == "workbench")
+	game.player.reset_pose(room + Vector3(0, Cabin.FLOOR_Y, 1.45), PI, 0.0)
+	assert(game._get_current_interact_target().get("kind") == "door")
+	game._sync_reboot_cleaning_to_cabin(true)
+	assert(not game.condition.breaker_on and game.condition.before == null)
+	assert(game.repairs.spots[0].step == 0 and game.paint.finished.is_empty())
+	game.queue_free()
+	await process_frame
+	assert(store.reset() == OK)
+	print("PASS M1 card3 missing fuse, early power, cleanup, stage catch-up and two photo pairs")
 	return true

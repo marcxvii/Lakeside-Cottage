@@ -258,6 +258,43 @@ func _exercise(action: String) -> bool:
 			await process_frame
 			await process_frame
 			return hud._active_catalog_tab == "lighting"
+		"breaker_missing":
+			_key(KEY_E)
+			game._update_interaction_prompt()
+			return not game.condition.breaker_on and game.condition.hint().contains("缺保险丝")
+		"breaker_power":
+			_key(KEY_7)
+			for spot in game.repairs.spots:
+				var mount: Node3D = spot.mount
+				var feet := mount.global_position + mount.global_basis.z * 1.6
+				feet.y = game.cabin.global_position.y + Cabin.FLOOR_Y
+				var aim := (mount.global_position - feet - Vector3.UP * PlayerController.EYE_HEIGHT).normalized()
+				game.player.reset_pose(feet, atan2(-aim.x, -aim.z), asin(aim.y))
+				for i in range(spot.fixed.size()):
+					game._update_renovation(0.36, true)
+					var click := InputEventMouseButton.new()
+					click.button_index = MOUSE_BUTTON_LEFT
+					click.pressed = true
+					game._input(click)
+					click.pressed = false
+					game._input(click)
+			game.player.reset_pose(Vector3(2.08, Cabin.FLOOR_Y, 1.25), PI, -0.18)
+			_key(KEY_E)
+			game._update_interaction_prompt()
+			return game.condition.breaker_on and game.condition.stage == game.condition.Stage.RUIN
+		"breaker_photo":
+			# Visual fixture only. test_save exercises each throw and mop stroke via input.
+			for i in range(game.props_carry.items.size()):
+				game.props_carry._finish_binned(i)
+			game.cleaning_decal.debug_mark_progress(1.0)
+			await process_frame
+			game.condition.folder = output.path_join("photos")
+			game.player.reset_pose(Vector3(2.08, Cabin.FLOOR_Y, 1.25), PI, -0.18)
+			_key(KEY_E)
+			await RenderingServer.frame_post_draw
+			await process_frame
+			game.player.reset_pose(Vector3(2.7, Cabin.FLOOR_Y, 1.98), 0.94, -0.23)
+			return not game.condition.last_pair.is_empty() and game.cabin._warm_light.light_energy > 2.0
 		"repair_ready", "repair_step", "repair_done", "paint_ready", "paint_step", "paint_done":
 			var repair := action.begins_with("repair")
 			if action.ends_with("ready"):

@@ -52,8 +52,12 @@ var placed_items: Array = []
 var my_wishes: Array = []
 var cleaning_decal: CleaningDecal
 var props_carry: PropsCarry
-var repairs := preload("res://scripts/world/repair_spot.gd").new()
-var paint := preload("res://scripts/world/paint_strip.gd").new()
+const HouseCondition := preload("res://scripts/world/house_condition.gd")
+const RepairSpots := preload("res://scripts/world/repair_spot.gd")
+const PaintStrips := preload("res://scripts/world/paint_strip.gd")
+var condition: HouseCondition
+var repairs: RepairSpots
+var paint: PaintStrips
 var _scrub_button_down := false
 var _mop_swing_clock := 0.0
 var _mop_was_scrubbing := false
@@ -247,8 +251,6 @@ func _ready() -> void:
 	cleaning_decal.all_cleaned.connect(_on_grime_all_cleaned)
 	props_carry = PropsCarry.new()
 	cabin.add_child(props_carry)
-	cabin.add_child(repairs)
-	cabin.add_child(paint)
 	props_carry.trash_binned.connect(_on_trash_binned)
 	props_carry.trash_picked.connect(_on_trash_picked)
 	props_carry.trash_dropped.connect(_on_trash_dropped)
@@ -618,6 +620,8 @@ func _process(delta: float) -> void:
 		cabin.ignite_porch_lamp()
 	else:
 		cabin.reset_porch_lamp()
+	cabin.breaker_controls_lamp = _renovation_available()
+	cabin.breaker_on = condition.breaker_on
 	cabin.update_cabin(dt, _elapsed, night_factor, is_sheltered, time_weather.weather, time_weather.time_of_day)
 	placement.update_light_bounce(cabin, night_factor, time_weather.get_sun_direction())
 	var holding_trash := props_carry != null and props_carry.is_carrying()
@@ -1587,6 +1591,9 @@ func _get_current_interact_target() -> Dictionary:
 	if app_phase == "playing" and props_carry and props_carry.is_carrying():
 		return {"kind": "trash_carrying"}
 
+	if app_phase == "playing" and not photo_mode and not placement.is_active and _renovation_available() and cabin.is_inside(player.global_position) and condition.aimed(player.camera):
+		return {"kind": "breaker"}
+
 	# An explicit aim at usable furniture takes precedence over proximity triggers.
 	var aimed_id := placement.get_aimed_placed_item_id()
 	var aimed_item: Dictionary = _find_placed_item(aimed_id) if not aimed_id.is_empty() else {}
@@ -1683,6 +1690,10 @@ func _update_interaction_prompt() -> void:
 		hud.set_clean_meter("手中拿着垃圾", 1.0)
 		return
 	var target := _get_current_interact_target()
+	if target.get("kind") == "breaker":
+		hud.set_clean_meter("", 0.0)
+		hud.set_prompt(Keybindings.label("interact"), condition.hint())
+		return
 	if target.is_empty() and equipped_tool not in ["hammer", "roller", "mop"] and _renovation_available() and cabin.is_inside(player.global_position):
 		var fault := repairs.aimed(player.camera.global_position, -player.camera.global_basis.z)
 		if not fault.is_empty() and fault.step < fault.fixed.size():
@@ -1882,6 +1893,9 @@ func _handle_interact() -> void:
 		return
 
 	match target["kind"]:
+		"breaker":
+			_use_breaker()
+			return
 		"trash_prop":
 			if equipped_tool in ["mop", "hammer", "roller"]:
 				_on_select_tool("none")
@@ -3382,11 +3396,25 @@ func _load_save_data() -> Dictionary:
 func _sync_reboot_cleaning_to_cabin(rebuild: bool = false) -> void:
 	if cleaning_decal == null or props_carry == null or cabin == null:
 		return
-	repairs.visible = _renovation_available()
-	paint.visible = repairs.visible
 	if rebuild or cleaning_decal.total <= 0:
+		# Repairs, power and photos belong to the same scene as the debris.
+		if condition != null:
+			for old in [condition, repairs, paint]:
+				old.hide()
+				old.queue_free()
+		condition = HouseCondition.new()
+		repairs = RepairSpots.new()
+		paint = PaintStrips.new()
+		cabin.add_child(repairs)
+		cabin.add_child(condition)
+		condition.build(repairs)
+		condition.stage_changed.connect(_on_house_stage)
+		cabin.add_child(paint)
 		cleaning_decal.build_for_cabin()
 		props_carry.build_for_cabin()
+	repairs.visible = _renovation_available()
+	paint.visible = repairs.visible
+	condition.visible = repairs.visible
 	cleaning_decal.set_active(cabin.visible and cabin.stage >= 0 and not cabin.is_penthouse_style() and _is_reboot_cabin_context())
 	props_carry.visible = cabin.visible and cabin.stage >= 0 and not cabin.is_penthouse_style() and _is_reboot_cabin_context()
 
@@ -3446,6 +3474,33 @@ func _mop_aim_hint() -> Dictionary:
 	return {}
 
 
+func _on_house_stage(stage: int) -> void:
+	match stage:
+		condition.Stage.CLEARED: hud.show_toast("清理完成 · 用修补锤封好窗台、墙洞和檐口")
+		condition.Stage.SEALED: hud.show_toast("房屋已封好 · 到门边检查电箱")
+		condition.Stage.POWERED: hud.show_toast("木屋已通电 · 回到电闸拍摄翻新对比照")
+
+func _use_breaker() -> void:
+	_refresh_condition()
+	if condition.pull():
+		audio.play_switch_click(true)
+		hud.show_toast("室内灯已亮 · " + condition.hint())
+		_refresh_condition()
+	elif condition.stage < condition.Stage.POWERED:
+		hud.show_toast(condition.hint())
+	elif not condition.busy:
+		var ok := await condition.deliver()
+		hud.show_toast("翻新前后照片已存入 " + ProjectSettings.globalize_path(condition.folder) if ok else "照片保存失败，请检查截图目录")
+
+func _refresh_condition() -> void:
+	condition.refresh(props_carry.get_remaining_count(), cleaning_decal.get_ratio(), repairs.spots, paint.finished.size())
+
+func _record_before() -> void:
+	var scene := condition
+	var original := await scene.snapshot()
+	if scene == condition:
+		scene.before = original
+
 func _renovation_available() -> bool:
 	return _is_reboot_cabin_context() and cabin.visible and cabin.stage >= 1
 
@@ -3487,6 +3542,12 @@ func _renovation_hint() -> bool:
 func _update_renovation(dt: float, can_work: bool) -> void:
 	repairs.visible = _renovation_available()
 	paint.visible = repairs.visible
+	condition.visible = repairs.visible
+	if condition.visible:
+		_refresh_condition()
+	# Debris can already be removed from the bare frame.
+	if props_carry.visible and app_phase == "playing" and condition.before == null and not condition.busy:
+		_record_before()
 	repairs.cooldown = maxf(0, repairs.cooldown - dt)
 	player.roller_lift = move_toward(player.roller_lift, 0, dt * 5)
 	if not can_work or not _scrub_button_down or equipped_tool != "roller" or props_carry.is_carrying():
