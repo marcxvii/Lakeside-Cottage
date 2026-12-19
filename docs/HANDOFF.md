@@ -8,18 +8,21 @@
 ## 一、下一条提示词（直接复制到新窗口）
 
 ```
-继续 Lakeside Cottage 的 M2 卡 1（v0.35-a：昼夜时段流转 + 光源网络与门廊灯）。
-先读 CLAUDE.md、ROADMAP.md、docs/HANDOFF.md、docs/REBOOT_BLUEPRINT.md §3、§6、§7、§10、§13，并看 git log 最近两笔提交（M1 已通过并推送）。参考 time_weather.gd、cabin.gd（door_open / ignite_porch_lamp / breaker_controls_lamp / breaker_on）、main.gd 的 _process 日夜与 _persist_state、placement_system.gd 的 set_placed_light / update_light_bounce、reboot_data.gd 与 data/night_events.json、tools/capture/test_save.gd 的写法。
+继续 Lakeside Cottage 的 M2 卡 2（v0.35-b：手动门闩 / 窗帘 / 开关灯物理交互）。
+先读 CLAUDE.md、ROADMAP.md、docs/HANDOFF.md、docs/REBOOT_BLUEPRINT.md §6、§7、§10、§13，并看 git log 最近两笔提交（M2 卡 1 已推送）。
+参考 day_cycle.gd 与 light_network.gd（本轮新建）、cabin.gd（door_open / set_door_open / toggle_door）、main.gd 的 _handle_interact / _get_current_interact_target / _get_furniture_action_kind / _try_sleep_in_bed、placement_system.gd 的 set_placed_light、craft_catalog.gd 的 catalog_tags（shield/mute/calm/light）、tools/capture/test_save.gd 的 _test_m2_card1 写法。
 
-本轮范围：新建独立模块 day_cycle.gd 与 light_network.gd（建议 scripts/core/day_cycle.gd、scripts/world/light_network.gd），以信号接入 main.gd 与 HUD 状态栏；补 scenarios/m2-daynight.json 真实 GPU 截图场景与 test_save.gd 新回归项。
-禁止：夜晚事件 night_director 与 knocks（卡 3 才做）、委托/电台系统（M3）、新地形/新天际线/新家具/新货币、夜晚文字选项弹窗、一击必杀或 Game Over；不改 docs/REBOOT_BLUEPRINT.md；不破坏 save_store.gd 原子存档与 v3 旧档迁移。
+本轮范围：
+1. 门闩：木屋门在现有门交互基础上增加「门闩」状态（拉门闩/开门），night_director 需要的物理动作 door_bolt / door_open 先由本卡提供状态与接口（不实现夜晚事件本身）。门闩能影响风灌入/隔音判断或至少状态持久化并在 HUD 提示。
+2. 窗帘/百叶（Shield 标签家具，如 cat_linen_curtains 及带 shield 标签的窗帘类）：E 交互拉起/拉上，状态持久化（placed_items 中记录遮挡状态），拉上时阻断窗外视线（供后续 window_stare 判定）。
+3. 开关灯：已有 light/fireplace 家具 E 切换 isLit，本卡补齐「开关灯」手感与 light_network 即时同步（显示开关/熄灭提示、已摆光源计入光域），并检查不破坏现有放置/重摆/读档。
+4. 信号与接口：为后续 night_director 暴露统一的物理动作/状态查询（如 door_bolted、curtains_shielded、interior_lights_off/low 档），不写夜晚事件弹窗。
+禁止：night_director 与 knock_01 / window_stare 事件表现（卡 3 才做）、委托/电台系统（M3）、新地形/新天际线/新家具/新货币、夜晚文字选项弹窗、一击必杀或 Game Over；不改 docs/REBOOT_BLUEPRINT.md；不破坏 save_store.gd 原子存档与 v3 旧档迁移。
 
-M2 卡 1 细节：
-1. day_cycle.gd：把 time_of_day 归一化映射为 清晨 / 白天 / 黄昏 / 夜晚 / 清晨结算 五个时段，暴露 phase_changed 信号与当前时段。单日总时长按蓝图 §3 的 12 分钟比例（清晨 1.5 / 白天 6 / 黄昏 1.5 / 夜晚 3 分钟）；保留现有 get_night_factor() 光照曲线在时段边界不跳变，保留 T 键切换作为调试快捷方式。进入黄昏时给一次 HUD 日落警告（提示天快黑了，入夜前收尾）。若已摆放可躺卧的家具（现有 resting 姿态含床 cat_pine_bed），在夜晚交互可上床睡觉跳过剩余夜晚进入清晨结算；未摆床时时间自然流逝到清晨。
-2. light_network.gd：注册已摆放且点亮的家具光源（placed_items 的 isLit 与 catalog_tags.light / lightSource）与木屋主灯，按蓝图 §6 同标签取最高档而非累加，输出室内外光域档位与亮灯数量；门廊灯仅在房屋已通电（本作翻新交付后的 breaker 状态或已摆光源供电）且夜晚时自动亮起，白天熄灭。每夜尾结算一次油/电消耗计数供清晨小结使用（只做计数与清晨小结文本，不新增货币、商店或扣材料卡关；缺油/蓄电池分支留给 M3）。
-3. HUD 状态栏显示当前时段与光域简况（不新增大面板）。清晨/黄昏/夜晚过渡通过已有 toast 或引导条提示，不用选项弹窗。
-4. 存档：时段由 time_of_day / day_count 推导，跨日保存与读档恢复正确，旧档仍可读。
-5. 提交纪律：在隔离桌面拍基线、改后复拍并逐张看图（清晨、黄昏、夜晚已通电与未通电门廊灯各一）；powershell -NoProfile -File tools/capture/capture.ps1 -Regression all 保持 save/story 全部 PASS；更新 docs/HANDOFF.md（把已完成项移入状态表，写 M2 卡 2 的下一条提示词）、ROADMAP.md，如更新 version.json 与 CLAUDE.md 版本说明则按约定提交推送（feat(v0.35-a): ...），并核对远端分支已包含本次提交。
+验收与提交纪律：
+- 新增 scenarios/m2-manual.json 真实 GPU 截图场景，在隔离桌面拍基线、改后复拍并逐张看图（白天/夜晚门闩、窗帘拉上/拉开、开关灯前后）。
+- powershell -NoProfile -File tools/capture/capture.ps1 -Regression all 保持 save/story 全部 PASS，test_save.gd 追加卡 2 回归项。
+- 更新 docs/HANDOFF.md（把已完成项移入状态表，写 M2 卡 3 的下一条提示词）、ROADMAP.md，如更新 version.json 与 CLAUDE.md 版本说明则按约定提交推送（feat(v0.35-b): ...），并核对远端分支已包含本次提交。
 ```
 
 ---
@@ -37,8 +40,9 @@ M2 卡 1 细节：
 | M1 独立试玩入口 | **已完成** | 由真人双击根目录 Play-M1.cmd，默认跳过问卷，每轮独立存档。只对玩家说「让这间屋亮起来」。退出游戏后回到命令窗口填写反馈。 |
 | M1 末段清洁引导 v0.34.2 | **已完成** | 第二轮真人试玩反馈「最后一块脏污很难看到」。剩余 ≤5 处污渍时叠加金色微光（Sprite3D 光晕，随脉冲呼吸，扫擦中更亮），任务卡常驻提示剩余数量、最近区域、距离与方位；清理区任务卡百分比改为四舍五入避免 82% 与 83% 不一致。 |
 | M1 真人盲测 | **已完成并通过（三轮）** | 21:25 首轮未完成（找不到废料筐、垃圾丢屋外）；21:33 修复投偏回手与方位提示。21:34 第二轮完整通关，首次亮灯 177.402 秒，未给场外提示；卡点：最后一块脏污难找；最爽：敲东西和搭起壁炉。22:19 第三轮（v0.34.2 末段金色微光引导后）首次亮灯 86.608 秒并完整通电 86.608 秒，玩家确认无场外提示、只看了游戏内右上角任务提示，反馈「没有卡住」，最爽原话「敲击和建造温馨壁炉」，日志 0 报错，交付前后照片已核查。M1 验收通过。 |
-| M2 卡 1 v0.35-a | **待开始（下一条）** | `day_cycle.gd`（清晨/白天/黄昏/夜晚/清晨结算时段、睡觉、日落警告）+ `light_network.gd`（光域/油电消耗计数/门廊灯自动），见上方提示词 |
-| M2 – M8 | 排队 | 见 `ROADMAP.md` 与 `docs/REBOOT_BLUEPRINT.md` §13 |
+| M2 卡 1 v0.35-a | **已完成并推送** | `day_cycle.gd`（清晨/白天/黄昏/夜晚/清晨结算五时段，12 分钟一天，黄昏日落 toast，夜间上床睡觉跳夜，清晨结算 10 秒提示）+ `light_network.gd`（家具光源 + 木屋主灯，同标签取最高档，HUD 光域/亮灯数，油电消耗计数与清晨结算文本，门廊灯仅通电且天黑/夜晚亮起）。`scenarios/m2-daynight.json`、`test_save` 第 11 项 |
+| M2 卡 2 v0.35-b | **待开始（下一条）** | 手动门闩 / 窗帘(Shield) / 开关灯物理交互 + 为 night_director 暴露状态查询，见上方提示词 |
+| M2 卡 3–4 / M3–M8 | 排队 | 见 `ROADMAP.md` 与 `docs/REBOOT_BLUEPRINT.md` §13 |
 
 ---
 
@@ -47,6 +51,10 @@ M2 卡 1 细节：
 - Windows 开发机需能运行 Python 3.10+ 和 Godot 4.8（命令 python、godot）。仅供真人手动启动。自动化走 capture.ps1，禁止代开前台试玩窗口。
 - 从进入湖畔经典木屋开始按实际经过时间计时，暂停也计时。timing.json 的 first_light_ms 记录首次亮灯，powered_ms 记录清理、封屋和亮灯全部完成。未触发为 null。玩家可自行决定先亮灯还是先清理，分别记录两者，以便核实亮灯是否带来预期的成就感。
 - 结果按次保存在 tools/capture/output/trials/，不提交个人反馈。离开本场景、重置或切图后请重新启动一轮。只见到计时文件时不可推断是否给过提示或玩家感受。
+
+### M2 技术回归记录
+
+- v0.35-a：`scenarios/m2-daynight.json` 均衡档 1280×720，7 张逐张看图：清晨/黄昏/夜晚状态栏时段与光域正确，黄昏日落提示 toast 出现；未通电夜晚门廊灯熄灭，拉闸后门廊灯与室内灯亮起（05 闸箱、06 门廊、07 室内含床与落地灯）。同日 `scenarios/m2-daynight-before` 基线中夜晚门廊灯在未通电时也亮，已由本轮修正。存档 11 项、剧情 2 项、`test_review.py` 8 项通过；`test_save` 新增卡 1 五时段、黄昏提示一次、睡觉跳夜与结算、光域取最高档、门廊通电条件、油电计数、状态栏、读档与旧档兼容校验。
 
 ### M1 技术回归记录
 

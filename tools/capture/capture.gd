@@ -322,6 +322,13 @@ func _exercise(action: String) -> bool:
 			_key(KEY_E)
 			game._update_interaction_prompt()
 			return game.condition.breaker_on and game.condition.stage == game.condition.Stage.RUIN
+		"m2_room_furnish":
+			for spec: Array in [["cat_pine_bed", 1.6, -0.8, 0.0], ["cat_floor_lamp", -1.5, -1.2, 0.0]]:
+				var item := {"instanceId": "m2_" + str(spec[0]), "blueprint": CraftCatalog.get_by_id(str(spec[0])),
+					"rotationY": float(spec[3]), "position": [float(spec[1]), Cabin.FLOOR_Y, float(spec[2])]}
+				game.placed_items.append(item)
+				game.placement.spawn_placed_item(item)
+			return game.placed_items.size() == 2
 		"breaker_photo":
 			# Visual fixture only. test_save exercises each throw and mop stroke via input.
 			for i in range(game.props_carry.items.size()):
@@ -881,7 +888,7 @@ func run_capture() -> void:
 	game = CaptureGame.new()
 	game.save_override = {
 		"journeyProfile": {"biome": config.get("biome", "rainy_rooftop"),
-			"renovating": not shots.is_empty() and shots[0].get("action", "") in ["breaker_missing", "repair_ready", "mop_last_five"],
+			"renovating": bool(config.get("renovating", not shots.is_empty() and shots[0].get("action", "") in ["breaker_missing", "repair_ready", "mop_last_five"])),
 			"house_style": config.get("houseStyle", "nyc_penthouse"),
 			"weather": config.get("weather", "clear"), "mode": config.get("gameMode", "free_build")},
 		"biomeId": str(config.get("biome", "rainy_rooftop")),

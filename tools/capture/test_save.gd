@@ -132,6 +132,9 @@ func _run() -> void:
 	if not await _test_m1_card1(store) or not await _test_m1_card2(store) or not await _test_m1_card3():
 		quit(1)
 		return
+	if not await _test_m2_card1(store):
+		quit(1)
+		return
 	quit()
 
 
@@ -845,6 +848,211 @@ func _test_m1_card3() -> bool:
 	assert(store.reset() == OK)
 	print("PASS M1 card3 missing fuse, early power, cleanup, stage catch-up and two photo pairs")
 	return true
+
+func _test_m2_card1(store: RefCounted) -> bool:
+	# Day phases follow blueprint §3 proportions on a 12-minute day.
+	assert(is_equal_approx(DayCycle.DAY_LENGTH_SECONDS, 720.0))
+	assert(is_equal_approx(TimeWeather.DAY_DURATION_SECONDS, 720.0))
+	assert(DayCycle.phase_for_time(0.20) == DayCycle.Phase.MORNING)
+	assert(DayCycle.phase_for_time(0.50) == DayCycle.Phase.DAY)
+	assert(DayCycle.phase_for_time(0.80) == DayCycle.Phase.DUSK)
+	assert(DayCycle.phase_for_time(0.92) == DayCycle.Phase.NIGHT)
+	assert(DayCycle.phase_for_time(0.02) == DayCycle.Phase.NIGHT)
+	assert(DayCycle.phase_for_time(0.15) == DayCycle.Phase.MORNING)
+	# Night factor stays continuous across phase boundaries (no lighting jump).
+	var tw := TimeWeather.new()
+	tw.time_of_day = 0.0
+	var prev_nf := tw.get_night_factor()
+	for step in range(1, 200):
+		tw.time_of_day = float(step) / 200.0
+		var nf := tw.get_night_factor()
+		assert(absf(nf - prev_nf) < 0.06, "night factor jumps at %f: %f -> %f" % [tw.time_of_day, prev_nf, nf])
+		prev_nf = nf
+	tw.free()
+
+	# Day cycle: dusk warning once, settlement on morning, continuous time_of_day.
+	var cycle := DayCycle.new()
+	var phases: Array = []
+	var warnings: Array = []
+	var settled: Array = []
+	cycle.phase_changed.connect(func(p: int, _prev: int) -> void: phases.append(p))
+	cycle.dusk_warning.connect(func() -> void: warnings.append(1))
+	cycle.night_ended.connect(func(d: int) -> void: settled.append(d))
+	cycle.sync_state(0.70, 3)
+	var t := 0.70
+	var day := 3
+	cycle.update(0.1, t, day, true)
+	assert(cycle.get_phase() == DayCycle.Phase.DAY)
+	var steps := 0
+	while cycle.get_phase() != DayCycle.Phase.NIGHT and steps < 400:
+		t += 0.001
+		if t >= 1.0:
+			t = 0.0
+			day += 1
+		cycle.update(0.1, t, day, true)
+		steps += 1
+	assert(cycle.get_phase() == DayCycle.Phase.NIGHT and steps > 50, "should traverse dusk before night")
+	assert(warnings.size() == 1, "dusk warning exactly once")
+	assert(phases.has(DayCycle.Phase.DUSK), "dusk phase entered")
+	# Dawn settlement holds, emits night_ended once and returns to morning.
+	cycle.update(0.1, 0.125, 4, true)
+	assert(cycle.get_phase() == DayCycle.Phase.DAWN_SETTLEMENT and settled == [3], str(settled))
+	cycle.update(10.5, 0.125, 4, true)
+	assert(cycle.get_phase() == DayCycle.Phase.MORNING)
+	# Sleep available only at night and jumps to morning settlement once.
+	cycle.update(0.1, 0.50, 4, true)
+	assert(cycle.get_phase() == DayCycle.Phase.DAY and not cycle.can_sleep())
+	cycle.sync_state(0.95, 4)
+	assert(cycle.can_sleep() and cycle.get_phase() == DayCycle.Phase.NIGHT)
+	var tw2 := TimeWeather.new()
+	tw2.time_of_day = 0.95
+	tw2.day_count = 4
+	assert(cycle.sleep_until_morning(tw2))
+	assert(tw2.day_count == 5 and is_equal_approx(tw2.time_of_day, DayCycle.MORNING_START))
+	assert(cycle.get_phase() == DayCycle.Phase.DAWN_SETTLEMENT and settled.back() == 4)
+	assert(not cycle.can_sleep())
+	tw2.free()
+	cycle.free()
+
+	# Light network: top tier per tag (never summed), porch only when powered & dark.
+	var net := LightNetwork.new()
+	root.add_child(net)
+	assert(LightNetwork.get_tier_from_blueprint(CraftCatalog.get_by_id("cat_floor_lamp")) == "mid")
+	assert(LightNetwork.get_tier_from_blueprint(CraftCatalog.get_by_id("cat_stone_fireplace")) == "high")
+	assert(LightNetwork.get_tier_from_blueprint(CraftCatalog.get_by_id("cat_brass_lantern")) == "low")
+	assert(LightNetwork.get_tier_from_blueprint(CraftCatalog.get_by_id("cat_lake_desk")) == "low")
+	assert(LightNetwork.get_tier_from_blueprint(CraftCatalog.get_by_id("cat_pine_bed")) == "")
+	assert(LightNetwork.is_oil_source(CraftCatalog.get_by_id("cat_brass_lantern")))
+	assert(not LightNetwork.is_oil_source(CraftCatalog.get_by_id("cat_floor_lamp")))
+	var fake_cabin := Cabin.new()
+	root.add_child(fake_cabin)
+	fake_cabin.set_stage(2)
+	var items := [
+		{"instanceId": "lamp_low", "blueprint": CraftCatalog.get_by_id("cat_brass_lantern"), "position": [0.0, Cabin.FLOOR_Y, 0.0]},
+		{"instanceId": "lamp_mid", "blueprint": CraftCatalog.get_by_id("cat_floor_lamp"), "position": [1.0, Cabin.FLOOR_Y, 0.0]},
+		{"instanceId": "lamp_mid2", "blueprint": CraftCatalog.get_by_id("cat_floor_lamp"), "position": [-1.0, Cabin.FLOOR_Y, 0.0]},
+	]
+	net.update(0.0, [], null, fake_cabin, true, false, true, true, true)
+	assert(net.indoor_tier == "none" and net.total_lit_count == 0 and not net.house_powered, "empty cabin unpowered")
+	assert(not net.porch_lamp_lit, "unpowered porch stays dark")
+	net.update(0.0, items, null, fake_cabin, true, false, true, true, true)
+	assert(net.indoor_tier == "mid" and net.indoor_lit_count == 3, "sum not allowed: %s %d" % [net.indoor_tier, net.indoor_lit_count])
+	assert(net.house_powered and net.porch_lamp_lit, "placed lit furniture supplies the cabin")
+	assert(net.outdoor_tier == "mid" and net.total_lit_count == 4)
+	items.append({"instanceId": "fire", "blueprint": CraftCatalog.get_by_id("cat_stone_fireplace"), "position": [1.0, Cabin.FLOOR_Y, -1.0]})
+	net.update(0.0, items, null, fake_cabin, true, false, true, true, true)
+	assert(net.indoor_tier == "high" and net.indoor_lit_count == 4)
+	net.update(0.0, items, null, fake_cabin, true, true, true, true, true)
+	assert(net.house_powered and net.main_lamp_lit and net.porch_lamp_lit)
+	assert(net.indoor_lit_count == 5 and net.outdoor_tier == "mid" and net.total_lit_count == 6)
+	net.update(0.0, items, null, fake_cabin, true, true, false, false, true)
+	assert(not net.porch_lamp_lit, "porch lamp off in daylight")
+	# Nightly burn accounting: 3 seconds of night with electric + oil lamps, porch lit.
+	net.reset_state()
+	net.update(1.5, items, null, fake_cabin, true, true, true, true, true)
+	net.update(1.5, items, null, fake_cabin, true, true, true, true, true)
+	var s := net.settle_night(0)
+	assert(int(s.electricSeconds) == 12 and int(s.oilSeconds) == 6, str(s))
+	assert(str(s.text).contains("耗电") and str(s.text).contains("耗油"), str(s.text))
+	var again := net.settle_night(0)
+	assert(int(again.electricSeconds) == 12, "one settlement per night")
+	net.queue_free()
+	fake_cabin.queue_free()
+	await process_frame
+
+	# Game integration: existing story save at lakeside morning starts in 清晨.
+	assert(store.reset() == OK)
+	assert(store.save({"version": 2, "gameMode": "story", "biomeId": "lakeside", "houseStyle": "classic_log",
+		"cabinStage": 2, "tutorialDone": true, "weather": "clear", "timeOfDay": 0.20, "dayCount": 2,
+		"storyChapter": 2, "journeyProfile": {"biome": "lakeside", "house_style": "classic_log", "mode": "story", "renovating": true}}) == OK)
+	var game := Game.new()
+	game._save_store = store
+	root.add_child(game)
+	game.hud.set_start_overlay_visible(false)
+	game.player.set_physics_process(false)
+	game.player.is_pointer_locked = true
+	game.player.camera.current = true
+	await physics_frame
+	await physics_frame
+	assert(game._guiding_renovation())
+	assert(game.day_cycle.get_phase() == DayCycle.Phase.MORNING)
+	assert(game.day_cycle.get_phase_label() == "清晨")
+	assert(game.light_network.outdoor_tier == "none" and not game.light_network.porch_lamp_lit)
+	# Toggle T debug shortcut still flips to night and saves.
+	_key(KEY_T)
+	await process_frame
+	assert(game.day_cycle.get_phase() == DayCycle.Phase.NIGHT)
+	# Unpowered repair cabin: night porch stays off until breaker or a lit lamp supplies power.
+	assert(not game.light_network.porch_lamp_lit and not game.light_network.house_powered)
+	assert(not game.cabin.is_porch_lamp_lit())
+	# Step through a full night + dawn settlement via _process
+	game.time_weather.time_of_day = 0.95
+	game.day_cycle.sync_state(0.95, 2)
+	await process_frame
+	assert(game.day_cycle.get_phase() == DayCycle.Phase.NIGHT)
+	assert(not game.light_network.porch_lamp_lit, "renovation before breaker: porch dark at night")
+	# A placed lit lamp supplies the cabin's light network; the porch turns on at night.
+	var room := game.cabin.global_position
+	var lamp_item := {"instanceId": "m2_lamp_test", "blueprint": CraftCatalog.get_by_id("cat_floor_lamp"),
+		"position": [room.x - 1.0, room.y + Cabin.FLOOR_Y, room.z - 0.5], "rotationY": 0.0}
+	game.placed_items.append(lamp_item)
+	game.placement.spawn_placed_item(lamp_item)
+	await process_frame
+	await process_frame
+	assert(game.light_network.house_powered and game.light_network.porch_lamp_lit)
+	assert(game.light_network.indoor_tier == "mid" and game.light_network.indoor_lit_count == 1)
+	# The status bar shows phase + light summary.
+	assert(game.hud._status_period_lbl.text == "夜晚")
+	assert(game.hud._status_light_lbl.visible and game.hud._status_light_lbl.text.contains("光域"))
+	# Save/load roundtrip keeps time_of_day and day_count; phase is derived.
+	game.time_weather.time_of_day = 0.80
+	game.time_weather.day_count = 7
+	game.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	var saved_state: Dictionary = store.load_state()
+	assert(is_equal_approx(float(saved_state.timeOfDay), 0.80) and int(saved_state.dayCount) == 7)
+	game.queue_free()
+	await process_frame
+	# Reload into a fresh scene restores dusk phase.
+	var reloaded := Game.new()
+	reloaded._save_store = store
+	root.add_child(reloaded)
+	reloaded.hud.set_start_overlay_visible(false)
+	reloaded.player.set_physics_process(false)
+	reloaded.player.is_pointer_locked = true
+	reloaded.player.camera.current = true
+	await physics_frame
+	assert(reloaded.day_cycle.get_phase() == DayCycle.Phase.DUSK and reloaded.day_cycle.get_phase_label() == "黄昏")
+	assert(reloaded.time_weather.day_count == 7)
+	# Sleeping in the placed bed at night triggers the morning settlement and advances the day.
+	reloaded.time_weather.time_of_day = 0.95
+	reloaded.day_cycle.sync_state(0.95, 7)
+	var room2 := reloaded.cabin.global_position
+	var bed_item := {"instanceId": "m2_bed_test", "blueprint": CraftCatalog.get_by_id("cat_pine_bed"),
+		"position": [room2.x + 1.5, room2.y + Cabin.FLOOR_Y, room2.z - 0.5], "rotationY": 0.0}
+	reloaded.placed_items.append(bed_item)
+	reloaded.placement.spawn_placed_item(bed_item)
+	await physics_frame
+	await physics_frame
+	assert(reloaded._is_bed_furniture(bed_item) and reloaded._is_sleepable_rest(bed_item))
+	var bed_pos := Vector3(room2.x + 1.5, room2.y + Cabin.FLOOR_Y + 0.55, room2.z - 0.5)
+	_aim_from_floor(reloaded, bed_pos)
+	await physics_frame
+	await physics_frame
+	assert(reloaded._get_current_interact_target().get("kind") == "furniture", str(reloaded._get_current_interact_target()))
+	_key(KEY_E)
+	assert(reloaded.day_cycle.get_phase() == DayCycle.Phase.DAWN_SETTLEMENT, "sleep enters dawn settlement")
+	assert(reloaded.time_weather.day_count == 8 and is_equal_approx(reloaded.time_weather.time_of_day, DayCycle.MORNING_START))
+	assert(reloaded.hud._evening_title_lbl.text.contains("清晨结算") and reloaded.hud._evening_card.visible)
+	assert(reloaded.hud._evening_weather_lbl.text.contains("清晨结算"), reloaded.hud._evening_weather_lbl.text)
+	# Settlement finishes after SETTLEMENT_SECONDS and returns to morning.
+	reloaded.day_cycle.update(DayCycle.SETTLEMENT_SECONDS + 0.1, reloaded.time_weather.time_of_day, reloaded.time_weather.day_count, true)
+	assert(reloaded.day_cycle.get_phase() == DayCycle.Phase.MORNING)
+	reloaded.queue_free()
+	await process_frame
+	assert(store.reset() == OK)
+	print("PASS M2 card1 day phases, dusk warning, settlement, sleep, light tiers, porch power, status and save")
+	return true
+
 
 func _aim_from_floor(game: Game, center: Vector3) -> void:
 	var room := game.cabin.global_position

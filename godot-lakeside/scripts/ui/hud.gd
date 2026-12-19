@@ -88,6 +88,7 @@ var _status_period_lbl: Label
 var _status_place_lbl: Label
 var _status_weather_lbl: Label
 var _status_shelter_lbl: Label
+var _status_light_lbl: Label
 var _cozy_pill: Control
 var _cozy_badge_label: Label
 var _inventory_box: HFlowContainer
@@ -707,6 +708,10 @@ func _build_status_and_inventory() -> void:
 
 	_status_shelter_lbl = _hud_label("户外微风", 11, TEXT_MINT)
 	detail.add_child(_status_shelter_lbl)
+
+	_status_light_lbl = _hud_label("", 10, Color(0.78, 0.83, 0.84, 0.86))
+	_status_light_lbl.visible = false
+	_status_root.add_child(_status_light_lbl)
 
 	_cozy_pill = HBoxContainer.new()
 	_cozy_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -4481,7 +4486,7 @@ func update_expansions_ui(expansions: Dictionary, cabin_stage: int) -> void:
 		_rebuild_catalog_grid()
 
 
-func update_status(time_weather_label: String, sheltered: bool) -> void:
+func update_status(time_weather_label: String, sheltered: bool, phase_label: String = "", light_text: String = "") -> void:
 	var parts := time_weather_label.split(" · ", false)
 	var place_txt := parts[0] if parts.size() > 0 else time_weather_label
 	var period_time_txt := parts[1] if parts.size() > 1 else ""
@@ -4490,11 +4495,33 @@ func update_status(time_weather_label: String, sheltered: bool) -> void:
 	var period_txt := pt[0] if pt.size() > 0 else ""
 	var time_txt := pt[1] if pt.size() > 1 else "--:--"
 	_status_time_lbl.text = time_txt
-	_status_period_lbl.text = period_txt
+	_status_period_lbl.text = phase_label if not phase_label.is_empty() else period_txt
 	_status_place_lbl.text = place_txt
 	_status_weather_lbl.text = weather_txt
 	_status_shelter_lbl.text = "室内暖光" if sheltered else "户外微风"
 	_status_shelter_lbl.add_theme_color_override("font_color", TEXT_GOLD if sheltered else TEXT_MINT)
+	if _status_light_lbl != null:
+		_status_light_lbl.text = light_text
+		_status_light_lbl.visible = not light_text.is_empty()
+
+
+func show_morning_settlement(data: Dictionary) -> void:
+	if data.is_empty() or _evening_card == null:
+		return
+	_evening_title_lbl.text = str(data.get("title", "清晨结算"))
+	_evening_headline_lbl.text = str(data.get("headline", "天亮了，昨夜的小结"))
+	_evening_weather_lbl.text = str(data.get("weather", ""))
+	_evening_items_lbl.text = ""
+	_evening_cozy_lbl.text = ""
+	_evening_harvest_lbl.text = ""
+	_evening_mail_lbl.text = ""
+	_evening_phase = "show"
+	_evening_timer = 10.5
+	_evening_alpha = 0.0
+	_evening_card.visible = true
+	_evening_card.modulate.a = 0.0
+	_place_evening_card_below_quest()
+	call_deferred("_place_evening_card_below_quest")
 
 
 func update_inventory(inv: Dictionary) -> void:

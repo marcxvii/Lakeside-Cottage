@@ -27,7 +27,7 @@ ENUMS = {
     'weather': 'clear rain heavy_rain snow mist'.split(),
     'houseStyle': 'classic_log nordic_glass wabi_tea modern_villa nyc_penthouse sky_loft sky_attic european_manor'.split(),
     'gameMode': ['story', 'free_build', 'decorate'],
-    'action': 'winter_room furnish furnish_v033 hearth_sit hearth_leave play settings inventory help catalog catalog_lighting breaker_missing breaker_power breaker_photo repair_ready repair_step repair_done paint_ready paint_step paint_done mop_equip mop_scrub_demo mop_last_five mop_clean_demo trash_grab_demo trash_aim_out trash_miss trash_throw_demo trash_pick_throw open close place gather up down surface_apply surface_tab dye_place plant_box water_box flower_wish flower_find flower_pick flower_box flower_note flower_vase flower_evening flower_mail flower_art mywishes firstday_collapse firstday_expand tutorial_pick_wish tutorial_pick tutorial_complete comfort_reduced settings_reduced comfort_reset onboarding onboarding_weather onboarding_start starter_ready starter_hint_line starter_pick starter_place starter_skip house_gate cabin_frame cabin_shell cabin_glazed cabin_extensions door_open door_close swing_demo tool_axe tool_pickaxe tool_crowbar tool_flashlight tool_none tool_arc tool_hide tool_restore cat_pet'.split(),
+    'action': 'winter_room furnish furnish_v033 hearth_sit hearth_leave play settings inventory help catalog catalog_lighting breaker_missing breaker_power breaker_photo repair_ready repair_step repair_done paint_ready paint_step paint_done mop_equip mop_scrub_demo mop_last_five mop_clean_demo trash_grab_demo trash_aim_out trash_miss trash_throw_demo trash_pick_throw open close place gather up down surface_apply surface_tab dye_place plant_box water_box flower_wish flower_find flower_pick flower_box flower_note flower_vase flower_evening flower_mail flower_art mywishes firstday_collapse firstday_expand tutorial_pick_wish tutorial_pick tutorial_complete comfort_reduced settings_reduced comfort_reset onboarding onboarding_weather onboarding_start starter_ready starter_hint_line starter_pick starter_place starter_skip house_gate cabin_frame cabin_shell cabin_glazed cabin_extensions door_open door_close swing_demo tool_axe tool_pickaxe tool_crowbar tool_flashlight tool_none tool_arc tool_hide tool_restore cat_pet m2_room_furnish'.split(),
 }
 
 
@@ -58,7 +58,7 @@ def validate(data):
                 require(number(value) and 0 <= value <= 1, f'Invalid {key}')
             elif key in ('yaw', 'pitch'):
                 require(number(value), f'Invalid {key}')
-            elif key in ('ground', 'hud', 'tutorial', 'starterActive', 'invertY'):
+            elif key in ('ground', 'hud', 'tutorial', 'starterActive', 'invertY', 'renovating'):
                 require(type(value) is bool, f'Invalid {key}')
             elif key == 'tutorialStep':
                 require(type(value) is int and value in range(5), 'Invalid tutorialStep')
@@ -74,7 +74,7 @@ def validate(data):
             elif key == 'pos':
                 require(isinstance(value, list) and len(value) == 3 and all(map(number, value)), 'Invalid pos')
 
-    fields(data, 'shots biome houseStyle cabinStage weather timeOfDay gameMode graphicsQuality hud tutorial tutorialStep starterActive comfort')
+    fields(data, 'shots biome houseStyle cabinStage weather timeOfDay gameMode graphicsQuality hud tutorial tutorialStep starterActive comfort renovating')
     shots = data.get('shots')
     require(isinstance(shots, list) and shots, 'Expected nonempty shots array')
     names = []

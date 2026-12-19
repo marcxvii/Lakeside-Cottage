@@ -15,6 +15,8 @@ const MAIN_QUEST_2_REQS: Array[Dictionary] = [
 ]
 
 var time_weather: TimeWeather
+var day_cycle: DayCycle
+var light_network: LightNetwork
 var terrain: TerrainLake
 var cabin: Cabin
 var scavenge: ScavengePoints
@@ -125,6 +127,7 @@ var _today_scavenges: int = 0
 var _day_start_cozy: int = -1
 var _starter_active: bool = false
 var _starter_free_item: bool = false
+var _slept_in_bed: bool = false
 
 
 func _ready() -> void:
@@ -166,6 +169,8 @@ func _ready() -> void:
 	time_weather = TimeWeather.new()
 	add_child(time_weather)
 	time_weather.set_biome(current_biome, true)
+	day_cycle = DayCycle.new()
+	add_child(day_cycle)
 
 	terrain = TerrainLake.new()
 	add_child(terrain)
@@ -241,6 +246,8 @@ func _ready() -> void:
 	placement = PlacementSystem.new()
 	add_child(placement)
 	placement.setup(player.camera)
+	light_network = LightNetwork.new()
+	add_child(light_network)
 	placement.item_confirmed.connect(_on_placement_confirmed)
 	placement.placement_cancelled.connect(_on_placement_cancelled)
 	placement.placed_items_changed.connect(_on_placed_items_changed)
@@ -320,6 +327,11 @@ func _ready() -> void:
 	hud.comfort_changed.connect(_on_comfort_changed)
 	hud.keybindings_changed.connect(_on_keybindings_changed)
 
+	day_cycle.phase_changed.connect(_on_day_phase_changed)
+	day_cycle.dusk_warning.connect(_on_dusk_warning)
+	day_cycle.night_ended.connect(_on_night_ended)
+	day_cycle.settlement_finished.connect(_on_settlement_finished)
+
 	touch_controls = TouchControls.new()
 	add_child(touch_controls)
 	touch_controls.touch_mode_activated.connect(func() -> void:
@@ -371,6 +383,7 @@ func _ready() -> void:
 	)
 	touch_controls.time_pressed.connect(func() -> void:
 		var now_night := time_weather.toggle_day_night()
+		day_cycle.sync_state(time_weather.time_of_day, time_weather.day_count)
 		_persist_state()
 		hud.show_toast("星夜降临，门廊与室内暖灯亮起" if now_night else "阳光洒满山谷与水岸")
 	)
@@ -539,6 +552,7 @@ func _ready() -> void:
 		_enter_onboarding()
 
 	_sync_reboot_cleaning_to_cabin(true)
+	_sync_day_cycle()
 	if _save_store.recovered:
 		hud.show_toast("已从上一次备份恢复小屋进度")
 	elif _save_store.write_blocked:
@@ -595,6 +609,7 @@ func _process(delta: float) -> void:
 	var has_roof := cabin.visible and cabin.stage >= 1
 	var weather_focus_pos := _preview_camera.global_position if (app_phase == "onboarding" or app_phase == "site_aerial") else player.global_position
 	time_weather.update_weather(dt, weather_focus_pos, has_roof)
+	day_cycle.update(dt, time_weather.time_of_day, time_weather.day_count, app_phase == "playing")
 	if time_weather.consume_thunder() and audio != null:
 		var inside_thunder := cabin.visible and cabin.is_inside(player.global_position) and cabin.stage == 2
 		audio.play_thunder(0.55 if inside_thunder else 1.0)
@@ -620,12 +635,24 @@ func _process(delta: float) -> void:
 	var is_partially_sheltered := inside and cabin.stage >= 1 and not is_sheltered
 
 	var night_factor := time_weather.get_night_factor()
-	if night_factor >= 0.33:
+	var breaker_power := condition != null and condition.breaker_on
+	light_network.update(
+		dt,
+		placed_items,
+		placement,
+		cabin,
+		_guiding_renovation(),
+		breaker_power,
+		day_cycle.is_night(),
+		day_cycle.is_dark(),
+		app_phase == "playing"
+	)
+	if light_network.porch_lamp_lit:
 		cabin.ignite_porch_lamp()
 	else:
 		cabin.reset_porch_lamp()
 	cabin.breaker_controls_lamp = _renovation_available()
-	cabin.breaker_on = condition.breaker_on
+	cabin.breaker_on = breaker_power
 	cabin.update_cabin(dt, _elapsed, night_factor, is_sheltered, time_weather.weather, time_weather.time_of_day)
 	placement.update_light_bounce(cabin, night_factor, time_weather.get_sun_direction())
 	var holding_trash := props_carry != null and props_carry.is_carrying()
@@ -709,7 +736,7 @@ func _process(delta: float) -> void:
 	else:
 		hud.set_prompt("")
 
-	hud.update_status(time_weather.get_time_label(), is_sheltered)
+	hud.update_status(time_weather.get_time_label(), is_sheltered, day_cycle.get_phase_label(), light_network.get_status_text())
 	if touch_controls:
 		var touch_play := (app_phase == "playing" or app_phase == "site_walking") and player.is_pointer_locked and not hud.is_wish_open and not hud.is_onboarding_open
 		touch_controls.set_gameplay_active(touch_play)
@@ -1463,6 +1490,7 @@ func _input(event: InputEvent) -> void:
 		# T: toggle day/night
 		if _is_action_key(key, "toggle_time"):
 			var now_night := time_weather.toggle_day_night()
+			day_cycle.sync_state(time_weather.time_of_day, time_weather.day_count)
 			_persist_state()
 			hud.show_toast("星夜降临，门廊与室内暖灯亮起" if now_night else "阳光洒满山谷与水岸")
 			return
@@ -1792,7 +1820,10 @@ func _update_interaction_prompt() -> void:
 				"rest":
 					var pose := _get_furniture_rest_pose(f_name)
 					var act := "躺下休息" if pose == "lie" else "坐下观景"
-					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [act, f_name])
+					if _is_sleepable_rest(f_item):
+						hud.set_prompt("E / F / X", "躺下睡觉 · 跳过夜晚进入清晨结算 · [F] 重摆 · [X] 拆解 · [C] 换色")
+					else:
+						hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [act, f_name])
 				"radio":
 					var r_act := "正在收听短波" if not radio_channel_id.is_empty() else "调谐短波电台"
 					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [r_act, f_name])
@@ -1970,6 +2001,8 @@ func _handle_interact() -> void:
 						hud.show_toast("第 %d 天 · %s。那天在%s旁，我带回了一点粉色的春天。" % [
 							int(memory.day) + 1, BiomeConfig.get_weather_label(memory.weather), memory.source])
 				"rest":
+					if _try_sleep_in_bed(f_item):
+						return
 					var pose := _get_furniture_rest_pose(f_name)
 					var pos_arr: Array = f_item.get("position", [0.0, Cabin.FLOOR_Y, 0.0])
 					var seat_pos := Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
@@ -2814,6 +2847,78 @@ func _on_rest_state_changed(resting: bool, label: String) -> void:
 	audio.play_sit_down(resting)
 	if resting and game_mode == "free_build":
 		_advance_tutorial(3)
+
+
+func _sync_day_cycle() -> void:
+	day_cycle.sync_state(time_weather.time_of_day, time_weather.day_count)
+	light_network.reset_state()
+
+
+func _on_day_phase_changed(phase: int, previous: int) -> void:
+	if app_phase != "playing":
+		return
+	if phase == DayCycle.Phase.DAY and previous == DayCycle.Phase.MORNING:
+		hud.show_toast("天色大亮，适合动手翻修和出门拾荒")
+	elif phase == DayCycle.Phase.NIGHT:
+		hud.show_toast("夜幕降临，冷雾漫过湖面 · 留神门窗，或在床边按 [E] 睡到天亮")
+
+
+func _on_dusk_warning() -> void:
+	if app_phase != "playing":
+		return
+	hud.show_toast("日落了，天快黑了 · 入夜前收尾，或回屋准备过夜")
+
+
+func _on_night_ended(night_day: int) -> void:
+	hud.dismiss_evening_summary()
+	var slept := _slept_in_bed
+	_slept_in_bed = false
+	var summary := light_network.settle_night(night_day)
+	var options := {
+		"title": "清晨结算 · 第 %d 夜" % (night_day + 1),
+		"headline": "一觉睡到天亮，昨夜的小结" if slept else "天亮了，昨夜的小结",
+		"weather": str(summary.get("text", "")),
+		"sleptInBed": slept,
+	}
+	if player != null and player.is_resting:
+		player.exit_rest(true)
+	hud.show_morning_settlement(options)
+
+
+func _on_settlement_finished() -> void:
+	if app_phase != "playing":
+		return
+	_refresh_quest_and_inventory()
+	hud.show_toast("清晨结算结束 · 崭新的一天开始了")
+
+
+func _try_sleep_in_bed(f_item: Dictionary) -> bool:
+	if not day_cycle.can_sleep() or not _is_bed_furniture(f_item):
+		return false
+	_slept_in_bed = true
+	var slept := day_cycle.sleep_until_morning(time_weather)
+	if not slept:
+		_slept_in_bed = false
+		return false
+	_persist_state()
+	return true
+
+
+func _is_bed_furniture(f_item: Dictionary) -> bool:
+	var bp: Dictionary = f_item.get("blueprint", {})
+	var cid := CraftCatalog.catalog_id(bp)
+	if cid == "cat_pine_bed" or cid == "cat_attic_tatami_bed":
+		return true
+	var n := (str(bp.get("name", "")) + " " + cid).to_lower()
+	return n.contains("床") or n.contains("bed")
+
+
+func _is_sleepable_rest(f_item: Dictionary) -> bool:
+	var bp: Dictionary = f_item.get("blueprint", {})
+	var n := (str(bp.get("name", "")) + " " + CraftCatalog.catalog_id(bp)).to_lower()
+	if not (n.contains("床") or n.contains("bed") or n.contains("躺椅") or n.contains("lounger")):
+		return false
+	return day_cycle.can_sleep()
 
 
 func _is_water_blocked_for_player(x: float, z: float) -> bool:
@@ -3803,6 +3908,9 @@ func _clear_world_progress() -> void:
 	story_chapter = 0
 	_evening_summary_shown_day = -2
 	cabin.reset_porch_lamp()
+	_slept_in_bed = false
+	if day_cycle != null:
+		_sync_day_cycle()
 	_today_placed_names.clear()
 	_today_catches = 0
 	_today_scavenges = 0
@@ -4118,6 +4226,9 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 			if chosen_fest == "christmas"
 			else "跟着右上角的提示一步步把房子搭起来吧，按 R 可以随时切换天气。"
 		)
+		time_weather.time_of_day = DayCycle.MORNING_START
+		time_weather.day_count = 0
+		_sync_day_cycle()
 		if renovate:
 			hud.show_toast("湖畔翻新 · 收拾破屋，修好电箱，拉闸点亮第一盏灯")
 		else:

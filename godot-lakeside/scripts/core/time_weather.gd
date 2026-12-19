@@ -7,7 +7,7 @@ var day_count: int = 0
 var weather: String = "snow"
 
 var _biome: Dictionary = {}
-const DAY_DURATION_SECONDS := 480.0
+const DAY_DURATION_SECONDS := 720.0
 
 var world_env: WorldEnvironment
 var env: Environment
@@ -780,7 +780,8 @@ func cycle_weather() -> String:
 
 
 func is_night() -> bool:
-	return time_of_day < 0.23 or time_of_day > 0.77
+	# Matches DayCycle night boundaries (sunset 0.875, sunrise 0.125).
+	return time_of_day < 0.125 or time_of_day >= 0.875
 
 
 func get_night_factor() -> float:
