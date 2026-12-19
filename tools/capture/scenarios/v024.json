@@ -11,9 +11,7 @@
   "tutorialStep": 0,
   "starterActive": true,
   "shots": [
-    {"name": "01-onboarding-biome", "action": "onboarding", "pos": [0, 0.05, 9.5], "ground": true},
-    {"name": "02-onboarding-weather", "action": "onboarding_weather", "weather": "snow", "pos": [0, 0.05, 9.5], "ground": true},
-    {"name": "03-starter-welcome", "action": "onboarding_start", "weather": "snow", "pos": [0, 0.45, 1.3], "yaw": -1.57, "pitch": -0.18},
+    {"name": "03-starter-welcome", "action": "starter_ready", "weather": "snow", "pos": [0, 0.45, 1.3], "yaw": -1.57, "pitch": -0.18},
     {"name": "04-starter-pick", "action": "starter_pick", "weather": "snow", "pos": [0, 0.45, 1.3], "yaw": 0.0, "pitch": -0.85},
     {"name": "05-starter-placed", "action": "starter_place", "weather": "snow", "pos": [0, 0.45, 1.3], "yaw": 0.0, "pitch": -0.45},
     {"name": "06-starter-hint-line", "action": "starter_hint_line", "weather": "snow", "pos": [0, 0.45, 1.3], "yaw": -1.57, "pitch": -0.18},

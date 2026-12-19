@@ -59,6 +59,7 @@ var condition: HouseCondition
 var repairs: RepairSpots
 var paint: PaintStrips
 var _scrub_button_down := false
+var _renovation_step := ""
 var _mop_swing_clock := 0.0
 var _mop_was_scrubbing := false
 var _last_scrub_pos := Vector3.INF
@@ -952,6 +953,8 @@ func _on_visitor_trade() -> void:
 
 
 func _try_show_evening_summary(day_now: int, is_sheltered: bool, night_factor: float) -> void:
+	if _guiding_renovation():
+		return
 	if not is_sheltered or night_factor < 0.55:
 		return
 	if cabin.stage < 2 or not cabin.visible:
@@ -1583,7 +1586,7 @@ func _get_current_interact_target() -> Dictionary:
 	if fishing and fishing.is_fishing:
 		return {"kind": "fishing_active"}
 
-	if app_phase == "playing" and not photo_mode and props_carry and not props_carry.is_carrying():
+	if app_phase == "playing" and not photo_mode and props_carry and props_carry.visible and not props_carry.is_carrying():
 		var cam_forward_early := -player.camera.global_basis.z
 		var trash_idx: int = props_carry.find_aimed_trash(player.camera.global_position, cam_forward_early)
 		if trash_idx >= 0:
@@ -1694,17 +1697,21 @@ func _update_interaction_prompt() -> void:
 		hud.set_clean_meter("", 0.0)
 		hud.set_prompt(Keybindings.label("interact"), condition.hint())
 		return
-	if target.is_empty() and equipped_tool not in ["hammer", "roller", "mop"] and _renovation_available() and cabin.is_inside(player.global_position):
+	if target.get("kind", "") in ["", "door", "workbench"] and equipped_tool not in ["hammer", "roller", "mop"] and _renovation_available() and cabin.is_inside(player.global_position):
 		var fault := repairs.aimed(player.camera.global_position, -player.camera.global_basis.z)
 		if not fault.is_empty() and fault.step < fault.fixed.size():
 			hud.set_prompt(Keybindings.label("toggle_hammer"), "拿起修补锤 · " + str(fault.label))
 			hud.set_clean_meter("", 0.0)
 			return
+	if target.get("kind") == "trash_prop":
+		hud.set_prompt(Keybindings.label("interact"), "抓起垃圾（左键抛入室外废料框，右键轻放）")
+		hud.set_clean_meter("", 0.0)
+		return
 	if _renovation_hint():
 		return
 	var mop_target := _mop_aim_hint()
 	if not mop_target.is_empty() and (bool(mop_target.get("priority", false)) or target.is_empty()):
-		hud.set_prompt("左键按住", str(mop_target["text"]))
+		hud.set_prompt("左键按住" if equipped_tool == "mop" else Keybindings.label("toggle_mop"), str(mop_target["text"]))
 		hud.set_clean_meter(str(mop_target["meter"]), float(mop_target["value"]))
 		return
 	hud.set_clean_meter("", 0.0)
@@ -1713,9 +1720,6 @@ func _update_interaction_prompt() -> void:
 		return
 
 	match target["kind"]:
-		"trash_prop":
-			hud.set_prompt("E", "抓起垃圾（左键抛入室外废料框，右键轻放）")
-			return
 		"fishing_active":
 			if fishing.is_biting:
 				hud.set_prompt("E", "鱼咬钩了！立即按 [E] 提竿收获！")
@@ -2996,7 +3000,7 @@ func _material_hint(mat_id: String, fallback: String) -> String:
 func _update_guide_hint() -> void:
 	if hud == null or scavenge == null or player == null:
 		return
-	if app_phase != "playing" or not scavenge.visible or photo_mode or hud.is_wish_open or hud.is_mailbox_open or hud.is_backpack_open or hud.is_help_open or hud.is_reading_open or hud.is_radio_open or hud.is_visitor_open:
+	if _guiding_renovation() or app_phase != "playing" or not scavenge.visible or photo_mode or hud.is_wish_open or hud.is_mailbox_open or hud.is_backpack_open or hud.is_help_open or hud.is_reading_open or hud.is_radio_open or hud.is_visitor_open:
 		hud.update_guide_hint("")
 		return
 	if not flower_wish.is_empty():
@@ -3236,7 +3240,11 @@ func _refresh_quest_and_inventory() -> void:
 		}
 
 	_active_requirements = view.get("requirements", [])
-	hud.update_quest(view)
+	if _guiding_renovation():
+		_active_requirements = []
+		_update_renovation_card(true)
+	else:
+		hud.update_quest(view)
 	hud.update_expansions_ui(cabin.expansions, cabin.stage)
 	_evaluate_and_sync_journal()
 
@@ -3466,10 +3474,10 @@ func _mop_aim_hint() -> Dictionary:
 		}
 	if idx >= 0:
 		return {
-			"text": "按 %s 拿起拖把，按住左键扫擦污渍（已清理 %d%%）" % [Keybindings.label("toggle_mop"), pct],
+			"text": "拿起拖把，按住左键扫擦污渍（已清理 %d%%）" % pct,
 			"meter": "清洁度 %d%%" % pct,
 			"value": 0.0,
-			"priority": true,
+			"priority": false,
 		}
 	return {}
 
@@ -3490,7 +3498,43 @@ func _use_breaker() -> void:
 		hud.show_toast(condition.hint())
 	elif not condition.busy:
 		var ok := await condition.deliver()
+		if ok and _guiding_renovation():
+			journey_profile.erase("renovating")
+			_restore_story_target()
+			_refresh_quest_and_inventory()
+			_persist_state()
 		hud.show_toast("翻新前后照片已存入 " + ProjectSettings.globalize_path(condition.folder) if ok else "照片保存失败，请检查截图目录")
+
+func _guiding_renovation() -> bool:
+	return bool(journey_profile.get("renovating", false)) and _renovation_available() and story_chapter == 2
+
+func _update_renovation_card(force := false) -> void:
+	if not _guiding_renovation() or condition == null:
+		return
+	var step := "%d/%d/%s/%s/%s" % [condition.remaining, int(condition.grime * 100), condition.missing, condition.fuse_installed, condition.breaker_on]
+	if not force and step == _renovation_step:
+		return
+	_renovation_step = step
+	var title := "拍下翻新前后"
+	var hint := "回到电闸按 [%s] 拍照。也可以先按 [%s] 拿滚筒，按住左键横刷墙面。" % [Keybindings.label("interact"), Keybindings.label("toggle_roller")]
+	if condition.remaining > 0:
+		title = "清走垃圾 · 剩 %d 件" % condition.remaining
+		hint = "先开门，再对准垃圾按 [%s] 抓起。站在门口，左键抛进屋外废料框。" % Keybindings.label("interact")
+	elif condition.grime < CleaningDecal.CHAIN_RATIO:
+		title = "擦净污渍 · %d%% / 90%%" % int(condition.grime * 100)
+		hint = "[%s] 拿拖把，按住左键扫过地板、墙面和窗户。" % Keybindings.label("toggle_mop")
+	elif not condition.missing.is_empty() or not condition.fuse_installed:
+		title = condition.missing if not condition.missing.is_empty() else "装保险丝"
+		var where := "门旁的电箱"
+		match title:
+			"补墙洞": where = "面向湖面时左手边的墙洞"
+			"封檐口漏点": where = "墙洞同侧靠门的屋檐"
+			"加固窗台": where = "朝湖的窗台下方"
+		hint = "[%s] 拿修补锤，对准%s，逐次点击左键。" % [Keybindings.label("toggle_hammer"), where]
+	elif not condition.breaker_on:
+		title = "点亮木屋"
+		hint = "找到门边电箱旁的橙色手柄，按 [%s] 拉闸。" % Keybindings.label("interact")
+	hud.update_quest({"label": "湖畔翻新", "title": title, "flavor": hint, "footerNote": "施工进度仅本次有效 · 照片永久保留"})
 
 func _refresh_condition() -> void:
 	condition.refresh(props_carry.get_remaining_count(), cleaning_decal.get_ratio(), repairs.spots, paint.finished.size())
@@ -3545,6 +3589,7 @@ func _update_renovation(dt: float, can_work: bool) -> void:
 	condition.visible = repairs.visible
 	if condition.visible:
 		_refresh_condition()
+		_update_renovation_card()
 	# Debris can already be removed from the bare frame.
 	if props_carry.visible and app_phase == "playing" and condition.before == null and not condition.busy:
 		_record_before()
@@ -4009,7 +4054,16 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 		var chosen_style := JourneyProfile.get_recommended_house_style(journey_profile)
 		journey_profile["house_style"] = chosen_style
 		cabin.set_house_style(chosen_style)
-		cabin.set_stage(0)
+		var renovate := _is_reboot_cabin_context()
+		cabin.set_stage(2 if renovate else 0)
+		if renovate:
+			journey_profile["renovating"] = true
+			story_chapter = 2
+			equipped_tool = "none"
+			hud.highlight_tool(equipped_tool)
+			_starter_active = false
+			_sync_starter_guide()
+			_sync_reboot_cleaning_to_cabin(true)
 		if festival:
 			festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage)
 		if mailbox:
@@ -4020,7 +4074,8 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 		app_phase = "playing"
 		player.movement_enabled = true
 		player.set_pointer_locked(true)
-		_start_tutorial()
+		if not renovate:
+			_start_tutorial()
 		_sync_hud_journey_mode()
 		_persist_state()
 		_refresh_quest_and_inventory()
@@ -4029,7 +4084,10 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 			if chosen_fest == "christmas"
 			else "跟着右上角的提示一步步把房子搭起来吧，按 R 可以随时切换天气。"
 		)
-		hud.show_chapter_banner("欢迎来到%s" % title, open_note)
+		if renovate:
+			hud.show_toast("湖畔翻新 · 收拾破屋，修好电箱，拉闸点亮第一盏灯")
+		else:
+			hud.show_chapter_banner("欢迎来到%s" % title, open_note)
 	else:
 		# Decoration Mode: pick camp site, then build any house & furniture with zero materials!
 		camp_placed = false
@@ -4153,6 +4211,8 @@ func _confirm_camp_site(world_pos: Vector3) -> void:
 
 
 func _restore_story_target(recover_placed: bool = false) -> void:
+	if _guiding_renovation():
+		return
 	if game_mode != "story" or not active_house_style_wish.is_empty() or not active_expansion_id.is_empty():
 		return
 	var chapters := JourneyProfile.get_story_chapters(journey_profile, current_biome)

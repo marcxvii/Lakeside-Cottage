@@ -16,6 +16,8 @@ Lakeside Cottage 是一款第一人称 3D **废土翻新模拟**游戏。仓库�
   - 路线图 M0–M8 见 `ROADMAP.md` 与蓝图 §13；M1 必须拆 2–3 张独立小任务卡执行，严禁单轮全写。
 - **`AGENTS.md` / `godot-lakeside/AGENTS.md`** — 更详细的多人协作规范、资产来源与验证流程，改动前应先了解。
 
+- **v0.34.0 · M1** 新开湖畔经典木屋主线直接进入翻新。旧档按原章节恢复。施工进度随场景重建重置，交付照片保存在 `user://screenshots/`。真人五分钟盲测另记在 `docs/HANDOFF.md`。
+
 ## 自动接力（每个新会话 / 新 Agent 先做）
 
 - **`docs/HANDOFF.md` 是当前任务的唯一入口**：新会话开场（用户说「接着做」「继续」等）先读 `docs/HANDOFF.md`，把其中的「下一条提示词」与任务卡当作本轮任务直接执行；再读 `docs/REBOOT_BLUEPRINT.md` v2.0 与 `ROADMAP.md` 对应里程碑。

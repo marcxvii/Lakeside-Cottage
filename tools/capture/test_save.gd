@@ -205,6 +205,9 @@ func _test_reboot_m0(store: RefCounted) -> bool:
 	var saved_v3: Dictionary = store.load_state()
 	assert(int(saved_v3.version) == 3 and saved_v3.has("horizon_lights") and saved_v3.has("commissions"))
 	assert(int(saved_v3.inventory.driftwood) == 2)
+	# The migration scene must not leave a second closed door in the physics world.
+	game.queue_free()
+	await process_frame
 	assert(store.reset() == OK)
 	print("PASS M0 v1/v2 to v3 migration, 99 catalog_tags and commission/night data validation")
 	return true
@@ -629,14 +632,16 @@ func _test_m1_card2(store: RefCounted) -> bool:
 
 
 func _test_m1_card3(store: RefCounted) -> bool:
-	assert(store.save({"version": 3, "gameMode": "story", "biomeId": "lakeside", "cabinStage": 2,
-		"houseStyle": "classic_log", "tutorialDone": true, "timeOfDay": 0.87}) == OK)
 	var game := Game.new()
 	game._save_store = store
 	root.add_child(game)
-	game.hud.set_start_overlay_visible(false)
+	assert(game.hud.is_onboarding_open)
+	game.hud._onb_skip_btn.pressed.emit()
+	assert(game.app_phase == "playing" and game.player.is_pointer_locked)
+	assert(game._guiding_renovation() and game.cabin.stage == 2 and not game.tutorial_active)
+	await physics_frame
+	await physics_frame
 	game.player.set_physics_process(false)
-	game.player.is_pointer_locked = true
 	var house := game.condition
 	house.folder = OS.get_temp_dir().path_join("cottage-test-%s" % ResourceUID.create_id())
 	var gates := game.HouseCondition.new()
@@ -650,10 +655,25 @@ func _test_m1_card3(store: RefCounted) -> bool:
 	var stages := []
 	house.stage_changed.connect(func(value): stages.append(value))
 	var room := game.cabin.global_position
-	var panel := room + Vector3(2.08, Cabin.FLOOR_Y, 0.45)
+	var panel := room + Vector3(2.08, Cabin.FLOOR_Y, 0.55)
+	game.player.reset_pose(room + Vector3(0, Cabin.FLOOR_Y, 1.45), PI, 0)
+	var doorway := game.player.global_transform.translated(Vector3.UP * 0.03)
+	assert(game.player.test_move(doorway, Vector3.BACK * 1.3))
+	_key(KEY_E)
+	assert(game.cabin.door_open)
+	await physics_frame
+	await physics_frame
+	var contact := KinematicCollision3D.new()
+	if game.player.test_move(doorway, Vector3.BACK * 1.3, contact):
+		print("Door blocked by ", contact.get_collider().get_path(), " at ", contact.get_position(), " normal ", contact.get_normal())
+		return false
+	var near_bench := Transform3D(Basis.IDENTITY, panel + Vector3.UP * 0.03)
+	assert(not game.player.test_move(near_bench, Vector3.BACK * 0.1))
+	assert(game.player.test_move(near_bench, Vector3.BACK * 0.8))
 	game.player.reset_pose(panel, PI, -0.11)
 	for i in range(4):
 		await process_frame
+	assert(game.hud._quest_title.text.contains("清走垃圾"))
 	assert(house.before != null and house.before.get_size() == Vector2i(1600, 900))
 	assert(game._get_current_interact_target().get("kind") == "breaker")
 	_key(KEY_E)
@@ -664,7 +684,7 @@ func _test_m1_card3(store: RefCounted) -> bool:
 	_key(KEY_7)
 	for spot in game.repairs.spots:
 		var mount: Node3D = spot.mount
-		var feet := mount.global_position + mount.global_basis.z * 1.6
+		var feet := mount.global_position + mount.global_basis.z * 1.95
 		feet.y = room.y + Cabin.FLOOR_Y
 		var aim := (mount.global_position - feet - Vector3.UP * PlayerController.EYE_HEIGHT).normalized()
 		game.player.reset_pose(feet, atan2(-aim.x, -aim.z), asin(aim.y))
@@ -683,8 +703,7 @@ func _test_m1_card3(store: RefCounted) -> bool:
 		assert(game.cabin._warm_light.light_energy > 2.0)
 	for item in game.props_carry.items:
 		var center: Vector3 = game.props_carry.to_global(item.local_pos + Vector3.UP * 0.2)
-		var eye := center + Vector3(0.9, 0.45, 0)
-		game.player.reset_pose(eye - Vector3.UP * PlayerController.EYE_HEIGHT, PI / 2, -0.464)
+		_aim_from_floor(game, center)
 		_key(KEY_E)
 		assert(game.props_carry.is_carrying())
 		game.player.reset_pose(room + Vector3(0, Cabin.FLOOR_Y + 0.02, 1.6), -2.443, -0.17)
@@ -700,11 +719,19 @@ func _test_m1_card3(store: RefCounted) -> bool:
 	_mouse_button(MOUSE_BUTTON_LEFT, true)
 	for spot in game.cleaning_decal.spots:
 		var center: Vector3 = game.cleaning_decal.to_global(spot.local_pos)
-		var eye := center + Vector3(0.65, 0.65, 0)
-		game.player.reset_pose(eye - Vector3.UP * PlayerController.EYE_HEIGHT, PI / 2, -PI / 4)
+		_aim_from_floor(game, center)
 		for tick in range(12):
 			game._update_reboot_cleaning(0.05)
 	_mouse_button(MOUSE_BUTTON_LEFT, false)
+	_key(KEY_8)
+	_mouse_button(MOUSE_BUTTON_LEFT, true)
+	for i in range(5):
+		game.player.reset_pose(room + Vector3(-1.3, Cabin.FLOOR_Y, 2 - i), PI/2, 0)
+		for tick in range(12):
+			game._update_reboot_cleaning(0.05)
+	_mouse_button(MOUSE_BUTTON_LEFT, false)
+	assert(game.paint.finished.size() == 1)
+	assert(game.hud._quest_title.text.contains("拍下"))
 	assert(stages == [house.Stage.CLEARED, house.Stage.SEALED, house.Stage.POWERED], str(stages))
 	game.player.reset_pose(panel, PI, -0.11)
 	var previous := ""
@@ -717,6 +744,7 @@ func _test_m1_card3(store: RefCounted) -> bool:
 		var original := Image.load_from_file(previous + "_before.png")
 		var result := Image.load_from_file(previous + "_after.png")
 		assert(original.get_size() == result.get_size() and original.get_data() != result.get_data())
+	assert(not game._guiding_renovation() and not game.active_wish.is_empty())
 	game.player.reset_pose(panel, 0.0, 0.0)
 	assert(game._get_current_interact_target().get("kind") == "workbench")
 	game.player.reset_pose(room + Vector3(0, Cabin.FLOOR_Y, 1.45), PI, 0.0)
@@ -729,3 +757,10 @@ func _test_m1_card3(store: RefCounted) -> bool:
 	assert(store.reset() == OK)
 	print("PASS M1 card3 missing fuse, early power, cleanup, stage catch-up and two photo pairs")
 	return true
+
+func _aim_from_floor(game: Game, center: Vector3) -> void:
+	var room := game.cabin.global_position
+	var feet := center.move_toward(Vector3(room.x, center.y, room.z), 1.0)
+	feet.y = room.y + Cabin.FLOOR_Y
+	var aim := (center - feet - Vector3.UP * PlayerController.EYE_HEIGHT).normalized()
+	game.player.reset_pose(feet, atan2(-aim.x, -aim.z), asin(aim.y))

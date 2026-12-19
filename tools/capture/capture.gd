@@ -638,9 +638,13 @@ func _exercise(action: String) -> bool:
 			_press_button(hud._onb_next_btn)
 			await process_frame
 			await process_frame
-			return game.app_phase == "playing" and not hud.is_onboarding_open and game.game_mode == "story" and game.journey_profile.house_style == "classic_log" and game.journey_profile.biome == "lakeside" and game.time_weather.weather == "snow" and game.tutorial_active and game.tutorial_step == 0 and game._starter_active and game._starter_recommended_items().size() == 3 and hud._starter_dot_active and hud._guide_dot_lbl.text == "E"
+			print("CHECK entry ", game.app_phase, " ", game.time_weather.weather, " ", game.cabin.stage, " ", hud._quest_title.text, " starter=", hud._starter_dot_active)
+			return game.app_phase == "playing" and not hud.is_onboarding_open and game.game_mode == "story" and game.journey_profile.house_style == "classic_log" and game.journey_profile.biome == "lakeside" and game.time_weather.weather == "snow" \
+				and game._guiding_renovation() and game.equipped_tool == "none" and game.cabin.stage == 2 and not game.tutorial_active \
+				and not game._starter_active and not hud._starter_dot_active and hud._quest_title.text.contains("清走垃圾")
 		"starter_ready":
-			return game._starter_active and hud._starter_dot_active and hud._guide_dot_lbl.text == "E" and not hud._firstday_panel.visible
+			return game._starter_active and hud._starter_dot_active and hud._guide_dot_lbl.text == "E" and not hud._firstday_panel.visible \
+				and game.tutorial_active and game.tutorial_step == 0 and game._starter_recommended_items().size() == 3
 		"starter_hint_line":
 			for i in range(130):
 				hud._process(1.0 / 30.0)
@@ -797,6 +801,7 @@ func run_capture() -> void:
 	game = CaptureGame.new()
 	game.save_override = {
 		"journeyProfile": {"biome": config.get("biome", "rainy_rooftop"),
+			"renovating": not shots.is_empty() and shots[0].get("action", "") in ["breaker_missing", "repair_ready"],
 			"house_style": config.get("houseStyle", "nyc_penthouse"),
 			"weather": config.get("weather", "clear"), "mode": config.get("gameMode", "free_build")},
 		"biomeId": str(config.get("biome", "rainy_rooftop")),
