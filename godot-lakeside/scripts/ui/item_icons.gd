@@ -23,6 +23,8 @@ static func get_icon(item_id: String) -> Texture2D:
 			_draw_crowbar(img)
 		"flashlight":
 			_draw_flashlight(img)
+		"mop":
+			_draw_mop(img)
 		"none", "hand":
 			_draw_hand(img)
 		"driftwood":
@@ -167,6 +169,24 @@ static func _draw_flashlight(img: Image) -> void:
 	# Head bezel
 	_draw_line(img, 34, 28, 42, 20, 16.0, Color(0.76, 0.60, 0.30))
 	_draw_disc(img, 43, 19, 6.2, Color(1.0, 0.96, 0.78))
+
+
+static func _draw_mop(img: Image) -> void:
+	# Diagonal wooden handle
+	_draw_line(img, 46, 10, 26, 42, 6.0, Color(0.40, 0.28, 0.16))
+	_draw_line(img, 46, 10, 26, 42, 3.6, Color(0.72, 0.54, 0.34))
+	# Steel clamp
+	_draw_line(img, 18, 42, 38, 44, 7.0, Color(0.46, 0.52, 0.58))
+	_draw_line(img, 18, 42, 38, 44, 3.6, Color(0.78, 0.84, 0.90))
+	# Cotton strands
+	for i in range(7):
+		var x0 := 15.0 + float(i) * 3.6
+		var sway := 2.4 * sin(float(i) * 1.4)
+		_draw_line(img, x0, 46, x0 + 1.5 + sway, 58.0 - absf(sway) * 0.6, 3.4, Color(0.80, 0.84, 0.88))
+		_draw_line(img, x0, 46, x0 + 1.5 + sway, 58.0 - absf(sway) * 0.6, 1.8, Color(0.97, 0.97, 0.94))
+	# Foam bubble
+	_draw_disc(img, 50, 46, 5.2, Color(0.82, 0.94, 1.0, 0.92))
+	_draw_disc(img, 48.4, 44.4, 1.6, Color(1.0, 1.0, 1.0))
 
 
 static func _draw_hand(img: Image) -> void:

@@ -904,6 +904,131 @@ func play_paper_rustle() -> void:
 	_play_pcm_wav(data)
 
 
+func play_mop_scrub() -> void:
+	# Wet cloth swish with a randomized pitch so repeated scrubs stay lively.
+	var duration := 0.24
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var band := 0.0
+	var band2 := 0.0
+	var pitch_bias := _rng.randf_range(0.86, 1.22)
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var u := t / duration
+		var white := _rng.randf_range(-1.0, 1.0)
+		band += (white - band) * 0.36
+		band2 += (band - band2) * 0.12
+		var env := sin(u * PI) * (0.55 + 0.45 * sin(t * TAU * 7.0 * pitch_bias))
+		var wet := band2 * 0.34 + band * 0.05
+		var squeak := sin(t * TAU * 1240.0 * pitch_bias) * 0.012 * exp(-t * 14.0)
+		var val := (wet + squeak) * env * 0.72
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	_play_pcm_wav(data)
+
+
+func play_stain_clean() -> void:
+	# Bright "sparkle" pop when one grime spot finishes dissolving; random pitch per spot.
+	var duration := 0.34
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var root_hz := _rng.randf_range(1180.0, 1520.0)
+	var notes: Array[float] = [root_hz, root_hz * 1.5]
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var val := 0.0
+		var pop := sin(t * TAU * (260.0 - t * 180.0)) * exp(-t * 38.0) * 0.18
+		val += pop
+		for idx in range(notes.size()):
+			var nt := t - float(idx) * 0.055
+			if nt >= 0.0:
+				var env := minf(1.0, nt / 0.006) * exp(-nt * 16.0)
+				val += sin(nt * TAU * notes[idx]) * env * 0.11
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	_play_pcm_wav(data)
+
+
+func play_stain_chain_finish() -> void:
+	# Clean finishing sparkle once >=90% grime triggers the auto-clear chain.
+	var duration := 0.85
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var notes: Array[float] = [1174.66, 1479.98, 1760.0, 2349.32]
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var val := 0.0
+		for idx in range(notes.size()):
+			var nt := t - float(idx) * 0.085
+			if nt >= 0.0:
+				var env := minf(1.0, nt / 0.01) * exp(-nt * 5.2)
+				val += sin(nt * TAU * notes[idx]) * env * 0.085
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	_play_pcm_wav(data)
+
+
+func play_prop_grab() -> void:
+	var duration := 0.18
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var lp := 0.0
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var u := t / duration
+		var white := _rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * 0.18
+		var env := sin(u * PI)
+		var val := lp * 0.42 * env * (0.7 + 0.3 * sin(t * TAU * 28.0))
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	_play_pcm_wav(data)
+
+
+func play_prop_drop() -> void:
+	var duration := 0.26
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var pitch := _rng.randf_range(0.9, 1.12)
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var thud := sin(t * TAU * (110.0 * pitch - t * 190.0)) * exp(-t * 22.0) * 0.46
+		var rattle := _rng.randf_range(-1.0, 1.0) * exp(-t * 46.0) * 0.16
+		var val := thud + rattle
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	_play_pcm_wav(data)
+
+
+func play_prop_throw() -> void:
+	var duration := 0.2
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var lp := 0.0
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var u := t / duration
+		var white := _rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * 0.3
+		var env := sin(u * PI)
+		var val := lp * 0.3 * env + sin(t * TAU * 190.0) * 0.08 * env
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	_play_pcm_wav(data)
+
+
 func play_radio_tune() -> void:
 	var duration := 0.22
 	var samples := int(_mix_rate * duration)

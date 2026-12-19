@@ -9,6 +9,7 @@ const TOOL_ORDER: Array[String] = [
 	"pickaxe",
 	"crowbar",
 	"flashlight",
+	"mop",
 ]
 
 const TOOL_DEFS: Dictionary = {
@@ -43,6 +44,14 @@ const TOOL_DEFS: Dictionary = {
 		"shortName": "手电筒",
 		"desc": "照亮夜色与雨雪薄雾，安心辨认水岸倒木和旧物",
 		"accent": Color(1.0, 0.88, 0.52),
+	},
+	"mop": {
+		"id": "mop",
+		"slot": 6,
+		"name": "旧棉线拖把",
+		"shortName": "拖把",
+		"desc": "按住左键左右扫擦墙、地与窗上的污渍；清理达 90% 后残余污渍会自动冲净",
+		"accent": Color(0.76, 0.84, 0.88),
 	},
 }
 

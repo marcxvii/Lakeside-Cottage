@@ -23,6 +23,7 @@ const DEFAULT_KEYS: Dictionary = {
 	"dismantle": KEY_X,
 	"recolor": KEY_C,
 	"stoke": KEY_G,
+	"toggle_mop": KEY_6,
 }
 
 const REBINDABLE_ACTIONS: Array[Dictionary] = [
@@ -45,6 +46,7 @@ const REBINDABLE_ACTIONS: Array[Dictionary] = [
 	{"id": "dismantle", "label": "拆解家具"},
 	{"id": "recolor", "label": "家具换色"},
 	{"id": "stoke", "label": "添柴生火"},
+	{"id": "toggle_mop", "label": "拿起 / 收起拖把"},
 ]
 
 const RESERVED_KEYS: Array[int] = [

@@ -151,6 +151,8 @@ const LAYER_FLOOR := 2
 const LAYER_WALL := 4
 const LAYER_SURFACE := 8
 const LAYER_CEILING := 16
+# Render layer 4: only the cabin's wall/floor visual surfaces for Decal grime (never arms, tools or furniture).
+const DECAL_SURFACE_LAYER_BIT := 3
 
 var stage: int = 0
 var house_style: String = "classic_log"
@@ -300,6 +302,12 @@ func _part(key: String, mat: Material, pos: Vector3, size := Vector3.ZERO) -> Me
 	if size != Vector3.ZERO:
 		part.scale = size / part.mesh.get_aabb().size
 	return part
+
+
+func _mark_decal_surface(node: GeometryInstance3D) -> void:
+	if node == null:
+		return
+	node.layers = node.layers | (1 << DECAL_SURFACE_LAYER_BIT)
 
 
 func _joinery(size: Vector3, mat: Material, pos: Vector3) -> MeshInstance3D:
@@ -1410,7 +1418,9 @@ func _build_stage0_skeleton() -> void:
 	# Warm textured wooden floor planks + walkable & placement-floor collider
 	var floor_size := Vector3(HALF_W * 2.0, 0.12, HALF_D * 2.0)
 	var floor_pos := Vector3(0.0, FLOOR_Y - 0.06, 0.0)
-	_stage0_group.add_child(_joinery(floor_size, floor_mat, floor_pos))
+	var floor_visual := _joinery(floor_size, floor_mat, floor_pos)
+	_mark_decal_surface(floor_visual)
+	_stage0_group.add_child(floor_visual)
 	_stage0_group.add_child(_make_collider(floor_size, floor_pos, LAYER_WORLD | LAYER_FLOOR))
 
 	# Front wooden entry steps (2 visual tiers + smooth invisible ramp collider so walking inside never snags)
@@ -1695,14 +1705,20 @@ func _build_stage1_walls_and_roof() -> void:
 
 	# West & East walls (stored so Nordic Glass style can swap them for panoramic glass)
 	_west_wall_mesh = _joinery(Vector3(0.16, WALL_H, HALF_D * 2.0), wall_mat, Vector3(-HALF_W, wall_center_y, 0.0))
+	_mark_decal_surface(_west_wall_mesh)
 	_stage1_group.add_child(_west_wall_mesh)
 	_east_wall_mesh = _joinery(Vector3(0.16, WALL_H, HALF_D * 2.0), wall_mat, Vector3(HALF_W, wall_center_y, 0.0))
+	_mark_decal_surface(_east_wall_mesh)
 	_stage1_group.add_child(_east_wall_mesh)
 
 	# South wall segments around door
 	var south_w := HALF_W - 0.68
-	_stage1_group.add_child(_joinery(Vector3(south_w, WALL_H, 0.16), wall_mat, Vector3(-(HALF_W + 0.68) * 0.5, wall_center_y, HALF_D)))
-	_stage1_group.add_child(_joinery(Vector3(south_w, WALL_H, 0.16), wall_mat, Vector3((HALF_W + 0.68) * 0.5, wall_center_y, HALF_D)))
+	var south_west := _joinery(Vector3(south_w, WALL_H, 0.16), wall_mat, Vector3(-(HALF_W + 0.68) * 0.5, wall_center_y, HALF_D))
+	var south_east := _joinery(Vector3(south_w, WALL_H, 0.16), wall_mat, Vector3((HALF_W + 0.68) * 0.5, wall_center_y, HALF_D))
+	_mark_decal_surface(south_west)
+	_mark_decal_surface(south_east)
+	_stage1_group.add_child(south_west)
+	_stage1_group.add_child(south_east)
 	_stage1_group.add_child(_joinery(Vector3(1.36, 0.62, 0.16), wall_mat, Vector3(0.0, FLOOR_Y + 2.59, HALF_D)))
 
 	# North wall framing around panoramic window

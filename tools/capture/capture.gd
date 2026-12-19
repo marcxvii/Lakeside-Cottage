@@ -258,6 +258,77 @@ func _exercise(action: String) -> bool:
 			await process_frame
 			await process_frame
 			return hud._active_catalog_tab == "lighting"
+		"mop_equip":
+			game._on_select_tool("mop")
+			game.player.set_equipped_tool("mop")
+			game.player._mop_scrubbing = true
+			for i in range(8):
+				game.player._update_held_tool_anim(0.05)
+			return game.equipped_tool == "mop" and game.player._tool_models.has("mop")
+		"mop_scrub_demo":
+			var origin := game.player.camera.global_position
+			var forward := -game.player.camera.global_basis.z
+			var scrub_res: Dictionary = game.cleaning_decal.scrub_ray(origin, forward, 0.3, true)
+			if not bool(scrub_res.get("hit", false)):
+				return false
+			game.cleaning_decal.debug_partial_dissolve(0.35)
+			game.player.set_mop_scrubbing(true)
+			hud.set_prompt("左键按住", "按住左键左右扫擦污渍 · 已清理 %d%%（%d / %d）" % [int(round(game.cleaning_decal.get_ratio() * 100.0)), game.cleaning_decal.cleaned_count, game.cleaning_decal.total])
+			hud.set_clean_meter("清洁度 %d%%" % int(round(game.cleaning_decal.get_ratio() * 100.0)), 0.55)
+			return true
+		"mop_clean_demo":
+			game.cleaning_decal.debug_partial_dissolve(0.0)
+			game.cleaning_decal.debug_mark_progress(0.9)
+			if not game.cleaning_decal.chain_done:
+				game.cleaning_decal.trigger_chain_if_needed()
+			for i in range(70):
+				game.cleaning_decal.update_cleaning(1.0 / 60.0)
+			if game.cleaning_decal.cleaned_count != game.cleaning_decal.total:
+				return false
+			game._on_grime_all_cleaned()
+			hud.set_prompt("✓", "屋内污渍已全部清理干净（%d / %d）" % [game.cleaning_decal.cleaned_count, game.cleaning_decal.total])
+			hud.set_clean_meter("清洁度 100%", 1.0)
+			return true
+		"trash_grab_demo":
+			var origin := game.player.camera.global_position
+			var forward := -game.player.camera.global_basis.z
+			var idx: int = game.props_carry.find_aimed_trash(origin, forward)
+			if idx < 0:
+				return false
+			if not game.props_carry.grab_trash(idx):
+				return false
+			hud.set_prompt("左键 / 右键", "左键抛出垃圾（投进室外废料框 +1 材料） · 右键轻放")
+			hud.set_clean_meter("手中拿着垃圾", 1.0)
+			return true
+		"trash_throw_demo":
+			if not game.props_carry.is_carrying():
+				if not await _exercise("trash_grab_demo"):
+					return false
+			var carried_idx: int = game.props_carry.carried_index
+			var material: String = str(game.props_carry.items[carried_idx]["material"])
+			var before_mat: int = int(game.inventory.get(material, 0))
+			var remaining_before: int = game.props_carry.get_remaining_count()
+			# Stand inside the doorway and lob toward the outdoor scrap bin.
+			game.player.reset_pose(game.cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.02, 1.6), -2.443, -0.35)
+			await physics_frame
+			game.props_carry.throw_carried(Vector3.ZERO)
+			hud.set_clean_meter("", 0.0)
+			for i in range(240):
+				game.props_carry.update_props(1.0 / 60.0)
+			game.player.reset_pose(game.cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.02, 1.6), -2.28, -0.22)
+			await physics_frame
+			var after_mat: int = int(game.inventory.get(material, 0))
+			return remaining_before > 0 and game.props_carry.get_remaining_count() == remaining_before - 1 and after_mat >= before_mat
+		"trash_pick_throw":
+			var origin := game.player.camera.global_position
+			var forward := -game.player.camera.global_basis.z
+			var idx: int = game.props_carry.find_aimed_trash(origin, forward)
+			if idx < 0:
+				return false
+			if not game.props_carry.grab_trash(idx):
+				return false
+			game.props_carry.throw_carried(Vector3.ZERO)
+			return true
 		"open", "close", "up", "down":
 			var target := "penthouse_elevator" if action == "down" else "door"
 			var point := game.cabin.get_penthouse_elevator_world_pos() if action == "down" else game.cabin.get_door_world_pos()
@@ -761,6 +832,10 @@ func run_capture() -> void:
 			"help": game.hud.close_help()
 			"catalog": game.hud.close_wish()
 			"catalog_lighting": game.hud.close_wish()
+			"mop_clean_demo": game.hud.set_clean_meter("", 0.0)
+			"trash_grab_demo": game.hud.set_clean_meter("", 0.0)
+			"trash_throw_demo": game.hud.set_clean_meter("", 0.0)
+			"trash_pick_throw": game.hud.set_clean_meter("", 0.0)
 			"onboarding": game.hud.close_onboarding()
 			"onboarding_weather": game.hud.close_onboarding()
 			"onboarding_start": game.hud.set_start_overlay_visible(false)

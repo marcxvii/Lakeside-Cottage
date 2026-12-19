@@ -75,6 +75,10 @@ var current_festival: String = "none"
 var _crosshair: ColorRect
 var _crosshair_ring: Panel
 var _prompt_panel: PanelContainer
+var _clean_meter_panel: PanelContainer
+var _clean_meter_label: Label
+var _clean_meter_fill: ColorRect
+var _clean_meter_back: ColorRect
 var _prompt_key_label: Label
 var _prompt_text_label: Label
 
@@ -586,6 +590,44 @@ func _build_prompt() -> void:
 	holder.offset_bottom = -84.0
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(holder)
+
+	# Minimal cleaning meter shown only while mopping / carrying trash.
+	_clean_meter_panel = PanelContainer.new()
+	_clean_meter_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_clean_meter_panel.offset_left = -150.0
+	_clean_meter_panel.offset_right = 150.0
+	_clean_meter_panel.offset_top = -180.0
+	_clean_meter_panel.offset_bottom = -146.0
+	_clean_meter_panel.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.010, 0.018, 0.028, 0.78), Color(1.0, 1.0, 1.0, 0.10), 8, 10, 5)
+	)
+	_clean_meter_panel.visible = false
+	_clean_meter_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_clean_meter_panel)
+	var meter_v := VBoxContainer.new()
+	meter_v.add_theme_constant_override("separation", 4)
+	meter_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_clean_meter_panel.add_child(meter_v)
+	_clean_meter_label = _hud_label("", 11, TEXT_WHITE)
+	_clean_meter_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	meter_v.add_child(_clean_meter_label)
+	var meter_bar := Control.new()
+	meter_bar.custom_minimum_size = Vector2(260.0, 6.0)
+	meter_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meter_v.add_child(meter_bar)
+	_clean_meter_back = ColorRect.new()
+	_clean_meter_back.color = Color(1.0, 1.0, 1.0, 0.16)
+	_clean_meter_back.position = Vector2(0.0, 0.0)
+	_clean_meter_back.size = Vector2(260.0, 6.0)
+	_clean_meter_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meter_bar.add_child(_clean_meter_back)
+	_clean_meter_fill = ColorRect.new()
+	_clean_meter_fill.color = Color(0.94, 0.77, 0.52, 0.96)
+	_clean_meter_fill.position = Vector2(0.0, 0.0)
+	_clean_meter_fill.size = Vector2(0.0, 6.0)
+	_clean_meter_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meter_bar.add_child(_clean_meter_fill)
 
 	_prompt_panel = PanelContainer.new()
 	_prompt_panel.add_theme_stylebox_override(
@@ -1213,9 +1255,11 @@ func _build_help_overlay() -> void:
 	])
 	_build_help_category(cat_grid, "采集  /  GATHER", [
 		[["1", "2", "3", "4"], "选择手斧 / 矿镐 / 撬棍 / 手电"],
+		[[Keybindings.label("toggle_mop")], "拿起 / 收起旧棉线拖把"],
 		[["5"], "空手，收起所有工具"],
 		[["左键"], "用当前工具敲采，连续敲至拆完"],
-		[[Keybindings.label("interact")], "拾取潮线旧物、开关门与使用工作台"],
+		[["左键按住"], "手持拖把时左右扫擦污渍（达 90% 自动冲净余渍）"],
+		[[Keybindings.label("interact")], "拾取旧物、抓起垃圾（左键抛出 / 右键轻放）、开关门与工作台"],
 		[[Keybindings.label("open_backpack")], "背囊、材料来源与工具说明"],
 	])
 	_build_help_category(cat_grid, "修造  /  BUILD", [
@@ -2448,8 +2492,8 @@ func _apply_hotbar_slot_style(btn: Button, selected: bool) -> void:
 func _build_tool_hotbar() -> void:
 	_hotbar_panel = PanelContainer.new()
 	_hotbar_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_hotbar_panel.offset_left = -196.0
-	_hotbar_panel.offset_right = 196.0
+	_hotbar_panel.offset_left = -226.0
+	_hotbar_panel.offset_right = 226.0
 	_hotbar_panel.offset_top = -62.0
 	_hotbar_panel.offset_bottom = -12.0
 	_hotbar_panel.add_theme_stylebox_override(
@@ -4396,6 +4440,17 @@ func set_prompt(key_label: String, text: String = "") -> void:
 	if ring_sb != null:
 		ring_sb.border_color = Color(0.94, 0.77, 0.52, 0.66)
 	_crosshair.color = Color(0.94, 0.77, 0.52, 0.98)
+
+
+func set_clean_meter(label_text: String, value: float) -> void:
+	if _clean_meter_panel == null:
+		return
+	if label_text.is_empty():
+		_clean_meter_panel.visible = false
+		return
+	_clean_meter_panel.visible = true
+	_clean_meter_label.text = label_text
+	_clean_meter_fill.size.x = 260.0 * clampf(value, 0.0, 1.0)
 
 
 func set_placement_mode(active: bool, item_name: String = "", dye_name: String = "") -> void:

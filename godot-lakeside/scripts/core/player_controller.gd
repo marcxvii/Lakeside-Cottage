@@ -67,6 +67,9 @@ var _arm_rest: Dictionary = {}
 var _arm_grip: Node3D
 var _flashlight_beam: SpotLight3D
 var _tool_swing_t: float = 0.0
+var _mop_scrubbing: bool = false
+var _mop_scrub: float = 0.0
+var _mop_phase: float = 0.0
 var _tool_equip_t: float = 0.0
 var _tool_sway: Vector2 = Vector2.ZERO
 var _hand_phase: float = 0.0
@@ -379,7 +382,13 @@ func set_equipped_tool(tool_id: String) -> void:
 	if clean != equipped_tool:
 		_tool_equip_t = 1.0
 	equipped_tool = clean
+	if clean != "mop":
+		_mop_scrubbing = false
 	_refresh_tool_visibility()
+
+
+func set_mop_scrubbing(active: bool) -> void:
+	_mop_scrubbing = active and equipped_tool == "mop"
 
 
 func _refresh_tool_visibility() -> void:
@@ -403,6 +412,19 @@ func trigger_tool_swing() -> void:
 	if equipped_tool == "none":
 		return
 	_tool_swing_t = 1.0
+
+
+func is_scrubbing() -> bool:
+	return _mop_scrub > 0.01
+
+
+func _update_mop_scrub(dt: float) -> void:
+	if _mop_scrubbing and equipped_tool == "mop":
+		_mop_scrub = minf(1.0, _mop_scrub + dt * 5.5)
+		_mop_phase += dt * 12.0
+	else:
+		_mop_scrub = maxf(0.0, _mop_scrub - dt * 5.0)
+		_mop_phase += dt * 2.0
 
 
 func _load_tool_glb(res_path: String) -> Node3D:
@@ -528,6 +550,27 @@ func _build_held_tools() -> void:
 	_arm_grip.add_child(flash)
 	_tool_models["flashlight"] = flash
 
+	# 5. Old cotton mop (M1 Card 1 scrubbing tool; built procedurally, no external asset needed)
+	var mop := Node3D.new()
+	var mop_wood := StandardMaterial3D.new()
+	mop_wood.albedo_color = Color(0.56, 0.40, 0.24)
+	mop_wood.roughness = 0.82
+	var mop_clamp := StandardMaterial3D.new()
+	mop_clamp.albedo_color = Color(0.62, 0.68, 0.72)
+	mop_clamp.metallic = 0.72
+	mop_clamp.roughness = 0.38
+	var mop_cotton := StandardMaterial3D.new()
+	mop_cotton.albedo_color = Color(0.86, 0.88, 0.85)
+	mop_cotton.roughness = 0.96
+	mop.add_child(_make_tool_cyl(0.017, 0.019, 0.92, mop_wood, Vector3(0.0, 0.20, -0.10), Vector3(0.62, 0.0, 0.0)))
+	mop.add_child(_make_tool_box(Vector3(0.26, 0.035, 0.06), mop_clamp, Vector3(0.0, -0.20, -0.50), Vector3(0.62, 0.0, 0.0)))
+	for strand in range(5):
+		var sx := (float(strand) - 2.0) * 0.058
+		mop.add_child(_make_tool_cyl(0.026, 0.034, 0.17, mop_cotton, Vector3(sx, -0.29, -0.55 + float(strand % 2) * 0.025), Vector3(0.62, 0.0, 0.0)))
+	mop.visible = false
+	_arm_grip.add_child(mop)
+	_tool_models["mop"] = mop
+
 	_add_fp_arm()
 
 	_flashlight_beam = SpotLight3D.new()
@@ -613,6 +656,7 @@ func _update_arm_pose(dt: float, motion: float, chop: float, equip_drop: float, 
 func _update_held_tool_anim(dt: float) -> void:
 	if _tool_pivot == null:
 		return
+	_update_mop_scrub(dt)
 	var show_tool := show_hands and not is_resting
 	_tool_pivot.visible = show_tool
 	if _flashlight_beam:
@@ -654,11 +698,22 @@ func _update_held_tool_anim(dt: float) -> void:
 	# Swing the tool around the grip origin inside the fist; the hand stays planted on the handle.
 	var held: Node3D = _tool_models.get(equipped_tool)
 	if held:
-		held.rotation = Vector3(
+		var held_rot := Vector3(
 			-chop_snap * 0.75,
 			-chop_snap * 0.32,
 			-chop_snap * 0.18
 		)
+		if equipped_tool == "mop":
+			# Left/right scrubbing sweep while pressing the button, with a forward lunge.
+			var sweep := sin(_mop_phase) * _mop_scrub
+			held_rot = Vector3(-0.22 * _mop_scrub + sweep * 0.10, sweep * 0.46, sweep * 0.30)
+			_tool_pivot.position = Vector3(
+				0.30 + bob_x + sway_x + sweep * 0.11,
+				-0.30 + bob_y + sway_y - equip_drop - _mop_scrub * 0.05,
+				-0.46 - _mop_scrub * 0.10
+			)
+			_tool_pivot.rotation = Vector3(-_tool_equip_t * 0.42 + sway_y * 1.2 - _mop_scrub * 0.16, sway_x * 1.4 + sweep * 0.26, sweep * 0.08)
+		held.rotation = held_rot
 	_update_arm_pose(dt, motion, chop_snap, equip_drop, swing_arc)
 
 

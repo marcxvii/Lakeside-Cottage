@@ -50,6 +50,15 @@ var active_expansion_id: String = ""
 var active_house_style_wish: String = ""
 var placed_items: Array = []
 var my_wishes: Array = []
+var cleaning_decal: CleaningDecal
+var props_carry: PropsCarry
+var _scrub_button_down := false
+var _mop_swing_clock := 0.0
+var _mop_was_scrubbing := false
+var _last_scrub_pos := Vector3.INF
+var _last_scrub_dir := Vector3.INF
+var _cleaning_hint_shown := false
+var _clean_complete_day := -1
 var journal_stats: Dictionary = {}
 var photo_mode: bool = false
 var equipped_tool: String = "axe"
@@ -228,6 +237,17 @@ func _ready() -> void:
 	placement.item_confirmed.connect(_on_placement_confirmed)
 	placement.placement_cancelled.connect(_on_placement_cancelled)
 	placement.placed_items_changed.connect(_on_placed_items_changed)
+
+	cleaning_decal = CleaningDecal.new()
+	cabin.add_child(cleaning_decal)
+	cleaning_decal.spot_cleaned.connect(_on_grime_spot_cleaned)
+	cleaning_decal.chain_started.connect(_on_grime_chain_started)
+	cleaning_decal.all_cleaned.connect(_on_grime_all_cleaned)
+	props_carry = PropsCarry.new()
+	cabin.add_child(props_carry)
+	props_carry.trash_binned.connect(_on_trash_binned)
+	props_carry.trash_picked.connect(_on_trash_picked)
+	props_carry.trash_dropped.connect(_on_trash_dropped)
 
 	audio = AmbientAudio.new()
 	add_child(audio)
@@ -508,6 +528,7 @@ func _ready() -> void:
 		hud.highlight_quality(graphics_quality)
 		_enter_onboarding()
 
+	_sync_reboot_cleaning_to_cabin(true)
 	if _save_store.recovered:
 		hud.show_toast("已从上一次备份恢复小屋进度")
 	elif _save_store.write_blocked:
@@ -595,7 +616,8 @@ func _process(delta: float) -> void:
 		cabin.reset_porch_lamp()
 	cabin.update_cabin(dt, _elapsed, night_factor, is_sheltered, time_weather.weather, time_weather.time_of_day)
 	placement.update_light_bounce(cabin, night_factor, time_weather.get_sun_direction())
-	var active_tool := equipped_tool if (game_mode == "story" and app_phase == "playing" and not photo_mode and not placement.is_active) else "none"
+	var holding_trash := props_carry != null and props_carry.is_carrying()
+	var active_tool := equipped_tool if (game_mode == "story" and app_phase == "playing" and not photo_mode and not placement.is_active and not holding_trash) else "none"
 	player.set_equipped_tool(active_tool)
 	scavenge.update_points(
 		dt,
@@ -634,6 +656,7 @@ func _process(delta: float) -> void:
 		var mist_active := time_weather.weather == "mist" and app_phase == "playing" and not in_penthouse and not photo_mode
 		mist_lights.update_mist_lights(dt, _elapsed, mist_active)
 	placement.update_placed_animations(dt, audio.is_vinyl_playing)
+	_update_reboot_cleaning(dt)
 	if festival:
 		festival.update_festival(dt, _elapsed, night_factor, cabin.global_position, cabin.visible, cabin.stage, terrain, placed_items, audio)
 	if fishing and fishing.is_fishing:
@@ -1363,6 +1386,9 @@ func _input(event: InputEvent) -> void:
 			if key.keycode == KEY_5 or key.keycode == KEY_0:
 				_on_select_tool("none")
 				return
+			if _is_action_key(key, "toggle_mop"):
+				_on_select_tool("none" if equipped_tool == "mop" else "mop")
+				return
 
 		# P: toggle clean Photo Mode
 		if _is_action_key(key, "photo_mode"):
@@ -1464,6 +1490,12 @@ func _input(event: InputEvent) -> void:
 			_handle_stoke_interact()
 			return
 
+	if event is InputEventMouseButton and not event.pressed:
+		var rel := event as InputEventMouseButton
+		if rel.button_index == MOUSE_BUTTON_LEFT:
+			_scrub_button_down = false
+		return
+
 	if app_phase == "cabin_edit":
 		if event is InputEventMouseButton:
 			var emb := event as InputEventMouseButton
@@ -1508,22 +1540,32 @@ func _input(event: InputEvent) -> void:
 				_cycle_tool(1)
 				return
 			if mb.button_index == MOUSE_BUTTON_LEFT:
-				var view_forward := -player.camera.global_basis.z
-				var near_node := scavenge.get_nearest_interactable(player.global_position, view_forward, true)
-				if not near_node.is_empty():
-					_handle_scavenge_hit(near_node)
-				else:
-					var wild := terrain.get_nearest_harvestable_resource(player.global_position, view_forward)
-					if not wild.is_empty():
-						_handle_wild_harvest_hit(wild)
-					elif equipped_tool != "none" and equipped_tool != "flashlight":
-						player.trigger_tool_swing()
-						audio.play_tool_hit(equipped_tool)
+				if props_carry and props_carry.is_carrying():
+					props_carry.throw_carried(player.velocity)
+					audio.play_prop_throw()
+					return
+				if equipped_tool == "mop":
+					_scrub_button_down = true
+					return
+				_handle_primary_click()
+				return
+			if mb.button_index == MOUSE_BUTTON_RIGHT and props_carry and props_carry.is_carrying():
+				props_carry.drop_carried()
+				audio.play_prop_drop()
+				return
 
 
 func _get_current_interact_target() -> Dictionary:
 	if fishing and fishing.is_fishing:
 		return {"kind": "fishing_active"}
+
+	if app_phase == "playing" and not photo_mode and props_carry and not props_carry.is_carrying():
+		var cam_forward_early := -player.camera.global_basis.z
+		var trash_idx: int = props_carry.find_aimed_trash(player.camera.global_position, cam_forward_early)
+		if trash_idx >= 0:
+			return {"kind": "trash_prop", "index": trash_idx}
+	if app_phase == "playing" and props_carry and props_carry.is_carrying():
+		return {"kind": "trash_carrying"}
 
 	# An explicit aim at usable furniture takes precedence over proximity triggers.
 	var aimed_id := placement.get_aimed_placed_item_id()
@@ -1616,12 +1658,25 @@ func _get_current_interact_target() -> Dictionary:
 
 
 func _update_interaction_prompt() -> void:
+	if props_carry and props_carry.is_carrying():
+		hud.set_prompt("左键 / 右键", "左键抛出垃圾（投进室外废料框 +1 材料） · 右键轻放")
+		hud.set_clean_meter("手中拿着垃圾", 1.0)
+		return
 	var target := _get_current_interact_target()
+	var mop_target := _mop_aim_hint()
+	if not mop_target.is_empty() and (bool(mop_target.get("priority", false)) or target.is_empty()):
+		hud.set_prompt("左键按住", str(mop_target["text"]))
+		hud.set_clean_meter(str(mop_target["meter"]), float(mop_target["value"]))
+		return
+	hud.set_clean_meter("", 0.0)
 	if target.is_empty():
 		hud.set_prompt("")
 		return
 
 	match target["kind"]:
+		"trash_prop":
+			hud.set_prompt("E", "抓起垃圾（左键抛入室外废料框，右键轻放）")
+			return
 		"fishing_active":
 			if fishing.is_biting:
 				hud.set_prompt("E", "鱼咬钩了！立即按 [E] 提竿收获！")
@@ -1799,6 +1854,16 @@ func _handle_interact() -> void:
 		return
 
 	match target["kind"]:
+		"trash_prop":
+			if equipped_tool == "mop":
+				_on_select_tool("none")
+			if props_carry.grab_trash(int(target["index"])):
+				audio.play_prop_grab()
+			return
+		"trash_carrying":
+			if props_carry.drop_carried():
+				audio.play_prop_drop()
+			return
 		"fishing_active":
 			fishing.reel_in()
 		"fishing_spot":
@@ -2782,6 +2847,7 @@ func _apply_biome(biome_id: String, reset_weather_to_default: bool = true) -> vo
 		visitor_system.sync_to_cabin(cabin.global_position, cabin.visible, cabin_yaw, terrain)
 	if not radio_channel_id.is_empty():
 		_stop_radio()
+	_sync_reboot_cleaning_to_cabin(true)
 	time_weather.set_roof_collider_pos(cabin.global_position, cabin_yaw)
 	scavenge.rebuild(terrain, current_biome, camp_center)
 	if footprints:
@@ -3285,6 +3351,151 @@ func _load_save_data() -> Dictionary:
 	return _save_store.load_state()
 
 
+func _sync_reboot_cleaning_to_cabin(rebuild: bool = false) -> void:
+	if cleaning_decal == null or props_carry == null or cabin == null:
+		return
+	if rebuild or cleaning_decal.total <= 0:
+		cleaning_decal.build_for_cabin()
+		props_carry.build_for_cabin()
+	cleaning_decal.set_active(cabin.visible and cabin.stage >= 0 and not cabin.is_penthouse_style() and _is_reboot_cabin_context())
+	props_carry.visible = cabin.visible and cabin.stage >= 0 and not cabin.is_penthouse_style() and _is_reboot_cabin_context()
+
+
+func _is_reboot_cabin_context() -> bool:
+	return game_mode == "story" and current_biome_id == "lakeside" and cabin.house_style == "classic_log" and not cabin.is_penthouse_style()
+
+
+func _handle_primary_click() -> void:
+	var view_forward := -player.camera.global_basis.z
+	var near_node := scavenge.get_nearest_interactable(player.global_position, view_forward, true)
+	if not near_node.is_empty():
+		_handle_scavenge_hit(near_node)
+		return
+	var wild := terrain.get_nearest_harvestable_resource(player.global_position, view_forward)
+	if not wild.is_empty():
+		_handle_wild_harvest_hit(wild)
+		return
+	if equipped_tool != "none" and equipped_tool != "flashlight" and equipped_tool != "mop":
+		player.trigger_tool_swing()
+		audio.play_tool_hit(equipped_tool)
+
+
+func _mop_aim_hint() -> Dictionary:
+	if cleaning_decal == null or props_carry == null:
+		return {}
+	if not _is_reboot_cabin_context() or cabin.stage < 0 or not player.is_pointer_locked:
+		return {}
+	var origin := player.camera.global_position
+	var forward := -player.camera.global_basis.z
+	var idx := cleaning_decal.find_aimed_spot(origin, forward)
+	var pct := int(round(cleaning_decal.get_ratio() * 100.0))
+	if equipped_tool == "mop":
+		if idx >= 0:
+			var spot: Dictionary = cleaning_decal.spots[idx]
+			var need := float(spot["need"])
+			var prog := clampf(float(spot["scrub"]) / maxf(0.01, need), 0.0, 1.0)
+			return {
+				"text": "按住左键左右扫擦污渍 · 已清理 %d%%（%d / %d）" % [pct, cleaning_decal.cleaned_count, cleaning_decal.total],
+				"meter": "清洁度 %d%%" % pct,
+				"value": prog,
+				"priority": true,
+			}
+		return {
+			"text": "拖把就绪 · 对准污渍按住左键并移动准星扫擦 · 已清理 %d%%" % pct,
+			"meter": "清洁度 %d%%" % pct,
+			"value": 0.0,
+			"priority": false,
+		}
+	if idx >= 0:
+		return {
+			"text": "按 %s 拿起拖把，按住左键扫擦污渍（已清理 %d%%）" % [Keybindings.label("toggle_mop"), pct],
+			"meter": "清洁度 %d%%" % pct,
+			"value": 0.0,
+			"priority": true,
+		}
+	return {}
+
+
+func _update_reboot_cleaning(dt: float) -> void:
+	if cleaning_decal == null or props_carry == null:
+		return
+	var can_clean := app_phase == "playing" and not photo_mode and not placement.is_active and not player.is_resting and player.is_pointer_locked and not hud.is_wish_open and not hud.is_backpack_open and _is_reboot_cabin_context() and cabin.stage >= 0
+	cleaning_decal.set_active(cabin.visible and cabin.stage >= 0 and _is_reboot_cabin_context())
+	props_carry.visible = cabin.visible and cabin.stage >= 0 and _is_reboot_cabin_context()
+	if can_clean:
+		cleaning_decal.update_cleaning(dt)
+		props_carry.update_props(dt)
+		var scrubbing := _scrub_button_down and equipped_tool == "mop"
+		player.set_mop_scrubbing(scrubbing)
+		if scrubbing:
+			var origin := player.camera.global_position
+			var forward := -player.camera.global_basis.z
+			var moved := false
+			if _last_scrub_pos == Vector3.INF:
+				moved = true
+			else:
+				var moved_pos := origin.distance_to(_last_scrub_pos) > 0.002
+				var moved_look := forward.dot(_last_scrub_dir) < 0.9998
+				var walking := Input.get_vector("move_left", "move_right", "move_forward", "move_backward").length() > 0.15
+				moved = moved_pos or moved_look or walking
+			_last_scrub_pos = origin
+			_last_scrub_dir = forward
+			var res := cleaning_decal.scrub_ray(origin, forward, dt, moved)
+			if bool(res["hit"]):
+				_mop_swing_clock -= dt
+				if _mop_swing_clock <= 0.0:
+					_mop_swing_clock = 0.3
+					audio.play_mop_scrub()
+			_mop_was_scrubbing = bool(res["hit"])
+			if not cleaning_decal.chain_done and cleaning_decal.get_ratio() >= CleaningDecal.CHAIN_RATIO:
+				cleaning_decal.trigger_chain_if_needed()
+		else:
+			cleaning_decal.release_scrub()
+			_mop_was_scrubbing = false
+			_last_scrub_pos = Vector3.INF
+			_last_scrub_dir = Vector3.INF
+			player.set_mop_scrubbing(false)
+	else:
+		_scrub_button_down = false
+		if cleaning_decal.total > 0:
+			cleaning_decal.update_cleaning(dt)
+		props_carry.update_props(dt)
+		player.set_mop_scrubbing(false)
+
+
+func _on_grime_spot_cleaned(world_pos: Vector3, cleaned: int, total: int) -> void:
+	audio.play_stain_clean()
+
+
+func _on_grime_chain_started(remaining: int) -> void:
+	audio.play_stain_chain_finish()
+	if remaining > 0:
+		hud.show_toast("清理达到 90%% · 剩余 %d 处污渍自动冲净！" % remaining)
+
+
+func _on_grime_all_cleaned() -> void:
+	_clean_complete_day = time_weather.get_day_count()
+	hud.show_toast("屋内污渍全部清理干净，焕然一新！")
+
+
+func _on_trash_binned(material_id: String, world_pos: Vector3) -> void:
+	var mat_name := CraftApi.get_material_name(material_id)
+	inventory[material_id] = int(inventory.get(material_id, 0)) + 1
+	hud.update_inventory(inventory)
+	audio.play_prop_drop()
+	audio.play_pickup()
+	var remaining := props_carry.get_remaining_count() if props_carry else 0
+	hud.show_toast("垃圾入框 · 回收 %s ×1（还剩 %d 件垃圾）" % [mat_name, remaining])
+
+
+func _on_trash_picked(kind: String) -> void:
+	pass
+
+
+func _on_trash_dropped() -> void:
+	pass
+
+
 func _load_reboot_state(saved: Dictionary) -> void:
 	var normalized: Dictionary = save_store_normalized(saved)
 	properties = normalized.properties
@@ -3349,6 +3560,7 @@ func _clear_world_progress() -> void:
 	journal_stats = CozyJournal.create_default_stats()
 	equipped_tool = "axe"
 	_load_reboot_state({})
+	_sync_reboot_cleaning_to_cabin(true)
 	if mailbox:
 		mailbox.reset_for_new_journey(journal_stats)
 	_stop_radio()
@@ -4095,6 +4307,7 @@ func _confirm_cabin_edit() -> void:
 		festival.sync_to_cabin(cabin.global_position, cabin.visible, cabin.stage, cabin_yaw)
 	if mailbox:
 		mailbox.sync_to_cabin(cabin.global_position, cabin.visible, cabin_yaw, terrain)
+	_sync_reboot_cleaning_to_cabin(true)
 	time_weather.set_roof_collider_pos(cabin.global_position, cabin_yaw)
 
 	_edit_dragging = false
@@ -4187,17 +4400,20 @@ func _on_select_tool(tool_id: String) -> void:
 	if tool_id != "none" and not BackpackData.TOOL_DEFS.has(tool_id):
 		return
 	equipped_tool = tool_id
+	_scrub_button_down = false
 	hud.highlight_tool(tool_id)
 	audio.play_switch_click(tool_id == "flashlight")
 	if not hud.is_backpack_open:
 		if tool_id == "none":
 			hud.show_toast("已收起工具（空手）")
+		elif tool_id == "mop":
+			hud.show_toast("已手持：旧棉线拖把 · 按住左键扫擦污渍")
 		else:
 			hud.show_toast("已手持：%s" % BackpackData.get_tool_name(tool_id))
 
 
 func _cycle_tool(step: int) -> void:
-	var order: Array[String] = ["axe", "pickaxe", "crowbar", "flashlight", "none"]
+	var order: Array[String] = ["axe", "pickaxe", "crowbar", "flashlight", "mop", "none"]
 	var idx := order.find(equipped_tool)
 	if idx < 0:
 		idx = 0

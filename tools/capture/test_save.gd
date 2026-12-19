@@ -129,6 +129,9 @@ func _run() -> void:
 	if not await _test_reboot_m0(store):
 		quit(1)
 		return
+	if not await _test_m1_card1(store):
+		quit(1)
+		return
 	quit()
 
 
@@ -449,3 +452,104 @@ func _key(code: Key) -> void:
 	root.push_input(event)
 	event.pressed = false
 	root.push_input(event)
+
+func _test_m1_card1(store: RefCounted) -> bool:
+	assert(store.reset() == OK)
+	assert(store.save({"version": 2, "gameMode": "story", "biomeId": "lakeside", "cabinStage": 2,
+		"houseStyle": "classic_log", "tutorialDone": true, "timeOfDay": 0.5, "weather": "clear"}) == OK)
+	var game := Game.new()
+	game._save_store = store
+	root.add_child(game)
+	game.hud.set_start_overlay_visible(false)
+	game.player.set_physics_process(false)
+	game.player.is_pointer_locked = true
+	game.player.camera.current = true
+	await physics_frame
+	assert(game.cleaning_decal.total >= 29 and game.cleaning_decal.total <= 35, "grime spot count")
+	var decals := 0
+	var quads := 0
+	for sp: Dictionary in game.cleaning_decal.spots:
+		if sp["kind"] == "decal":
+			decals += 1
+			var d: Decal = sp["node"]
+			assert(d.cull_mask == (1 << Cabin.DECAL_SURFACE_LAYER_BIT) and d.cull_mask != 0xFFFFFFFF)
+		elif sp["kind"] == "quad":
+			quads += 1
+	assert(decals >= 20 and quads == 4, "window grime must be alpha quads, walls/floor decals")
+	assert(game.props_carry.items.size() >= 6 and game.props_carry.items.size() <= 8, "trash prop count")
+
+	# Pick a west wall grime spot and stand in front of it.
+	var target_idx := -1
+	for i in range(game.cleaning_decal.spots.size()):
+		var lp: Vector3 = game.cleaning_decal.spots[i]["local_pos"]
+		if game.cleaning_decal.spots[i]["kind"] == "decal" and lp.x < -Cabin.HALF_W + 0.2 and absf(lp.z) < 1.5:
+			target_idx = i
+			break
+	assert(target_idx >= 0)
+	var center: Vector3 = game.cleaning_decal.to_global(game.cleaning_decal.spots[target_idx]["local_pos"])
+	var cam_pos := center + game.cabin.global_basis.x * 0.95 + Vector3(0.0, 0.0, 0.0)
+	var dir := (center - cam_pos).normalized()
+	var yaw := atan2(-dir.x, -dir.z)
+	var pitch := asin(clampf(dir.y, -1.0, 1.0))
+	game.player.reset_pose(cam_pos - Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0), yaw, pitch)
+	game.player.head.rotation.x = pitch
+	# 6: pick up the mop via the keyboard path.
+	_key(KEY_6)
+	assert(game.equipped_tool == "mop")
+	# Staring without pressing the button must not clean.
+	var ratio_before: float = game.cleaning_decal.get_ratio()
+	for i in range(12):
+		game._update_reboot_cleaning(0.05)
+	assert(is_equal_approx(game.cleaning_decal.get_ratio(), ratio_before), "looking alone must not clean")
+	# Hold LMB and sweep the crosshair: one spot dissolves.
+	_mouse_button(MOUSE_BUTTON_LEFT, true)
+	for i in range(10):
+		game.player.rotation.y += 0.012
+		game._update_reboot_cleaning(0.04)
+	_mouse_button(MOUSE_BUTTON_LEFT, false)
+	game._update_reboot_cleaning(0.016)
+	assert(game.cleaning_decal.get_ratio() > ratio_before, "hold-LMB sweep should clean a spot")
+	# >=90% triggers the auto chain-clear and finishes within ~0.5s.
+	game.cleaning_decal.debug_mark_progress(0.9)
+	assert(game.cleaning_decal.trigger_chain_if_needed())
+	for i in range(60):
+		game.cleaning_decal.update_cleaning(1.0 / 60.0)
+	assert(game.cleaning_decal.cleaned_count == game.cleaning_decal.total and game.cleaning_decal.chain_done)
+	# E grabs a trash box; LMB lobs it into the bin and grants a material.
+	var trash_idx := 1
+	var trash_pos: Vector3 = game.props_carry.to_global(game.props_carry.items[trash_idx]["local_pos"] + Vector3(0.0, 0.2, 0.0))
+	var tp := trash_pos + game.cabin.global_basis.x * 0.9 + Vector3(0.0, 0.45, 0.0)
+	var tdir := (trash_pos - tp).normalized()
+	var tpitch := asin(clampf(tdir.y, -1.0, 1.0))
+	game.player.reset_pose(tp - Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0), atan2(-tdir.x, -tdir.z), tpitch)
+	game.player.head.rotation.x = tpitch
+	game._update_reboot_cleaning(0.016)
+	assert(game._get_current_interact_target().get("kind") == "trash_prop", "aimed trash prop")
+	_key(KEY_E)
+	assert(game.props_carry.is_carrying(), "E grabs trash")
+	var material: String = str(game.props_carry.items[trash_idx]["material"])
+	var mat_before := int(game.inventory.get(material, 0))
+	var remain_before: int = game.props_carry.get_remaining_count()
+	game.player.reset_pose(game.cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.02, 1.6), -2.443, -0.17)
+	await physics_frame
+	await physics_frame
+	_mouse_button(MOUSE_BUTTON_LEFT, true)
+	_mouse_button(MOUSE_BUTTON_LEFT, false)
+	assert(not game.props_carry.is_carrying(), "LMB throws carried trash")
+	for i in range(240):
+		game.props_carry.update_props(1.0 / 60.0)
+	assert(game.props_carry.get_remaining_count() == remain_before - 1, "trash reached the bin")
+	assert(int(game.inventory.get(material, 0)) == mat_before + 1, "bin grants one material")
+	game.queue_free()
+	await process_frame
+	assert(store.reset() == OK)
+	print("PASS M1 card1 mop sweep, chain auto-clear, trash grab and bin throw")
+	return true
+
+
+func _mouse_button(button: MouseButton, pressed: bool) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	ev.pressed = pressed
+	root.push_input(ev)
+
