@@ -16,6 +16,12 @@ Lakeside Cottage 是一款第一人称 3D **废土翻新模拟**游戏。仓库�
   - 路线图 M0–M8 见 `ROADMAP.md` 与蓝图 §13；M1 必须拆 2–3 张独立小任务卡执行，严禁单轮全写。
 - **`AGENTS.md` / `godot-lakeside/AGENTS.md`** — 更详细的多人协作规范、资产来源与验证流程，改动前应先了解。
 
+## 自动接力（每个新会话 / 新 Agent 先做）
+
+- **`docs/HANDOFF.md` 是当前任务的唯一入口**：新会话开场（用户说「接着做」「继续」等）先读 `docs/HANDOFF.md`，把其中的「下一条提示词」与任务卡当作本轮任务直接执行；再读 `docs/REBOOT_BLUEPRINT.md` v2.0 与 `ROADMAP.md` 对应里程碑。
+- **收尾必须更新接力棒**：本轮完成并验收通过后，必须更新 `docs/HANDOFF.md`（已完成项移入状态表、写好下一条可复制提示词/任务卡）、同步 `ROADMAP.md` 状态，并本地 `git commit`。**不要 push**，除非用户明确要求或整个里程碑（如 M1 全部子卡）验收通过。
+- 用户不需要每次口述「下一步做什么」——下一步与任务卡由上一个 Agent 在 `docs/HANDOFF.md` 里写好；若 `docs/HANDOFF.md` 缺失或过期，以 `ROADMAP.md` 中第一个「待开始」的里程碑 + 蓝图 §13 为准并补写。
+
 ## 常用命令
 
 ### Godot 工程（无独立构建命令，由编辑器/CLI 直接运行）
