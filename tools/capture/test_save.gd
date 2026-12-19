@@ -129,7 +129,7 @@ func _run() -> void:
 	if not await _test_reboot_m0(store):
 		quit(1)
 		return
-	if not await _test_m1_card1(store) or not await _test_m1_card2(store) or not await _test_m1_card3(store):
+	if not await _test_m1_card1(store) or not await _test_m1_card2(store) or not await _test_m1_card3():
 		quit(1)
 		return
 	quit()
@@ -654,12 +654,16 @@ func _test_m1_card2(store: RefCounted) -> bool:
 	return true
 
 
-func _test_m1_card3(store: RefCounted) -> bool:
-	var game := Game.new()
-	game._save_store = store
-	root.add_child(game)
-	assert(game.hud.is_onboarding_open)
-	game.hud._onb_skip_btn.pressed.emit()
+func _test_m1_card3() -> bool:
+	var folder := OS.get_temp_dir().path_join("cottage-trial-%s" % ResourceUID.create_id())
+	assert(DirAccess.make_dir_absolute(folder) == OK)
+	var launcher: Script = load(get_script().resource_path.get_base_dir().path_join("trial.gd"))
+	var game: Game = launcher.start_trial(root, folder)
+	assert(game != null and game._save_store.path == folder.path_join("trial.json"))
+	var store := game._save_store
+	assert(FileAccess.file_exists(store.path) and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE)
+	var timing := folder.path_join("timing.json")
+	assert(JSON.parse_string(FileAccess.get_file_as_string(timing)).first_light_ms == null)
 	assert(game.app_phase == "playing" and game.player.is_pointer_locked)
 	assert(game._guiding_renovation() and game.cabin.stage == 2 and not game.tutorial_active)
 	await physics_frame
@@ -719,6 +723,8 @@ func _test_m1_card3(store: RefCounted) -> bool:
 	game.player.reset_pose(panel, PI, -0.11)
 	_key(KEY_E)
 	assert(house.breaker_on and house.stage == house.Stage.RUIN)
+	var early: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(timing))
+	assert(early.first_light_ms != null and early.powered_ms == null)
 	_key(KEY_E)
 	assert(not house.busy and house.last_pair.is_empty())
 	for night in [0.0, 1.0]:
@@ -757,6 +763,8 @@ func _test_m1_card3(store: RefCounted) -> bool:
 	assert(game.paint.finished.size() == 1)
 	assert(game.hud._quest_title.text.contains("拍下"))
 	assert(stages == [house.Stage.CLEARED, house.Stage.SEALED, house.Stage.POWERED], str(stages))
+	var final_times: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(timing))
+	assert(final_times.first_light_ms == early.first_light_ms and final_times.powered_ms >= early.first_light_ms)
 	game.player.reset_pose(panel, PI, -0.11)
 	var previous := ""
 	for i in range(2):
