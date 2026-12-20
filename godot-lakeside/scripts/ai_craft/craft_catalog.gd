@@ -3129,3 +3129,51 @@ static func get_by_category(cat: String, festival_id: String = "none") -> Array[
 		if str(item.get("catalogCategory", "")) == cat:
 			out.append(item)
 	return out
+
+
+## v3.0 minimal economy: deterministic furniture price (¥120–¥450) so the first
+## commission (¥1,200–¥1,500) lets the player buy 4–6 meaningful home upgrades.
+static func get_item_price(bp: Dictionary) -> int:
+	if bp.has("price"):
+		return maxi(0, int(bp.get("price", 0)))
+	var cid := catalog_id(bp)
+	match cid:
+		"cat_floor_lamp":
+			return 180
+		"cat_rocking_chair":
+			return 240
+		"cat_stone_fireplace":
+			return 420
+		"cat_linen_curtains":
+			return 120
+		"cat_pine_bed":
+			return 360
+	var cat := str(bp.get("catalogCategory", ""))
+	var req_count := 0
+	var quest: Variant = bp.get("quest", {})
+	if quest is Dictionary:
+		for r_v: Variant in (quest as Dictionary).get("requirements", []):
+			if r_v is Dictionary:
+				req_count += int((r_v as Dictionary).get("count", 1))
+	var base := 160
+	match cat:
+		"lighting":
+			base = 160
+		"seating":
+			base = 220
+		"beds", "bedroom":
+			base = 340
+		"tables", "dining", "kitchen":
+			base = 240
+		"storage", "study":
+			base = 220
+		"rugs", "textiles":
+			base = 140
+		"decor", "plants":
+			base = 120
+		"outdoor", "bath":
+			base = 260
+		"festival":
+			base = 180
+	var step := clampi(req_count * 15, 0, 140)
+	return int(round(float(clampi(base + step, 120, 450)) / 10.0)) * 10

@@ -89,6 +89,11 @@ var horizon_lights: Array = []
 var horizon_beacon
 var night_flags: Dictionary = {}
 var tool_tiers: Dictionary = {}
+var funds: int = 0
+var v3_lifestyle := false
+var _v3_home_bought := 0
+var _v3_seen_light := false
+var _pending_purchase_cost := 0
 
 # Dual-mode journey & onboarding state
 const TUTORIAL_TOTAL_STEPS := 4
@@ -359,6 +364,7 @@ func _ready() -> void:
 	hud.radio_closed.connect(_on_modal_closed)
 	hud.visitor_trade_clicked.connect(_on_visitor_trade)
 	hud.visitor_closed.connect(_on_modal_closed)
+	hud.delivery_summary_closed.connect(_on_modal_closed)
 	hud.comfort_changed.connect(_on_comfort_changed)
 	hud.keybindings_changed.connect(_on_keybindings_changed)
 
@@ -666,7 +672,7 @@ func _toggle_manual_time() -> void:
 
 
 func _sync_commission() -> void:
-	commission.board_locked = m5_slice and (not _slice_dawn or _guiding_renovation())
+	commission.board_locked = (m5_slice and (not _slice_dawn or _guiding_renovation())) or (v3_lifestyle and _guiding_renovation())
 	commission.sync(_is_reboot_cabin_context() and cabin.stage >= 0 and cabin.visible, app_phase == "playing" and not photo_mode)
 	if commission.carrying() and equipped_tool != "none":
 		_on_select_tool("none")
@@ -704,6 +710,9 @@ func _process(delta: float) -> void:
 		if _slice_dawn and commission.delivered() and not _slice_seen_light:
 			_update_slice_window()
 		clock_rate = _slice_clock_rate()
+	elif v3_lifestyle and app_phase == "playing":
+		if commission.delivered() and _v3_home_bought >= 1 and not _v3_seen_light:
+			_update_v3_window()
 	time_weather.update_weather(dt, weather_focus_pos, has_roof, clock_rate)
 	day_cycle.update(dt, time_weather.time_of_day, time_weather.day_count, app_phase == "playing")
 	if time_weather.consume_thunder() and audio != null:
@@ -740,7 +749,7 @@ func _process(delta: float) -> void:
 	cabin.breaker_controls_lamp = _renovation_available()
 	cabin.breaker_on = breaker_power
 	cabin.update_cabin(dt, _elapsed, night_factor, is_sheltered, time_weather.weather, time_weather.time_of_day)
-	if night_director != null:
+	if night_director != null and not v3_lifestyle:
 		night_director.update_tick(dt, _build_night_director_ctx())
 	placement.update_light_bounce(cabin, night_factor, time_weather.get_sun_direction())
 	var holding_trash := (props_carry != null and props_carry.is_carrying()) or (commission.shed_props != null and commission.shed_props.is_carrying())
@@ -1382,6 +1391,10 @@ func _handle_joypad_pressed(btn: InputEventJoypadButton) -> void:
 		if action == "pause" or action == "interact":
 			hud.close_radio()
 		return
+	if hud.is_delivery_summary_open:
+		if action == "pause" or action == "interact":
+			hud.close_delivery_summary()
+		return
 	if hud.is_visitor_open:
 		if action == "pause" or action == "interact":
 			hud.close_visitor()
@@ -1479,6 +1492,11 @@ func _input(event: InputEvent) -> void:
 			if key.keycode == KEY_ESCAPE or _is_action_key(key, "interact"):
 				get_viewport().set_input_as_handled()
 				hud.close_radio()
+			return
+		if hud.is_delivery_summary_open:
+			if key.keycode == KEY_ESCAPE or _is_action_key(key, "interact"):
+				get_viewport().set_input_as_handled()
+				hud.close_delivery_summary()
 			return
 		if hud.is_visitor_open:
 			if key.keycode == KEY_ESCAPE or _is_action_key(key, "interact"):
@@ -2163,13 +2181,26 @@ func _handle_interact() -> void:
 		var res := await commission.deliver_shed(inventory, night_flags, tool_tiers, active_buffs, journal_stats, time_weather.get_day_count())
 		_sync_commission()
 		if bool(res.get("ok", false)):
+			var earned := int(res.get("money_earned", 0))
+			if earned > 0:
+				funds += earned
+				hud.update_funds(funds, v3_lifestyle or funds > 0)
 			_sync_tool_tiers()
 			_update_light_network(0.0, false)
 			audio.play_build()
 			audio.play_delivery_sting()
-			_play_walkie_talkie(str(res.get("radio_channel", "laogu_done")))
+			var radio_ch := str(res.get("radio_channel", "laogu_done"))
+			if v3_lifestyle:
+				radio_ch = "v3_laogu_done" if radio_ch == "laogu_done" else "v3_laogu_done_partial"
+			_play_walkie_talkie(radio_ch)
 			_refresh_quest_and_inventory()
 			_persist_state()
+			if v3_lifestyle:
+				var summary := res.duplicate()
+				summary["balance"] = funds
+				hud.open_delivery_summary(summary)
+				player.movement_enabled = false
+				player.set_pointer_locked(false)
 		hud.show_toast(str(res.get("message", "")))
 		return
 	if target.is_empty():
@@ -2680,9 +2711,14 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 		return
 
 	var was_starter_free := _starter_free_item
-	if game_mode != "free_build" and not was_starter_free:
+	var bought_with_funds := _pending_purchase_cost > 0
+	if game_mode != "free_build" and not was_starter_free and not bought_with_funds:
 		var reqs: Array = _pending_placement_bp.get("quest", {}).get("requirements", [])
 		_consume_requirements(reqs)
+	if bought_with_funds:
+		_pending_purchase_cost = 0
+		_v3_home_bought += 1
+		night_flags["v3_home_bought"] = _v3_home_bought
 	_starter_free_item = false
 	placed_items.append(saved_item)
 	var item_name := str(_pending_placement_bp.get("name", "家具"))
@@ -2741,6 +2777,15 @@ func _on_placement_cancelled() -> void:
 		return
 	var starter_cancelled := _starter_free_item
 	_starter_free_item = false
+	if _pending_purchase_cost > 0:
+		var refund := _pending_purchase_cost
+		_pending_purchase_cost = 0
+		funds += refund
+		hud.update_funds(funds, v3_lifestyle or funds > 0)
+		_pending_placement_bp = {}
+		hud.set_placement_mode(false)
+		hud.show_toast("已取消摆放，退回 ¥%d" % refund)
+		return
 	_pending_placement_bp = {}
 	hud.set_placement_mode(false)
 	if starter_cancelled and tutorial_active and not tutorial_done and app_phase == "playing":
@@ -2952,20 +2997,28 @@ func _handle_dismantle_furniture() -> void:
 		return
 	placement.remove_placed_item(aimed_id)
 	var bp: Dictionary = removed.get("blueprint", {})
-	if bp.has("flowerMemory"):
-		_keep_flower(bp.flowerForm, bp.flowerMemory)
-	var reqs: Array = bp.get("quest", {}).get("requirements", [])
-	for r in reqs:
-		var mat_id := str(r.get("materialId", ""))
-		var cnt := int(r.get("count", 0))
-		if CraftApi.MATERIAL_IDS.has(mat_id) and cnt > 0:
-			inventory[mat_id] = int(inventory.get(mat_id, 0)) + cnt
+	var v3_refund := 0
+	if v3_lifestyle and game_mode != "free_build":
+		v3_refund = CraftCatalog.get_item_price(bp)
+		funds += v3_refund
+		hud.update_funds(funds, true)
+	else:
+		if bp.has("flowerMemory"):
+			_keep_flower(bp.flowerForm, bp.flowerMemory)
+		var reqs: Array = bp.get("quest", {}).get("requirements", [])
+		for r in reqs:
+			var mat_id := str(r.get("materialId", ""))
+			var cnt := int(r.get("count", 0))
+			if CraftApi.MATERIAL_IDS.has(mat_id) and cnt > 0:
+				inventory[mat_id] = int(inventory.get(mat_id, 0)) + cnt
 	if str(bp.get("id", "")).find("vinyl") != -1:
 		audio.set_vinyl_playing(false)
 	audio.play_pickup()
 	_persist_state()
 	_refresh_quest_and_inventory()
-	if bp.get("catalogId") == CraftCatalog.PRESSED_FLOWER:
+	if v3_refund > 0:
+		hud.show_toast("已收起%s，退回 ¥%d" % [str(bp.get("name", "家具")), v3_refund])
+	elif bp.get("catalogId") == CraftCatalog.PRESSED_FLOWER:
 		hud.show_toast("画已收好，随时可以从图鉴再挂上")
 	elif bp.has("flowerMemory"):
 		hud.show_toast("野花和手记已收好，可从图鉴重新摆放")
@@ -3195,7 +3248,7 @@ func _on_catalog_item_selected(item_id: String) -> void:
 		hud.show_toast("散步已暂停，采过的花会为你留着")
 		return
 	flower_wish = {}
-	if bp.has("flowerForm") and game_mode == "story":
+	if bp.has("flowerForm") and game_mode == "story" and not v3_lifestyle:
 		flower_wish = bp
 		flower_wish["catalogId"] = item_id
 		_persist_state()
@@ -3204,6 +3257,22 @@ func _on_catalog_item_selected(item_id: String) -> void:
 		hud.show_toast(_flower_hint())
 		return
 	if game_mode == "free_build":
+		active_house_style_wish = ""
+		active_expansion_id = ""
+		active_wish = {}
+		hud.close_wish()
+		_pending_placement_bp = bp.duplicate(true)
+		audio.play_pickup()
+		_start_furniture_placement(_pending_placement_bp)
+		return
+	if v3_lifestyle:
+		var price := CraftCatalog.get_item_price(bp)
+		if funds < price:
+			hud.show_toast("余额不足，需要 ¥%d" % price)
+			return
+		funds -= price
+		_pending_purchase_cost = price
+		hud.update_funds(funds, true)
 		active_house_style_wish = ""
 		active_expansion_id = ""
 		active_wish = {}
@@ -3790,6 +3859,14 @@ func _refresh_quest_and_inventory() -> void:
 			hud.update_story_journal([{"title": "点亮木屋", "flavor": "修好木屋后去电闸旁拍照"}], 0)
 		else:
 			hud.update_story_journal([_slice_card()], 0)
+	elif v3_lifestyle:
+		hud.shop_mode = true
+		hud.update_funds(funds, true)
+		chapters.clear()
+		if _guiding_renovation():
+			hud.update_story_journal([{"title": "收拾湖畔小屋", "flavor": "清走垃圾、擦净污渍、修补漏点并合上电闸"}], 0)
+		else:
+			hud.update_story_journal([_v3_card()], 0)
 	else:
 		hud.update_story_journal(chapters, story_chapter)
 
@@ -3965,6 +4042,9 @@ func _refresh_quest_and_inventory() -> void:
 	if _guiding_renovation():
 		_active_requirements = []
 		_update_renovation_card(true)
+	elif v3_lifestyle:
+		_active_requirements = []
+		hud.update_quest(_v3_card())
 	elif m5_slice and active_wish.is_empty() and flower_wish.is_empty() and active_house_style_wish.is_empty() and active_expansion_id.is_empty():
 		_active_requirements = []
 		hud.update_quest(_slice_card())
@@ -4086,6 +4166,7 @@ func _persist_state() -> void:
 		"horizon_lights": horizon_lights,
 		"night_flags": night_flags,
 		"tool_tiers": tool_tiers,
+		"funds": funds + _pending_purchase_cost,
 		"gameMode": game_mode,
 		"journeyProfile": journey_profile,
 		"storyChapter": story_chapter,
@@ -4288,6 +4369,60 @@ func _update_slice_window() -> void:
 	_refresh_quest_and_inventory()
 
 
+func _update_v3_window() -> void:
+	if not cabin.is_inside(player.global_position):
+		return
+	var pos := cabin.to_local(player.global_position)
+	var view := -player.camera.global_basis.z
+	var target := player.camera.global_position.direction_to(commission.LAOGU_POS + Vector3.UP * 1.5)
+	if pos.z >= -0.6 or absf(pos.x) >= 2.6 or view.dot(target) <= 0.78:
+		return
+	_v3_seen_light = true
+	night_flags["v3_seen_light"] = true
+	_play_walkie_talkie("v3_laogu_window")
+	_refresh_quest_and_inventory()
+	_persist_state()
+
+
+func _v3_card() -> Dictionary:
+	var title := "去接老顾的委托"
+	var hint := "出门左转，沿外墙走到湖边木牌前按 [%s] 接单" % Keybindings.label("interact")
+	var note := "基础报酬 ¥1,200，满足暖灰墙与暖黄灯再加 ¥300，不限时"
+	if commission.delivered():
+		if _v3_home_bought < 1:
+			title = "装扮自己的湖畔小屋"
+			hint = "回自己家按 [Tab] 打开家具商店，用赚到的 ¥%d 买件喜欢的家具摆上" % funds
+			note = "推荐先买落地灯、摇椅、沙发或地毯，取消摆放全额退回"
+		elif not _v3_seen_light:
+			title = "欣赏湖畔夜景与对岸灯光"
+			hint = "按 [T] 切到夜色，走到朝湖窗前看向对岸亮灯的棚屋"
+			note = "你亲手翻新好的棚屋已经永久亮起暖光"
+		else:
+			title = "湖畔新生活已开启"
+			hint = "继续买家具装修、坐下观景或撸橘子，按 Esc 可退出试玩"
+			note = "下一站预告：雪山溪畔邮亭与秋日枫谷果园棚委托即将开放"
+	elif commission.accepted():
+		note = "没有时间限制，按自己的节奏翻新"
+		match commission.phase():
+			"held":
+				title = "把蓄电池送到棚屋"
+				hint = "沿栈桥走到头，对准屋里的电池座按 [%s]" % Keybindings.label("interact")
+			"dropped":
+				title = "捡回蓄电池"
+				hint = "回到放下电池的地方，低头按 [%s]" % Keybindings.label("interact")
+			"installed":
+				if commission.powered():
+					title = "完成老顾的翻新清单"
+					hint = "清单在棚屋后墙，全部做完后按 [%s] 交房结算" % Keybindings.label("interact")
+				else:
+					title = "给棚屋通电"
+					hint = "对准后墙电箱按 [%s] 拉闸" % Keybindings.label("interact")
+			_:
+				title = "去桥头拿蓄电池"
+				hint = "对准蓄电池按 [%s] 抱起，或先去棚屋清理" % Keybindings.label("interact")
+	return {"label": "湖畔生活", "title": title, "flavor": hint, "footerNote": note}
+
+
 func _slice_card() -> Dictionary:
 	var title := "守好木屋"
 	var hint := "天快黑了，关好门"
@@ -4388,6 +4523,12 @@ func _renovation_guide_hint() -> String:
 
 func _refresh_condition() -> void:
 	condition.refresh(props_carry.get_remaining_count(), cleaning_decal.get_ratio(), repairs.spots, paint.finished.size())
+	if v3_lifestyle and app_phase == "playing" and _guiding_renovation() and condition.stage >= condition.Stage.POWERED:
+		journey_profile.erase("renovating")
+		_play_walkie_talkie("v3_laogu_offer")
+		_refresh_quest_and_inventory()
+		_persist_state()
+		hud.show_toast("木屋通电亮灯了，老顾发来了第一份装修委托")
 
 func _record_before() -> void:
 	var scene := condition
@@ -4678,6 +4819,11 @@ func _load_reboot_state(saved: Dictionary) -> void:
 	_apply_horizon_lights()
 	night_flags = normalized.night_flags
 	tool_tiers = normalized.tool_tiers
+	funds = maxi(0, int(normalized.get("funds", 0)))
+	_v3_home_bought = maxi(0, int(night_flags.get("v3_home_bought", 0)))
+	_v3_seen_light = bool(night_flags.get("v3_seen_light", false))
+	if hud != null:
+		hud.update_funds(funds, v3_lifestyle or funds > 0)
 	_sync_tool_tiers()
 	if night_director != null:
 		night_director.sync_flags(night_flags)
@@ -4734,6 +4880,12 @@ func _clear_world_progress() -> void:
 	_slice_dawn = false
 	_slice_knock_over = false
 	_slice_seen_light = false
+	funds = 0
+	_v3_home_bought = 0
+	_v3_seen_light = false
+	_pending_purchase_cost = 0
+	if hud != null:
+		hud.update_funds(0, v3_lifestyle)
 	if day_cycle != null:
 		day_cycle.reset_settlement_history()
 	time_weather.day_count = 0
@@ -5088,7 +5240,9 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 		app_phase = "playing"
 		player.movement_enabled = true
 		player.set_pointer_locked(true)
-		if m5_slice and renovate:
+		if v3_lifestyle and renovate:
+			_play_walkie_talkie("v3_laogu_welcome")
+		elif m5_slice and renovate:
 			_play_walkie_talkie("laogu_return")
 		if not renovate:
 			_start_tutorial()

@@ -10,7 +10,7 @@
       "map": "lakeside",
       "building_id": "laogu_shed",
       "horizon_light_id": "lakeside_laogu_shed",
-      "brief": "棚屋漏风，电也断了。照单子修好我就搬",
+      "brief": "棚屋漏风，电也断了。帮我收拾利索，工钱照付",
       "prepaid_materials": {"fuel": 1, "cloth": 2},
       "quirk_bonus": [
         {"id": "wall_warm_gray", "label": "墙刷成暖灰色", "check": "wall_color", "value": "warm_gray"},
@@ -27,6 +27,8 @@
         {"id": "place_required", "label": "按清单摆放家具", "type": "place_items", "items": ["warm_lamp_01", "bed_simple", "chair_wood"]}
       ],
       "reward": {
+        "money": 1200,
+        "quirk_bonus_money": 300,
         "materials": {"fuel": 2, "metal_parts": 3, "cloth": 2},
         "tool_upgrades": ["mop_tier2", "drill_tier2"],
         "region_buff": "lakeside_porch_efficiency",

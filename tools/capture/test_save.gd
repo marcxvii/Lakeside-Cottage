@@ -162,6 +162,9 @@ func _run() -> void:
 	if not await _test_m5_card1(store):
 		quit(1)
 		return
+	if not await _test_v3_minimal_loop(store):
+		quit(1)
+		return
 	quit()
 
 
@@ -2944,6 +2947,132 @@ func _test_m5_card1(store: RefCounted) -> bool:
 	await process_frame
 	assert(store.reset() == OK)
 	print("PASS M5 card1 night hush ducking, walkie/broadcast layering, ASMR variants and 30-minute slice launcher recording")
+	return true
+
+
+func _test_v3_minimal_loop(store: RefCounted) -> bool:
+	assert(store.reset() == OK)
+	var trial_dir := OS.get_temp_dir().path_join("cottage-v3-%s" % ResourceUID.create_id())
+	assert(DirAccess.make_dir_recursive_absolute(trial_dir) == OK)
+	var v3_trial := load("res://../tools/capture/trial_v3.gd")
+	var game: Node = v3_trial.start_trial(root, trial_dir)
+	assert(game != null and game.v3_lifestyle and game.funds == 0)
+	game.player.set_physics_process(false)
+	game.player.set_pointer_locked(true)
+	game.player.camera.current = true
+	await process_frame
+
+	# 1. Night horror is frozen in v3_lifestyle: even at night inside cabin, no night event starts.
+	game.time_weather.time_of_day = DayCycle.NIGHT_START + 0.02
+	game.day_cycle.sync_state(game.time_weather.time_of_day, game.time_weather.day_count)
+	for _i in range(10):
+		game._process(0.05)
+	assert(game.night_director.get_active_event_id().is_empty(), "v3_lifestyle must freeze night horror events")
+	game.time_weather.time_of_day = DayCycle.DAY_START + 0.1
+	game.day_cycle.sync_state(game.time_weather.time_of_day, game.time_weather.day_count)
+
+	# 2. Finishing home renovation immediately unlocks Laogu commission (no forced first night).
+	assert(game.commission.board_locked)
+	for i in range(game.props_carry.items.size()):
+		game.props_carry._finish_binned(i)
+	game.cleaning_decal.debug_mark_progress(1.0)
+	var rep_steps: Dictionary = game.repairs.get_steps()
+	for rep_id: Variant in rep_steps:
+		rep_steps[rep_id] = 3
+	game.repairs.apply_saved_steps(rep_steps)
+	game.condition.breaker_on = true
+	game._refresh_condition()
+	game._sync_commission()
+	assert(not game._guiding_renovation(), "v3 home renovation finishes on POWERED without forced night")
+	assert(not game.commission.board_locked, "commission unlocks immediately after home is powered")
+	assert(game.hud._quest_title.text == "去接老顾的委托")
+
+	# 3. Accept Laogu commission, complete shed requirements + warm_gray quirk, deliver for ¥1,500.
+	_aim_shed_point(game, game.commission.board, Vector3(4.9, 0.25, -4.6))
+	game._sync_commission()
+	_key(KEY_E)
+	assert(game.commission.accepted())
+	var shed_entry: Dictionary = game.commissions_state[game.commission.ID]
+	shed_entry["phase"] = "installed"
+	shed_entry["install_battery"] = true
+	var sh: Dictionary = shed_entry["shed"]
+	sh["trash"] = [0, 1, 2, 3, 4, 5]
+	var all_grime: Array = []
+	for gi in range(game.commission.shed_cleaning.spots.size()):
+		all_grime.append(gi)
+	sh["grime"] = all_grime
+	var s_rep: Dictionary = game.commission.shed_repairs.get_steps()
+	for rk: Variant in s_rep:
+		s_rep[rk] = 3
+	sh["repairs"] = s_rep
+	var paint_arr: Array = []
+	for _pi in range(game.commission.shed_paint.strips.size()):
+		paint_arr.append("warm_gray")
+	sh["paint"] = paint_arr
+	sh["wall_color"] = "warm_gray"
+	sh["power_on"] = true
+	sh["placed"] = {
+		"warm_lamp_01": {"instanceId": 901, "commissionItem": "warm_lamp_01", "blueprint": CraftCatalog.get_by_id("cat_floor_lamp"), "position": [5.2, 0.0, -47.2]},
+		"bed_simple": {"instanceId": 902, "commissionItem": "bed_simple", "blueprint": CraftCatalog.get_by_id("cat_pine_bed"), "position": [6.8, 0.0, -47.2]},
+		"chair_wood": {"instanceId": 903, "commissionItem": "chair_wood", "blueprint": CraftCatalog.get_by_id("cat_rocking_chair"), "position": [6.0, 0.0, -46.2]},
+	}
+	game.commission.bind(game.commissions_state)
+	game.horizon_lights.append("lakeside_laogu_shed")
+	game._apply_horizon_lights()
+
+	_aim_shed_point(game, game.commission.shed_board, Vector3(6.0, 0.0, -47.5))
+	game._sync_commission()
+	assert(game._get_current_interact_target().get("kind") == "commission_deliver")
+	_key(KEY_E)
+	for _w in range(25):
+		await process_frame
+		if game.commission.delivered():
+			break
+	assert(game.commission.delivered(), "commission should deliver")
+	assert(game.funds == 1500, "expected ¥1500 (1200 base + 300 quirk), got %d" % game.funds)
+	assert(game.hud.is_delivery_summary_open, "v3 must open in-game Before/After delivery summary")
+	assert(game.hud._status_funds_lbl.visible and game.hud._status_funds_lbl.text.contains("1500"))
+	game.hud.close_delivery_summary()
+	assert(not game.hud.is_delivery_summary_open)
+
+	# 4. Verify funds persist in save file.
+	var saved_v3: Dictionary = game._save_store.load_state()
+	assert(int(saved_v3.get("funds", 0)) == 1500, "funds must persist in save v3")
+
+	# 5. Open Tab furniture shop, buy cat_floor_lamp (¥180), cancel refunds ¥180, confirm keeps deduction.
+	assert(game.hud.shop_mode)
+	var lamp_price := CraftCatalog.get_item_price(CraftCatalog.get_by_id("cat_floor_lamp"))
+	assert(lamp_price == 180)
+	game.player.reset_pose(game.cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.3), 0.0, -0.35)
+	game._sync_commission()
+	game.hud.open_wish()
+	game.hud.catalog_item_selected.emit("cat_floor_lamp")
+	assert(game.funds == 1500 - lamp_price and game.placement.is_active)
+	# Auto-save during preview must preserve uncommitted funds.
+	game._persist_state()
+	assert(int(game._save_store.load_state().get("funds", 0)) == 1500, "mid-preview save must not burn funds")
+	game.placement.cancel(true)
+	assert(game.funds == 1500, "canceling furniture placement must refund full price")
+
+	game.hud.open_wish()
+	game.hud.catalog_item_selected.emit("cat_floor_lamp")
+	assert(game.funds == 1500 - lamp_price and game.placement.is_active)
+	game._on_placement_confirmed({"instanceId": 999, "blueprint": CraftCatalog.get_by_id("cat_floor_lamp"), "position": [0.0, 0.35, 0.0]})
+	assert(game.funds == 1500 - lamp_price and game._v3_home_bought == 1)
+	assert(game.hud._quest_title.text == "欣赏湖畔夜景与对岸灯光")
+
+	# 6. Look out the lake-facing window toward the lit shed -> triggers emotional climax & teaser.
+	var win_pos: Vector3 = game.cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, -1.6)
+	var look_dir: Vector3 = (game.commission.LAOGU_POS + Vector3.UP * 1.5 - (win_pos + Vector3.UP * PlayerController.EYE_HEIGHT)).normalized()
+	game.player.reset_pose(win_pos, atan2(-look_dir.x, -look_dir.z), asin(clampf(look_dir.y, -1.0, 1.0)))
+	game._update_v3_window()
+	assert(game._v3_seen_light, "looking at lit shed from home window should complete climax")
+	assert(game.hud._quest_title.text == "湖畔新生活已开启")
+
+	game.queue_free()
+	await process_frame
+	await process_frame
+	print("PASS v3.0 minimal playable loop (frozen night horror, cash commission, Before/After modal, furniture shop buy/refund, window beacon)")
 	return true
 
 

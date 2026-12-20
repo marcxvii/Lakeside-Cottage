@@ -21,6 +21,7 @@ static func default_reboot_state() -> Dictionary:
 		"horizon_lights": [],
 		"night_flags": {},
 		"tool_tiers": {},
+		"funds": 0,
 	}
 
 
@@ -36,8 +37,14 @@ static func normalize_state(data: Dictionary) -> Dictionary:
 				if not target.has(sub):
 					target[sub] = (defaults[key] as Dictionary)[sub]
 			data[key] = target
-		elif not value is Array:
-			data[key] = (defaults[key] as Array).duplicate(true)
+		elif defaults[key] is Array:
+			if not value is Array:
+				data[key] = (defaults[key] as Array).duplicate(true)
+		elif defaults[key] is int:
+			if not (value is int or value is float):
+				data[key] = int(defaults[key])
+			else:
+				data[key] = int(value)
 	if version < CURRENT_VERSION:
 		data["_migrated_from"] = version
 	return data

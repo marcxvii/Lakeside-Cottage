@@ -692,6 +692,8 @@ func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictiona
 		return {"ok": false, "reason": "busy", "message": "正在拍照，请稍等"}
 	var quirks := evaluate_quirks()
 	var pair_path := ""
+	var before_img_out: Image = null
+	var after_img_out: Image = null
 	var out_dir := ProjectSettings.globalize_path(folder)
 	if DirAccess.make_dir_recursive_absolute(out_dir) == OK:
 		var prefix := out_dir.path_join("laogu_shed_%s_%s" % [Time.get_datetime_string_from_system().replace(":", "-"), ResourceUID.create_id()])
@@ -699,12 +701,17 @@ func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictiona
 		if not active() or delivered() or not (state.get(ID) is Dictionary):
 			return {"ok": false, "reason": "aborted", "message": ""}
 		var before_img := shed_before if shed_before != null else after_img
+		before_img_out = before_img
+		after_img_out = after_img
 		if after_img != null and before_img != null:
 			if before_img.save_png(prefix + "_before.png") == OK and after_img.save_png(prefix + "_after.png") == OK:
 				pair_path = prefix
 				last_pair = prefix
-	# Grant commission_data.json rewards (no currency).
+	# Grant commission_data.json rewards (v3.0 cash payout + tool upgrades + legacy fields).
 	var reward: Dictionary = order.get("reward", {})
+	var base_money := int(reward.get("money", 0))
+	var bonus_money := int(reward.get("quirk_bonus_money", 0)) if bool(quirks.all_met) else 0
+	var total_money := base_money + bonus_money
 	var mats: Dictionary = reward.get("materials", {})
 	for mat_key_v: Variant in mats.keys():
 		var mat_key := str(mat_key_v)
@@ -762,6 +769,9 @@ func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictiona
 		"wall_color": str(quirks.wall_color),
 		"photo_pair": pair_path,
 		"reward_granted": true,
+		"money_earned": total_money,
+		"base_money": base_money,
+		"bonus_money": bonus_money,
 		"story_clue": clue_id,
 		"region_buff": buff_id,
 	}
@@ -771,12 +781,23 @@ func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictiona
 	_refresh_sheet()
 	var radio_ch := "laogu_done" if bool(quirks.all_met) else "laogu_done_partial"
 	var quirk_note := "额外要求全部达成" if bool(quirks.all_met) else ("未满足：" + "、".join(quirks.missed_labels))
+	var client_comment := "暖灰墙配暖黄灯，跟我说的一模一样。手艺扎实" if bool(quirks.all_met) else "屋里亮堂多了，风也不灌了。工钱照付"
+	var msg := "棚屋已交房，收到 ¥%d    %s" % [total_money, quirk_note] if total_money > 0 else "棚屋已交房，报酬到账    %s" % quirk_note
 	var res := {
 		"ok": true,
+		"title": str(order.get("title", "对岸那间棚屋")),
+		"client_name": str(order.get("client_name", "老顾")),
+		"client_comment": client_comment,
 		"quirks": quirks,
+		"quirk_note": quirk_note,
+		"money_earned": total_money,
+		"base_money": base_money,
+		"bonus_money": bonus_money,
+		"before_image": before_img_out,
+		"after_image": after_img_out,
 		"photo_pair": pair_path,
 		"radio_channel": radio_ch,
-		"message": "棚屋已交房，报酬到账    %s" % quirk_note,
+		"message": msg,
 	}
 	commission_delivered.emit(res)
 	progress_changed.emit()
@@ -888,7 +909,7 @@ func prompt() -> String:
 func interact(inventory: Dictionary, flags: Dictionary) -> String:
 	if delivered():
 		if _aim(LAOGU_POS + Vector3.UP * 1.35, 2.8):
-			return "老顾：昨晚总算没挨冻。你门廊那灯我也改了，省点油"
+			return "老顾：昨晚睡得踏实多了，对岸那盏灯我也留着呢"
 		_refresh_sheet()
 		return "老顾搬进去了，灯还亮着"
 	if not active():

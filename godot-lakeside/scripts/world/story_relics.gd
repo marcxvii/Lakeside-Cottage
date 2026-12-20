@@ -254,6 +254,68 @@ const RADIO_CHANNELS: Array[Dictionary] = [
 			"又是那只橘猫带的路？少给它喂小鱼干",
 		],
 	},
+	{
+		"id": "v3_laogu_welcome",
+		"title": "老顾",
+		"subtitle": "湖畔来电",
+		"requiresRelic": "",
+		"hidden": true,
+		"oneShot": true,
+		"lines": [
+			"喂，刚搬来湖边吧？我是老顾，住对岸栈桥那头",
+			"你那老木屋空了两年，先把垃圾清清、把电合上，住着才舒服",
+			"收拾利索了过来找我，对岸棚屋有活，工钱现结",
+		],
+	},
+	{
+		"id": "v3_laogu_offer",
+		"title": "老顾",
+		"subtitle": "栈桥委托",
+		"requiresRelic": "",
+		"hidden": true,
+		"oneShot": true,
+		"lines": [
+			"看见你家亮灯了，手艺不错",
+			"我那栈桥棚屋漏风又断电，帮我翻新一下？工钱一千二，按我要求刷暖灰墙、装暖黄灯再加三百",
+			"工单挂在你门外湖边的木牌上，随时过来，不赶时间",
+		],
+	},
+	{
+		"id": "v3_laogu_done",
+		"title": "老顾",
+		"subtitle": "棚屋验收",
+		"requiresRelic": "",
+		"hidden": true,
+		"oneShot": true,
+		"lines": [
+			"暖灰墙，暖黄灯。嘿，随口一提你还真上心了",
+			"一千五转你了，顺手留了一套顺手工具。回去买几件像样的家具，把自家也收拾漂亮点",
+		],
+	},
+	{
+		"id": "v3_laogu_done_partial",
+		"title": "老顾",
+		"subtitle": "棚屋验收",
+		"requiresRelic": "",
+		"hidden": true,
+		"oneShot": true,
+		"lines": [
+			"跟我说的差点意思，不过屋里亮堂多了",
+			"一千二工钱转你了，升级工具也给你。回去添置几件家具，把自家装一装",
+		],
+	},
+	{
+		"id": "v3_laogu_window",
+		"title": "老顾",
+		"subtitle": "对岸亮灯",
+		"requiresRelic": "",
+		"hidden": true,
+		"oneShot": true,
+		"lines": [
+			"瞧见对岸那盏灯没？屋里暖和着呢",
+			"湖边慢慢又热闹起来了。过两天山里和枫谷还有几户要翻新，歇够了随时接下一单",
+		],
+	},
 ]
 
 const NOTE_CANDIDATES: Array[Vector3] = [

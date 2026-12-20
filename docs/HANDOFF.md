@@ -1,6 +1,6 @@
 # 自动接力棒（HANDOFF）
 
-> **给任意新会话 / 新 Agent 的唯一入口文件**。读完本文件 + `docs/REBOOT_BLUEPRINT.md` v2.0 后，直接把「下一条提示词」当作当前任务执行即可。
+> **给任意新会话 / 新 Agent 的唯一入口文件**。读完本文件 + `docs/REBOOT_BLUEPRINT.md` v3.0 后，直接把「下一条提示词」当作当前任务执行即可。
 > **维护规则（每个 Agent 收尾时必须做）**：任务完成并验收通过后，更新本文件：把已完成项移到「已完成」、把下一项写到「下一条提示词」并补上任务卡、同步 `ROADMAP.md` 状态。每张任务卡验收通过后自动提交并推送，核对远程分支已包含本次提交，无需等待里程碑收尾。
 
 ---
@@ -8,16 +8,26 @@
 ## 一、下一条提示词（直接复制到新窗口）
 
 ```
-继续 Lakeside Cottage M5 卡 2（v0.38-c）。先读下方「第二轮回炉」、ROADMAP.md M5 行和 docs/REBOOT_BLUEPRINT.md §9 与 M5 章节。项目只有开发者本人试玩，不要求外部玩家。
-1. 先看聊天反馈和 tools/capture/output/trials/*m5slice-* 中 20261220-204948 之后的记录。保留前两轮原始记录。无需重玩整段、填表或给人数评分。
-2. 重点核对开场动机、敲门前后的等待、老顾本人和回家望窗后的回应。window_ms 代表回到木屋看向棚屋，laogu_living_ms 代表次晨联系。旧记录缺这些字段时不要当作新版本卡住。
-3. 没有新反馈也可检查尚未解决的体验问题，优先核对对讲机和橘子预警的可感知性。按证据修复，不重复已完成的验证。技术结果和个人体验分开记录。开发者认可后才能记 Go 并进入 M6，此前不量产，不代开前台游戏。
-按 AGENTS.md：同机位基线与 -Before 复拍、-Regression all、跨系统 -Suite all -Fixed、改 capture 工具另跑 test_review.py。同步 HANDOFF/ROADMAP，按门禁审查、提交推送并核对远端。
+继续 Lakeside Cottage v3.0（P5 体验打磨与 P6 垂直切片验收）。先读 docs/REBOOT_BLUEPRINT.md v3.0、ROADMAP.md 与本文件下方「v3.0 最小可玩闭环（v0.39.0）」记录。
+1. 先查看制作人通过 Play-V3.cmd 试玩后的反馈与 tools/capture/output/trials/*v3loop-* 中的记录（timing.json / feedback.txt / game.log）。
+2. 对照蓝图 §5 七项最终验收标准，针对制作人反馈的痛点（手感、视觉反差、UI、音效、商店品类/价格、归家观景节奏）做精准打磨；在 P6 垂直切片通过验收前，冻结新地图与新家具数量扩张。
+3. 若制作人尚未试玩，可优先核查游戏内 Before/After 对比面板布局、Tab 家具商店默认分类排序与湖畔夜景观景引导，补充对应真实 GPU 截图对照。
+按 AGENTS.md：同机位基线与 -Before 复拍、-Regression all、改 capture 工具另跑 test_review.py。同步 HANDOFF/ROADMAP，按门禁审查、提交推送并核对远端。
 ```
 
 ---
 
-## 二、当前状态
+## 二、当前状态（v3.0 路线 P0–P6）
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| **v3.0 P0 审计与蓝图锁版** | **已完成（v0.39.0）** | 完成仓库代码/资产/历史审计；更新 `REBOOT_BLUEPRINT.md` 为 v3.0（《房产达人》+ 沉浸式风景 + 轻度生活剧情），同步 `VISION.md` / `ROADMAP.md` / `CLAUDE.md` / `AGENTS.md`，冻结废土生存、惊悚夜晚与限时压力 |
+| **v3.0 最小可玩闭环（P2–P4 首版）** | **技术验收已完成，待制作人试玩（v0.39.0）** | `save_store.gd` 新增 `funds` 持久化（v3 向后兼容）；`commission_data.json` 与 `commission_manager.gd` 接入现金报酬（老顾基础 ¥1,200 + 全部讲究奖金 ¥300）并返回 Before/After 图像；`craft_catalog.gd` 增加家具合理定价（¥120–¥450）；`hud.gd` 新增左上角资金余额、Tab 家具商店（购买即摆、取消全额退回）与游戏内 Before/After 交付结算面板；`main.gd` 接入 `v3_lifestyle` 冻结 `night_director` 与强制第一夜，自家木屋通电即开放老顾委托，买家具装扮自家后推窗赏对岸 Horizon Beacon 暖灯与老顾入住问候；新增 `Play-V3.cmd` / `trial_v3.py` / `trial_v3.gd` 隔离试玩入口与第 21 项回归测试。验证：`test_review.py` 8 项、`-Regression all`（save 21 项 + story 2 项）、`m3-deliver`（3 项）与 `ui`（5 项）真实 GPU 截图目视核查全通过 |
+| **v3.0 P5–P6** | 待制作人试玩反馈 | 等制作人双击 `Play-V3.cmd` 实机体验并给出 7 项验收反馈后再进入 P5 打磨与 P6 验收 |
+
+---
+
+### 历史阶段记录（v0.33 – v0.38-c，已复用与已冻结参考）
 
 | 项 | 状态 | 说明 |
 |---|---|---|

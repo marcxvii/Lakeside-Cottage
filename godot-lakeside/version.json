@@ -1,10 +1,10 @@
 {
-  "version": "0.35.1",
-  "buildNumber": 60,
+  "version": "0.39.0",
+  "buildNumber": 61,
   "commit": "local",
   "date": "2026-12-20",
   "engine": "4.8",
-  "notes": "修复湖畔木屋室内雨滴穿模。清晨在右侧任务栏回顾昨夜，晚间小结不再遮挡任务。真人第一夜盲测入口为根目录 Play-M2.cmd。",
+  "notes": "v3.0 方向重启最小可玩闭环：冻结惊悚第一夜与限时压力，老顾委托接入现金报酬与游戏内 Before/After 交付对比面板，Tab 家具商店支持购买即摆（取消退款），归家窗前可赏对岸暖灯。真人试玩入口 Play-V3.cmd。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

@@ -46,6 +46,7 @@ signal radio_channel_selected(channel_id: String)
 signal radio_closed()
 signal visitor_trade_clicked()
 signal visitor_closed()
+signal delivery_summary_closed()
 
 const TEXT_WHITE := Color(0.957, 0.945, 0.902)
 const TEXT_BRIGHT := Color(0.80, 0.835, 0.84)
@@ -64,6 +65,9 @@ var is_help_open: bool = false
 var is_reading_open: bool = false
 var is_radio_open: bool = false
 var is_visitor_open: bool = false
+var is_delivery_summary_open: bool = false
+var shop_mode: bool = false
+var current_funds: int = 0
 var current_tool_id: String = "axe"
 var _is_touch_ui: bool = false
 var game_mode: String = "story"
@@ -89,6 +93,14 @@ var _status_place_lbl: Label
 var _status_weather_lbl: Label
 var _status_shelter_lbl: Label
 var _status_light_lbl: Label
+var _status_funds_lbl: Label
+var _delivery_overlay: ColorRect
+var _delivery_title_lbl: Label
+var _delivery_before_tex: TextureRect
+var _delivery_after_tex: TextureRect
+var _delivery_comment_lbl: Label
+var _delivery_payout_lbl: Label
+var _delivery_close_btn: Button
 var _cozy_pill: Control
 var _cozy_badge_label: Label
 var _inventory_box: HFlowContainer
@@ -318,6 +330,7 @@ func _ready() -> void:
 	_build_reading_modal()
 	_build_radio_modal()
 	_build_visitor_modal()
+	_build_delivery_summary_modal()
 	_build_radio_caption()
 	_build_help_overlay()
 	get_viewport().size_changed.connect(_update_responsive_layout)
@@ -697,6 +710,10 @@ func _build_status_and_inventory() -> void:
 	_status_light_lbl = _hud_label("", 10, Color(0.78, 0.83, 0.84, 0.86))
 	_status_light_lbl.visible = false
 	_status_root.add_child(_status_light_lbl)
+
+	_status_funds_lbl = _hud_label("", 13, TEXT_GOLD)
+	_status_funds_lbl.visible = false
+	_status_root.add_child(_status_funds_lbl)
 
 	_cozy_pill = HBoxContainer.new()
 	_cozy_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -3415,7 +3432,135 @@ func is_any_modal_open() -> bool:
 		or is_reading_open
 		or is_radio_open
 		or is_visitor_open
+		or is_delivery_summary_open
 	)
+
+
+func update_funds(amount: int, show_label: bool = true) -> void:
+	current_funds = maxi(0, amount)
+	if _status_funds_lbl != null:
+		_status_funds_lbl.text = "资金  ¥%d" % current_funds
+		_status_funds_lbl.visible = show_label
+	if is_wish_open and shop_mode:
+		_wish_title_lbl.text = "家具商店    余额 ¥%d" % current_funds
+		_rebuild_catalog_grid()
+
+
+func _build_delivery_summary_modal() -> void:
+	_delivery_overlay = ColorRect.new()
+	_delivery_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_delivery_overlay.color = Color(0.03, 0.05, 0.08, 0.78)
+	_delivery_overlay.visible = false
+	add_child(_delivery_overlay)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_delivery_overlay.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(780, 0)
+	panel.add_theme_stylebox_override(
+		"panel",
+		_make_glass_style(Color(0.06, 0.09, 0.13, 0.96), Color(0.96, 0.80, 0.52, 0.52), 18, 24, 20)
+	)
+	center.add_child(panel)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	panel.add_child(v)
+
+	_delivery_title_lbl = Label.new()
+	_delivery_title_lbl.text = "委托交付完成"
+	_delivery_title_lbl.add_theme_font_size_override("font_size", 22)
+	_delivery_title_lbl.add_theme_color_override("font_color", TEXT_WHITE)
+	v.add_child(_delivery_title_lbl)
+
+	var photos_row := HBoxContainer.new()
+	photos_row.add_theme_constant_override("separation", 14)
+	v.add_child(photos_row)
+
+	for pair: Array in [["装修前", true], ["装修后", false]]:
+		var col := VBoxContainer.new()
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col.add_theme_constant_override("separation", 6)
+		photos_row.add_child(col)
+
+		var cap := Label.new()
+		cap.text = str(pair[0])
+		cap.add_theme_font_size_override("font_size", 13)
+		cap.add_theme_color_override("font_color", TEXT_GOLD if not bool(pair[1]) else TEXT_BRIGHT)
+		col.add_child(cap)
+
+		var frame := PanelContainer.new()
+		frame.add_theme_stylebox_override("panel", _make_glass_style(Color(0.03, 0.04, 0.06, 0.92), HUD_LINE, 8, 4, 4))
+		col.add_child(frame)
+
+		var tex := TextureRect.new()
+		tex.custom_minimum_size = Vector2(340, 192)
+		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		frame.add_child(tex)
+		if bool(pair[1]):
+			_delivery_before_tex = tex
+		else:
+			_delivery_after_tex = tex
+
+	_delivery_comment_lbl = Label.new()
+	_delivery_comment_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_delivery_comment_lbl.add_theme_font_size_override("font_size", 15)
+	_delivery_comment_lbl.add_theme_color_override("font_color", TEXT_WHITE)
+	v.add_child(_delivery_comment_lbl)
+
+	_delivery_payout_lbl = Label.new()
+	_delivery_payout_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_delivery_payout_lbl.add_theme_font_size_override("font_size", 15)
+	_delivery_payout_lbl.add_theme_color_override("font_color", TEXT_GOLD)
+	v.add_child(_delivery_payout_lbl)
+
+	_delivery_close_btn = Button.new()
+	_delivery_close_btn.text = "收下报酬，回去装扮自己的家"
+	_delivery_close_btn.custom_minimum_size = Vector2(0, 44)
+	_delivery_close_btn.add_theme_font_size_override("font_size", 15)
+	_style_action_button(_delivery_close_btn, Color(0.84, 0.60, 0.28, 0.96), Color(1.0, 0.88, 0.62, 0.88), TEXT_DARK, 10, 16, 8)
+	_delivery_close_btn.pressed.connect(close_delivery_summary)
+	v.add_child(_delivery_close_btn)
+
+
+func open_delivery_summary(data: Dictionary) -> void:
+	var title := str(data.get("title", "委托房屋"))
+	var client := str(data.get("client_name", "客户"))
+	var comment := str(data.get("client_comment", ""))
+	var base_money := int(data.get("base_money", 0))
+	var bonus_money := int(data.get("bonus_money", 0))
+	var total_money := int(data.get("money_earned", base_money + bonus_money))
+	var balance := int(data.get("balance", current_funds))
+	var quirk_note := str(data.get("quirk_note", ""))
+	_delivery_title_lbl.text = "委托交付完成  %s" % title
+	_delivery_comment_lbl.text = "%s：%s" % [client, comment] if not comment.is_empty() else ""
+	var payout := "基础报酬 ¥%d" % base_money
+	if bonus_money > 0:
+		payout += "  +  客户讲究奖金 ¥%d" % bonus_money
+	payout += "  =  本次收入 +¥%d    当前余额 ¥%d" % [total_money, balance]
+	if not quirk_note.is_empty():
+		payout += "\n%s    已获得二级拖把与修补锤" % quirk_note
+	_delivery_payout_lbl.text = payout
+	var before_v: Variant = data.get("before_image", null)
+	var after_v: Variant = data.get("after_image", null)
+	_delivery_before_tex.texture = ImageTexture.create_from_image(before_v as Image) if before_v is Image else null
+	_delivery_after_tex.texture = ImageTexture.create_from_image(after_v as Image) if after_v is Image else null
+	is_delivery_summary_open = true
+	_delivery_overlay.visible = true
+	_crosshair.visible = false
+
+
+func close_delivery_summary() -> void:
+	if not is_delivery_summary_open:
+		return
+	is_delivery_summary_open = false
+	_delivery_overlay.visible = false
+	if not is_any_modal_open():
+		_crosshair.visible = true
+	delivery_summary_closed.emit()
 
 
 func open_onboarding(initial_profile: Dictionary = {}) -> void:
@@ -3563,7 +3708,7 @@ func _rebuild_catalog_grid() -> void:
 	for child in _catalog_grid.get_children():
 		child.queue_free()
 
-	if game_mode == "story" and not story_completed and _active_catalog_tab not in ["journal", "festival", "decor"]:
+	if game_mode == "story" and not story_completed and not shop_mode and _active_catalog_tab not in ["journal", "festival", "decor"]:
 		_catalog_grid.columns = 1
 		_render_recommended_strip()
 		for ch_v in _cached_story_chapters:
@@ -3641,12 +3786,27 @@ func _rebuild_catalog_grid() -> void:
 		var is_print: bool = item.get("id") == CraftCatalog.PRESSED_FLOWER
 		if is_print and not pressed_flower_available:
 			continue
-		if not is_print and game_mode == "story" and not story_completed and _active_catalog_tab == "decor" and not item.has("flowerForm"):
+		if not is_print and game_mode == "story" and not story_completed and not shop_mode and _active_catalog_tab == "decor" and not item.has("flowerForm"):
 			continue
 		var item_id := str(item.get("id", ""))
 		var item_name := str(item.get("name", "家具"))
 		var tags: Array = item.get("tags", [])
 		var flavor := str(item.get("quest", {}).get("flavorText", ""))
+		if shop_mode and not is_decorate:
+			var price := CraftCatalog.get_item_price(item)
+			var can_buy := current_funds >= price
+			_add_catalog_card(
+				item_name,
+				tags,
+				flavor,
+				"价格  ¥%d" % price,
+				"购买并摆放  ¥%d" % price if can_buy else "余额不足  ¥%d" % price,
+				not can_buy,
+				func() -> void: catalog_item_selected.emit(item_id),
+				[],
+				{}
+			)
+			continue
 		var reqs: Array = item.get("quest", {}).get("requirements", [])
 		var req_str := "装修模式免材料，点击直接摆放" if is_decorate else _format_reqs_short(reqs)
 		_add_catalog_card(
@@ -3945,14 +4105,16 @@ func open_wish() -> void:
 	is_wish_open = true
 	_wish_overlay.visible = true
 	_wish_status_label.text = ""
-	var full_catalog := game_mode == "free_build" or story_completed
+	var full_catalog := game_mode == "free_build" or story_completed or shop_mode
 	var has_festival := current_festival != "none"
 	var fest_def := FestivalSystem.get_festival_def(current_festival)
 	var fest_tab_label := str(fest_def.get("catalogTab", "节日限定"))
 	_wish_tab_row.visible = true
 	for tab_id in _catalog_tab_buttons:
 		var btn: Button = _catalog_tab_buttons[tab_id]
-		if tab_id == "festival":
+		if shop_mode and game_mode != "free_build" and tab_id in ["houses", "expansions", "mywishes", "journal"]:
+			btn.visible = false
+		elif tab_id == "festival":
 			btn.visible = has_festival
 			btn.text = fest_tab_label if not fest_tab_label.is_empty() else "节日限定"
 		elif tab_id == "decor":
@@ -3971,12 +4133,17 @@ func open_wish() -> void:
 		(_catalog_tab_buttons["all"] as Button).text = "全部(%d)" % all_cnt
 	if _catalog_tab_buttons.has("mywishes"):
 		(_catalog_tab_buttons["mywishes"] as Button).text = "我的蓝图(%d)" % _my_wishes.size() if not _my_wishes.is_empty() else "我的蓝图"
+	if shop_mode and game_mode != "free_build" and _active_catalog_tab in ["houses", "expansions", "mywishes", "journal"]:
+		_active_catalog_tab = "lighting" if _catalog_tab_buttons.has("lighting") else "all"
 	if not has_festival and _active_catalog_tab == "festival":
-		_active_catalog_tab = "houses"
+		_active_catalog_tab = "lighting" if shop_mode else "houses"
 	var fest_suffix := "（%s）" % str(fest_def.get("name", "")) if has_festival else ""
 	if game_mode == "free_build":
 		_wish_title_lbl.text = "装修图鉴：%s%s" % [cabin_title, fest_suffix]
 		_wish_desc_lbl.text = "建造无需材料%s" % ("（已包含圣诞限定装饰）" if has_festival else "")
+	elif shop_mode:
+		_wish_title_lbl.text = "家具商店    余额 ¥%d" % current_funds
+		_wish_desc_lbl.text = "选好家具买下后直接摆放，取消摆放全额退回"
 	elif full_catalog:
 		_wish_title_lbl.text = "建造图鉴与生活日志：%s%s" % [cabin_title, fest_suffix]
 		_wish_desc_lbl.text = "所有房型、庭院套件和家具均已解锁%s" % ("（含圣诞限定装饰）" if has_festival else "")
