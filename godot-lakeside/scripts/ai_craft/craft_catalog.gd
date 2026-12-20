@@ -2910,7 +2910,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"name": "天窗下低矮榻榻米大床",
 			"catalog_tags": {"light": "low", "shield": null, "mute": "low", "warm": null, "calm": "low"},
 			"catalogCategory": "modern_luxury",
-			"tags": ["顶楼阁楼绝配", "暖光开关"],
+			"tags": ["顶楼阁楼绝配", "暖光开关", "可躺下"],
 			"category": "furniture",
 			"placement": "floor",
 			"sittable": true,

@@ -15,11 +15,21 @@ const POWER_BOX := Vector3(4.75, 1.45, -49.38)
 const SUPPLY_BOX := Vector3(4.15, 0.34, -45.45)
 const LAOGU_POS := Vector3(5.95, 0.0, -47.55)
 const GuModel := preload("res://scripts/world/laogu.gd")
-const REQUIRED_ITEM_ORDER: Array[String] = ["warm_lamp_01", "bed_simple", "chair_wood"]
-const ITEM_MAP := {
-	"warm_lamp_01": {"catalog_id": "cat_floor_lamp", "label": "暖黄落地灯", "light_tag": "warm_yellow"},
-	"bed_simple": {"catalog_id": "cat_pine_bed", "label": "松木单人床", "light_tag": ""},
-	"chair_wood": {"catalog_id": "cat_rocking_chair", "label": "木椅", "light_tag": ""},
+# 需求槽位按品类+属性验收（见 slot_for_catalog_entry），非指定型号。
+# 槽位 id 沿用旧清单键名，仅为兼容旧存档 placed 键与既有调用方（instanceId 等）；
+# default_catalog_id 仅是供货箱默认发放的推荐款，不参与验收判定。
+const REQUIRED_SLOT_ORDER: Array[String] = ["warm_lamp_01", "bed_simple", "chair_wood"]
+const SLOT_DEFS := {
+	"warm_lamp_01": {"label": "暖光灯具", "default_catalog_id": "cat_floor_lamp", "default_light_tag": "warm_yellow"},
+	"bed_simple": {"label": "能躺的床", "default_catalog_id": "cat_pine_bed", "default_light_tag": ""},
+	"chair_wood": {"label": "能坐的椅子", "default_catalog_id": "cat_rocking_chair", "default_light_tag": ""},
+}
+# 旧键别名：旧存档与旧调用传入的键经归一化映射到槽位（现槽位 id 与旧键同名，故为恒等映射，
+# 保留此表是为了让归一化入口显式表达兼容意图，并便于以后改槽位 id 时只改此表）。
+const LEGACY_SLOT_ALIASES := {
+	"warm_lamp_01": "warm_lamp_01",
+	"bed_simple": "bed_simple",
+	"chair_wood": "chair_wood",
 }
 var order: Dictionary
 var state: Dictionary
@@ -54,6 +64,8 @@ var photo_busy := false
 var folder := "user://screenshots"
 var last_pair := ""
 var _task_done := {}
+# 图鉴为静态数据，catalogId 到槽位的解析结果可安全缓存（空串表示已知无槽）。
+var _slot_cache: Dictionary = {}
 
 
 func setup(actor: PlayerController, land: TerrainLake, hud: CanvasLayer) -> void:
@@ -376,9 +388,14 @@ func _refresh_sheet() -> void:
 		var label := str(task.label)
 		if tid == "place_required":
 			var placed_parts := PackedStringArray()
-			for item_key: String in REQUIRED_ITEM_ORDER:
-				var item_label := str(ITEM_MAP[item_key].label)
-				placed_parts.append(("✓" if is_item_placed(item_key) else "□") + item_label)
+			for slot_id: String in REQUIRED_SLOT_ORDER:
+				var display_label := slot_label(slot_id)
+				var placed_rec := placed_record_for_slot(slot_id)
+				if not placed_rec.is_empty():
+					var actual_entry := CraftCatalog.get_by_id(str(placed_rec.get("catalogId", "")))
+					if not actual_entry.is_empty() and not str(actual_entry.get("name", "")).is_empty():
+						display_label = str(actual_entry.get("name", ""))
+				placed_parts.append(("✓" if not placed_rec.is_empty() else "□") + display_label)
 			label += "（" + " / ".join(placed_parts) + "）"
 		lines.append(("✓  " if bool(done.get(tid, false)) else "□  ") + label)
 	var wall_color := _recompute_wall_color()
@@ -407,54 +424,192 @@ func inside_shed(pos: Vector3) -> bool:
 	return visible and pos.x >= 3.7 and pos.x <= 8.3 and pos.z >= -49.3 and pos.z <= -44.6 and pos.y >= -0.25 and pos.y <= 2.6
 
 
-func item_key_for_catalog_id(cat_id: String) -> String:
-	for key: String in REQUIRED_ITEM_ORDER:
-		if str(ITEM_MAP[key].catalog_id) == cat_id:
-			return key
+## 把旧键或槽位 id 归一化为槽位 id；无法识别时返回空串。
+func normalize_slot_id(key: String) -> String:
+	if SLOT_DEFS.has(key):
+		return key
+	return str(LEGACY_SLOT_ALIASES.get(key, ""))
+
+
+## 槽位或旧键对应的品类名；无法识别时返回通用名，避免调用方拼出空标签。
+func slot_label(key_or_slot: String) -> String:
+	var slot_id := normalize_slot_id(key_or_slot)
+	if slot_id.is_empty():
+		return "清单家具"
+	return str((SLOT_DEFS[slot_id] as Dictionary).get("label", "清单家具"))
+
+
+func _tags_include(entry: Dictionary, needle: String) -> bool:
+	var tags_v: Variant = entry.get("tags", [])
+	if not tags_v is Array:
+		return false
+	var tags: Array = tags_v
+	for tag_v: Variant in tags:
+		if str(tag_v).contains(needle):
+			return true
+	return false
+
+
+func _is_warm_light_entry(entry: Dictionary) -> bool:
+	# 只认功能 category（商店页签 catalogCategory 会把庭院灯/现代灯归到别的页签）。
+	if str(entry.get("category", "")) != "lighting":
+		return false
+	var light_v: Variant = entry.get("lightSource", {})
+	if not light_v is Dictionary:
+		return false
+	var light: Dictionary = light_v
+	if not bool(light.get("enabled", false)):
+		return false
+	var color_text := str(light.get("color", ""))
+	if color_text.is_empty() or not Color.html_is_valid(color_text):
+		return false
+	var light_color := Color.html(color_text)
+	# 暖色判定：红通道不低于绿通道、且高于蓝通道（冷白/蓝光的蓝通道占优，不通过）。
+	return light_color.r >= light_color.g and light_color.r > light_color.b
+
+
+## 按图鉴条目判定槽位：能躺下 → 能坐的座椅 → 暖光灯具。正常数据无重叠；若重叠按此优先级只填一个槽。
+## 判定用功能字段（category / sittable / tags），不用商店页签 catalogCategory 单独决定去留。
+func slot_for_catalog_entry(entry: Dictionary) -> String:
+	if entry.is_empty():
+		return ""
+	# 决策：老顾要灯具，壁炉不占灯槽（id 含 fireplace 的条目一律无槽）。
+	if CraftCatalog.catalog_id(entry).contains("fireplace") or str(entry.get("id", "")).contains("fireplace"):
+		return ""
+	var func_category := str(entry.get("category", ""))
+	var can_lie := _tags_include(entry, "可躺下")
+	var can_sit_tag := _tags_include(entry, "可坐下")
+	# 能躺：功能上是座椅/家具类且带可躺下标签（地毯等 decor 类不算床）。
+	if func_category in ["seating", "furniture"] and can_lie:
+		return "bed_simple"
+	# 能坐：功能 category 或商店页签为 seating，或条目自带 sittable，三者任一成立，
+	# 且标签可坐下、不可躺下（浴缸的「可坐下泡汤」功能类非 seating 且无 sittable，不入选）。
+	var is_seating := func_category == "seating" or str(entry.get("catalogCategory", "")) == "seating" or bool(entry.get("sittable", false))
+	if is_seating and can_sit_tag and not can_lie:
+		return "chair_wood"
+	if _is_warm_light_entry(entry):
+		return "warm_lamp_01"
 	return ""
 
 
-func is_item_placed(item_key: String) -> bool:
-	if not accepted():
-		return false
-	var placed: Dictionary = _shed().get("placed", {})
-	var rec_v: Variant = placed.get(item_key)
-	if not rec_v is Dictionary:
-		return false
-	var pos_arr: Variant = (rec_v as Dictionary).get("position")
+func slot_for_catalog_id(cat_id: String) -> String:
+	if cat_id.is_empty():
+		return ""
+	if _slot_cache.has(cat_id):
+		return str(_slot_cache[cat_id])
+	var slot_id := slot_for_catalog_entry(CraftCatalog.get_by_id(cat_id))
+	_slot_cache[cat_id] = slot_id
+	return slot_id
+
+
+## 旧 API 名（main.gd 在用）：按图鉴条目解析槽位，不再按指定型号匹配。
+func item_key_for_catalog_id(cat_id: String) -> String:
+	return slot_for_catalog_id(cat_id)
+
+
+## 解析一条 placed 记录实际占用的槽位：优先按记录 catalogId 查图鉴，
+## 其次按内嵌 blueprint，最后回落 commissionItem / 字典键的归一化结果（兼容旧存档）。
+## catalogId 已知但无槽时直接返回空串，不再回落 commissionItem/字典键造成幻影完成；
+## 仅 catalogId 为空或图鉴未知时才回落。
+func resolve_record_slot(rec_key: String, rec: Dictionary) -> String:
+	var cat_id := str(rec.get("catalogId", ""))
+	if not cat_id.is_empty():
+		var slot_id := slot_for_catalog_id(cat_id)
+		if not slot_id.is_empty():
+			return slot_id
+		if not CraftCatalog.get_by_id(cat_id).is_empty():
+			return ""
+	var bp_v: Variant = rec.get("blueprint", {})
+	if bp_v is Dictionary and not (bp_v as Dictionary).is_empty():
+		var bp_slot := slot_for_catalog_entry(bp_v as Dictionary)
+		if not bp_slot.is_empty():
+			return bp_slot
+		var bp_cat_id := CraftCatalog.catalog_id(bp_v as Dictionary)
+		if not bp_cat_id.is_empty():
+			var bp_cat_slot := slot_for_catalog_id(bp_cat_id)
+			if not bp_cat_slot.is_empty():
+				return bp_cat_slot
+	var commission_slot := normalize_slot_id(str(rec.get("commissionItem", "")))
+	if not commission_slot.is_empty():
+		return commission_slot
+	return normalize_slot_id(rec_key)
+
+
+## 记录的实际图鉴 id：优先 catalogId，其次内嵌 blueprint，再其次槽位默认推荐款。
+func resolve_record_catalog_id(rec_key: String, rec: Dictionary) -> String:
+	var cat_id := str(rec.get("catalogId", ""))
+	if not cat_id.is_empty():
+		return cat_id
+	var bp_v: Variant = rec.get("blueprint", {})
+	if bp_v is Dictionary and not (bp_v as Dictionary).is_empty():
+		var bp_cat_id := CraftCatalog.catalog_id(bp_v as Dictionary)
+		if not bp_cat_id.is_empty():
+			return bp_cat_id
+	var slot_id := resolve_record_slot(rec_key, rec)
+	if not slot_id.is_empty():
+		return str((SLOT_DEFS[slot_id] as Dictionary).get("default_catalog_id", ""))
+	return ""
+
+
+func _record_has_position(rec: Dictionary) -> bool:
+	var pos_arr: Variant = rec.get("position")
 	return pos_arr is Array and (pos_arr as Array).size() >= 3
+
+
+## 找到占用指定槽位的第一条有效 placed 记录（兼容旧键记录）；无则返回空字典。
+func placed_record_for_slot(item_key: String) -> Dictionary:
+	if not accepted():
+		return {}
+	var slot_id := normalize_slot_id(item_key)
+	if slot_id.is_empty():
+		return {}
+	var placed: Dictionary = _shed().get("placed", {})
+	for key_v: Variant in placed.keys():
+		var rec_v: Variant = placed[key_v]
+		if not rec_v is Dictionary:
+			continue
+		var rec: Dictionary = rec_v
+		if resolve_record_slot(str(key_v), rec) == slot_id and _record_has_position(rec):
+			return rec.duplicate(true)
+	return {}
+
+
+func is_item_placed(item_key: String) -> bool:
+	return not placed_record_for_slot(item_key).is_empty()
 
 
 func missing_required_items() -> Array[String]:
 	var missing: Array[String] = []
-	for key: String in REQUIRED_ITEM_ORDER:
-		if not is_item_placed(key):
-			missing.append(key)
+	for slot_id: String in REQUIRED_SLOT_ORDER:
+		if not is_item_placed(slot_id):
+			missing.append(slot_id)
 	return missing
 
 
 func next_unplaced_item_key() -> String:
-	for key: String in REQUIRED_ITEM_ORDER:
-		if not is_item_placed(key):
-			return key
+	for slot_id: String in REQUIRED_SLOT_ORDER:
+		if not is_item_placed(slot_id):
+			return slot_id
 	return ""
 
 
+## 槽位领取蓝图：返回该槽位的默认推荐款仅供发放，不代表验收只认此型号。
+## 参数可为槽位 id 或旧键（如 warm_lamp_01），旧键经归一化映射到槽位。
 func make_blueprint_for_item(item_key: String) -> Dictionary:
-	if not ITEM_MAP.has(item_key):
+	var slot_id := normalize_slot_id(item_key)
+	if slot_id.is_empty():
 		return {}
-	var info: Dictionary = ITEM_MAP[item_key]
-	var bp := CraftCatalog.get_by_id(str(info.catalog_id))
+	var info: Dictionary = SLOT_DEFS[slot_id]
+	var bp := CraftCatalog.get_by_id(str(info.default_catalog_id))
 	if bp.is_empty():
 		return {}
-	bp["commissionItem"] = item_key
-	bp["name"] = str(info.label)
-	bp["lightTag"] = str(info.light_tag)
+	bp["commissionItem"] = slot_id
+	bp["lightTag"] = str(info.default_light_tag)
 	return bp
 
 
 func place_shed_item(item_key: String, saved_item: Dictionary) -> bool:
-	if not active() or delivered() or not ITEM_MAP.has(item_key):
+	if not active() or delivered():
 		return false
 	var pos_arr: Variant = saved_item.get("position", [])
 	if not pos_arr is Array or (pos_arr as Array).size() < 3:
@@ -462,19 +617,36 @@ func place_shed_item(item_key: String, saved_item: Dictionary) -> bool:
 	var pos := Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
 	if not inside_shed(pos):
 		return false
-	var info: Dictionary = ITEM_MAP[item_key]
+	# 按玩家实际放入家具的图鉴条目判定槽位。无 blueprint 且无 catalogId（无图鉴信息）
+	# 时一律拒绝，不再回落槽位默认推荐款，与已知不合资格条目的拒绝保持一致。
+	var actual_catalog_id := ""
+	var bp_v: Variant = saved_item.get("blueprint", {})
+	if bp_v is Dictionary and not (bp_v as Dictionary).is_empty():
+		actual_catalog_id = CraftCatalog.catalog_id(bp_v as Dictionary)
+	if actual_catalog_id.is_empty():
+		actual_catalog_id = str(saved_item.get("catalogId", ""))
+	if actual_catalog_id.is_empty():
+		return false
+	var slot_id := slot_for_catalog_id(actual_catalog_id)
+	if slot_id.is_empty():
+		return false
+	var default_light_tag := str((SLOT_DEFS[slot_id] as Dictionary).get("default_light_tag", ""))
 	var record := {
-		"instanceId": "shed_" + item_key,
-		"commissionItem": item_key,
-		"catalogId": str(info.catalog_id),
+		"instanceId": "shed_" + slot_id,
+		"commissionItem": slot_id,
+		"catalogId": actual_catalog_id,
 		"position": [snappedf(pos.x, 0.001), snappedf(pos.y, 0.001), snappedf(pos.z, 0.001)],
 		"rotationY": snappedf(float(saved_item.get("rotationY", 0.0)), 0.001),
 		"dyeId": str(saved_item.get("dyeId", "")),
-		"lightTag": str(saved_item.get("lightTag", info.light_tag)),
+		"lightTag": str(saved_item.get("lightTag", default_light_tag)),
 	}
 	var s := _shed()
 	var placed: Dictionary = s.get("placed", {})
-	placed[item_key] = record
+	for key_v: Variant in placed.keys():
+		var existing_v: Variant = placed[key_v]
+		if existing_v is Dictionary and str(key_v) != slot_id and resolve_record_slot(str(key_v), existing_v as Dictionary) == slot_id:
+			placed.erase(key_v)
+	placed[slot_id] = record
 	s["placed"] = placed
 	rebuild_shed_furniture()
 	_check_task_toasts()
@@ -505,12 +677,25 @@ func remove_shed_item(instance_id: String, emit_change: bool = true) -> Dictiona
 func restore_shed_item(record: Dictionary) -> void:
 	if not active() or delivered() or record.is_empty():
 		return
-	var key := str(record.get("commissionItem", ""))
-	if not ITEM_MAP.has(key):
+	# 旧键记录按其 catalogId 解析槽位后入字典（commissionItem 回落兼容无图鉴信息的记录）。
+	var slot_id := resolve_record_slot("", record)
+	if slot_id.is_empty():
 		return
+	var restored: Dictionary = record.duplicate(true)
+	restored["commissionItem"] = slot_id
+	if str(restored.get("catalogId", "")).is_empty():
+		var restored_catalog_id := resolve_record_catalog_id("", restored)
+		if not restored_catalog_id.is_empty():
+			restored["catalogId"] = restored_catalog_id
+	if str(restored.get("instanceId", "")).is_empty():
+		restored["instanceId"] = "shed_" + slot_id
 	var s := _shed()
 	var placed: Dictionary = s.get("placed", {})
-	placed[key] = record.duplicate(true)
+	for key_v: Variant in placed.keys():
+		var existing_v: Variant = placed[key_v]
+		if existing_v is Dictionary and str(key_v) != slot_id and resolve_record_slot(str(key_v), existing_v as Dictionary) == slot_id:
+			placed.erase(key_v)
+	placed[slot_id] = restored
 	s["placed"] = placed
 	rebuild_shed_furniture()
 	_task_done = _compute_task_done()
@@ -526,8 +711,9 @@ func rebuild_shed_furniture() -> void:
 	if not accepted():
 		return
 	var placed: Dictionary = _shed().get("placed", {})
-	for key: String in REQUIRED_ITEM_ORDER:
-		var rec_v: Variant = placed.get(key)
+	var seen_slots: Dictionary = {}
+	for key_v: Variant in placed.keys():
+		var rec_v: Variant = placed[key_v]
 		if not rec_v is Dictionary:
 			continue
 		var rec: Dictionary = rec_v
@@ -535,19 +721,28 @@ func rebuild_shed_furniture() -> void:
 		if not pos_arr is Array or (pos_arr as Array).size() < 3:
 			continue
 		var pos := Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
-		var info: Dictionary = ITEM_MAP[key]
-		var bp := CraftCatalog.get_by_id(str(rec.get("catalogId", info.catalog_id)))
+		var rec_key := str(key_v)
+		var slot_id := resolve_record_slot(rec_key, rec)
+		if not slot_id.is_empty() and bool(seen_slots.get(slot_id, false)):
+			continue
+		var catalog_id := resolve_record_catalog_id(rec_key, rec)
+		var bp := CraftCatalog.get_by_id(catalog_id)
 		if bp.is_empty():
 			continue
+		if not slot_id.is_empty():
+			seen_slots[slot_id] = true
 		var dye_id := str(rec.get("dyeId", ""))
 		if not dye_id.is_empty() and dye_id != "natural":
 			bp["dyeId"] = dye_id
 		var node := MeshBuilder.build_blueprint(bp, false)
 		node.position = pos
 		node.rotation.y = float(rec.get("rotationY", 0.0))
-		node.set_meta("instance_id", str(rec.get("instanceId", "shed_" + key)))
-		node.set_meta("shed_item_key", key)
-		node.set_meta("blueprint_id", str(info.catalog_id))
+		var inst_id := str(rec.get("instanceId", ""))
+		if inst_id.is_empty():
+			inst_id = "shed_" + (slot_id if not slot_id.is_empty() else rec_key)
+		node.set_meta("instance_id", inst_id)
+		node.set_meta("shed_item_key", slot_id)
+		node.set_meta("blueprint_id", catalog_id)
 		shed_furniture_group.add_child(node)
 
 
@@ -632,8 +827,8 @@ func missing_required_tasks() -> Array[String]:
 			continue
 		if tid == "place_required":
 			var miss_items := PackedStringArray()
-			for key: String in missing_required_items():
-				miss_items.append(str(ITEM_MAP[key].label))
+			for slot_id: String in missing_required_items():
+				miss_items.append(slot_label(slot_id))
 			missing.append("按清单摆放家具（缺：" + "、".join(miss_items) + "）")
 		else:
 			missing.append(str(task.get("label", tid)))
@@ -883,11 +1078,12 @@ func prompt() -> String:
 			return "拉闸通电"
 		return "先装上蓄电池"
 	if active() and _aim(SUPPLY_BOX, 2.8):
-		var next_key := next_unplaced_item_key()
-		var placed_cnt := REQUIRED_ITEM_ORDER.size() - missing_required_items().size()
+		var missing := missing_required_items()
+		var next_key := missing[0] if not missing.is_empty() else ""
+		var placed_cnt := REQUIRED_SLOT_ORDER.size() - missing.size()
 		if next_key.is_empty():
 			return "家具已摆齐（%d/3），按 F 重摆" % placed_cnt
-		return "摆放%s（%d/3）" % [str(ITEM_MAP[next_key].label), placed_cnt]
+		return "摆放%s（%d/3）" % [slot_label(next_key), placed_cnt]
 	if phase() == "installed" and _aim(SLOT, 2.45):
 		return "蓄电池已安装"
 	if accepted() and _aim(shed_board, 3.2):
