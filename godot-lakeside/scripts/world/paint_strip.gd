@@ -2,7 +2,7 @@ extends Node3D
 
 ## Local dimensions follow Cabin._build_stage1_walls_and_roof.
 const COLORS := {
-	"warm_gray": ["莫兰迪暖灰", Color("#95877d")],
+	"warm_gray": ["暖灰", Color("#95877d")],
 	"ivory": ["暖白", Color("#fff4dd")],
 	"sand": ["浅米", Color("#e3cda8")],
 	"ash": ["淡木", Color("#d5a777")],

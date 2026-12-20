@@ -254,8 +254,8 @@ static func _format_seconds(seconds: int) -> String:
 
 static func _format_settlement_text(electric_seconds: int, oil_seconds: int, porch_saved_seconds: int = 0) -> String:
 	if electric_seconds <= 0 and oil_seconds <= 0:
-		return "清晨结算 · 昨夜没有点灯，屋里屋外安安静静"
-	var text := "清晨结算 · 昨夜耗电 %s · 耗油 %s" % [_format_seconds(electric_seconds), _format_seconds(oil_seconds)]
+		return "清晨结算：昨夜没点灯。"
+	var text := "清晨结算：昨夜耗电 %s，耗油 %s" % [_format_seconds(electric_seconds), _format_seconds(oil_seconds)]
 	if porch_saved_seconds > 0:
 		text += "（门廊省油减耗 %s）" % _format_seconds(porch_saved_seconds)
 	return text
@@ -266,13 +266,13 @@ func get_last_settlement() -> Dictionary:
 
 
 func get_status_text() -> String:
-	var text := "光域 室内%s · 屋外%s · 亮灯 %d" % [
+	var text := "亮度    屋内%s    屋外%s    亮灯 %d 盏" % [
 		str(TIER_LABELS.get(indoor_tier, "无")),
 		str(TIER_LABELS.get(outdoor_tier, "无")),
 		total_lit_count,
 	]
 	if porch_lamp_lit:
-		text += "（门廊灯·省油）" if porch_efficiency_active else "（门廊灯）"
+		text += "（门廊灯省油）" if porch_efficiency_active else "（门廊灯）"
 	return text
 
 

@@ -14,9 +14,9 @@ const RANK_TIERS: Array[Dictionary] = [
 ]
 
 const FISH_CATALOG: Array[Dictionary] = [
-	{"id": "fish_silver_carp", "name": "湖畔银鲤", "biomes": ["lakeside", "rainy_rooftop"], "rarity": "常见", "bonusMat": "driftwood", "desc": "鳞片在微光下泛着柔和银辉，是晴雨湖畔最悠闲的常客。"},
+	{"id": "fish_silver_carp", "name": "湖畔银鲤", "biomes": ["lakeside", "rainy_rooftop"], "rarity": "常见", "bonusMat": "driftwood", "desc": "翻身时银鳞一闪，隔老远就能看见。"},
 	{"id": "fish_snow_trout", "name": "雪溪虹鳟", "biomes": ["snowy_mountain"], "rarity": "特色", "bonusMat": "weathered_stone", "desc": "栖息在冰凉澄澈的雪山溪水里，体侧带着一抹淡红虹彩。"},
-	{"id": "fish_maple_crucian", "name": "枫谷红鲫", "biomes": ["autumn_valley"], "rarity": "特色", "bonusMat": "driftwood", "desc": "仿佛吸收了整座山谷的秋日红枫，在溪水中游动如一片落叶。"},
+	{"id": "fish_maple_crucian", "name": "枫谷红鲫", "biomes": ["autumn_valley"], "rarity": "特色", "bonusMat": "driftwood", "desc": "从桥上看，像一片逆流而上的红叶。"},
 	{"id": "fish_bay_mackerel", "name": "海湾青花鱼", "biomes": ["coastal_lighthouse"], "rarity": "特色", "bonusMat": "scrap_metal", "desc": "追逐着灯塔海湾的浪花而来，背部闪耀着深海蓝绿纹路。"},
 	{"id": "fish_bamboo_dace", "name": "竹溪石斑", "biomes": ["bamboo_valley"], "rarity": "特色", "bonusMat": "weathered_stone", "desc": "躲在雾竹山谷青石缝间的灵巧小鱼，喜静怕喧。"},
 	{"id": "fish_lantern_koi", "name": "锦灯金鲤", "biomes": ["lakeside", "bamboo_valley", "autumn_valley"], "rarity": "珍稀", "bonusMat": "copper_wire", "desc": "传说只在夜色降临、岸边亮起暖灯时才会靠近浅滩。"},
@@ -29,7 +29,7 @@ const FISH_CATALOG: Array[Dictionary] = [
 ]
 
 const MILESTONES: Array[Dictionary] = [
-	{"id": "ms_first_craft", "title": "第一件心爱之物", "desc": "亲手打造并摆放第 1 件家具", "rewardMat": "driftwood", "rewardCount": 2},
+	{"id": "ms_first_craft", "title": "第一件心爱之物", "desc": "制作并摆放第一件家具", "rewardMat": "driftwood", "rewardCount": 2},
 	{"id": "ms_five_items", "title": "初具生活气息", "desc": "累计摆放 5 件室内外物件", "rewardMat": "rough_fabric", "rewardCount": 2},
 	{"id": "ms_twelve_items", "title": "温馨小家", "desc": "累计摆放 12 件家具与装饰", "rewardMat": "salvaged_glass", "rewardCount": 2},
 	{"id": "ms_twenty_items", "title": "隐居美学大师", "desc": "累计摆放 20 件家具与装饰", "rewardMat": "copper_wire", "rewardCount": 3},
@@ -45,7 +45,7 @@ const MILESTONES: Array[Dictionary] = [
 	{"id": "ms_first_bloom", "title": "静待花开", "desc": "给种植花箱或香草木箱浇水培育至完全绽放", "rewardMat": "weathered_stone", "rewardCount": 2},
 	{"id": "ms_three_biomes", "title": "旅居四季", "desc": "游历至少 3 处不同生态风景", "rewardMat": "driftwood", "rewardCount": 2},
 	{"id": "ms_all_biomes", "title": "山海与旧城行者", "desc": "踏遍全部 6 处自然与都市隐居风景", "rewardMat": "copper_wire", "rewardCount": 3},
-	{"id": "ms_first_photo", "title": "定格温柔瞬间", "desc": "按 [P] 进入拍照模式并拍下 1 张纪念照", "rewardMat": "salvaged_glass", "rewardCount": 2},
+	{"id": "ms_first_photo", "title": "第一张照片", "desc": "按 [P] 进入拍照模式并拍下 1 张纪念照", "rewardMat": "salvaged_glass", "rewardCount": 2},
 	{"id": "ms_cozy_master", "title": "世外桃源", "desc": "小屋温馨度达到 200 点以上", "rewardMat": "copper_wire", "rewardCount": 4},
 	{"id": "ms_xmas_decor", "title": "冬夜圣诞装扮师", "desc": "在圣诞节氛围中摆放至少 3 件圣诞限定装饰", "rewardMat": "copper_wire", "rewardCount": 2},
 	{"id": "ms_santa_gift", "title": "圣诞老人的访客", "desc": "在圣诞冬夜拆开 1 份圣诞老人空投的礼物盒", "rewardMat": "salvaged_glass", "rewardCount": 3},
@@ -60,14 +60,14 @@ const MILESTONES: Array[Dictionary] = [
 ]
 
 const COZY_CHALLENGES: Array[Dictionary] = [
-	{"id": "ch_reading_nook", "title": "打造雨夜读书角", "desc": "摆放 1 件书架/书桌类与 1 盏落地灯/台灯", "hint": "在图鉴「居家器物」与「暖光灯饰」中挑选", "type": "tags_pair", "a": ["bookshelf", "desk"], "b": ["lamp", "lantern", "candle"]},
-	{"id": "ch_tea_zen", "title": "东方茶禅一隅", "desc": "布置炭炉茶席或屏风，并亲手煮一壶热茶", "hint": "推荐：矮脚炭炉围茶席 / 折叠纸格木屏风", "type": "any_id", "ids": ["cat_tatami_tea_set", "cat_bamboo_screen", "cat_bamboo_lantern", "cat_bamboo_fountain"]},
-	{"id": "ch_rooftop_garden", "title": "培育盛放小花园", "desc": "摆放花箱或香草木箱，并按 [E] 浇水直至开花", "hint": "推荐：天台红砖种植花箱 / 窗台可种植香草木箱", "type": "stat_gte", "stat": "bloomsGrown", "target": 1},
+	{"id": "ch_reading_nook", "title": "布置读书角", "desc": "摆放 1 件书架/书桌类与 1 盏落地灯/台灯", "hint": "在图鉴「居家器物」与「暖光灯饰」中挑选", "type": "tags_pair", "a": ["bookshelf", "desk"], "b": ["lamp", "lantern", "candle"]},
+	{"id": "ch_tea_zen", "title": "布置茶室", "desc": "摆一件茶室家具", "hint": "茶席、屏风、竹灯或竹制水景都可以。", "type": "any_id", "ids": ["cat_tatami_tea_set", "cat_bamboo_screen", "cat_bamboo_lantern", "cat_bamboo_fountain"]},
+	{"id": "ch_rooftop_garden", "title": "种出第一朵花", "desc": "摆放花箱或香草木箱，并按 [E] 浇水直至开花", "hint": "推荐：天台红砖种植花箱 / 窗台可种植香草木箱", "type": "stat_gte", "stat": "bloomsGrown", "target": 1},
 	{"id": "ch_music_night", "title": "雨夜黑胶与民谣", "desc": "摆放唱片机、收音机或木吉他并奏响音乐", "hint": "在图鉴「雅趣生活」分类中挑选乐器或音响", "type": "stat_gte", "stat": "musicPlayed", "target": 1},
-	{"id": "ch_angler", "title": "水畔慢钓时光", "desc": "前往湖岸、溪畔或江边垂钓，累计收获 3 次", "hint": "走到水边面向水面，按 [E] 即可抛竿", "type": "stat_gte", "stat": "totalCatches", "target": 3},
-	{"id": "ch_warm_bath", "title": "雪夜温汤与小厨", "desc": "打造桧木泡澡桶或原木暖厨台，感受人间烟火", "hint": "在「休憩坐卧」或「居家器物」中挑选", "type": "any_id", "ids": ["cat_wood_bathtub", "cat_kitchen_hearth"]},
+	{"id": "ch_angler", "title": "钓鱼三次", "desc": "前往湖岸、溪畔或江边垂钓，累计收获 3 次", "hint": "走到水边面向水面，按 [E] 即可抛竿", "type": "stat_gte", "stat": "totalCatches", "target": 3},
+	{"id": "ch_warm_bath", "title": "雪夜温汤与小厨", "desc": "做一个桧木浴桶或一张暖厨台", "hint": "在「休憩坐卧」或「居家器物」中挑选", "type": "any_id", "ids": ["cat_wood_bathtub", "cat_kitchen_hearth"]},
 	{"id": "ch_urban_neon", "title": "点亮旧城霓虹夜", "desc": "前往「雨夜老城」并挂上一块复古暖色霓虹灯牌", "hint": "在「暖光灯饰」中找到复古暖色霓虹壁挂牌", "type": "any_id", "ids": ["cat_neon_sign", "cat_cafe_bar_stool"]},
-	{"id": "ch_world_traveler", "title": "走遍山海与旧城", "desc": "按 [M] 或在暂停菜单体验全部 6 处不同风景", "hint": "湖畔、雪山、枫谷、海崖灯塔、雾竹山谷、雨夜老城", "type": "biomes_gte", "target": 6},
+	{"id": "ch_world_traveler", "title": "走遍六处营地", "desc": "按 [M] 或在暂停菜单体验全部 6 处不同风景", "hint": "湖畔、雪山、枫谷、海崖灯塔、雾竹山谷、雨夜老城", "type": "biomes_gte", "target": 6},
 	{"id": "ch_xmas_eve", "title": "点亮圣诞奇迹夜", "desc": "开启「圣诞冬夜」并摆放圣诞树或拆开圣诞老人礼物", "hint": "在开局问卷或 [ESC] 菜单开启圣诞冬夜，按 [Tab] 打造圣诞树", "type": "any_id", "ids": ["cat_xmas_tree", "cat_xmas_stocking", "cat_xmas_gingerbread"]},
 ]
 

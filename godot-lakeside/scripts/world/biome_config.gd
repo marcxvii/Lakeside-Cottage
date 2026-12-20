@@ -31,7 +31,7 @@ static func get_biomes() -> Dictionary:
 		"lakeside": {
 			"id": "lakeside",
 			"name": "晴雨湖畔",
-			"subtitle": "松林 · 开阔湖景",
+			"subtitle": "湖畔松林",
 			"description": "听雨观湖，松影婆娑",
 			"badge": "经典",
 			"default_weather": "clear",
@@ -74,7 +74,7 @@ static func get_biomes() -> Dictionary:
 		"snowy_mountain": {
 			"id": "snowy_mountain",
 			"name": "雪山溪畔",
-			"subtitle": "雪峰 · 潺潺雪溪",
+			"subtitle": "雪峰下的山溪",
 			"description": "山谷飘雪，暖灯映溪",
 			"badge": "雪景",
 			"default_weather": "snow",
@@ -117,7 +117,7 @@ static func get_biomes() -> Dictionary:
 		"autumn_valley": {
 			"id": "autumn_valley",
 			"name": "秋日枫谷",
-			"subtitle": "金红枫林 · 山溪",
+			"subtitle": "溪边枫林",
 			"description": "暖雾轻笼，满谷红枫",
 			"badge": "秋谷",
 			"default_weather": "mist",
@@ -161,7 +161,7 @@ static func get_biomes() -> Dictionary:
 		"coastal_lighthouse": {
 			"id": "coastal_lighthouse",
 			"name": "海崖灯塔",
-			"subtitle": "深蓝海湾 · 灯塔",
+			"subtitle": "海湾灯塔",
 			"description": "听涛观海，夜看灯塔",
 			"badge": "海滨",
 			"default_weather": "clear",
@@ -205,7 +205,7 @@ static func get_biomes() -> Dictionary:
 		"bamboo_valley": {
 			"id": "bamboo_valley",
 			"name": "雾竹山谷",
-			"subtitle": "翠竹林海 · 清泉石灯",
+			"subtitle": "竹林石灯",
 			"description": "晨雾绕篁，竹影听溪",
 			"badge": "禅竹",
 			"default_weather": "mist",
@@ -249,7 +249,7 @@ static func get_biomes() -> Dictionary:
 		"rainy_rooftop": {
 			"id": "rainy_rooftop",
 			"name": "雨夜老城",
-			"subtitle": "霓虹天际线 · 江畔独居",
+			"subtitle": "老城江景",
 			"description": "雨打窗棂，远望万家灯火",
 			"badge": "都市",
 			"default_weather": "rain",

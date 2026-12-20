@@ -691,9 +691,6 @@ func _build_status_and_inventory() -> void:
 	_status_weather_lbl = _hud_label("细雨", 11, TEXT_BRIGHT)
 	detail.add_child(_status_weather_lbl)
 
-	var dot := _hud_label("·", 11, HUD_MIST)
-	detail.add_child(dot)
-
 	_status_shelter_lbl = _hud_label("户外微风", 11, TEXT_MINT)
 	detail.add_child(_status_shelter_lbl)
 
@@ -714,7 +711,7 @@ func _build_status_and_inventory() -> void:
 	cozy_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_cozy_pill.add_child(cozy_mark)
 
-	_cozy_badge_label = _hud_label("Lv.1 初临山野 · 温馨度 0", 11, TEXT_GOLD)
+	_cozy_badge_label = _hud_label("Lv.1 初临山野    温馨度 0", 11, TEXT_GOLD)
 	_cozy_pill.add_child(_cozy_badge_label)
 
 	_inventory_box = HFlowContainer.new()
@@ -770,7 +767,7 @@ func _build_quest_card() -> void:
 	_quest_toggle_btn.pressed.connect(_on_quest_toggle_pressed)
 	head_row.add_child(_quest_toggle_btn)
 
-	_quest_title = _hud_label("随心装修你的家", 20, TEXT_WHITE)
+	_quest_title = _hud_label("布置新家", 20, TEXT_WHITE)
 	_quest_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(_quest_title)
 
@@ -865,7 +862,7 @@ func _build_first_day_guide() -> void:
 	head.add_theme_constant_override("separation", 8)
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(head)
-	_firstday_step_lbl = _hud_label("第一日手记  ·  1 / 4", 10, TEXT_GOLD)
+	_firstday_step_lbl = _hud_label("第一日手记    1 / 4", 10, TEXT_GOLD)
 	_firstday_step_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_firstday_step_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(_firstday_step_lbl)
@@ -886,15 +883,15 @@ func _first_day_step_defs(mode: String) -> Array[Dictionary]:
 	if mode == "free_build":
 		return [
 			{"title": "挑选", "text": "按 Tab 打开图鉴，挑选家具或木屋外观。", "brief": "按 Tab 打开图鉴挑一件喜欢的", "key": "Tab"},
-			{"title": "挑选", "text": "选一件心仪家具，材料够就进入摆放；不够会自动记进任务。", "brief": "点选一件家具进入摆放", "key": "左键"},
-			{"title": "摆放", "text": "准星对准地面或桌面，左键放下；Q / E 旋转，Shift+Q / E 微调 15°。", "brief": "左键放下，Q / E 旋转", "key": "左键 / Q / E"},
-			{"title": "安顿", "text": "回到木屋里把门关上，或坐下歇一会儿，让这里真正变成家。", "brief": "关门或坐下歇一会儿", "key": "E / 坐下"},
+			{"title": "挑选", "text": "选一件家具。缺的材料会记在任务里。", "brief": "点选一件家具进入摆放", "key": "左键"},
+			{"title": "摆放", "text": "左键放下，Q/E 旋转，Shift+Q/E 微调 15°。", "brief": "左键放下，Q / E 旋转", "key": "左键 / Q / E"},
+			{"title": "安顿", "text": "回屋关门，或坐下歇一会儿。", "brief": "关门或坐下歇一会儿", "key": "E / 坐下"},
 		]
 	return [
-		{"title": "挑选", "text": "按 Tab 打开图鉴，或走近工作台按 E 打开；选好家具就能看到所需材料。", "brief": "按 Tab 打开图鉴选一件心仪物件", "key": "Tab / E"},
-		{"title": "收集", "text": "按 B 看材料来源。对准枯木、矿石或旧物，用 1-4 换工具敲采，按 E 拾取水岸旧物。", "brief": "出门收集材料，按 1-4 换工具敲采", "key": "1-4 / 左键 / E"},
-		{"title": "打造", "text": "材料齐了回到木屋中央的工作台，按 E 一键打造。", "brief": "回工作台按 E 一键打造", "key": "E"},
-		{"title": "摆放", "text": "准星对准地面或桌面，左键放下；Q / E 旋转，Shift+Q / E 微调 15°，右键取消。", "brief": "准星对准地面，左键放下", "key": "左键 / Q / E"},
+		{"title": "挑选", "text": "按 Tab 或在工作台按 E，选家具查看材料。", "brief": "按 Tab 选家具", "key": "Tab / E"},
+		{"title": "收集", "text": "按 B 查材料来源，按 1 至 4 换工具。岸边旧物按 E 拾取。", "brief": "按 1 至 4 换工具采集", "key": "1-4 / 左键 / E"},
+		{"title": "打造", "text": "回工作台按 E 制作。", "brief": "回工作台按 E 制作", "key": "E"},
+		{"title": "摆放", "text": "左键放下，右键取消。Q/E 旋转，Shift+Q/E 微调 15°。", "brief": "准星对准地面，左键放下", "key": "左键 / Q / E"},
 	]
 
 
@@ -907,7 +904,7 @@ func _render_first_day_guide() -> void:
 	var defs := _first_day_step_defs(_firstday_mode)
 	var total := defs.size()
 	var mode_name := "自由建造" if _firstday_mode == "free_build" else "末世隐居"
-	_firstday_step_lbl.text = "第一日手记  ·  %s  %d / %d" % [mode_name, clampi(_firstday_step + 1, 1, total), total]
+	_firstday_step_lbl.text = "第一日手记    %s  %d / %d" % [mode_name, clampi(_firstday_step + 1, 1, total), total]
 	for i in range(total):
 		var def: Dictionary = defs[i]
 		var done := i < _firstday_step
@@ -987,7 +984,7 @@ func _first_day_current_line() -> String:
 	if brief.is_empty():
 		var parts := str(cur.get("text", "")).split("。")
 		brief = str(parts[0]) if parts.size() > 0 else str(cur.get("text", ""))
-	return "第一日手记  %d / %d  ·  %s：%s" % [n + 1, defs.size(), title, brief]
+	return "第一日手记  %d / %d    %s：%s" % [n + 1, defs.size(), title, brief]
 
 
 func _refresh_first_day_line_visibility() -> void:
@@ -1120,7 +1117,7 @@ func _tick_guide_dot(_delta: float) -> void:
 	if not enabled or is_photo_mode or is_any_modal_open() or (_start_overlay != null and _start_overlay.visible):
 		_guide_dot.visible = false
 		return
-	_guide_dot_lbl.text = "E" if _guide_dot_near else "·"
+	_guide_dot_lbl.text = "E" if _guide_dot_near else "◇"
 	if _firstday_line_shown and _firstday_line_alpha > 0.05 and not _starter_dot_active:
 		_guide_dot.visible = false
 		return
@@ -1174,13 +1171,13 @@ func set_first_day_user_collapsed(collapsed: bool) -> void:
 
 func toggle_first_day_guide() -> void:
 	if not _firstday_active:
-		show_toast("第一日手记已完成 · 按 F1 可查看键位手册")
+		show_toast("第一天的事忙完了。按 F1 查看按键。")
 		return
 	_firstday_user_collapsed = not _firstday_user_collapsed
 	_refresh_first_day_visibility()
 	_refresh_first_day_line_visibility()
 	if _firstday_user_collapsed:
-		show_toast("第一日手记已收起 · 按 F3 可随时展开")
+		show_toast("按 F3 重新打开手记")
 	else:
 		show_toast("第一日手记已展开")
 
@@ -1217,7 +1214,7 @@ func _build_help_overlay() -> void:
 	head_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head_v.add_theme_constant_override("separation", 2)
 	head.add_child(head_v)
-	head_v.add_child(_hud_label("FIELD MANUAL  /  F1", 10, TEXT_GOLD))
+	head_v.add_child(_hud_label("F1", 10, TEXT_GOLD))
 	head_v.add_child(_hud_label("键位与采集手册", 28, TEXT_WHITE))
 	var close_cap := _make_keycap("F1 / ESC 收起", 10, true)
 	close_cap.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -1247,24 +1244,24 @@ func _build_help_overlay() -> void:
 	cat_grid.add_theme_constant_override("v_separation", 18)
 	left.add_child(cat_grid)
 
-	_build_help_category(cat_grid, "行动  /  MOVE", [
+	_build_help_category(cat_grid, "移动", [
 		[[Keybindings.label("move_forward"), Keybindings.label("move_left"), Keybindings.label("move_backward"), Keybindings.label("move_right")], "移动"],
 		[["Shift"], "奔跑"],
 		[[Keybindings.label("jump")], "跳跃"],
 		[["鼠标"], "环顾四周"],
 	])
-	_build_help_category(cat_grid, "采集  /  GATHER", [
+	_build_help_category(cat_grid, "采集", [
 		[["1", "2", "3", "4"], "选择手斧 / 矿镐 / 撬棍 / 手电"],
-		[[Keybindings.label("toggle_hammer")], "修补锤 · 左键逐次敲击"],
-		[[Keybindings.label("toggle_roller")], "滚筒 · 按住左键，%s 换色" % Keybindings.label("recolor")],
+		[[Keybindings.label("toggle_hammer")], "修补锤，点击左键敲击"],
+		[[Keybindings.label("toggle_roller")], "滚筒，按住左键刷墙，%s 换色" % Keybindings.label("recolor")],
 		[[Keybindings.label("toggle_mop")], "拿起 / 收起旧棉线拖把"],
 		[["5"], "空手，收起所有工具"],
-		[["左键"], "用当前工具敲采，连续敲至拆完"],
-		[["左键按住"], "手持拖把时左右扫擦污渍（达 90% 自动冲净余渍）"],
-		[[Keybindings.label("interact")], "拾取旧物、抓起垃圾（左键抛出 / 右键轻放）、开关门与工作台"],
+		[["左键"], "连续敲击，直到拆完"],
+		[["左键按住"], "按住左键擦洗，擦到 90% 就够了"],
+		[[Keybindings.label("interact")], "拾取、开门、使用工作台。拿着垃圾时左键扔，右键放下。"],
 		[[Keybindings.label("open_backpack")], "背囊、材料来源与工具说明"],
 	])
-	_build_help_category(cat_grid, "修造  /  BUILD", [
+	_build_help_category(cat_grid, "建造", [
 		[[Keybindings.label("open_wish")], "图鉴与旅人手记"],
 		[[Keybindings.label("relocate")], "重摆准星指向的家具"],
 		[[Keybindings.label("dismantle")], "拆解家具并返还全部材料"],
@@ -1273,16 +1270,16 @@ func _build_help_overlay() -> void:
 		[["Shift", Keybindings.label("rotate_left"), Keybindings.label("rotate_right")], "摆放时 15° 微调旋转"],
 		[[Keybindings.label("recolor")], "摆放或准星指向家具时循环换色"],
 	])
-	_build_help_category(cat_grid, "世界  /  WORLD", [
+	_build_help_category(cat_grid, "环境", [
 		[[Keybindings.label("toggle_time")], "昼夜切换"],
 		[[Keybindings.label("cycle_weather")], "天气：晴 / 雨 / 雪 / 雾"],
-		[[Keybindings.label("cycle_biome")], "切换生态地形"],
-		[[Keybindings.label("photo_mode")], "纯净摄影模式，再按一次退出"],
+		[[Keybindings.label("cycle_biome")], "切换地点"],
+		[[Keybindings.label("photo_mode")], "拍照模式，再按一次退出"],
 		[["F3"], "收起 / 展开第一日环境引导手记"],
 		[["Esc"], "暂停游戏或关闭当前界面"],
 	])
 
-	var label_note := _hud_label("不用背配方，也不用记复杂数值。改键、镜头灵敏度与手柄说明可在 Esc 面板查看。", 11, Color(0.68, 0.74, 0.76, 0.74))
+	var label_note := _hud_label("按 Esc 调整按键和视角灵敏度，或查看手柄操作。", 11, Color(0.68, 0.74, 0.76, 0.74))
 	label_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left.add_child(_make_hud_rule())
 	left.add_child(label_note)
@@ -1299,18 +1296,18 @@ func _build_help_overlay() -> void:
 	right_v.add_theme_constant_override("separation", 7)
 	right_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_help_right_col.add_child(right_v)
-	right_v.add_child(_hud_label("FIELD NOTES  /  采集速查", 10, TEXT_GOLD))
+	right_v.add_child(_hud_label("采集速查", 10, TEXT_GOLD))
 	right_v.add_child(_hud_label("先认材质，再选工具。", 19, TEXT_WHITE))
-	var intro := _hud_label("每份材料都能在场景里找到来历。没有随机补给箱，也没有需要照亮的巡逻光球。", 11, Color(0.76, 0.81, 0.82, 0.84))
+	var intro := _hud_label("按 B 查看材料来源。", 11, Color(0.76, 0.81, 0.82, 0.84))
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	right_v.add_child(intro)
 	right_v.add_child(_make_hud_rule())
-	_add_help_quick(right_v, "手斧", Color(0.86, 0.62, 0.38), "树木、倒木、风倒木、旧屋窗框。砍木取柴，也劈出旧玻璃。")
-	_add_help_quick(right_v, "矿镐", Color(0.62, 0.77, 0.86), "天然岩石与风化石矿堆。敲出风化石块，偶尔夹着废金属。")
-	_add_help_quick(right_v, "撬棍", Color(0.88, 0.54, 0.42), "废弃船屋、旧帐篷、发电机棚、旧中继线杆。拆下铜线、玻璃和麻布。")
-	_add_help_quick(right_v, "空手", Color(0.62, 0.82, 0.74), "水岸潮线拾遗按 E，直接拾起漂木、旧渔网与海玻璃。")
+	_add_help_quick(right_v, "手斧", Color(0.86, 0.62, 0.38), "砍树取木，拆旧窗框取玻璃。")
+	_add_help_quick(right_v, "矿镐", Color(0.62, 0.77, 0.86), "敲碎岩石能找到石块，偶尔还有废金属。")
+	_add_help_quick(right_v, "撬棍", Color(0.88, 0.54, 0.42), "拆船屋、帐篷或电线杆，收集铜线、玻璃和麻布。")
+	_add_help_quick(right_v, "空手", Color(0.62, 0.82, 0.74), "在岸边按 E 拾取漂木、旧渔网和海玻璃。")
 	right_v.add_child(_make_hud_rule())
-	var tips := _hud_label("对准后连续敲击：每一下都有震动、碎屑和进度。拆到最后一层，材料才会进背包；离开一阵子，旧物又会回到风景里。", 11, Color(0.82, 0.85, 0.85, 0.88))
+	var tips := _hud_label("连续敲击，拆完才能拿到材料。", 11, Color(0.82, 0.85, 0.85, 0.88))
 	tips.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	right_v.add_child(tips)
 
@@ -1451,7 +1448,7 @@ func _build_photo_banner() -> void:
 	add_child(_photo_banner)
 
 	_photo_label = Label.new()
-	_photo_label.text = "纯净摄影模式 · [Space] / [F12] 拍下高清纪念照 · [T]/[R] 调光影 · [P]/[ESC] 退出"
+	_photo_label.text = "[Space/F12] 拍照    [T] 昼夜    [R] 天气    [P/Esc] 退出"
 	_photo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_photo_label.add_theme_font_size_override("font_size", 12)
 	_photo_label.add_theme_color_override("font_color", Color(0.98, 0.95, 0.88))
@@ -1535,7 +1532,7 @@ func _build_site_select_ui() -> void:
 	_site_aerial_dock.add_child(v)
 
 	var hdr := Label.new()
-	hdr.text = "装修模式：选一个喜欢的地点扎营，扎营后按 Tab 就能直接免费建造任意房屋与家具"
+	hdr.text = "选好营地后按 Tab 建造，无需材料。"
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hdr.add_theme_font_size_override("font_size", 14)
 	hdr.add_theme_color_override("font_color", Color(0.99, 0.92, 0.76))
@@ -1614,7 +1611,7 @@ func _build_cabin_edit_ui() -> void:
 	_cabin_edit_dock.add_child(v)
 
 	_cabin_edit_status_lbl = Label.new()
-	_cabin_edit_status_lbl.text = "房屋编辑模式 · 鼠标左键拖拽或 [WASD] 移动房屋 · [Q/E] 旋转朝向（屋内家具将同步搬迁）"
+	_cabin_edit_status_lbl.text = "拖动鼠标或按 [WASD] 移动房屋    [Q/E] 旋转    家具随房屋移动"
 	_cabin_edit_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_cabin_edit_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_cabin_edit_status_lbl.add_theme_font_size_override("font_size", 14)
@@ -1670,7 +1667,7 @@ func set_cabin_edit_ui(active: bool, valid: bool = true, yaw_deg: int = 0) -> vo
 		_prompt_panel.visible = false
 		if _cabin_edit_status_lbl:
 			if valid:
-				_cabin_edit_status_lbl.text = "房屋编辑中（朝向 %d°）· 鼠标左键拖拽或 [WASD] 平移 · [Q/E] 旋转 · 屋内家具同步跟随" % yaw_deg
+				_cabin_edit_status_lbl.text = "朝向 %d°    鼠标拖动或 [WASD] 移动    [Q/E] 旋转" % yaw_deg
 				_cabin_edit_status_lbl.add_theme_color_override("font_color", TEXT_MINT)
 			else:
 				_cabin_edit_status_lbl.text = "当前位置靠近水域或超出范围，请移至平整陆地（朝向 %d°）" % yaw_deg
@@ -1715,7 +1712,7 @@ func _build_start_overlay() -> void:
 	card_scroll.add_child(vbox)
 
 	_start_title_lbl = Label.new()
-	_start_title_lbl.text = "Lakeside Cottage · Godot 4"
+	_start_title_lbl.text = "Lakeside Cottage"
 	_start_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_start_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_start_title_lbl.add_theme_font_size_override("font_size", 26)
@@ -1723,7 +1720,7 @@ func _build_start_overlay() -> void:
 	vbox.add_child(_start_title_lbl)
 
 	_start_desc_lbl = Label.new()
-	_start_desc_lbl.text = "挑选一处心仪的隐居地形包与天气组合，亲手修好木屋与落地窗，关上门享受温暖静谧的自然时光。"
+	_start_desc_lbl.text = "选个住处，修好房子，安顿下来。"
 	_start_desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_start_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_start_desc_lbl.add_theme_font_size_override("font_size", 14)
@@ -1780,7 +1777,7 @@ func _build_start_overlay() -> void:
 	action_row.add_child(quit_btn)
 
 	var comfort_lbl := Label.new()
-	comfort_lbl.text = "舒适与可访问性（实时生效 · 自动保存）"
+	comfort_lbl.text = "操作与辅助功能"
 	comfort_lbl.add_theme_font_size_override("font_size", 13)
 	comfort_lbl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
 	vbox.add_child(comfort_lbl)
@@ -1861,7 +1858,7 @@ func _build_start_overlay() -> void:
 	_refresh_comfort_controls()
 
 	var keybind_lbl := Label.new()
-	keybind_lbl.text = "快捷键与手柄（点击键位后按下新按键 · 自动保存）"
+	keybind_lbl.text = "自定义按键和手柄操作"
 	keybind_lbl.add_theme_font_size_override("font_size", 13)
 	keybind_lbl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
 	vbox.add_child(keybind_lbl)
@@ -1922,7 +1919,7 @@ func _build_start_overlay() -> void:
 	keybind_reset_btn.pressed.connect(_on_keybind_reset_pressed)
 	keybind_footer.add_child(keybind_reset_btn)
 	var pad_note := Label.new()
-	pad_note.text = "手柄：左摇杆移动 · 右摇杆视角 · RT/LT 奔跑 · A 跳跃 · X 交互 · Y 图鉴 · Back 背囊 · LB/RB 旋转 · B/Start 暂停返回"
+	pad_note.text = "左摇杆移动，右摇杆转向，RT/LT 跑，A 跳，X 互动，Y 图鉴，Back 背包，LB/RB 旋转，B/Start 返回"
 	pad_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pad_note.add_theme_font_size_override("font_size", 11)
 	pad_note.add_theme_color_override("font_color", Color(0.68, 0.74, 0.76, 0.74))
@@ -1930,7 +1927,7 @@ func _build_start_overlay() -> void:
 	_refresh_keybind_buttons()
 
 	var biome_lbl := Label.new()
-	biome_lbl.text = "切换地形（实时生效）"
+	biome_lbl.text = "切换地点"
 	biome_lbl.add_theme_font_size_override("font_size", 14)
 	biome_lbl.add_theme_color_override("font_color", TEXT_GOLD)
 	vbox.add_child(biome_lbl)
@@ -1947,7 +1944,7 @@ func _build_start_overlay() -> void:
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.custom_minimum_size = Vector2(0, 68)
-		btn.text = "%s  ·  %s\n%s" % [b["name"], b["badge"], b["subtitle"]]
+		btn.text = "%s    %s\n%s" % [b["name"], b["badge"], b["subtitle"]]
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		btn.add_theme_font_size_override("font_size", 13)
 		btn.pressed.connect(func() -> void:
@@ -1981,7 +1978,7 @@ func _build_start_overlay() -> void:
 		_weather_buttons[w] = wbtn
 
 	var fest_lbl := Label.new()
-	fest_lbl.text = "节日氛围（随时切换 · 可在任意模式沉浸装扮）"
+	fest_lbl.text = "节日"
 	fest_lbl.add_theme_font_size_override("font_size", 13)
 	fest_lbl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
 	vbox.add_child(fest_lbl)
@@ -1995,7 +1992,7 @@ func _build_start_overlay() -> void:
 		var fbtn := Button.new()
 		fbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		fbtn.custom_minimum_size = Vector2(0, 40)
-		fbtn.text = "%s · %s" % [str(f_def["name"]), str(f_def["badge"])]
+		fbtn.text = "%s    %s" % [str(f_def["name"]), str(f_def["badge"])]
 		fbtn.add_theme_font_size_override("font_size", 13)
 		fbtn.pressed.connect(func() -> void:
 			highlight_festival(fid)
@@ -2005,7 +2002,7 @@ func _build_start_overlay() -> void:
 		_festival_buttons[fid] = fbtn
 
 	var mode_lbl := Label.new()
-	mode_lbl.text = "游玩模式（随时切换 · 装修模式免材料自由建造）"
+	mode_lbl.text = "游戏模式（装修无需材料）"
 	mode_lbl.add_theme_font_size_override("font_size", 13)
 	mode_lbl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
 	vbox.add_child(mode_lbl)
@@ -2029,7 +2026,7 @@ func _build_start_overlay() -> void:
 		_mode_buttons[mid] = mbtn
 
 	var qual_lbl := Label.new()
-	qual_lbl.text = "画质预设（实时生效 · 自动保存 · 适配 Mac / 集显）"
+	qual_lbl.text = "画质（自动保存）"
 	qual_lbl.add_theme_font_size_override("font_size", 13)
 	qual_lbl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.48))
 	vbox.add_child(qual_lbl)
@@ -2039,9 +2036,9 @@ func _build_start_overlay() -> void:
 	vbox.add_child(qual_row)
 
 	var quality_defs: Array[Array] = [
-		["high", "精致", "原生分辨率 · 体积雾"],
-		["balanced", "均衡（默认）", "FSR 80% · 轻 SSAO"],
-		["low", "流畅", "FSR 67% · 集显稳帧"],
+		["high", "精致", "原生分辨率，体积雾"],
+		["balanced", "均衡（默认）", "FSR 80%，轻度 SSAO"],
+		["low", "流畅", "FSR 67%，适合集显"],
 	]
 	for q_item: Array in quality_defs:
 		var qid := str(q_item[0])
@@ -2070,7 +2067,7 @@ func _build_start_overlay() -> void:
 	upd_panel.add_child(upd_row)
 
 	_update_status_lbl = Label.new()
-	_update_status_lbl.text = "当前版本 v0.3.0 · 点击右侧可检查游戏内热更新"
+	_update_status_lbl.text = "检查游戏更新"
 	_update_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_update_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_update_status_lbl.add_theme_font_size_override("font_size", 13)
@@ -2139,7 +2136,7 @@ func _build_wish_modal() -> void:
 	header.add_child(close_btn)
 
 	_wish_desc_lbl = Label.new()
-	_wish_desc_lbl.text = "挑选不同设计的房屋、外观套件或精选家具，点击即可接取材料收集任务，回工作台一键建造摆放。"
+	_wish_desc_lbl.text = "选好要做的东西，收齐材料，回工作台制作。"
 	_wish_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_wish_desc_lbl.add_theme_font_size_override("font_size", 13)
 	_wish_desc_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
@@ -2198,7 +2195,7 @@ func _build_wish_modal() -> void:
 	_wish_import_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_wish_import_input.custom_minimum_size = Vector2(0, 34)
 	_wish_import_input.max_length = 16000
-	_wish_import_input.placeholder_text = "粘贴好友分享的蓝图码（LCW1:...），导入到「我的蓝图」"
+	_wish_import_input.placeholder_text = "粘贴以 LCW1: 开头的蓝图码"
 	_wish_import_input.add_theme_font_size_override("font_size", 13)
 	_wish_import_input.add_theme_color_override("font_color", TEXT_WHITE)
 	_wish_import_input.add_theme_color_override("font_placeholder_color", Color(0.76, 0.82, 0.90))
@@ -2407,7 +2404,7 @@ func _build_story_complete_overlay() -> void:
 	v.add_child(badge)
 
 	_story_complete_title_lbl = Label.new()
-	_story_complete_title_lbl.text = "你的家已经落成了！"
+	_story_complete_title_lbl.text = "房子建好了"
 	_story_complete_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_story_complete_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_story_complete_title_lbl.add_theme_font_size_override("font_size", 23)
@@ -2415,7 +2412,7 @@ func _build_story_complete_overlay() -> void:
 	v.add_child(_story_complete_title_lbl)
 
 	_story_complete_desc_lbl = Label.new()
-	_story_complete_desc_lbl.text = "接下来想要切换到装修模式吗？切换到装修模式后，已建好的房子和家具都会完整保留，你可以直接在 Tab 图鉴里免材料随意建造和摆放任何家具与房型。"
+	_story_complete_desc_lbl.text = "要切换到装修模式吗？房子和家具都会保留，建造不再消耗材料。"
 	_story_complete_desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_story_complete_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_story_complete_desc_lbl.add_theme_font_size_override("font_size", 14)
@@ -2451,7 +2448,7 @@ func _build_story_complete_overlay() -> void:
 
 func open_story_complete_prompt(house_name: String) -> void:
 	is_story_complete_open = true
-	_story_complete_title_lbl.text = "恭喜，「%s」已经圆满落成！" % house_name
+	_story_complete_title_lbl.text = "「%s」已完工" % house_name
 	_story_complete_overlay.visible = true
 	_start_overlay.visible = false
 	_crosshair.visible = false
@@ -2515,7 +2512,7 @@ func _build_tool_hotbar() -> void:
 		btn.custom_minimum_size = Vector2(48.0, 46.0)
 		btn.clip_contents = true
 		btn.focus_mode = Control.FOCUS_NONE
-		btn.tooltip_text = "%s · 按 %d\n%s" % [str(tdef["name"]), int(tdef["slot"]), str(tdef["desc"])]
+		btn.tooltip_text = "%s    按 %d\n%s" % [str(tdef["name"]), int(tdef["slot"]), str(tdef["desc"])]
 		btn.pressed.connect(func() -> void: tool_selected.emit(tid))
 
 		var slot_vb := VBoxContainer.new()
@@ -2556,7 +2553,7 @@ func _build_tool_hotbar() -> void:
 	hand_btn.custom_minimum_size = Vector2(48.0, 46.0)
 	hand_btn.clip_contents = true
 	hand_btn.focus_mode = Control.FOCUS_NONE
-	hand_btn.tooltip_text = "空手 · 按 5\n收起所有工具，适合漫步观景"
+	hand_btn.tooltip_text = "空手    按 5\n收起工具"
 	hand_btn.pressed.connect(func() -> void: tool_selected.emit("none"))
 
 	var hand_vb := VBoxContainer.new()
@@ -2652,7 +2649,7 @@ func _build_backpack_modal() -> void:
 	root_v.add_child(hdr)
 
 	var title := Label.new()
-	title.text = "随身背包（左键点击图标切换工具或查看物品）"
+	title.text = "背包（点击查看物品或切换工具）"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_font_size_override("font_size", 18)
 	title.add_theme_color_override("font_color", TEXT_WHITE)
@@ -2879,9 +2876,9 @@ func _update_backpack_detail_bar() -> void:
 	var sid := _backpack_selected_id
 	_backpack_detail_icon.texture = ItemIcons.get_icon(sid)
 	if sid == "none":
-		_backpack_detail_title.text = "空手状态（纯净视野）"
-		_backpack_detail_sub.text = "快捷栏槽位：数字键 5（或再按一次当前工具键收起）"
-		_backpack_detail_desc.text = "收起手中的所有工具，回归清爽无遮挡的第一人称视野，适合漫步看风景。"
+		_backpack_detail_title.text = "空手"
+		_backpack_detail_sub.text = "按 5 或再按一次当前工具键"
+		_backpack_detail_desc.text = "收起手中的工具。"
 	elif BackpackData.TOOL_DEFS.has(sid):
 		var tdef := BackpackData.get_tool_def(sid)
 		var eq := "（当前手持，再次点击可收起为空手）" if sid == current_tool_id else "（左键点击格子即可切换手持）"
@@ -2896,7 +2893,7 @@ func _update_backpack_detail_bar() -> void:
 		_backpack_detail_desc.text = str(meta["desc"])
 	elif BackpackData.RELIC_DEFS.has(sid):
 		var rdef: Dictionary = BackpackData.RELIC_DEFS[sid]
-		_backpack_detail_title.text = "★ 途中拾得的奇物：%s" % str(rdef["name"])
+		_backpack_detail_title.text = "途中找到的物品：%s" % str(rdef["name"])
 		_backpack_detail_sub.text = "已收藏于随身背包"
 		_backpack_detail_desc.text = str(rdef["desc"])
 	else:
@@ -2982,7 +2979,7 @@ func _build_mailbox_modal() -> void:
 	_mailbox_clue_panel.add_child(clue_v)
 
 	var clue_title := Label.new()
-	clue_title.text = "昨夜留的线索 · 可随时出门看看"
+	clue_title.text = "昨夜的线索"
 	clue_title.add_theme_font_size_override("font_size", 12)
 	clue_title.add_theme_color_override("font_color", TEXT_GOLD)
 	clue_v.add_child(clue_title)
@@ -3010,7 +3007,7 @@ func open_mailbox(status: Dictionary) -> void:
 	_mailbox_sender_lbl.text = "门前旧木信箱  来信人：%s" % str(order.get("sender", "路过的旅人"))
 	_mailbox_title_lbl.text = str(order.get("title", "旅人来信"))
 	_mailbox_body_lbl.text = str(order.get("body", ""))
-	_mailbox_goal_lbl.text = "委托目标：%s（当前进度 %d / %d）" % [str(order.get("goalText", "")), prog, tgt]
+	_mailbox_goal_lbl.text = "%s（%d/%d）" % [str(order.get("goalText", "")), prog, tgt]
 	var target_hint := str(status.get("targetHint", ""))
 	if not target_hint.is_empty():
 		_mailbox_goal_lbl.text += "\n目标旧迹：%s" % target_hint
@@ -3031,7 +3028,7 @@ func open_mailbox(status: Dictionary) -> void:
 
 	if status.get("letter", false):
 		_mailbox_goal_lbl.text = "随信附上「松林压花画」图纸"
-		_mailbox_reward_lbl.text = "收下后可从图鉴直接挂画，原来的委托仍在信箱里。"
+		_mailbox_reward_lbl.text = "图鉴里可以直接挂画。信箱里的委托会保留。"
 		_mailbox_claim_btn.text = "收下图纸  (%s / 手柄 X)" % Keybindings.label("interact")
 	_mailbox_clue_panel.visible = not str(status.get("clueText", "")).is_empty()
 	if _mailbox_clue_panel.visible:
@@ -3184,7 +3181,7 @@ func _build_radio_modal() -> void:
 	card.add_child(v)
 
 	var hdr := Label.new()
-	hdr.text = "复古真空管收音机 · 短波电台"
+	hdr.text = "短波收音机"
 	hdr.add_theme_font_size_override("font_size", 13)
 	hdr.add_theme_color_override("font_color", TEXT_GOLD)
 	v.add_child(hdr)
@@ -3196,7 +3193,7 @@ func _build_radio_modal() -> void:
 	v.add_child(_radio_now_lbl)
 
 	var hint := Label.new()
-	hint.text = "调谐到喜欢的频道后关掉面板，广播会继续在屋里轻声流淌；收集到的旧磁带会解锁更多旧主人留下的频道。"
+	hint.text = "关掉面板也能继续听。找到旧磁带可解锁新频道。"
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_font_size_override("font_size", 13)
 	hint.add_theme_color_override("font_color", TEXT_BRIGHT)
@@ -3254,7 +3251,7 @@ func open_radio(channels: Array, active_channel_id: String) -> void:
 		btn.custom_minimum_size = Vector2(0, 38)
 		btn.add_theme_font_size_override("font_size", 14)
 		var sub := str(ch.get("subtitle", ""))
-		btn.text = "%s %s%s" % ["▶" if is_active else "▷", str(ch.get("title", "频道")), ("  ·  " + sub) if not sub.is_empty() else ""]
+		btn.text = "%s %s%s" % ["▶" if is_active else "▷", str(ch.get("title", "频道")), ("    " + sub) if not sub.is_empty() else ""]
 		if is_active:
 			_style_action_button(btn, Color(0.86, 0.60, 0.28, 0.96), Color(1.0, 0.88, 0.62, 0.88), TEXT_DARK, 8, 12, 6)
 		else:
@@ -3263,7 +3260,7 @@ func open_radio(channels: Array, active_channel_id: String) -> void:
 		_radio_list.add_child(btn)
 
 	if active_title.is_empty():
-		_radio_now_lbl.text = "沙沙…… 旋钮停在空白频段，挑一个频道听听吧"
+		_radio_now_lbl.text = "沙沙……转一下旋钮，选个台。"
 		_style_action_button(_radio_stop_btn, Color(0.14, 0.16, 0.20, 0.8), Color(1.0, 1.0, 1.0, 0.16), Color(0.72, 0.76, 0.82), 8, 10, 6)
 	else:
 		_radio_now_lbl.text = "正在播放：%s" % active_title
@@ -3523,14 +3520,14 @@ func _render_onboarding_sub_section(q_key: String, _vp_w: float) -> void:
 
 	_onb_sub_hint_lbl.visible = true
 	_onb_sub_section.visible = true
-	_onb_sub_title_lbl.text = "不用纠结 · 这些随时能在游戏里换"
+	_onb_sub_title_lbl.text = "这些选项以后都能改"
 	_onb_sub_hint_lbl.text = ""
 	_onb_sub_hint_lbl.visible = false
 	_onb_sub_grid.columns = 1
 	for info: Array in [
-		["房屋", "初次入住经典原木小屋，完成第一章后在图鉴解锁更多房型"],
-		["天气", "进游戏后按 R 键，或在暂停菜单里随时切换晴雨雪雾"],
-		["模式", "主线通关后可一键切到免材料装修模式，节日也可在菜单开启"],
+		["房屋", "先住原木小屋。完成第一章后可换房型。"],
+		["天气", "按 R 或打开暂停菜单切换天气。"],
+		["模式", "完成主线后可免费装修。节日在菜单里切换。"],
 	]:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
@@ -3572,7 +3569,7 @@ func _rebuild_catalog_grid() -> void:
 		for ch_v in _cached_story_chapters:
 			var ch: Dictionary = ch_v
 			var idx := int(ch.get("index", 0))
-			var state_tag := "✓ 已完成" if idx < _cached_story_chapter_idx else ("◆ 进行中" if idx == _cached_story_chapter_idx else "待开启")
+			var state_tag := "✓ 已完成" if idx < _cached_story_chapter_idx else ("进行中" if idx == _cached_story_chapter_idx else "待开启")
 			var req_str := ""
 			if ch.get("kind", "") == "craft_item":
 				var bp := CraftCatalog.get_by_id(str(ch.get("itemId", "")))
@@ -3615,7 +3612,7 @@ func _rebuild_catalog_grid() -> void:
 	if _active_catalog_tab == "houses":
 		if is_decorate and current_house_style == "nordic_glass" and _cached_cabin_stage == 2:
 			_add_catalog_card("冬日会客厅", ["北欧全景玻璃屋", "10 件"],
-				"窗边的棉麻沙发、胡桃木茶几和橄榄树，配上咖啡吧和中岛厨房。每件家具都可单独移动。",
+				"沙发、茶几、橄榄树、咖啡吧和中岛厨房都能单独移动。",
 				"仅限空屋使用，保留已有摆设", "一键布置", false, func() -> void: furnish_requested.emit())
 		_render_house_style_cards(is_decorate)
 		return
@@ -3656,7 +3653,7 @@ func _rebuild_catalog_grid() -> void:
 			item_name,
 			tags,
 			flavor,
-			"阿远赠图 · 免材料" if is_print else ("松林倒木旁 · 野花一株" if item.has("flowerForm") and not is_decorate else req_str),
+			"阿远送的，无需材料" if is_print else ("在松林倒木旁摘一枝野花" if item.has("flowerForm") and not is_decorate else req_str),
 			"立即摆放" if is_decorate or is_print else ("暂停散步" if tracked_flower_id == item_id else "选定建造"),
 			false,
 			func() -> void: catalog_item_selected.emit(item_id),
@@ -3673,9 +3670,9 @@ func _render_house_style_cards(is_decorate: bool) -> void:
 			unlocked_count += 1
 	if unlocked_count < all_styles.size():
 		_add_catalog_card(
-			"更多房型 · 已开放 %d / %d" % [unlocked_count, all_styles.size()],
+			"已解锁房型 %d/%d" % [unlocked_count, all_styles.size()],
 			["随主线解锁"],
-			"初次隐居先用经典原木小屋把这里住暖；搭好外墙和屋顶后，其余 7 种房型会陆续出现在这里，通关后也可在弹窗里一键切到免材料装修模式一次看全。",
+			"搭好原木小屋的外墙和屋顶后，逐步解锁其他房型。",
 			"下一批房型：搭好外墙与屋顶后开放",
 			"尚未开放",
 			true,
@@ -3719,10 +3716,10 @@ func _render_recommended_strip() -> void:
 			continue
 		var reqs: Array = bp.get("quest", {}).get("requirements", [])
 		_add_catalog_card(
-			"推荐 · %s" % str(item.get("name", bp.get("name", "家具"))),
+			"推荐%s" % str(item.get("name", bp.get("name", "家具"))),
 			["新手推荐", str(item.get("tag", ""))],
 			str(bp.get("quest", {}).get("flavorText", "")),
-			"第一件小物免材料 · 选中即可直接摆放（平时需要：%s）" % _format_reqs_short(reqs),
+			"第一件免费（通常需要%s）" % _format_reqs_short(reqs),
 			"直接摆放",
 			false,
 			func() -> void: catalog_item_selected.emit(item_id)
@@ -3734,7 +3731,7 @@ func _render_surface_tab() -> void:
 		var wd: Dictionary = Cabin.WALL_SURFACE_DEFS[wall_id]
 		var active := wall_id == _cached_wall_surface
 		_add_catalog_card(
-			"墙面 · %s" % str(wd["name"]),
+			"墙面：%s" % str(wd["name"]),
 			["壁纸 / 墙面"],
 			str(wd["desc"]),
 			"✓ 当前墙面" if active else "免费更换，立即生效",
@@ -3746,7 +3743,7 @@ func _render_surface_tab() -> void:
 		var fd: Dictionary = Cabin.FLOOR_SURFACE_DEFS[floor_id]
 		var active_f := floor_id == _cached_floor_surface
 		_add_catalog_card(
-			"地板 · %s" % str(fd["name"]),
+			"地板：%s" % str(fd["name"]),
 			["地板 / 地面"],
 			str(fd["desc"]),
 			"✓ 当前地板" if active_f else "免费更换，立即生效",
@@ -3761,7 +3758,7 @@ func _render_my_wishes_tab(is_decorate: bool) -> void:
 		_add_catalog_card(
 			"还没有收藏的蓝图",
 			["我的蓝图"],
-			"在上方粘贴 LCW1: 开头的蓝图码，就能把物件存进图鉴。",
+			"粘贴以 LCW1: 开头的蓝图码即可导入。",
 			"已收藏的蓝图保存在本机，可反复打造。",
 			"等待导入",
 			true,
@@ -3796,7 +3793,7 @@ func _render_my_wishes_tab(is_decorate: bool) -> void:
 func _copy_blueprint_code(bp: Dictionary) -> void:
 	var code := CraftApi.encode_blueprint_code(bp)
 	DisplayServer.clipboard_set(code)
-	_wish_status_label.text = "已复制「%s」的蓝图码（%d 字符），可粘贴分享给好友" % [str(bp.get("name", "物件")), code.length()]
+	_wish_status_label.text = "已复制「%s」的蓝图码（%d 字符）" % [str(bp.get("name", "物件")), code.length()]
 
 
 func _on_import_blueprint_code() -> void:
@@ -3804,7 +3801,7 @@ func _on_import_blueprint_code() -> void:
 		return
 	var code := _wish_import_input.text.strip_edges()
 	if code.is_empty():
-		_wish_status_label.text = "请先粘贴好友分享的蓝图码（以 LCW1: 开头）。"
+		_wish_status_label.text = "请粘贴以 LCW1: 开头的蓝图码。"
 		return
 	blueprint_code_imported.emit(code)
 
@@ -3841,7 +3838,7 @@ func _format_reqs_short(reqs: Array) -> String:
 			var mat_name := CraftApi.get_material_name(str(r.get("materialId", "")))
 			var cnt := int(r.get("count", 1))
 			parts.append("%s×%d" % [mat_name, cnt])
-	return "材料：" + " · ".join(parts)
+	return "材料：" + "、".join(parts)
 
 
 func _add_catalog_card(
@@ -3883,7 +3880,7 @@ func _add_catalog_card(
 		for t in tags:
 			tag_parts.append(str(t))
 		var tag_lbl := Label.new()
-		tag_lbl.text = " · ".join(tag_parts)
+		tag_lbl.text = "  ".join(tag_parts)
 		tag_lbl.add_theme_font_size_override("font_size", 12)
 		tag_lbl.add_theme_color_override("font_color", TEXT_GOLD)
 		top.add_child(tag_lbl)
@@ -3892,7 +3889,7 @@ func _add_catalog_card(
 		var tag_summary := CraftCatalog.get_tag_summary(catalog_tags)
 		if not tag_summary.is_empty():
 			var tag_row := Label.new()
-			tag_row.text = "机关标签：" + tag_summary
+			tag_row.text = "家具效果：" + tag_summary
 			tag_row.add_theme_font_size_override("font_size", 12)
 			tag_row.add_theme_color_override("font_color", Color(0.74, 0.86, 0.95))
 			v.add_child(tag_row)
@@ -3979,16 +3976,16 @@ func open_wish() -> void:
 	var fest_suffix := "（%s）" % str(fest_def.get("name", "")) if has_festival else ""
 	if game_mode == "free_build":
 		_wish_title_lbl.text = "装修图鉴：%s%s" % [cabin_title, fest_suffix]
-		_wish_desc_lbl.text = "当前为装修模式，所有房屋、庭院套件和家具都免材料，选好就能直接建造或摆放%s。" % ("（已包含圣诞限定装饰）" if has_festival else "")
+		_wish_desc_lbl.text = "建造无需材料%s。" % ("（已包含圣诞限定装饰）" if has_festival else "")
 	elif full_catalog:
 		_wish_title_lbl.text = "建造图鉴与生活日志：%s%s" % [cabin_title, fest_suffix]
-		_wish_desc_lbl.text = "主线已全部完成，现在可以自由挑选任意房型、庭院套件和家具%s。" % ("（含圣诞限定装饰）" if has_festival else "")
+		_wish_desc_lbl.text = "所有房型、庭院套件和家具均已解锁%s。" % ("（含圣诞限定装饰）" if has_festival else "")
 	else:
 		_wish_title_lbl.text = "主线进度与生活日志：%s%s" % [cabin_title, fest_suffix]
 		_wish_desc_lbl.text = (
-			"当前已开启「圣诞限定」图鉴，随时可以切过去打造圣诞树和节日装饰，不用等主线通关。"
+			"圣诞装饰已开放。"
 			if has_festival
-			else "完成当前房屋的 5 步主线后，将解锁全部图鉴，也可以选择切换到装修模式。"
+			else "在这里查看当前任务和所需材料。"
 		)
 	_rebuild_catalog_grid()
 
@@ -4008,9 +4005,9 @@ func set_journey_mode(mode: String, title_text: String, style_id: String, comple
 		_start_title_lbl.text = "%s（%s）" % [cabin_title, mode_tag]
 	if _start_desc_lbl:
 		_start_desc_lbl.text = (
-			"按 Tab 打开装修图鉴，免材料直接建造任意房屋、庭院和家具"
+			"按 Tab 建造房屋或摆放家具，无需材料。"
 			if mode == "free_build"
-			else "跟着右上角的提示一步步把家搭起来，按 Tab 可查看进度"
+			else "按 Tab 查看任务进度。"
 		)
 
 
@@ -4056,13 +4053,13 @@ func set_site_select_ui(phase: String, sites: Array = [], active_idx: int = 0, w
 
 	if is_walk and _site_walk_label:
 		if walk_valid:
-			_site_walk_label.text = "前方空地平整开阔 · 按 [E] 在此扎营立工作台 · [Tab] 返回高空预览"
+			_site_walk_label.text = "按 [E] 放下工作台扎营    [Tab] 返回鸟瞰"
 			_site_walk_banner.add_theme_stylebox_override(
 				"panel",
 				_make_glass_style(Color(0.09, 0.22, 0.16, 0.90), Color(0.42, 0.92, 0.58, 0.72), 18, 16, 8)
 			)
 		else:
-			_site_walk_label.text = "此处靠近水域或拾荒地标，请换一处平地 · [Tab] 返回高空预览"
+			_site_walk_label.text = "离水边或拾荒点太近，换块平地。    [Tab] 返回鸟瞰"
 			_site_walk_banner.add_theme_stylebox_override(
 				"panel",
 				_make_glass_style(Color(0.25, 0.12, 0.11, 0.90), Color(0.96, 0.48, 0.42, 0.72), 18, 16, 8)
@@ -4157,7 +4154,7 @@ func _refresh_keybind_buttons() -> void:
 func _begin_keybind_capture(action: String) -> void:
 	_keybind_capture_action = action
 	_refresh_keybind_buttons()
-	_set_keybind_status("正在为「%s」改键，请按下新按键（Esc 取消）" % Keybindings.action_label(action))
+	_set_keybind_status("为「%s」按下新键，Esc 取消" % Keybindings.action_label(action))
 
 
 func _set_keybind_status(text: String) -> void:
@@ -4240,7 +4237,7 @@ func highlight_biome(biome_id: String) -> void:
 		var selected: bool = bid == biome_id
 		var prefix := "✓  " if selected else ""
 		var suffix := "  [已选]" if selected else ""
-		btn.text = "%s%s · %s%s\n%s" % [prefix, b["name"], b["badge"], suffix, b["subtitle"]]
+		btn.text = "%s%s    %s%s\n%s" % [prefix, b["name"], b["badge"], suffix, b["subtitle"]]
 		_apply_choice_button_style(btn, selected, 14, 10)
 
 
@@ -4259,7 +4256,7 @@ func highlight_festival(festival_id: String) -> void:
 		var btn: Button = _festival_buttons[fid]
 		var f_def := FestivalSystem.get_festival_def(fid)
 		var selected: bool = fid == festival_id
-		btn.text = "%s%s · %s" % ["✓ " if selected else "", str(f_def["name"]), str(f_def["badge"])]
+		btn.text = "%s%s    %s" % ["✓ " if selected else "", str(f_def["name"]), str(f_def["badge"])]
 		_apply_choice_button_style(btn, selected, 12, 6)
 
 
@@ -4276,9 +4273,9 @@ func _highlight_mode(mode: String) -> void:
 
 func highlight_quality(preset_id: String) -> void:
 	var labels: Dictionary = {
-		"high": ["精致", "原生分辨率 · 体积雾"],
-		"balanced": ["均衡（默认）", "FSR 80% · 轻 SSAO"],
-		"low": ["流畅", "FSR 67% · 集显稳帧"],
+		"high": ["精致", "原生分辨率，体积雾"],
+		"balanced": ["均衡（默认）", "FSR 80%，轻度 SSAO"],
+		"low": ["流畅", "FSR 67%，适合集显"],
 	}
 	for qid: String in _quality_buttons:
 		var btn: Button = _quality_buttons[qid]
@@ -4318,15 +4315,15 @@ func set_clean_meter(label_text: String, value: float) -> void:
 func set_placement_mode(active: bool, item_name: String = "", dye_name: String = "") -> void:
 	_placement_banner.visible = active
 	if active:
-		var dye_part := " · C 换色(%s)" % dye_name if not dye_name.is_empty() else " · C 换色"
-		_placement_label.text = "摆放「%s」 · Q/E 旋转45° · Shift+Q/E 微调15°%s · 左键确认 · 右键取消" % [item_name, dye_part]
+		var dye_part := "    C 换色(%s)" % dye_name if not dye_name.is_empty() else "    C 换色"
+		_placement_label.text = "摆放「%s」    Q/E 旋转 45°    Shift+Q/E 微调 15°%s    左键放下    右键取消" % [item_name, dye_part]
 
 
 func set_rest_mode(resting: bool, label: String = "") -> void:
 	_rest_banner.visible = resting
 	_crosshair.visible = not resting
 	if resting:
-		_rest_label.text = "正在「%s」观景听风 · 移动鼠标环顾 · [E] / [Space] / [WASD] 起身" % label
+		_rest_label.text = "在「%s」歇息    鼠标环顾    [E]、[Space] 或 [WASD] 起身" % label
 		_quest_panel.modulate.a = 0.16
 		_controls_panel.modulate.a = 0.14
 	else:
@@ -4342,7 +4339,7 @@ func update_expansions_ui(expansions: Dictionary, cabin_stage: int) -> void:
 
 
 func update_status(time_weather_label: String, sheltered: bool, phase_label: String = "", light_text: String = "") -> void:
-	var parts := time_weather_label.split(" · ", false)
+	var parts := time_weather_label.split("\t", false)
 	var place_txt := parts[0] if parts.size() > 0 else time_weather_label
 	var period_time_txt := parts[1] if parts.size() > 1 else ""
 	var weather_txt := parts[2] if parts.size() > 2 else ""
@@ -4364,13 +4361,13 @@ func update_inventory(inv: Dictionary) -> void:
 	_cached_inventory = inv.duplicate(true)
 	var total := BackpackData.get_total_material_count(inv)
 	if _hotbar_bag_btn:
-		_hotbar_bag_btn.tooltip_text = "背包 · 按 B\n已收集 %d 份材料" % total
+		_hotbar_bag_btn.tooltip_text = "按 B 打开背包\n已有 %d 份材料" % total
 	if is_backpack_open:
 		_rebuild_backpack_contents()
 
 
 func update_quest(view: Dictionary) -> void:
-	_quest_label.text = "FIELD NOTES   /   %s" % str(view.get("label", "手记"))
+	_quest_label.text = str(view.get("label", "手记"))
 	_quest_title.text = str(view.get("title", ""))
 	_quest_flavor.text = str(view.get("flavor", ""))
 	_quest_flavor.visible = not _quest_flavor.text.is_empty() and not _is_touch_ui
@@ -4427,7 +4424,7 @@ func update_cozy_journal(summary: Dictionary, stats: Dictionary, placed_items: A
 	_cached_journal_stats = stats.duplicate(true)
 	_cached_placed_items = placed_items
 	if _cozy_badge_label:
-		_cozy_badge_label.text = "%s %s · 温馨度 %d" % [
+		_cozy_badge_label.text = "%s %s    温馨度 %d" % [
 			str(summary.get("rankBadge", "Lv.1")),
 			str(summary.get("rankTitle", "初临山野")),
 			int(summary.get("score", 0)),
@@ -4582,10 +4579,10 @@ func _render_cozy_journal_tab() -> void:
 	var visited: Array = _cached_journal_stats.get("visitedBiomes", [])
 
 	_add_catalog_card(
-		"隐居境界：%s %s（温馨度 %d / %d）" % [rank_badge, rank_title, score, maxi(score, next_score)],
+		"%s %s（温馨度 %d/%d）" % [rank_badge, rank_title, score, maxi(score, next_score)],
 		["已摆 %d 件" % item_count, "游历 %d/6 风景" % visited.size()],
-		"搭配不同分类家具（灯饰、坐卧、器物、绿植、院落、雅趣）、扩建房屋、垂钓与种花皆可稳步提升温馨度。",
-		"渔获图鉴：%d / %d · 里程碑：%d / %d" % [caught_fish.size(), CozyJournal.FISH_CATALOG.size(), unlocked_ms.size(), CozyJournal.MILESTONES.size()],
+		"摆放不同种类的家具、扩建、钓鱼和种花都能提升温馨度。",
+		"渔获 %d/%d    里程碑 %d/%d" % [caught_fish.size(), CozyJournal.FISH_CATALOG.size(), unlocked_ms.size(), CozyJournal.MILESTONES.size()],
 		"持续成长",
 		true,
 		func() -> void: pass
@@ -4596,9 +4593,9 @@ func _render_cozy_journal_tab() -> void:
 		if CozyJournal.is_challenge_done(ch, _cached_placed_items, _cached_journal_stats):
 			done_ch += 1
 	_add_catalog_card(
-		"◆ 慢生活主题心愿单（已完成 %d / %d）" % [done_ch, CozyJournal.COZY_CHALLENGES.size()],
+		"心愿单（%d/%d）" % [done_ch, CozyJournal.COZY_CHALLENGES.size()],
 		["自由灵感"],
-		"按自己的节奏挑选感兴趣的生活小目标，毫无时间限制。",
+		"随时都能做，没有时限。",
 		"",
 		"心愿单",
 		true,
@@ -4624,10 +4621,10 @@ func _render_cozy_journal_tab() -> void:
 		else:
 			fish_lines.append("? 未知水畔发现 [%s]" % str(f["rarity"]))
 	_add_catalog_card(
-		"◆ 水畔渔获与漂流奇物图鉴（%d / %d）" % [caught_fish.size(), CozyJournal.FISH_CATALOG.size()],
+		"鱼和漂流物（%d/%d）" % [caught_fish.size(), CozyJournal.FISH_CATALOG.size()],
 		["水畔按 [E] 垂钓"],
-		" · ".join(fish_lines),
-		"累计垂钓成功 %d 次 · 不同生态地形有专属鱼种与旧物！细雨/大雨天湖中会出现稀有鱼，雪天顺着脚印能找到雪藏遗物，暖雾天远岸会亮起雾中远灯。" % int(_cached_journal_stats.get("totalCatches", 0)),
+		"、".join(fish_lines),
+		"已钓到 %d 次。雨天有稀有鱼，雪地脚印通向遗物，雾天能看见对岸的灯。" % int(_cached_journal_stats.get("totalCatches", 0)),
 		"图鉴",
 		true,
 		func() -> void: pass
@@ -4638,11 +4635,11 @@ func _render_cozy_journal_tab() -> void:
 		var ok := unlocked_ms.has(ms_id)
 		var reward_str := "奖励：%s ×%d" % [CraftApi.get_material_name(str(ms["rewardMat"])), int(ms["rewardCount"])]
 		_add_catalog_card(
-			("%s 里程碑 · %s" % ["★" if ok else "☆", str(ms["title"])]),
+			("%s 里程碑：%s" % ["★" if ok else "☆", str(ms["title"])]),
 			["已解锁" if ok else "未解锁"],
 			str(ms["desc"]),
 			reward_str,
-			"★ 已领取" if ok else "探索中",
+			"已领取" if ok else "探索中",
 			true,
 			func() -> void: pass
 		)

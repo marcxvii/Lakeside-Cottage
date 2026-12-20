@@ -56,6 +56,13 @@
   - 兼容与隔离：`night_director.gd` 增加 `_events_triggered_this_night < 2` 硬上限；`visitor_system.gd` 扩展橘子 10 秒预警支持 `roof`（抬头仰视天花板）与 `radio` 方向；自由沙盒与旧档完全隔离。
 - 验证：新增 `scenarios/m4-night-events.json` 四机位（`01-scratch-roof` 落屑 → `02-radio-static` 工作台亮盘与 `[E]` 提示 → `03-radio-silenced` 关机无弹窗 → `04-morning-summary` 清晨小结两句合排），首轮目视发现收音机正面背对屋内，调整朝向并补格栅与黄铜旋钮后复拍 `m4c-night-events3` / `m4c-night-events-final` 四张均衡档 1280×720 原图全部核查通过；改前基线 `m4c-before-*` vs 改后对照中 `m2-night`（6 张）与 `m4-cat-monitor`（4 张）共 10 张 RMSE 全 0.00；`-Suite all -Fixed` 47 组全过（报告在 `tools/capture/output/m4c-suite-all/index.html`）；独立只读审查 0 Critical / 0 High，发现 3 处低成本 Medium（`main.gd` 可空三元显式类型与 `clues` 类型守卫、`night_director.gd` 生成持久夜道具时重置 `night_props_cleared`、橘子 10 秒预警期提前应对跳过开场音效），已一轮全部修复并补 `dust_pile` 清晨清除断言（同时因 save 回归扩至 19 组将 `regression.py` 单套超时由 120s 提至 240s），复跑 `test_review.py` 8 项、`-Regression all`（save 19 项 + story 2 项）与 `m4c-night-events-final` 全过。注：同一夜晚中途存档读档后的单夜计数持久化留待 M5/M6 按需扩展。M4 全部 3 张卡技术验收完成（待 M5 垂直切片合并真人盲测）。
 
+### M5 卡 2 试玩文案
+
+- 延用 v0.38-b。任务标题先写动作，下一行只交代必要位置、按键或条件。比如「留在木屋等天黑」「去接老顾的委托」。人物说自己的事，操作说明留给界面。避免替玩家描述画面和感受，游戏文案不使用间隔号（U+00B7）。
+- 已精简八套房型主线、翻新与工单、图鉴、信件、电台、角色对白、菜单和操作提示。试玩入口保留目标与时长，不提前揭示故事。规则、奖励与进度条件不变。
+- 五组同机位对照见 `tools/capture/output/copy-final-<场景>-comparison.html`，场景为 `m5-transition`、`m3-input`、`m2-night`、`story-resume`、`ui`。以均衡档 1280×720 检查任务卡、工单、夜间结算、旧档任务和菜单。真人复测仍待收集。
+- `tools/capture/output/copy-release` 存档 20 项和剧情 2 项通过，工具测试 8 项通过。审查 1 项 Medium 已修复，抱起垃圾后不能直接开门，保留「先开门」提示。修后复拍见 `tools/capture/output/copy-door-m5-transition-comparison.html`。
+
 ### M5 卡 2 首轮回炉
 
 - 20261220-194317 有 1 份自报无提示反馈，是否初玩未知。101.9 秒通电，愿意续玩，喜欢装修和采集。但旧家具章节收尾后没有接单方向，玩家明确评价剧情廉价。退出前未触发夜晚、清晨、接单或远景灯，夜晚复述和亮灯反应均缺少实际体验，不能据此判定音效或灯光效果。样本不足，暂缓 Go，M6 继续冻结。

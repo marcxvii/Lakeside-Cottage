@@ -702,7 +702,7 @@ func _exercise(action: String) -> bool:
 			game._update_light_network(20.0, true)
 			game.player.reset_pose(Vector3(3.2, game.terrain.get_height_at(3.2, -5.2), -5.2), 0.0, 0.0)
 			await process_frame
-			return game.commission.inhabited() and game.horizon_beacon.is_lit("lakeside_laogu_shed") and game.light_network.porch_efficiency_active and game.light_network.get_status_text().contains("门廊灯·省油")
+			return game.commission.inhabited() and game.horizon_beacon.is_lit("lakeside_laogu_shed") and game.light_network.porch_efficiency_active and game.light_network.get_status_text().contains("门廊灯省油")
 		"m4_morning_radio":
 			if not game.day_cycle.sleep_until_morning(game.time_weather):
 				return false
@@ -1121,7 +1121,7 @@ func _exercise(action: String) -> bool:
 				return false
 			game.cleaning_decal.debug_partial_dissolve(0.35)
 			game.player.set_mop_scrubbing(true)
-			hud.set_prompt("左键按住", "按住左键左右扫擦污渍 · 已清理 %d%%（%d / %d）" % [int(round(game.cleaning_decal.get_ratio() * 100.0)), game.cleaning_decal.cleaned_count, game.cleaning_decal.total])
+			hud.set_prompt("左键按住", "按住左键擦洗，已清理 %d%%（%d/%d）" % [int(round(game.cleaning_decal.get_ratio() * 100.0)), game.cleaning_decal.cleaned_count, game.cleaning_decal.total])
 			hud.set_clean_meter("清洁度 %d%%" % int(round(game.cleaning_decal.get_ratio() * 100.0)), 0.55)
 			return true
 		"mop_clean_demo":

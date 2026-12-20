@@ -48,22 +48,22 @@ var floor_surface_style: String = "default"
 
 const WALL_SURFACE_ORDER: Array[String] = ["default", "cream", "wood_panel", "brick_red", "sage_green", "night_blue"]
 const WALL_SURFACE_DEFS: Dictionary = {
-	"default": {"name": "跟随房型", "desc": "保留当前房屋风格自带的原始墙面材质。", "tex": "", "normal": "", "color": "#ffffff"},
-	"cream": {"name": "奶油灰泥", "desc": "柔和温暖的奶油色灰泥墙面，灯光打上去像融化的黄油。", "tex": "plaster", "normal": "plaster_normal", "color": "#f0e4cf"},
-	"wood_panel": {"name": "暖橡木护墙", "desc": "原木色竖向木护墙板，最贴近湖畔木屋的踏实温度。", "tex": "wood_planks", "normal": "wood_planks_normal", "color": "#d9b488"},
-	"brick_red": {"name": "复古红砖", "desc": "带一点旧城记忆的暖红砖墙，配黄铜灯饰格外有年代感。", "tex": "brick", "normal": "brick_normal", "color": "#d49a80"},
-	"sage_green": {"name": "鼠尾草绿", "desc": "低饱和的鼠尾草绿灰泥，安静清爽，像雨后山林。", "tex": "plaster", "normal": "plaster_normal", "color": "#a9b89a"},
-	"night_blue": {"name": "午夜蓝墙", "desc": "沉静的午夜蓝墙面，入夜后与窗外灯火相映成趣。", "tex": "plaster", "normal": "plaster_normal", "color": "#70819c"},
+	"default": {"name": "跟随房型", "desc": "恢复房屋原来的墙面。", "tex": "", "normal": "", "color": "#ffffff"},
+	"cream": {"name": "奶油灰泥", "desc": "奶油色灰泥，灯下偏黄。", "tex": "plaster", "normal": "plaster_normal", "color": "#f0e4cf"},
+	"wood_panel": {"name": "暖橡木护墙", "desc": "竖铺的原木护墙板。", "tex": "wood_planks", "normal": "wood_planks_normal", "color": "#d9b488"},
+	"brick_red": {"name": "复古红砖", "desc": "暖红砖墙，适合配黄铜壁灯。", "tex": "brick", "normal": "brick_normal", "color": "#d49a80"},
+	"sage_green": {"name": "鼠尾草绿", "desc": "略带灰调的浅绿灰泥。", "tex": "plaster", "normal": "plaster_normal", "color": "#a9b89a"},
+	"night_blue": {"name": "午夜蓝墙", "desc": "深蓝墙面，衬得灯光更亮。", "tex": "plaster", "normal": "plaster_normal", "color": "#70819c"},
 }
 
 const FLOOR_SURFACE_ORDER: Array[String] = ["default", "oak", "parquet", "marble_light", "walnut_dark", "brick_floor"]
 const FLOOR_SURFACE_DEFS: Dictionary = {
-	"default": {"name": "跟随房型", "desc": "保留当前房屋风格自带的原始地板材质。", "tex": "", "normal": "", "color": "#ffffff"},
-	"oak": {"name": "浅色原木", "desc": "明亮通透的浅橡木地板，让小屋显得更宽敞。", "tex": "wood_floor", "normal": "wood_floor_normal", "color": "#ecd9bd"},
-	"parquet": {"name": "人字拼花", "desc": "复古人字拼花木地板，每一道纹理都带着手作温度。", "tex": "parquet", "normal": "parquet_normal", "color": "#dcc4a2"},
-	"marble_light": {"name": "暖白大理石", "desc": "干净利落的暖白大理石，雨夜灯光下泛着柔润微光。", "tex": "marble", "normal": "marble_normal", "color": "#eae6df"},
-	"walnut_dark": {"name": "深色胡桃木", "desc": "沉稳的深色胡桃木地板，和壁炉火光最相配。", "tex": "wood_floor", "normal": "wood_floor_normal", "color": "#b6916b"},
-	"brick_floor": {"name": "陶土红砖地", "desc": "复古陶土红砖地面，仿佛把老城小巷搬进了家里。", "tex": "brick", "normal": "brick_normal", "color": "#d7b09a"},
+	"default": {"name": "跟随房型", "desc": "恢复房屋原来的地板。", "tex": "", "normal": "", "color": "#ffffff"},
+	"oak": {"name": "浅色原木", "desc": "浅色橡木能让小房间显得宽敞些。", "tex": "wood_floor", "normal": "wood_floor_normal", "color": "#ecd9bd"},
+	"parquet": {"name": "人字拼花", "desc": "木条交错铺成人字纹。", "tex": "parquet", "normal": "parquet_normal", "color": "#dcc4a2"},
+	"marble_light": {"name": "暖白大理石", "desc": "暖白大理石，会映出灯光。", "tex": "marble", "normal": "marble_normal", "color": "#eae6df"},
+	"walnut_dark": {"name": "深色胡桃木", "desc": "深色胡桃木，适合铺在壁炉前。", "tex": "wood_floor", "normal": "wood_floor_normal", "color": "#b6916b"},
+	"brick_floor": {"name": "陶土红砖地", "desc": "陶土红砖，和老城巷子里的砖一样。", "tex": "brick", "normal": "brick_normal", "color": "#d7b09a"},
 }
 
 const EXPANSION_ORDER: Array[String] = [
@@ -80,7 +80,7 @@ const EXPANSION_DEFS: Dictionary = {
 	"lakeside_deck": {
 		"id": "lakeside_deck",
 		"name": "临水木露台",
-		"description": "在木屋朝水一侧延伸出宽敞观景木露台与护栏，可摆摇椅听风看水。",
+		"description": "朝水面搭一座带护栏的木露台。",
 		"requirements": [
 			{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
 			{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷"},
@@ -89,7 +89,7 @@ const EXPANSION_DEFS: Dictionary = {
 	"sunroom": {
 		"id": "sunroom",
 		"name": "东侧玻璃阳光房",
-		"description": "在木屋东侧搭建通透玻璃花房与暖灯，雨雪天也能在玻璃顶下喝茶养绿植。",
+		"description": "在木屋东侧搭间玻璃花房，装上暖灯。",
 		"requirements": [
 			{"materialId": "salvaged_glass", "count": 3, "locationHint": "湖边船屋 / 溪畔木棚"},
 			{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
@@ -98,7 +98,7 @@ const EXPANSION_DEFS: Dictionary = {
 	"yard_fence": {
 		"id": "yard_fence",
 		"name": "院落木栅栏与暖灯拱门",
-		"description": "围绕前院与篝火区立起原木围栏、入口木拱门与两盏夜色暖灯柱。",
+		"description": "沿前院和篝火区立木栅栏，拱门两边各装一盏灯。",
 		"requirements": [
 			{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
 			{"materialId": "scrap_metal", "count": 2, "locationHint": "湖边船屋 / 发电机棚"},
@@ -107,7 +107,7 @@ const EXPANSION_DEFS: Dictionary = {
 	"string_lights": {
 		"id": "string_lights",
 		"name": "庭院暖光串灯与花箱",
-		"description": "沿门廊屋檐垂挂暖金色露营串灯，台阶两侧添置常青木花箱，夜色氛围感拉满。",
+		"description": "在檐下挂串灯，台阶两侧摆上花箱。",
 		"requirements": [
 			{"materialId": "copper_wire", "count": 2, "locationHint": "树林废弃发电机棚"},
 			{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边船屋 / 溪畔木棚"},
@@ -116,7 +116,7 @@ const EXPANSION_DEFS: Dictionary = {
 	"modern_garage": {
 		"id": "modern_garage",
 		"name": "现代玻璃车库与轿跑",
-		"description": "在建筑西侧扩建黑钢玻璃私家车库，内含混凝土车位、暖光条灯与一辆停放的现代双门轿跑。",
+		"description": "西侧的玻璃车库里停着一辆双门轿跑。",
 		"requirements": [
 			{"materialId": "scrap_metal", "count": 4, "locationHint": "发电机棚 / 废弃船屋"},
 			{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋 / 江畔旧渡栈"},
@@ -126,7 +126,7 @@ const EXPANSION_DEFS: Dictionary = {
 	"modern_garden": {
 		"id": "modern_garden",
 		"name": "现代景观花园与步道",
-		"description": "在前院东侧铺设青石汀步、修剪整齐的几何树篱、镜面水景池与夜色暖光草坪地灯。",
+		"description": "在前院东侧铺石路，沿树篱和水池装地灯。",
 		"requirements": [
 			{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
 			{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
@@ -136,7 +136,7 @@ const EXPANSION_DEFS: Dictionary = {
 	"indoor_spa_pool": {
 		"id": "indoor_spa_pool",
 		"name": "室内恒温泳池水疗房",
-		"description": "在临景东北侧扩建全景落地窗恒温水疗馆，含马赛克阶梯泳池、抬高按摩泡池与袅袅水汽。",
+		"description": "在东北侧扩建室内恒温泳池和按摩池。",
 		"requirements": [
 			{"materialId": "salvaged_glass", "count": 4, "locationHint": "湖边船屋 / 江畔旧渡栈"},
 			{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},

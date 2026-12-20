@@ -15,7 +15,7 @@ const CATEGORY_ORDER: Array[String] = [
 
 const CATEGORY_LABELS: Dictionary = {
 	"all": "全部精选",
-	"modern_luxury": "现代豪宅",
+	"modern_luxury": "现代家具",
 	"festival": "节日限定",
 	"lighting": "暖光灯饰",
 	"seating": "休憩坐卧",
@@ -34,9 +34,9 @@ const CATALOG_TAG_LABELS: Dictionary = {
 	"calm": "安神",
 }
 const CATALOG_TAG_TIER_LABELS: Dictionary = {
-	"low": "·",
-	"mid": "··",
-	"high": "···",
+	"low": "弱",
+	"mid": "中",
+	"high": "强",
 }
 
 
@@ -84,7 +84,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"petals": "#ffa9c7", "catalogCategory": "decor", "category": "decor",
 			"tags": ["湖畔散步", "窗边花箱"], "placement": "floor",
 			"boundingSize": [0.84, 0.52, 0.32],
-			"quest": {"flavorText": "去晴雨湖畔的松林倒木旁，带一株野花回家。还可留一枝插瓶。", "requirements": []},
+			"quest": {"flavorText": "到晴雨湖畔的松林倒木旁摘一枝野花。", "requirements": []},
 			"parts": [
 				{"shape":"box", "args":[0.82,0.20,0.30], "position":[0,0.10,0], "color":"#ad7043", "tex":"wood_planks"},
 				{"shape":"box", "args":[0.85,0.045,0.33], "position":[0,0.185,0], "color":"#da9659", "tex":"wood_planks"},
@@ -97,7 +97,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"petals": "#ffa9c7", "catalogCategory": "decor", "category": "decor",
 			"tags": ["湖畔散步", "桌上花瓶"], "placement": "surface",
 			"boundingSize": [0.26, 0.52, 0.26],
-			"quest": {"flavorText": "把倒木旁留的一枝插进青瓷瓶。靠近读一读那天的天气。", "requirements": []},
+			"quest": {"flavorText": "把留的那枝野花插进青瓷瓶。", "requirements": []},
 			"parts": [
 				{"shape":"cylinder", "args":[0.10,0.065,0.115,28], "position":[0,0.0575,0], "color":"#68aaa7", "roughness":0.25},
 				{"shape":"cylinder", "args":[0.035,0.10,0.075,28], "position":[0,0.1525,0], "color":"#92c5bc", "roughness":0.25},
@@ -109,7 +109,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"id": PRESSED_FLOWER, "catalogId": PRESSED_FLOWER, "name": "松林压花画", "catalogCategory": "decor", "category": "decor",
 			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"tags": ["阿远的信", "墙面挂件"], "placement": "wall", "boundingSize": [0.48, 0.62, 0.06],
-			"quest": {"flavorText": "一枝野花，夹在阿远走过许多山路的旧地图里。", "requirements": []},
+			"quest": {"flavorText": "阿远把野花夹进了旧地图。", "requirements": []},
 			"parts": [
 				{"shape":"box", "args":[0.48,0.62,0.05], "position":[0,0.31,0], "color":"#75452c", "tex":"wood_planks"},
 				{"shape":"box", "args":[0.438,0.578,0.008], "position":[0,0.31,0.024], "color":"#c89249", "metalness":0.45},
@@ -128,7 +128,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.55, 1.65, 0.55],
 			"quest": {
 				"title": "一隅暖灯",
-				"flavorText": "雨夜的湖畔需要一束柔和的琥珀色灯光，照亮木纹地板与窗外的细雨。",
+				"flavorText": "一盏琥珀色的灯，适合放在窗边。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "树林废弃发电机棚"},
@@ -164,7 +164,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.3, 1.65, 0.72],
 			"quest": {
 				"title": "壁炉微火",
-				"flavorText": "用岸边的风化石块垒起一座温暖的小壁炉，让橘红色的炉火驱散湖面寒意。",
+				"flavorText": "用岸边的风化石垒个壁炉，夜里好取暖。",
 				"requirements": [
 					{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷"},
 					{"materialId": "scrap_metal", "count": 2, "locationHint": "湖边废弃船屋 / 发电机棚"},
@@ -203,7 +203,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.26, 0.42, 0.26],
 			"quest": {
 				"title": "提灯夜话",
-				"flavorText": "擦亮一只黄铜老式煤油提灯，无论摆在茶几、书桌还是露台护栏旁都格外治愈。",
+				"flavorText": "黄铜提灯，放在茶几或露台上都合适。",
 				"requirements": [
 					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边废弃船屋"},
@@ -238,7 +238,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.36, 0.32, 0.28],
 			"quest": {
 				"title": "摇曳烛影",
-				"flavorText": "木托盘上高低错落的三支蜂蜡长烛，让夜晚的书桌与茶几充满温柔的暖光。",
+				"flavorText": "木托盘里立着三支蜂蜡烛。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "树林废弃发电机棚"},
@@ -272,7 +272,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.24, 0.42, 0.26],
 			"quest": {
 				"title": "墙畔暖光",
-				"flavorText": "装在木屋墙壁上的复古黄铜壁灯，点亮墙面木纹与挂画，夜晚氛围感倍增。",
+				"flavorText": "装在墙上，刚好照亮一幅画。",
 				"requirements": [
 					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边废弃船屋"},
@@ -304,7 +304,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.88, 0.62, 0.88],
 			"quest": {
 				"title": "穹顶星灯",
-				"flavorText": "细木条沿着三圈木环交错编织，暖光透过灯罩落在桌面。",
+				"flavorText": "灯罩用细木条编成，光从缝里透出来。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "copper_wire", "count": 2, "locationHint": "树林废弃发电机棚"},
@@ -339,7 +339,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.22, 0.36, 0.22],
 			"quest": {
 				"title": "星瓶微光",
-				"flavorText": "把海边拾来的透明玻璃瓶装入暖色铜丝星灯，夜晚在窗台或书桌上闪烁温柔微光。",
+				"flavorText": "把铜丝灯串装进捡来的旧玻璃瓶。",
 				"requirements": [
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边废弃船屋"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "树林废弃发电机棚"},
@@ -374,7 +374,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.78, 1.05, 0.96],
 			"quest": {
 				"title": "观湖摇椅",
-				"flavorText": "把打磨好的松木与粗麻软垫拼成一把摇椅，摆在落地窗前听雨看湖。",
+				"flavorText": "把摇椅搬到窗边，坐下就能看湖。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷"},
@@ -406,7 +406,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.72, 0.86, 0.86],
 			"quest": {
 				"title": "柔软港湾",
-				"flavorText": "宽大的原木底座与厚实亚麻软垫，搭上暖色抱枕和一条流苏毯，最适合蜷在里面听雨发呆。",
+				"flavorText": "沙发上搭了条流苏毯，够两个人坐。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷"},
@@ -438,7 +438,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.15, 0.86, 2.05],
 			"quest": {
 				"title": "安眠之榻",
-				"flavorText": "一张结实的原木床架与柔软麻布被褥，让雨声成为最好的催眠曲。",
+				"flavorText": "松木床架配麻布被褥。夜里可以睡到天亮。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷"},
@@ -468,7 +468,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.76, 0.78, 1.75],
 			"quest": {
 				"title": "日光小憩",
-				"flavorText": "专为临水露台与阳光房打造的斜靠木躺椅，晒太阳、看雪峰或仰望星空再惬意不过。",
+				"flavorText": "靠背微斜，适合放在露台上。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷"},
@@ -497,7 +497,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.56, 0.56, 0.54],
 			"quest": {
 				"title": "窗前长凳",
-				"flavorText": "正好摆在北侧巨幅落地窗下方的原木软垫长凳，坐下即可将整片湖光山色尽收眼底。",
+				"flavorText": "放在窗下，坐着也能看水面。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷"},
@@ -524,7 +524,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.05, 1.88, 1.05],
 			"quest": {
 				"title": "云端轻晃",
-				"flavorText": "厚实暖垫与手工编织吊篮，窝在里面微微晃动着看灯塔日落或听雨声，彻底放空思绪。",
+				"flavorText": "藤篮里铺了厚坐垫。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷"},
@@ -554,7 +554,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.4, 0.82, 0.74],
 			"quest": {
 				"title": "临湖书案",
-				"flavorText": "造一张厚实的松木书桌，放上一盏小油灯和几本旧笔记，记录隐居湖畔的每一天。",
+				"flavorText": "松木书桌上留着一盏油灯和几本笔记。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边废弃船屋"},
@@ -593,7 +593,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.15, 1.72, 0.38],
 			"quest": {
 				"title": "满架书香",
-				"flavorText": "立起一座结实的原木书架，把拾来的旧书和陶罐整齐安放，让木屋充满生活气息。",
+				"flavorText": "给旧书和陶罐腾个地方。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 4, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
@@ -626,7 +626,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.05, 0.56, 0.68],
 			"quest": {
 				"title": "窗前茶歇",
-				"flavorText": "一张温润的原木矮茶几，摆上陶壶与热茶杯，听雨观湖时最惬意的陪伴。",
+				"flavorText": "矮茶几上摆着一把陶壶。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷"},
@@ -649,13 +649,13 @@ static func get_all_items() -> Array[Dictionary]:
 			"name": "手冲咖啡木吧台角",
 			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "mid"},
 			"catalogCategory": "living",
-			"tags": ["生活仪式感", "可摆桌面物"],
+			"tags": ["咖啡角", "可摆桌面物"],
 			"category": "furniture",
 			"placement": "floor",
 			"boundingSize": [1.18, 1.12, 0.56],
 			"quest": {
 				"title": "晨间手冲",
-				"flavorText": "在木屋一角搭起专属咖啡台，配上咖啡机、瓷杯和烘豆罐，雨天清晨满屋醇香。",
+				"flavorText": "在屋角留个冲咖啡的地方。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边废弃船屋"},
@@ -684,7 +684,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.96, 1.08, 0.48],
 			"quest": {
 				"title": "旧时光斗柜",
-				"flavorText": "镶着黄铜拉手的红木五斗柜，用来安放旧物收藏，柜顶还能稳稳摆上唱机或台灯。",
+				"flavorText": "红木五斗柜，配黄铜拉手。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
 					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
@@ -717,7 +717,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.32, 0.84, 0.88],
 			"quest": {
 				"title": "一蔬一饭",
-				"flavorText": "铺着亚麻桌旗的松木小餐桌，摆好粗陶碗盘与木筷，把独居的每一餐都过成诗。",
+				"flavorText": "松木餐桌上铺了条亚麻桌旗。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
@@ -749,7 +749,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.62, 1.12, 0.62],
 			"quest": {
 				"title": "一抹新绿",
-				"flavorText": "烧制一只温暖的赤陶花盆，把森林里的生机带进小屋角落。",
+				"flavorText": "用赤陶盆把林子里的绿意带回家。",
 				"requirements": [
 					{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷"},
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
@@ -778,7 +778,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [2.2, 0.04, 1.5],
 			"quest": {
 				"title": "脚下暖意",
-				"flavorText": "用收集来的粗麻布编织一张厚实温暖的复古地毯，铺在落地窗与壁炉之间。",
+				"flavorText": "用粗麻布织张地毯，铺在床边。",
 				"requirements": [
 					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷"},
 				],
@@ -803,7 +803,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.05, 0.58, 0.38],
 			"quest": {
 				"title": "窗台香草园",
-				"flavorText": "长条杉木花箱里种满迷迭香、薰衣草与小花，摆在阳光房或露台栏杆边最合适。",
+				"flavorText": "杉木花箱里种了迷迭香和薰衣草。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷"},
@@ -832,7 +832,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.92, 0.68, 0.08],
 			"quest": {
 				"title": "画中湖山",
-				"flavorText": "用浮木打磨精致画框，挂在木屋墙面上，为室内平添一抹温润的艺术气息。",
+				"flavorText": "把浮木磨平，做个相框挂在墙上。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
@@ -858,7 +858,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.48, 0.48, 0.09],
 			"quest": {
 				"title": "慢走时光",
-				"flavorText": "黄铜与深木镶边的复古挂钟，在这里时间不再催促，只是温柔地陪你度过四季。",
+				"flavorText": "深色木框，黄铜包边。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
 					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
@@ -884,7 +884,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.96, 0.42, 0.26],
 			"quest": {
 				"title": "墙间小景",
-				"flavorText": "在木墙上钉两块温润松木层板，放上旧书、小陶罐与垂吊绿植，让墙面立刻鲜活起来。",
+				"flavorText": "在墙上钉两块松木板，放些小东西。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 				],
@@ -910,7 +910,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.68, 1.72, 0.42],
 			"quest": {
 				"title": "明镜照暖",
-				"flavorText": "用完整旧玻璃与深色浮木打磨出的斜靠穿衣镜，摆在角落还能延伸室内光影空间。",
+				"flavorText": "旧玻璃配一圈深色浮木镜框。",
 				"requirements": [
 					{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边废弃船屋"},
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
@@ -934,7 +934,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.68, 0.68, 0.10],
 			"quest": {
 				"title": "远航旧梦",
-				"flavorText": "从海边旧船屋淘来的实木船舵，擦上蜂蜡挂在墙上，满屋都是自由的海风气息。",
+				"flavorText": "从旧船屋找来的船舵，擦干净就能上墙。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
@@ -962,7 +962,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.56, 0.28, 0.44],
 			"quest": {
 				"title": "旧日旋律",
-				"flavorText": "用旧铜线和废金属修复一台老式黑胶唱机，在雨夜的小屋里流淌温暖的旧唱片声。",
+				"flavorText": "用铜线和废金属修好唱片机。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
 					{"materialId": "copper_wire", "count": 2, "locationHint": "树林废弃发电机棚"},
@@ -996,7 +996,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.76, 1.56, 0.68],
 			"quest": {
 				"title": "写生画架",
-				"flavorText": "把实木画架支在窗前或临水露台，用画笔留住每一次日落、细雨与初雪。",
+				"flavorText": "把画架支在窗前，或搬到露台上。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
@@ -1023,7 +1023,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.35, 1.25, 0.62],
 			"quest": {
 				"title": "冬日存柴",
-				"flavorText": "在木屋旁或篝火边立起一座带斜坡小雨檐的储木架，整齐码满干燥松木柴火。",
+				"flavorText": "放在篝火旁，斜顶能挡雨。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
 					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
@@ -1056,7 +1056,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.42, 2.25, 0.42],
 			"quest": {
 				"title": "归途明灯",
-				"flavorText": "在院落小径或溪畔桥头立起一盏复古铁艺灯柱，夜里拾荒归来一眼就能望见家的方向。",
+				"flavorText": "立在桥头，天黑了也找得到路。",
 				"requirements": [
 					{"materialId": "scrap_metal", "count": 2, "locationHint": "湖边废弃船屋 / 发电机棚"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边废弃船屋"},
@@ -1089,7 +1089,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.65, 0.78, 1.48],
 			"quest": {
 				"title": "林间野餐",
-				"flavorText": "厚实耐候的一体式原木野餐桌与双侧长凳，摆在院子草地或溪畔草坪上晒太阳最棒。",
+				"flavorText": "原木桌两侧各有一条长凳。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 4, "locationHint": "松林倒木堆"},
 				],
@@ -1117,7 +1117,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.55, 0.36, 1.55],
 			"quest": {
 				"title": "庭院清泉",
-				"flavorText": "用岸边风化石块围出一汪清澈浅池，点缀几片碧绿睡莲与莲花，为小院注入宁静禅意。",
+				"flavorText": "用岸边的石块围个浅池。",
 				"requirements": [
 					{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷"},
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
@@ -1146,7 +1146,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.68, 1.48, 0.78],
 			"quest": {
 				"title": "远眺星海",
-				"flavorText": "架在落地窗前或临水露台上的复古黄铜望远镜，白天眺望远岸灯塔，夜晚仰望漫天繁星。",
+				"flavorText": "架在窗前或露台上看远处。",
 				"requirements": [
 					{"materialId": "scrap_metal", "count": 2, "locationHint": "湖边废弃船屋 / 发电机棚"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边废弃船屋"},
@@ -1174,7 +1174,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.46, 1.18, 0.46],
 			"quest": {
 				"title": "竹影灯明",
-				"flavorText": "青石基座托起细密竹编灯笼，薄雾山谷里的一点温润琥珀光。",
+				"flavorText": "竹编灯笼架在青石座上。",
 				"requirements": [
 					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷"},
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 青竹堆"},
@@ -1208,7 +1208,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.96, 0.46, 0.10],
 			"quest": {
 				"title": "夜城微霓虹",
-				"flavorText": "用废旧铜线与玻璃管折出的复古暖橙灯牌，雨夜点亮瞬间满屋都是老城电影感。",
+				"flavorText": "把玻璃管弯成字，通电后发橙光。",
 				"requirements": [
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "废弃船屋 / 江畔渡栈"},
 					{"materialId": "copper_wire", "count": 2, "locationHint": "发电机棚 / 配电箱"},
@@ -1241,7 +1241,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.28, 0.68, 0.28],
 			"quest": {
 				"title": "归途引路灯",
-				"flavorText": "沿着院落小径或临水露台边缘摆上几盏低矮木桩灯，夜归时一路星火相迎。",
+				"flavorText": "沿小路摆几盏木桩灯，夜里好认路。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "废弃发电机棚"},
@@ -1271,7 +1271,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.46, 0.78, 0.46],
 			"quest": {
 				"title": "窗边高脚座",
-				"flavorText": "深棕色复古皮垫配黑色细铁艺支架，摆在手冲咖啡吧台或窗前小酌再合适不过。",
+				"flavorText": "深棕皮垫，黑铁架，正好配吧台。",
 				"requirements": [
 					{"materialId": "scrap_metal", "count": 1, "locationHint": "废弃船屋 / 发电机棚"},
 					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
@@ -1297,7 +1297,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.32, 0.76, 0.88],
 			"quest": {
 				"title": "雪夜温汤",
-				"flavorText": "散发淡淡木香的椭圆桧木泡澡桶，拾荒归来后放满热水坐进去，看雾气袅袅升起。",
+				"flavorText": "热水一泡，桧木的香味就出来了。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 4, "locationHint": "松林倒木堆"},
 					{"materialId": "scrap_metal", "count": 2, "locationHint": "废弃船屋 / 发电机棚"},
@@ -1323,7 +1323,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.46, 0.88, 0.64],
 			"quest": {
 				"title": "岸边听风",
-				"flavorText": "摆在露台、溪畔或老城江边的双人铁木长椅，傍晚坐下来看天色一点点沉入灯火。",
+				"flavorText": "两个人并排坐，正好看晚霞。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "scrap_metal", "count": 2, "locationHint": "废弃船屋 / 发电机棚"},
@@ -1347,7 +1347,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.16, 0.46, 0.86],
 			"quest": {
 				"title": "围炉清茗",
-				"flavorText": "低矮实木茶桌中央置一小炭炉与铸铁茶壶，按 [E] 煮一壶清茶，水汽氤氲。",
+				"flavorText": "围着小炭炉，用铁壶煮茶。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷"},
@@ -1377,7 +1377,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.56, 1.72, 0.24],
 			"quest": {
 				"title": "曲径隔帘",
-				"flavorText": "三折和纸格木屏风，轻轻分隔出寝卧区与茶席区，让小屋瞬间拥有层次感。",
+				"flavorText": "展开三折纸屏风，隔出睡觉的地方。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷"},
@@ -1403,7 +1403,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.44, 1.06, 0.66],
 			"quest": {
 				"title": "烟火小厨",
-				"flavorText": "实木台面摆着黄铜炖锅、砧板与香料陶罐，按 [E] 慢火炖汤，满屋都是家的味道。",
+				"flavorText": "台面上备好了炖锅、砧板和香料。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
 					{"materialId": "scrap_metal", "count": 2, "locationHint": "废弃船屋 / 发电机棚"},
@@ -1431,7 +1431,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.18, 0.62, 0.56],
 			"quest": {
 				"title": "天台花事",
-				"flavorText": "用旧石砖砌起一只长条花箱，摆放后按 [E] 浇水照料，看着嫩芽一点点抽出枝叶并开出鲜花！",
+				"flavorText": "把旧石砖砌成长花箱。",
 				"requirements": [
 					{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷"},
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
@@ -1455,7 +1455,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.64, 0.34, 0.32],
 			"quest": {
 				"title": "一窗新绿",
-				"flavorText": "小巧精致的原木香草培育箱，按 [E] 浇水即可见证迷迭香与小野花从破土到绽放。",
+				"flavorText": "按 [E] 浇水，等迷迭香和野花长出来。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
 					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷"},
@@ -1477,7 +1477,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.08, 0.68, 0.26],
 			"quest": {
 				"title": "壁上书影",
-				"flavorText": "两层错落的原木挂壁书架，摆满旧精装书与小陶瓶，充分利用小屋墙面空间。",
+				"flavorText": "两层木书架，挂在墙上不占地。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
@@ -1505,7 +1505,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.96, 0.84, 0.86],
 			"quest": {
 				"title": "惊鹿清音",
-				"flavorText": "青石钵配架空青竹引水管，为小院或竹林露台增添一处宁静东方水景。",
+				"flavorText": "竹管把水引进青石钵。",
 				"requirements": [
 					{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷"},
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 青竹堆"},
@@ -1532,7 +1532,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.46, 1.12, 0.36],
 			"quest": {
 				"title": "弦上晚风",
-				"flavorText": "靠在木架上的云杉面板民谣吉他，按 [E] 轻拨琴弦，让清澈温暖的和弦在屋里回荡。",
+				"flavorText": "按 [E] 弹一段民谣。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "废弃发电机棚"},
@@ -1558,7 +1558,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.48, 0.34, 0.28],
 			"quest": {
 				"title": "深夜电台",
-				"flavorText": "胡桃木壳配暖黄刻度盘的老式收音机，按 [E] 调谐频道，收听属于雨夜的慵懒旋律。",
+				"flavorText": "按 [E] 调台。找到磁带还能听到新频道。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
 					{"materialId": "copper_wire", "count": 2, "locationHint": "废弃发电机棚"},
@@ -1591,7 +1591,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.76, 1.62, 0.72],
 			"quest": {
 				"title": "画中四季",
-				"flavorText": "摆在落地窗前的一架油画画架，上面正画着尚未干透的湖山夕照。",
+				"flavorText": "窗前的画架上还留着一幅油画。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷"},
@@ -1618,7 +1618,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.68, 0.44, 0.36],
 			"quest": {
 				"title": "方寸溪泽",
-				"flavorText": "清透玻璃缸里铺着溪石与水草，柔蓝水光映照桌面，像把一小片山溪搬进了屋里。",
+				"flavorText": "水草扎在溪石缝里，缸底泛着蓝光。",
 				"requirements": [
 					{"materialId": "salvaged_glass", "count": 2, "locationHint": "废弃船屋 / 溪畔木棚"},
 					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷"},
@@ -1653,7 +1653,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.74, 0.42, 0.12],
 			"quest": {
 				"title": "溪畔渔歌",
-				"flavorText": "用浮木雕琢的复古鱼形壁挂牌，纪念你在湖畔、雪溪与海湾垂钓的惬意午后。",
+				"flavorText": "把浮木刻成鱼，挂在墙上。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "scrap_metal", "count": 1, "locationHint": "废弃船屋"},
@@ -1680,7 +1680,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.32, 2.35, 1.32],
 			"quest": {
 				"title": "点亮冬夜圣诞树",
-				"flavorText": "把挂满彩球与金色顶星的苍翠云杉搬进屋里，按 [E] 开关树灯并奏响圣诞八音盒。",
+				"flavorText": "给云杉挂上彩球，树顶再放颗金星。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "废弃发电机棚"},
@@ -1724,7 +1724,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.34, 0.56, 0.18],
 			"quest": {
 				"title": "挂起红绒圣诞袜",
-				"flavorText": "挂在壁炉或窗边的经典红绒圣诞袜，圣诞老人飞过夜空后会悄悄往里面塞进小礼物！",
+				"flavorText": "挂在壁炉或窗边，等圣诞老人塞礼物。",
 				"requirements": [
 					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
 				],
@@ -1751,7 +1751,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.64, 0.64, 0.16],
 			"quest": {
 				"title": "常青圣诞花环",
-				"flavorText": "用新鲜松枝、红浆果与暖金微光灯丝编织的节日花环，挂在室内墙面温馨又喜庆。",
+				"flavorText": "松枝间缀着红浆果和一串小灯。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
@@ -1787,7 +1787,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.84, 0.56, 0.72],
 			"quest": {
 				"title": "满载心意的礼盒堆",
-				"flavorText": "红绿金三色包装、系着缎面蝴蝶结的圣诞礼盒组，摆在圣诞树下仪式感满满。",
+				"flavorText": "彩纸包好，系上缎带。",
 				"requirements": [
 					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
@@ -1815,7 +1815,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.68, 1.28, 0.68],
 			"quest": {
 				"title": "提灯雪人伙伴",
-				"flavorText": "戴着红围巾与礼帽的圆滚滚小雪人，手中提着一盏暖黄小灯笼，守护你的门廊与窗台。",
+				"flavorText": "雪人围着红围巾，手里还提着灯。",
 				"requirements": [
 					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷"},
 					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
@@ -1852,7 +1852,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.66, 0.42, 0.46],
 			"quest": {
 				"title": "肉桂姜饼与热红酒",
-				"flavorText": "洒满糖霜的甜蜜姜饼小屋配两杯肉桂热红酒！按 [E] 享用热饮，香气还能吸引圣诞老人更快来访。",
+				"flavorText": "姜饼屋配两杯热红酒，能引来圣诞老人。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "废弃船屋 / 溪畔木棚"},
@@ -1888,7 +1888,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.42, 1.48, 0.42],
 			"quest": {
 				"title": "甜蜜糖果路灯",
-				"flavorText": "红白条纹的巨型糖果拐杖造型路灯，立在雪地门廊两侧，像走进了童话故事。",
+				"flavorText": "红白相间的拐杖糖路灯。",
 				"requirements": [
 					{"materialId": "scrap_metal", "count": 1, "locationHint": "废弃船屋 / 发电机棚"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "废弃发电机棚"},
@@ -1922,7 +1922,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.28, 0.34, 0.28],
 			"quest": {
 				"title": "掌心雪国八音盒",
-				"flavorText": "透明水晶球里藏着一栋微缩红顶雪屋与小云杉，按 [E] 转动发条奏响清澈的圣诞八音盒。",
+				"flavorText": "按 [E] 拧紧发条，听一首圣诞曲。",
 				"requirements": [
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "废弃船屋 / 溪畔木棚"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "废弃发电机棚"},
@@ -1957,7 +1957,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.58, 1.18, 0.92],
 			"quest": {
 				"title": "星光驯鹿",
-				"flavorText": "流光溢彩的金色线雕驯鹿与红鼻子鲁道夫，摆在院前雪地或落地窗旁梦幻无比。",
+				"flavorText": "金色灯线勾出一头红鼻子驯鹿。",
 				"requirements": [
 					{"materialId": "copper_wire", "count": 2, "locationHint": "废弃发电机棚"},
 					{"materialId": "scrap_metal", "count": 1, "locationHint": "废弃船屋 / 发电机棚"},
@@ -1995,7 +1995,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.34, 1.12, 0.34],
 			"quest": {
 				"title": "冬夜守卫胡桃夹子",
-				"flavorText": "身穿红衣金扣、头戴高帽的古典木偶胡桃夹子，站在木屋门廊或壁炉旁守护圣诞夜。",
+				"flavorText": "木偶穿着红外套，扣子是金色的。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
@@ -2025,7 +2025,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.56, 0.32, 0.18],
 			"quest": {
 				"title": "窗楣彩灯花串",
-				"flavorText": "横挂在落地窗上方或壁炉台上的常青松枝彩灯串，让整个房间瞬间染上节日暖意。",
+				"flavorText": "挂在窗前，或沿着壁炉台铺开。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "废弃发电机棚"},
@@ -2059,7 +2059,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.46, 0.92, 0.78],
 			"quest": {
 				"title": "雪橇观景长椅",
-				"flavorText": "红漆金边的复古圣诞雪橇造型长椅，铺着暖绒坐垫，按 [E] 坐下看雪夜与烟火。",
+				"flavorText": "红漆金边的雪橇，改成了一张长椅。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷"},
@@ -2091,7 +2091,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [2.8, 0.88, 2.2],
 			"quest": {
 				"title": "云端客厅主角",
-				"flavorText": "宽大柔软的深灰织物L型转角沙发，点缀米白与条纹抱枕，窝在这里看窗外雪景或城市霓虹最惬意。",
+				"flavorText": "深灰布艺沙发，沿客厅墙角摆放。",
 				"requirements": [
 					{"materialId": "rough_fabric", "count": 4, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
@@ -2127,7 +2127,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.55, 0.56, 0.92],
 			"quest": {
 				"title": "慢享茶几时光",
-				"flavorText": "厚实黑胡桃木宽板大茶几，桌上放着一摞画册、一杯热茶、两支蜡烛和一盆绿植。",
+				"flavorText": "胡桃木桌面够宽，摆得下一套茶具。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边船屋 / 江畔旧渡栈"},
@@ -2164,7 +2164,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [2.8, 0.05, 2.1],
 			"quest": {
 				"title": "踩在云朵上",
-				"flavorText": "厚实的绒线织出一道道细密的条纹，放在茶几下，给赤脚留一处暖意。",
+				"flavorText": "厚绒线织成细条纹。",
 				"requirements": [
 					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
 				],
@@ -2179,13 +2179,13 @@ static func get_all_items() -> Array[Dictionary]:
 			"name": "现代挑高石砌壁炉与油画",
 			"catalog_tags": {"light": "high", "shield": null, "mute": null, "warm": "high", "calm": null},
 			"catalogCategory": "modern_luxury",
-			"tags": ["暖光开关", "豪宅视觉核心"],
+			"tags": ["暖光开关", "石壁炉"],
 			"category": "lighting",
 			"placement": "floor",
 			"boundingSize": [1.85, 2.65, 0.72],
 			"quest": {
 				"title": "轻奢壁炉墙",
-				"flavorText": "参考山景豪宅客厅的通顶文化石壁炉柱，嵌入式宽幅真火炉膛与上方金框艺术油画，气场十足。",
+				"flavorText": "石砌壁炉直通屋顶，炉膛上方挂着油画。",
 				"requirements": [
 					{"materialId": "weathered_stone", "count": 4, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
 					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚 / 废弃船屋"},
@@ -2230,7 +2230,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.76, 0.92, 0.76],
 			"quest": {
 				"title": "几何光影吊灯",
-				"flavorText": "现代豪宅挑高客厅标志性的黑色铁艺几何镂空灯笼吊灯，内置四支复古暖光蜡烛灯头。",
+				"flavorText": "黑铁灯架里装着四盏蜡烛灯。",
 				"requirements": [
 					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚 / 废弃船屋"},
 					{"materialId": "copper_wire", "count": 2, "locationHint": "发电机棚"},
@@ -2278,7 +2278,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.62, 1.18, 0.62],
 			"quest": {
 				"title": "流金岁月留声机",
-				"flavorText": "实木边桌与拉丝银色大号角留声机，按 [E] 即可播放醇厚温暖的黑胶旋律。",
+				"flavorText": "实木边桌上放着一台银号角留声机。",
 				"requirements": [
 					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚 / 废弃船屋"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "发电机棚"},
@@ -2311,7 +2311,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.55, 1.95, 0.24],
 			"quest": {
 				"title": "把森林挂上墙",
-				"flavorText": "参考豪宅客厅与玄关的立体垂直生态绿植墙，层叠蕨类与常青叶搭配柔和洗墙光，生机勃勃。",
+				"flavorText": "把一面墙留给绿植。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
@@ -2341,7 +2341,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.72, 0.68, 0.86],
 			"quest": {
 				"title": "全景泡澡时光",
-				"flavorText": "纯白流线型陶瓷独立大浴缸，配哑光黑落地龙头，摆在落地窗前按 [E] 即可热气腾腾地泡澡看景。",
+				"flavorText": "白瓷浴缸可以独立摆放。",
 				"requirements": [
 					{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
 					{"materialId": "scrap_metal", "count": 1, "locationHint": "发电机棚 / 废弃船屋"},
@@ -2370,7 +2370,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.65, 2.05, 0.58],
 			"quest": {
 				"title": "轻奢双人卫浴台",
-				"flavorText": "天然白灰大理石台面搭配两只极简纯白台上盆、哑光黑龙头与宽幅柔和背光大浴镜。",
+				"flavorText": "大理石台面上并排放着两只白瓷盆。",
 				"requirements": [
 					{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
 					{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋 / 江畔旧渡栈"},
@@ -2411,7 +2411,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.32, 1.88, 0.68],
 			"quest": {
 				"title": "现代洗烘家政角",
-				"flavorText": "参考现代豪宅家政间的上下叠放双滚筒洗烘塔，带浅灰木纹包裹柜、脏衣篮与镀铬加热毛巾架。",
+				"flavorText": "洗衣机和烘干机上下叠放，省出一块地。",
 				"requirements": [
 					{"materialId": "scrap_metal", "count": 3, "locationHint": "发电机棚 / 废弃船屋"},
 					{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋 / 江畔旧渡栈"},
@@ -2445,7 +2445,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [2.05, 2.02, 0.56],
 			"quest": {
 				"title": "优雅入户玄关",
-				"flavorText": "参考豪宅门厅的做旧法式九格实木斗柜、圆角黑框落地全身镜、换鞋凳与简约墙钟。",
+				"flavorText": "九格木框，漆面已经磨旧了。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
 					{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋 / 江畔旧渡栈"},
@@ -2474,13 +2474,13 @@ static func get_all_items() -> Array[Dictionary]:
 			"name": "现代陶盆橄榄树",
 			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"catalogCategory": "modern_luxury",
-			"tags": ["豪宅绿植", "现代简约"],
+			"tags": ["橄榄树", "现代简约"],
 			"category": "decor",
 			"placement": "floor",
 			"boundingSize": [0.85, 2.05, 0.85],
 			"quest": {
 				"title": "窗畔橄榄绿意",
-				"flavorText": "陶盆里的橄榄树向窗边舒展枝叶，适合摆在沙发旁。",
+				"flavorText": "陶盆里的橄榄树朝窗边伸展。",
 				"requirements": [
 					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
@@ -2508,7 +2508,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [2.45, 0.82, 1.05],
 			"quest": {
 				"title": "全景飘窗卡座",
-				"flavorText": "参考豪宅落地窗边的定制长条软包卡座，铺满褶皱软垫、抱枕与一排精装读物，坐下独享窗外四季。",
+				"flavorText": "沿窗摆一张带软垫的长椅。",
 				"requirements": [
 					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
@@ -2539,7 +2539,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [2.35, 1.98, 0.92],
 			"quest": {
 				"title": "开放式轻奢厨房",
-				"flavorText": "中岛台面嵌着双槽水池和炉灶，旁边是贴着磁贴的双开门冰箱，按 [E] 制作热饮轻食。",
+				"flavorText": "中岛上装有双槽水池和炉灶。",
 				"requirements": [
 					{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
 					{"materialId": "scrap_metal", "count": 3, "locationHint": "发电机棚 / 废弃船屋"},
@@ -2572,7 +2572,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.25, 2.45, 2.85],
 			"quest": {
 				"title": "复式悬浮楼梯",
-				"flavorText": "参考现代豪宅门厅的白色悬浮踏步与极简黑色斜拉钢栏杆，赋予大平层或别墅极强的建筑层次感。",
+				"flavorText": "白色踏步从墙边伸出。",
 				"requirements": [
 					{"materialId": "scrap_metal", "count": 3, "locationHint": "发电机棚 / 废弃船屋"},
 					{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
@@ -2607,7 +2607,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.65, 2.05, 0.65],
 			"quest": {
 				"title": "曼哈顿夜色微醺",
-				"flavorText": "专为纽约云端摩天公寓与现代别墅打造的黑钢发光酒柜与大理石吧台，琥珀灯带映照璀璨夜色。",
+				"flavorText": "酒柜里亮着琥珀色的灯，旁边是大理石吧台。",
 				"requirements": [
 					{"materialId": "salvaged_glass", "count": 2, "locationHint": "江畔旧渡栈 / 湖边船屋"},
 					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚 / 废弃船屋"},
@@ -2655,7 +2655,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [2.2, 0.85, 0.95],
 			"quest": {
 				"title": "云端会客沙发",
-				"flavorText": "从开源模型库精选的高清写实现代沙发，摆在大平层或跃层落地窗前，看海看大桥恰到好处。",
+				"flavorText": "把沙发朝向落地窗，坐着就能看海湾。",
 				"requirements": [
 					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
@@ -2679,7 +2679,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.88, 0.82, 0.88],
 			"quest": {
 				"title": "窗边阅读单椅",
-				"flavorText": "经典中古风格实木皮质单人休闲椅，适合放在阁楼天窗下或大平层海景窗边听雨阅读。",
+				"flavorText": "实木椅架，配皮质坐垫。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
 					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
@@ -2703,7 +2703,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.85, 0.84, 0.82],
 			"quest": {
 				"title": "现代极简扶手椅",
-				"flavorText": "流畅曲线的现代软包扶手椅，搭配茶几与地毯即可围出高级会客角。",
+				"flavorText": "弧形扶手和靠背连成一圈。",
 				"requirements": [
 					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
 					{"materialId": "scrap_metal", "count": 1, "locationHint": "发电机棚"},
@@ -2725,7 +2725,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.95, 0.45, 0.95],
 			"quest": {
 				"title": "温润实木圆茶几",
-				"flavorText": "线条利落的实木小圆茶几，摆在榻榻米床边或沙发前放上一杯手冲咖啡与杂志。",
+				"flavorText": "小圆桌不占地，放在床边刚好。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 				],
@@ -2746,7 +2746,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.35, 0.44, 0.72],
 			"quest": {
 				"title": "大平层客厅长茶几",
-				"flavorText": "双层木石结合现代茶几，与 270㎡ 云端大平层客厅完美呼应。",
+				"flavorText": "木材和石材拼成的双层茶几。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "scrap_metal", "count": 1, "locationHint": "发电机棚"},
@@ -2768,7 +2768,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.35, 0.58, 0.35],
 			"quest": {
 				"title": "窗边摇臂工作灯",
-				"flavorText": "纽约公寓书桌经典款长臂护眼台灯，摆在临窗书桌上，白天看海景、夜里伴读写作。",
+				"flavorText": "长灯臂能把光送到书桌中央。",
 				"requirements": [
 					{"materialId": "scrap_metal", "count": 1, "locationHint": "发电机棚"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "发电机棚"},
@@ -2799,7 +2799,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.55, 0.72, 0.55],
 			"quest": {
 				"title": "跃层高空吊灯",
-				"flavorText": "线条干净利落的现代金属罩吊灯，垂挂在挑高客厅或餐桌正上方，散发柔和暖光。",
+				"flavorText": "金属灯罩把光拢在桌面上。",
 				"requirements": [
 					{"materialId": "scrap_metal", "count": 1, "locationHint": "发电机棚"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "发电机棚"},
@@ -2829,7 +2829,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.75, 1.45, 0.75],
 			"quest": {
 				"title": "窗边高大绿植",
-				"flavorText": "叶片舒展逼真的高清室内观叶绿植，立在落地窗角或沙发旁，为现代公寓注入生机。",
+				"flavorText": "放在沙发旁，给叶子留点伸展的地方。",
 				"requirements": [
 					{"materialId": "pine_cones", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷"},
@@ -2852,7 +2852,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.68, 1.05, 0.68],
 			"quest": {
 				"title": "客厅龟背竹",
-				"flavorText": "现代公寓与北欧风最受欢迎的龟背竹盆栽，摆在阳光洒落的木地板上赏心悦目。",
+				"flavorText": "龟背竹的叶影会落在地板上。",
 				"requirements": [
 					{"materialId": "pine_cones", "count": 2, "locationHint": "松林倒木堆"},
 				],
@@ -2874,7 +2874,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [1.45, 0.85, 0.50],
 			"quest": {
 				"title": "胡桃木现代边柜",
-				"flavorText": "温润实木质感的现代收纳边柜，上面可以摆放台灯、黑胶机、咖啡具与绿植。",
+				"flavorText": "边柜上能摆台灯、唱片机或咖啡壶。",
 				"requirements": [
 					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
 				],
@@ -2896,7 +2896,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.65, 0.42, 0.65],
 			"quest": {
 				"title": "沙发配套圆脚凳",
-				"flavorText": "精致柔软的现代软包脚凳，既能搭脚放松，也能随手放在阁楼天窗下当坐墩。",
+				"flavorText": "能搭脚，也能当矮凳。",
 				"requirements": [
 					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
 				],
@@ -2917,7 +2917,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [2.85, 0.92, 2.55],
 			"quest": {
 				"title": "斜顶天窗榻榻米床",
-				"flavorText": "宽大松软的奶油色低矮榻榻米平台床，附带床尾长软垫、层叠抱枕与一对暖光床头灯，躺下就能看雨打天窗。",
+				"flavorText": "低床两侧各有一盏灯，躺下就能看天窗。",
 				"requirements": [
 					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
@@ -2963,7 +2963,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [0.75, 1.52, 0.85],
 			"quest": {
 				"title": "天窗观星望远镜",
-				"flavorText": "架在三脚架上的专业白色天文望远镜，配黑色寻星镜与赤道仪支架，适合摆在斜顶天窗或海景窗旁仰望星空。",
+				"flavorText": "把望远镜架在天窗旁，等天放晴。",
 				"requirements": [
 					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚 / 废弃船屋"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "江畔旧渡栈 / 湖边船屋"},
@@ -2997,7 +2997,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"boundingSize": [2.80, 0.04, 2.80],
 			"quest": {
 				"title": "彩绘植物编织圆毯",
-				"flavorText": "米白色厚实手织大圆毯，点缀着绚丽的彩绘枝叶纹理，铺在榻榻米床与人字拼木地板之间，瞬间点亮整个阁楼。",
+				"flavorText": "米白圆毯上织着彩色枝叶。",
 				"requirements": [
 					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
 				],
@@ -3018,7 +3018,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"catalog_tags": {"light": null, "shield": "high", "mute": "low", "warm": null, "calm": null},
 			"category": "decor", "placement": "wall", "tags": ["墙面挂件", "布艺"],
 			"boundingSize": [1.96, 1.86, 0.16],
-			"quest": {"title": "留一道湖光", "flavorText": "把旧帐篷洗净缝成两幅帘，留出中间的一道光。",
+			"quest": {"title": "留一道湖光", "flavorText": "把旧帐篷洗净，缝成两幅窗帘。",
 				"requirements": [{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷"}]},
 			"parts": [
 				{"shape":"cylinder", "args":[0.022,0.022,1.9], "position":[0,1.82,0.064], "rotation":[0,0,1.5708], "color":"#885230", "tex":"wood_floor"},
@@ -3033,7 +3033,7 @@ static func get_all_items() -> Array[Dictionary]:
 			"catalog_tags": {"light": null, "shield": null, "mute": null, "warm": null, "calm": "low"},
 			"category": "decor", "placement": "surface", "tags": ["桌上摆件", "湖畔"],
 			"boundingSize": [0.26, 0.2, 0.1],
-			"quest": {"title": "珍藏晚霞", "flavorText": "给那张褪色的湖畔照片配一圈胡桃木边。",
+			"quest": {"title": "珍藏晚霞", "flavorText": "给褪色的湖畔照片配个胡桃木框。",
 				"requirements": [{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"}]},
 			"parts": [
 				{"shape":"box", "args":[0.26,0.2,0.023], "position":[0,0.1,0], "color":"#63381f", "tex":"wood_floor"},

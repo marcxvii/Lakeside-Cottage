@@ -74,7 +74,7 @@ func setup(actor: PlayerController, land: TerrainLake, hud: CanvasLayer) -> void
 	_build_battery()
 	_build_shed_systems()
 	hud.add_child(sheet)
-	sheet.position = Vector2(24, 92)
+	sheet.position = Vector2(24, 132)
 	sheet.add_theme_font_size_override("font_size", 15)
 	sheet.add_theme_color_override("font_color", Color("ffedc8"))
 	var paper := StyleBoxFlat.new()
@@ -99,7 +99,7 @@ func _build_shed_systems() -> void:
 	shed_cleaning.spot_cleaned_at.connect(_on_shed_grime_cleaned)
 	shed_cleaning.chain_started.connect(func(_remaining: int) -> void:
 		if hud_ref != null:
-			hud_ref.show_toast("棚屋污渍清理已过九成 · 剩余的自动冲净"))
+			hud_ref.show_toast("棚屋擦干净了。"))
 	shed_repairs = RepairScript.new()
 	shed_repairs.position = Vector3(6, 0, -47)
 	add_child(shed_repairs)
@@ -230,15 +230,15 @@ func _check_task_toasts() -> void:
 	var done := _compute_task_done()
 	# clean_floor completion is announced by the chain_started toast instead.
 	var labels := {
-		"clear_all": "清空所有垃圾",
-		"seal_all": "封补完成 · 棚屋已封好",
-		"paint_wall": "室内墙面翻新完成",
-		"power_on": "通电亮灯 · 棚屋的灯亮起来了",
-		"place_required": "清单家具已摆齐 · 可前往后墙工单交房验收",
+		"clear_all": "垃圾已清空",
+		"seal_all": "窗户和漏点都补好了。",
+		"paint_wall": "墙刷好了。",
+		"power_on": "棚屋通电了。",
+		"place_required": "家具已摆齐，到后墙查看工单。",
 	}
 	for task_id: String in labels.keys():
 		if bool(done.get(task_id, false)) and not bool(_task_done.get(task_id, false)) and hud_ref != null:
-			hud_ref.show_toast("工单进度 · " + labels[task_id] + " ✓")
+			hud_ref.show_toast(labels[task_id])
 	_task_done = done
 	_refresh_sheet()
 
@@ -369,8 +369,8 @@ func _refresh_sheet() -> void:
 	for task_id: String in ["clear_all", "clean_floor", "seal_all", "paint_wall", "install_battery", "power_on", "place_required"]:
 		if bool(done.get(task_id, false)):
 			done_count += 1
-	var header := "已交房验收 ✓" if delivered() else ("全部必做已齐 · 按 E 交房验收" if done_count >= 7 else "棚屋翻新进行中（已勾 %d / 7 项）" % done_count)
-	var lines := PackedStringArray(["老顾   /   " + str(order.title), "", "必做  ·  " + header])
+	var header := "已交房" if delivered() else ("按 %s 交房" % Keybindings.label("interact") if done_count >= 7 else "已完成 %d/7 项" % done_count)
+	var lines := PackedStringArray(["老顾的委托：" + str(order.title), "", "翻新进度    " + header])
 	for task: Dictionary in order.required_tasks:
 		var tid := str(task.id)
 		var label := str(task.label)
@@ -383,13 +383,13 @@ func _refresh_sheet() -> void:
 		lines.append(("✓  " if bool(done.get(tid, false)) else "□  ") + label)
 	var wall_color := _recompute_wall_color()
 	if wall_color != "" and shed_paint != null and shed_paint.COLORS.has(wall_color):
-		lines.append("墙色  ·  " + str(shed_paint.COLORS[wall_color][0]))
-	lines.append("\n加分  ·  老顾的讲究")
+		lines.append("墙色：" + str(shed_paint.COLORS[wall_color][0]))
+	lines.append("\n老顾的额外要求")
 	var quirks := evaluate_quirks()
 	var met_ids: Array = quirks.get("met", [])
 	for bonus: Dictionary in order.quirk_bonus:
 		var qid := str(bonus.id)
-		var mark := "✓  " if qid in met_ids else "·  "
+		var mark := "✓  " if qid in met_ids else "□  "
 		lines.append(mark + str(bonus.label))
 	lines.append("\n预付灯油 ×%d   粗布 ×%d" % [order.prepaid_materials.fuel, order.prepaid_materials.cloth])
 	sheet.text = "\n".join(lines)
@@ -686,7 +686,7 @@ func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictiona
 			"ok": false,
 			"reason": "missing_tasks",
 			"missing": missing,
-			"message": "还不能交房 · 缺少：" + "、".join(missing),
+			"message": "交房前还得完成：" + "、".join(missing),
 		}
 	if photo_busy:
 		return {"ok": false, "reason": "busy", "message": "正在拍照，请稍等"}
@@ -770,13 +770,13 @@ func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictiona
 	_task_done = _compute_task_done()
 	_refresh_sheet()
 	var radio_ch := "laogu_done" if bool(quirks.all_met) else "laogu_done_partial"
-	var quirk_note := "全部讲究达成 ✓" if bool(quirks.all_met) else ("未满讲究：" + "、".join(quirks.missed_labels))
+	var quirk_note := "额外要求全部达成" if bool(quirks.all_met) else ("未满足：" + "、".join(quirks.missed_labels))
 	var res := {
 		"ok": true,
 		"quirks": quirks,
 		"photo_pair": pair_path,
 		"radio_channel": radio_ch,
-		"message": "老顾棚屋交房验收通过 · %s · 报酬已入账" % quirk_note,
+		"message": "棚屋已交房，报酬已收到。%s" % quirk_note,
 	}
 	commission_delivered.emit(res)
 	progress_changed.emit()
@@ -848,35 +848,35 @@ func prompt() -> String:
 	if not visible:
 		return ""
 	if carrying():
-		return "装入电池座" if _aim(SLOT, 2.45) else "放下蓄电池 · 双手占用 · 沿栈桥到棚屋"
+		return "装入电池座" if _aim(SLOT, 2.45) else "放下蓄电池，腾出双手"
 	if active() and phase() != "installed" and _aim(battery.position + Vector3.UP * 0.16, 2.65):
-		return "双手抱起旧蓄电池"
+		return "抱起蓄电池"
 	if accepted() and _aim(POWER_BOX, 2.6):
 		if powered():
-			return "棚屋已通电 · 灯正亮着"
+			return "棚屋已通电"
 		if phase() == "installed":
-			return "拉闸通电 · 棚屋电箱"
-		return "电箱没电 · 先把蓄电池装进来"
+			return "拉闸通电"
+		return "先装上蓄电池"
 	if active() and _aim(SUPPLY_BOX, 2.8):
 		var next_key := next_unplaced_item_key()
 		var placed_cnt := REQUIRED_ITEM_ORDER.size() - missing_required_items().size()
 		if next_key.is_empty():
-			return "清单家具已摆齐 (%d/3) · 对准家具按 F 重摆" % placed_cnt
-		return "摆放清单家具 · %s (%d/3)" % [str(ITEM_MAP[next_key].label), placed_cnt]
+			return "家具已摆齐（%d/3），按 F 重摆" % placed_cnt
+		return "摆放%s（%d/3）" % [str(ITEM_MAP[next_key].label), placed_cnt]
 	if phase() == "installed" and _aim(SLOT, 2.45):
 		return "蓄电池已安装"
 	if accepted() and _aim(shed_board, 3.2):
 		if delivered():
-			return "老顾棚屋已交房 · 查看交付记录"
+			return "查看交房记录"
 		var missing := missing_required_tasks()
 		if missing.is_empty():
-			return "交房验收 · 全部必做已齐"
-		return "交房验收（还缺 %d 项：%s）" % [missing.size(), missing[0]]
+			return "交房"
+		return "还差 %d 项：%s" % [missing.size(), missing[0]]
 	if delivered() and _aim(LAOGU_POS + Vector3.UP * 1.35, 2.8):
 		return "和老顾打声招呼"
 	if not board_locked and _aim(board, 3.1):
 		if delivered():
-			return "查看老顾交付工单"
+			return "查看交房记录"
 		return "查看老顾工单" if active() else "接下老顾的委托"
 	return ""
 
@@ -884,9 +884,9 @@ func prompt() -> String:
 func interact(inventory: Dictionary, flags: Dictionary) -> String:
 	if delivered():
 		if _aim(LAOGU_POS + Vector3.UP * 1.35, 2.8):
-			return "老顾：「屋里暖和着呢。你家门廊灯省油的线我也顺手接好了。」"
+			return "老顾：屋里挺暖和。你门廊那盏灯我也改了，能省点油。"
 		_refresh_sheet()
-		return "老顾棚屋已交房 · 对岸的暖灯正亮着"
+		return "老顾搬进去了。对岸的灯亮着。"
 	if not active():
 		state.active = ID
 		state[ID] = {"phase": "waiting", "shed": _default_shed()}
@@ -895,7 +895,7 @@ func interact(inventory: Dictionary, flags: Dictionary) -> String:
 		_apply_shed_state()
 		_task_done = _compute_task_done()
 		_refresh_sheet()
-		return "已接单 · 预付已收下，蓄电池在桥头"
+		return "已收预付款。去桥头拿蓄电池。"
 	if carrying():
 		if _aim(SLOT, 2.45):
 			var entry: Dictionary = (state[ID] as Dictionary).duplicate(true)
@@ -903,7 +903,7 @@ func interact(inventory: Dictionary, flags: Dictionary) -> String:
 			entry.install_battery = true
 			state[ID] = entry
 			_check_task_toasts()
-			return "老顾的棚屋 · 蓄电池已安装"
+			return "棚屋已装好蓄电池"
 		if not player.is_on_floor():
 			return "落地后再放下"
 		var p := player.global_position
@@ -911,28 +911,28 @@ func interact(inventory: Dictionary, flags: Dictionary) -> String:
 		dropped_entry.phase = "dropped"
 		dropped_entry.position = [p.x, p.y, p.z]
 		state[ID] = dropped_entry
-		return "已放在脚边 · 低头可再抱起"
+		return "已放在脚边，低头就能抱起。"
 	if phase() != "installed" and _aim(battery.position + Vector3.UP * 0.16, 2.65):
 		var held_entry: Dictionary = (state[ID] as Dictionary).duplicate(true)
 		held_entry.phase = "held"
 		held_entry.erase("position")
 		state[ID] = held_entry
-		return "双手搬运中 · 手电已收起"
+		return "腾不出手，已收起手电。"
 	if active() and _aim(POWER_BOX, 2.6):
 		if powered():
-			return "棚屋已通电 · 灯正亮着"
+			return "棚屋已通电"
 		if phase() != "installed":
-			return "拉下电闸没动静 · 蓄电池还没装上"
+			return "没反应，得先装上蓄电池。"
 		var ps := _shed()
 		ps["power_on"] = true
 		_apply_power_visuals(true)
 		_check_task_toasts()
 		shed_powered_on.emit()
 		progress_changed.emit()
-		return "棚屋通电了 · 暖灯亮起来，湖对岸也能看见"
+		return "灯亮了，从家里也能看见。"
 	if active() and _aim(shed_board, 3.2):
 		_refresh_sheet()
-		return "老顾工单 · 做到哪项勾哪项，墙色记在工单上"
+		return "在工单上查看进度和墙色。"
 	return "蓄电池已安装" if phase() == "installed" else "沿木栈桥把蓄电池送到棚屋"
 
 
@@ -1099,7 +1099,7 @@ func _build_pier() -> void:
 		_box(self, Vector3(6,0.14+i*0.28,-49.5), Vector3(5,0.27,0.15)).rotation.z = 0.04 if i == 7 else 0.0
 	_box(self, Vector3(4.6,1.5,-49.3), Vector3(0.19,2.7,0.1)).rotation.z = -0.46
 	_box(self, Vector3(6,2.77,-44.5), Vector3(5,0.4,0.2))
-	_sign(Vector3(6,2.76,-44.38), "老 顾   /   旧 木 栈 桥")
+	_sign(Vector3(6,2.76,-44.38), "老顾的栈桥")
 	_solid(SLOT - Vector3.UP * 0.36, Vector3(1,0.72,0.7))
 	_box(self, SLOT - Vector3.UP * 0.36, Vector3(1,0.72,0.7)).name = "battery_mount"
 	_box(self, SLOT, Vector3(1.04,0.04,0.74), Color("d19635"))

@@ -791,7 +791,7 @@ func get_time_label() -> String:
 	var mins := int(floor((total_hours - floor(total_hours)) * 60.0))
 	var period := "星夜" if is_night() else "晴昼"
 	var biome_name: String = _biome.get("name", "晴雨湖畔")
-	return "%s · %s %02d:%02d · %s" % [biome_name, period, hours, mins, BiomeConfig.get_weather_label(weather)]
+	return "%s\t%s %02d:%02d\t%s" % [biome_name, period, hours, mins, BiomeConfig.get_weather_label(weather)]
 
 
 func get_sun_direction() -> Vector3:

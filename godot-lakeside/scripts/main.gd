@@ -277,7 +277,7 @@ func _ready() -> void:
 	cabin.add_child(props_carry)
 	props_carry.trash_binned.connect(_on_trash_binned)
 	props_carry.trash_returned.connect(func(in_hand: bool) -> void:
-		hud.show_toast("没投中，已回到手中 · 废料筐在出门左侧" if in_hand else "垃圾已放回屋内原位")
+		hud.show_toast("没投中。废料筐在出门左边，再试一次。" if in_hand else "垃圾已放回屋内原位")
 	)
 	props_carry.trash_picked.connect(_on_trash_picked)
 	props_carry.trash_dropped.connect(_on_trash_dropped)
@@ -435,7 +435,7 @@ func _ready() -> void:
 		if not cabin.is_inside(player.global_position):
 			var spawn_y := Cabin.FLOOR_Y + 0.05 if cabin.stage >= 0 else 0.12
 			player.reset_pose(cabin.global_position + Vector3(0.0, spawn_y, 0.35), player.rotation.y)
-		hud.show_toast("已切换地形包：「%s」" % current_biome["name"])
+		hud.show_toast("已到达%s" % current_biome["name"])
 	)
 	touch_controls.place_rotate_left_pressed.connect(func() -> void: placement.rotate_left())
 	touch_controls.place_rotate_right_pressed.connect(func() -> void: placement.rotate_right())
@@ -449,9 +449,9 @@ func _ready() -> void:
 	_update_mobile_viewport_scale()
 
 	if OS.has_feature("web"):
-		hud.set_update_ui("网页 / 手机全屏版 %s · 自动保持最新" % updater.get_version_label(), "已为最新", true, true)
+		hud.set_update_ui("网页版 %s（自动更新）" % updater.get_version_label(), "已为最新", true, true)
 	else:
-		hud.set_update_ui("当前版本 %s · 单机模式" % updater.get_version_label(), "检查更新", false, false)
+		hud.set_update_ui("单机版 %s" % updater.get_version_label(), "检查更新", false, false)
 
 	player.pointer_lock_changed.connect(func(locked: bool) -> void:
 		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open and not hud.is_reading_open and not hud.is_radio_open and not hud.is_visitor_open:
@@ -648,18 +648,18 @@ func _update_light_network(dt: float, allow_accounting: bool = true) -> void:
 func _hands_busy() -> bool:
 	if not commission.carrying():
 		return false
-	hud.show_toast("双手正抱着蓄电池 · 请先放下")
+	hud.show_toast("先放下蓄电池")
 	return true
 
 
 func _toggle_manual_time() -> void:
 	if m5_slice and not _slice_dawn:
-		hud.show_toast("第一夜会自然过去，清晨后可切换昼夜")
+		hud.show_toast("第一夜过后才能切换昼夜")
 		return
 	var now_night := time_weather.toggle_day_night()
 	day_cycle.sync_state(time_weather.time_of_day, time_weather.day_count)
 	_persist_state()
-	hud.show_toast("星夜降临，门廊与室内暖灯亮起" if now_night else "阳光洒满山谷与水岸")
+	hud.show_toast("天黑了。" if now_night else "天亮了。")
 
 
 func _sync_commission() -> void:
@@ -710,7 +710,7 @@ func _process(delta: float) -> void:
 		if wrapped and app_phase == "playing":
 			_reset_daily_tracking()
 			var clue_today := not _morning_clue_text().is_empty()
-			hud.show_toast("新的一天 · 野外各处旧迹重新出现了" + (" · 门前信箱多了张昨夜的小纸条" if clue_today else ""))
+			hud.show_toast("又能出去搜集物资了。" + ("信箱里有张新纸条。" if clue_today else ""))
 			_refresh_quest_and_inventory()
 
 	var inside := cabin.visible and cabin.is_inside(player.global_position)
@@ -822,9 +822,9 @@ func _process(delta: float) -> void:
 
 	var status_extra := ""
 	if cabin.door_bolted:
-		status_extra += " · 门闩已拉"
+		status_extra += "    门闩已拉"
 	if get_night_physical_state().get("curtains_shielded", false):
-		status_extra += " · 窗帘已拉"
+		status_extra += "    窗帘已拉"
 	hud.update_status(time_weather.get_time_label(), is_sheltered, day_cycle.get_phase_label(), light_network.get_status_text() + status_extra)
 	if touch_controls:
 		var touch_play := (app_phase == "playing" or app_phase == "site_walking") and player.is_pointer_locked and not hud.is_wish_open and not hud.is_onboarding_open
@@ -981,7 +981,7 @@ func _handle_read_note(entry: Dictionary) -> void:
 		"kicker": str(ndef.get("kicker", "手写便签")),
 		"title": str(ndef.get("title", "旧便签")),
 		"body": str(ndef.get("body", "")),
-		"footer": "已记入隐居日志 · 温馨度 +2 · 旧磁带与短波频道可在复古真空管收音机里收听" if is_new else "",
+		"footer": "已记入日志，温馨度 +2。用收音机听磁带。" if is_new else "",
 	})
 
 
@@ -1002,7 +1002,7 @@ func _handle_pickup_cassette(entry: Dictionary) -> void:
 	_persist_state()
 	_refresh_quest_and_inventory()
 	if is_new:
-		hud.show_toast("拾起%s！已收入背包奇物栏，在复古真空管收音机里可收听新频道「%s」" % [str(BackpackData.RELIC_DEFS[relic_id]["name"]), str(cdef.get("title", "旧磁带频道"))])
+		hud.show_toast("拾到%s。收音机已解锁「%s」。" % [str(BackpackData.RELIC_DEFS[relic_id]["name"]), str(cdef.get("title", "旧磁带频道"))])
 	else:
 		hud.show_toast("这盒旧磁带已经收进背包了")
 
@@ -1049,13 +1049,13 @@ func _on_cat_adopted() -> void:
 	audio.play_gift_open()
 	_persist_state()
 	_refresh_quest_and_inventory()
-	hud.show_toast("流浪橘猫「橘子」蹭了蹭你的手，决定跟你回家！它会在院前篝火旁打盹，也会陪你出门散步（温馨度 +15）")
+	hud.show_toast("橘子跟你回家了。温馨度 +15")
 
 
 func _on_traveler_arrived(_day: int) -> void:
 	if app_phase != "playing" or photo_mode:
 		return
-	hud.show_toast("旅人「行者阿远」拄着提灯来到院前篝火旁歇脚，按 [E] 和他以物易物换一张手绘新图纸")
+	hud.show_toast("阿远在篝火旁，按 [E] 跟他换图纸。")
 
 
 func _open_traveler_modal() -> void:
@@ -1072,7 +1072,7 @@ func _open_traveler_modal() -> void:
 	var can_trade := have >= want_cnt
 	var bonus_mat := str(offer.get("bonusMat", "driftwood"))
 	var bonus_cnt := int(offer.get("bonusCount", 1))
-	var offer_text := "%s\n\n他的交换条件：%s ×%d（背包现有 %d）\n你将得到：手绘新图纸「%s」+ %s ×%d\n收下后会直接设为当前工作台蓝图任务，集齐材料即可打造摆放。" % [
+	var offer_text := "%s\n\n交出%s ×%d（已有 %d）\n换取「%s」图纸和%s ×%d\n交易后可在工作台制作。" % [
 		str(offer.get("line", "")),
 		CraftApi.get_material_name(want_mat), want_cnt, have,
 		str(bp.get("name", "新家具")),
@@ -1088,9 +1088,9 @@ func _open_traveler_modal() -> void:
 	visitor_system.greet_traveler()
 	hud.set_start_overlay_visible(false)
 	hud.open_visitor({
-		"kicker": "院前篝火旁的旅人 · 行者阿远",
+		"kicker": "旅人阿远",
 		"title": "「歇歇脚，顺便换点东西」",
-		"body": "他抖了抖斗篷上的尘土，把提灯挂在手杖上。他说自己顺着旧公路走了很久，每隔一天会绕回这片山谷，在篝火旁歇半日，顺便把路上画的图纸和路过的人换些补给。",
+		"body": "我隔天来一趟。下次带点补给，咱们换图纸。",
 		"offerText": offer_text,
 		"canTrade": can_trade,
 		"tradeLabel": trade_label,
@@ -1123,7 +1123,7 @@ func _on_visitor_trade() -> void:
 	_persist_state()
 	hud.close_visitor()
 	_refresh_quest_and_inventory()
-	hud.show_toast("用 %s×%d 换到了旅人的手绘图纸「%s」，还附赠 %s×%d！已设为当前工作台任务" % [
+	hud.show_toast("用%s ×%d 换到「%s」图纸和%s ×%d" % [
 		CraftApi.get_material_name(want_mat), want_cnt, bp_name,
 		CraftApi.get_material_name(bonus_mat), bonus_cnt,
 	])
@@ -1212,12 +1212,12 @@ func _generate_morning_clue(day_now: int) -> void:
 	var node_id := str(node.get("id", ""))
 	var node_name := str(node.get("name", "附近的旧迹"))
 	var biome_name := str(current_biome.get("name", "这片山谷"))
-	var text := "昨晚在摇椅上坐了一会儿。望着窗外，忽然想起「%s」的「%s」那边好像还没仔细走过——哪天顺路去看看吧。" % [biome_name, node_name]
+	var text := "从摇椅上正好看得见%s的%s。明天去看看。" % [biome_name, node_name]
 	match feature:
 		"fireplace":
-			text = "壁炉的柴火暖了一整晚。想起「%s」的「%s」那边还堆着些旧木料，也许能捡回几根干柴。" % [biome_name, node_name]
+			text = "柴快烧完了。%s的%s还有些旧木料。" % [biome_name, node_name]
 		"bath":
-			text = "昨晚泡了个温汤，睡得格外安稳。今早忽然想去「%s」的「%s」走走，听说那里还留着些旧东西。" % [biome_name, node_name]
+			text = "听说%s的%s还留着些旧东西。" % [biome_name, node_name]
 	journal_stats["morningClue"] = {
 		"nightDay": day_now,
 		"feature": feature,
@@ -1258,7 +1258,7 @@ func _build_evening_summary_data(day_now: int) -> Dictionary:
 	var sample: Dictionary = journal_stats.get("lastFlower", {})
 	var memory := ""
 	if int(sample.get("day", -1)) == day_now:
-		memory = "散步手记 · %s，在%s旁采到了一枝粉色野花。" % [BiomeConfig.get_weather_label(sample.weather), sample.source]
+		memory = "%s，我在%s旁摘了朵粉色野花。" % [BiomeConfig.get_weather_label(sample.weather), sample.source]
 	var clue_preview := ""
 	var clue: Dictionary = journal_stats.get("morningClue", {})
 	if not clue.is_empty() and int(clue.get("nightDay", -1)) == day_now:
@@ -1285,11 +1285,11 @@ func _build_evening_summary_data(day_now: int) -> Dictionary:
 func _show_weather_switched_toast(weather: String) -> void:
 	match weather:
 		"mist":
-			hud.show_toast("天气已切换为：暖雾 · 远岸雾气里亮起一排暖色远灯，出门看看雾中特景吧")
+			hud.show_toast("起雾了，对岸亮起了一排灯。")
 		"snow":
-			hud.show_toast("天气已切换为：飘雪 · 雪地上出现了一串神秘脚印，顺着它走能找到雪藏遗物")
+			hud.show_toast("下雪了。跟着脚印找遗物。")
 		"rain", "heavy_rain":
-			hud.show_toast("天气已切换为：%s · 雨点敲打水面，湖中稀有鱼正活跃" % BiomeConfig.get_weather_label(weather))
+			hud.show_toast("%s。雨天能钓到稀有鱼。" % BiomeConfig.get_weather_label(weather))
 		_:
 			hud.show_toast("天气已切换为：%s" % BiomeConfig.get_weather_label(weather))
 
@@ -1619,7 +1619,7 @@ func _input(event: InputEvent) -> void:
 			var palette: Array = roller_paint.COLORS.keys()
 			roller_paint.shade = palette[(palette.find(roller_paint.shade) + 1) % palette.size()]
 			audio.play_switch_click(true)
-			hud.show_toast("滚筒 · " + str(roller_paint.COLORS[roller_paint.shade][0]))
+			hud.show_toast("滚筒颜色：" + str(roller_paint.COLORS[roller_paint.shade][0]))
 			return
 
 		# Placement mode keys
@@ -1892,11 +1892,11 @@ func _get_current_interact_target() -> Dictionary:
 
 func _update_interaction_prompt() -> void:
 	if commission.shed_props != null and commission.shed_props.is_carrying():
-		hud.set_prompt("左键 / 右键", "对准棚屋入口右手边的废料筐，左键投放 · 右键轻放")
+		hud.set_prompt("左键 / 右键", "瞄准棚屋入口右侧的筐。左键扔，右键放下。")
 		hud.set_clean_meter("手中拿着棚屋垃圾", 1.0)
 		return
 	if props_carry and props_carry.is_carrying():
-		hud.set_prompt("左键 / 右键", "手中拿着垃圾 · 左键投放 · 右键轻放" if _at_shed() else "对准出门左侧的废料筐，左键投放 · 右键轻放")
+		hud.set_prompt("左键 / 右键", "左键扔出，右键放下" if _at_shed() else "瞄准出门左侧的筐。左键扔，右键放下。")
 		hud.set_clean_meter("手中拿着垃圾", 1.0)
 		return
 	var target := _get_current_interact_target()
@@ -1915,21 +1915,21 @@ func _update_interaction_prompt() -> void:
 	if target.get("kind", "") in ["", "door", "workbench"] and equipped_tool not in ["hammer", "roller", "mop"] and _renovation_available() and cabin.is_inside(player.global_position):
 		var fault := repairs.aimed(player.camera.global_position, -player.camera.global_basis.z)
 		if not fault.is_empty() and fault.step < fault.fixed.size():
-			hud.set_prompt(Keybindings.label("toggle_hammer"), "拿起修补锤 · " + str(fault.label))
+			hud.set_prompt(Keybindings.label("toggle_hammer"), "用修补锤：" + str(fault.label))
 			hud.set_clean_meter("", 0.0)
 			return
 	if target.get("kind", "") in ["", "door", "workbench"] and equipped_tool not in ["hammer", "roller", "mop"] and _at_shed():
 		var shed_fault := commission.shed_repairs.aimed(player.camera.global_position, -player.camera.global_basis.z)
 		if not shed_fault.is_empty() and shed_fault.step < shed_fault.fixed.size():
-			hud.set_prompt(Keybindings.label("toggle_hammer"), "拿起修补锤 · " + str(shed_fault.label))
+			hud.set_prompt(Keybindings.label("toggle_hammer"), "用修补锤：" + str(shed_fault.label))
 			hud.set_clean_meter("", 0.0)
 			return
 	if target.get("kind") == "trash_prop":
-		hud.set_prompt(Keybindings.label("interact"), "抓起垃圾 · 废料筐在出门左侧")
+		hud.set_prompt(Keybindings.label("interact"), "拿起垃圾，扔进门外左边的筐")
 		hud.set_clean_meter("", 0.0)
 		return
 	if target.get("kind") == "trash_prop_shed":
-		hud.set_prompt(Keybindings.label("interact"), "抓起垃圾 · 废料筐在棚屋入口右手边")
+		hud.set_prompt(Keybindings.label("interact"), "拿起垃圾，扔进棚屋入口右侧的筐")
 		hud.set_clean_meter("", 0.0)
 		return
 	if _renovation_hint():
@@ -1947,21 +1947,21 @@ func _update_interaction_prompt() -> void:
 	match target["kind"]:
 		"fishing_active":
 			if fishing.is_biting:
-				hud.set_prompt("E", "鱼咬钩了！立即按 [E] 提竿收获！")
+				hud.set_prompt("E", "鱼上钩了！按 [E] 提竿")
 			else:
-				hud.set_prompt("E", "静候鱼儿上钩中...（按 [E] 或 [ESC] 收竿）")
+				hud.set_prompt("E", "等鱼上钩    [E] 或 [Esc] 收竿")
 		"fishing_spot":
 			if CozyJournal.is_rainy_weather(time_weather.weather):
-				hud.set_prompt("E", "临水抛竿垂钓（雨天鱼口正好，湖中或有稀有鱼）")
+				hud.set_prompt("E", "抛竿（雨天有稀有鱼）")
 			elif time_weather.weather == "mist":
-				hud.set_prompt("E", "临水抛竿垂钓（暖雾倒映着远岸灯火，鱼口也格外轻柔）")
+				hud.set_prompt("E", "抛竿钓鱼")
 			else:
-				hud.set_prompt("E", "临水抛竿垂钓（收获生态鱼获与漂流奇物）")
+				hud.set_prompt("E", "抛竿钓鱼")
 		"penthouse_elevator":
-			hud.set_prompt("E", "乘私人电梯下楼（回到公寓大门外继续收集材料）")
+			hud.set_prompt("E", "乘电梯下楼")
 		"door":
 			if cabin.is_penthouse_style():
-				hud.set_prompt("E", "乘私人电梯直达 68 层纽约云端摩天公寓（全景夜景）")
+				hud.set_prompt("E", "乘电梯去 68 层")
 			elif cabin.door_bolted:
 				hud.set_prompt("E", "抽开门闩")
 			elif cabin.door_open:
@@ -1976,12 +1976,12 @@ func _update_interaction_prompt() -> void:
 			if not flower_wish.is_empty():
 				hud.set_prompt("E", _flower_hint())
 			elif _starter_active and tutorial_active and not tutorial_done:
-				hud.set_prompt("E", "打开图鉴 · 挑一件推荐小物直接摆放")
+				hud.set_prompt("E", "打开图鉴，选一件家具")
 			elif not active_house_style_wish.is_empty() and JourneyProfile.HOUSE_STYLE_DEFS.has(active_house_style_wish):
 				var sdef: Dictionary = JourneyProfile.HOUSE_STYLE_DEFS[active_house_style_wish]
 				var s_reqs: Array = sdef.get("requirements", [])
 				var s_name := str(sdef.get("name", "小屋"))
-				hud.set_prompt("E", "一键建造「%s」" % s_name if _has_requirements(s_reqs) else "工作台（「%s」材料未齐）" % s_name)
+				hud.set_prompt("E", "建造「%s」" % s_name if _has_requirements(s_reqs) else "工作台（「%s」材料未齐）" % s_name)
 			elif not active_wish.is_empty() and not str(active_wish.get("festival", "")).is_empty():
 				var freq: Array = active_wish.get("quest", {}).get("requirements", [])
 				var fbp_name := str(active_wish.get("name", "节日装饰"))
@@ -1989,27 +1989,27 @@ func _update_interaction_prompt() -> void:
 			elif game_mode == "story" and cabin.stage == 0:
 				hud.set_prompt("E", "建造外墙与斜坡屋顶" if _has_requirements(MAIN_QUEST_1_REQS) else "工作台（需 4 浮木建造外墙）")
 			elif game_mode == "story" and cabin.stage == 1:
-				hud.set_prompt("E", "安装巨幅落地窗" if _has_requirements(MAIN_QUEST_2_REQS) else "工作台（需 2 旧玻璃 + 2 浮木）")
+				hud.set_prompt("E", "安装落地窗" if _has_requirements(MAIN_QUEST_2_REQS) else "工作台（需 2 旧玻璃 + 2 浮木）")
 			elif not active_expansion_id.is_empty() and Cabin.EXPANSION_DEFS.has(active_expansion_id):
 				var exp_def: Dictionary = Cabin.EXPANSION_DEFS[active_expansion_id]
 				var exp_reqs: Array = exp_def.get("requirements", [])
 				var exp_name := str(exp_def.get("name", "外观套件"))
-				hud.set_prompt("E", "一键建造「%s」" % exp_name if _has_requirements(exp_reqs) else "工作台（「%s」材料未齐）" % exp_name)
+				hud.set_prompt("E", "建造「%s」" % exp_name if _has_requirements(exp_reqs) else "工作台（「%s」材料未齐）" % exp_name)
 			elif not active_wish.is_empty():
 				var reqs: Array = active_wish.get("quest", {}).get("requirements", [])
 				var bp_name := str(active_wish.get("name", "家具"))
 				hud.set_prompt("E", "合成并摆放「%s」" % bp_name if _has_requirements(reqs) else "工作台（「%s」材料未齐）" % bp_name)
 			elif game_mode == "free_build":
-				hud.set_prompt("Tab", "按 Tab 打开装修图鉴，免材料直接建造房屋与家具")
+				hud.set_prompt("Tab", "打开装修图鉴")
 			else:
-				hud.set_prompt("Tab", "工作台已就绪，按 Tab 查看主线进度或选择家具")
+				hud.set_prompt("Tab", "查看任务和家具")
 		"wind_chime":
-			hud.set_prompt("E", "轻拨门廊黄铜风铃")
+			hud.set_prompt("E", "拨动风铃")
 		"campfire_seat":
-			hud.set_prompt("E", "坐在篝火旁木桩烤火观景")
+			hud.set_prompt("E", "坐下烤火")
 		"campfire":
 			if cabin.campfire_lit:
-				hud.set_prompt("E / G", "熄灭院前篝火 · [G] 添柴（浮木）")
+				hud.set_prompt(Keybindings.label("interact"), "熄灭院前篝火    [G] 添柴（浮木）")
 			else:
 				hud.set_prompt("E", "点燃院前篝火")
 		"furniture":
@@ -2018,75 +2018,75 @@ func _update_interaction_prompt() -> void:
 			var action_kind := _get_furniture_action_kind(f_item)
 			match action_kind:
 				"flower":
-					hud.set_prompt("E", "读野花手记 · [F] 重摆 · [X] 拆解")
+					hud.set_prompt("E", "读野花手记    [F] 重摆    [X] 拆解")
 				"rest":
 					var pose := _get_furniture_rest_pose(f_name)
 					var act := "躺下休息" if pose == "lie" else "坐下观景"
 					if _is_sleepable_rest(f_item):
-						hud.set_prompt("E / F / X", "躺下睡觉 · 跳过夜晚进入清晨结算 · [F] 重摆 · [X] 拆解 · [C] 换色")
+						hud.set_prompt(Keybindings.label("interact"), "睡到天亮    [F] 重摆    [X] 拆解    [C] 换色")
 					else:
-						hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [act, f_name])
+						hud.set_prompt(Keybindings.label("interact"), "%s「%s」    [F] 重摆    [X] 拆解    [C] 换色" % [act, f_name])
 				"radio":
 					if night_director != null and night_director.is_radio_static_active() and _placed_item_inside_cabin(f_item):
 						hud.set_prompt("E", "按掉收音机白噪开关「%s」" % f_name)
 					else:
 						var r_act := "正在收听短波" if not radio_channel_id.is_empty() else "调谐短波电台"
-						hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [r_act, f_name])
+						hud.set_prompt(Keybindings.label("interact"), "%s「%s」    [F] 重摆    [X] 拆解    [C] 换色" % [r_act, f_name])
 				"vinyl":
 					var v_act := "暂停音乐" if audio.is_vinyl_playing else "播放音乐"
-					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [v_act, f_name])
+					hud.set_prompt(Keybindings.label("interact"), "%s「%s」    [F] 重摆    [X] 拆解    [C] 换色" % [v_act, f_name])
 				"guitar":
-					hud.set_prompt("E / F / X", "弹奏一段民谣和弦「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % f_name)
+					hud.set_prompt(Keybindings.label("interact"), "弹奏「%s」    [F] 重摆    [X] 拆解    [C] 换色" % f_name)
 				"bathtub":
-					hud.set_prompt("E / F / X", "坐下泡温汤「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % f_name)
+					hud.set_prompt(Keybindings.label("interact"), "在「%s」里泡澡    [F] 重摆    [X] 拆解    [C] 换色" % f_name)
 				"grow":
 					var g_stage := int(f_item.get("growthStage", 0))
 					var g_act := "采摘盛放鲜花并重栽" if g_stage >= 3 else "浇水照料（第 %d/3 阶段）" % (g_stage + 1)
-					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [g_act, f_name])
+					hud.set_prompt(Keybindings.label("interact"), "%s「%s」    [F] 重摆    [X] 拆解    [C] 换色" % [g_act, f_name])
 				"brew":
-					hud.set_prompt("E / F / X", "生火煮茶/烹饪「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % f_name)
+					hud.set_prompt(Keybindings.label("interact"), "在「%s」生火    [F] 重摆    [X] 拆解    [C] 换色" % f_name)
 				"xmas_tree":
 					var lit_t := bool(f_item.get("isLit", true))
 					var t_act := "关闭树灯并听八音盒" if lit_t else "点亮圣诞树并听八音盒"
-					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [t_act, f_name])
+					hud.set_prompt(Keybindings.label("interact"), "%s「%s」    [F] 重摆    [X] 拆解    [C] 换色" % [t_act, f_name])
 				"xmas_stocking":
-					var s_act := "取出圣诞老人藏在袜子里的礼物！" if (festival and festival.stocking_gift_ready) else "往圣诞袜里塞一张圣诞心愿纸条"
-					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [s_act, f_name])
+					var s_act := "取出袜子里的礼物" if (festival and festival.stocking_gift_ready) else "把愿望放进圣诞袜"
+					hud.set_prompt(Keybindings.label("interact"), "%s「%s」    [F] 重摆    [X] 拆解    [C] 换色" % [s_act, f_name])
 				"xmas_musicbox":
-					hud.set_prompt("E / F / X", "转动发条奏响圣诞八音盒「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % f_name)
+					hud.set_prompt(Keybindings.label("interact"), "拧紧「%s」的发条    [F] 重摆    [X] 拆解    [C] 换色" % f_name)
 				"xmas_feast":
-					hud.set_prompt("E / F / X", "品尝热红酒与姜饼（吸引圣诞老人）「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % f_name)
+					hud.set_prompt(Keybindings.label("interact"), "品尝「%s」引来圣诞老人    [F] 重摆    [X] 拆解    [C] 换色" % f_name)
 				"shield":
 					var shield_closed := bool(f_item.get("shieldClosed", false))
 					var s_noun := "窗帘" if CraftCatalog.catalog_id(f_item.get("blueprint", {})) == "cat_linen_curtains" else "遮蔽"
 					var s_act := "拉开" if shield_closed else "拉上"
-					hud.set_prompt("E / F / X", "%s%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [s_act, s_noun, f_name])
+					hud.set_prompt(Keybindings.label("interact"), "%s%s「%s」    [F] 重摆    [X] 拆解    [C] 换色" % [s_act, s_noun, f_name])
 				"light":
 					var lit := bool(f_item.get("isLit", true))
 					var l_act := "关闭" if lit else "点亮"
-					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [l_act, f_name])
+					hud.set_prompt(Keybindings.label("interact"), "%s「%s」    [F] 重摆    [X] 拆解    [C] 换色" % [l_act, f_name])
 				"fireplace":
 					var fp_lit := bool(f_item.get("isLit", true))
 					var fp_act := "关闭炉火" if fp_lit else "点亮炉火"
 					if fp_lit:
-						hud.set_prompt("E / G / F / X", "%s「%s」 · [G] 添柴（浮木）· [F] 重摆 · [X] 拆解 · [C] 换色" % [fp_act, f_name])
+						hud.set_prompt(Keybindings.label("interact"), "%s「%s」    [G] 添柴（浮木）    [F] 重摆    [X] 拆解    [C] 换色" % [fp_act, f_name])
 					else:
-						hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [fp_act, f_name])
+						hud.set_prompt(Keybindings.label("interact"), "%s「%s」    [F] 重摆    [X] 拆解    [C] 换色" % [fp_act, f_name])
 				_:
-					hud.set_prompt("F / X", "重摆「%s」 · [X] 拆解退料" % f_name)
+					hud.set_prompt(Keybindings.label("relocate"), "重摆「%s」    [X] 拆解退料" % f_name)
 		"santa_gift":
-			hud.set_prompt("E", "拆开圣诞老人的空投礼物盒！")
+			hud.set_prompt("E", "拆开圣诞礼物")
 		"snowman":
-			hud.set_prompt("E", "轻拍门前小雪人（打招呼 / 拍去礼帽浮雪）")
+			hud.set_prompt("E", "拍掉雪人帽子上的雪")
 		"mailbox":
 			var mstatus := mailbox.get_order_status(journal_stats)
 			if mstatus.get("letter", false):
-				hud.set_prompt("E", "读阿远的信 · 附压花画图纸")
+				hud.set_prompt("E", "读阿远的信，领取压花画图纸")
 				return
 			var mready := bool(mstatus.get("ready", false))
-			var mail_prompt := "打开门前旧木信箱（旅人回礼已就绪！）" if mready else "查看门前旧木信箱（旅人来信委托）"
+			var mail_prompt := "打开信箱领取回礼" if mready else "查看旅人的委托"
 			if not _morning_clue_text().is_empty():
-				mail_prompt = "打开门前旧木信箱（多了一张昨夜的小纸条）" if mready else "查看门前旧木信箱（昨夜的小纸条）"
+				mail_prompt = "查看新纸条" if mready else "重读昨夜的纸条"
 			hud.set_prompt("E", mail_prompt)
 		"story_note":
 			var note_entry: Dictionary = target["entry"]
@@ -2095,9 +2095,9 @@ func _update_interaction_prompt() -> void:
 		"story_cassette":
 			var cass_entry: Dictionary = target["entry"]
 			var cass_def := StoryRelics.get_cassette_def(str(cass_entry.get("biomeId", current_biome_id)))
-			hud.set_prompt("E", "拾起旧磁带 · 解锁频道「%s」" % str(cass_def.get("title", "旧磁带频道")))
+			hud.set_prompt("E", "拾取磁带，解锁「%s」" % str(cass_def.get("title", "旧磁带频道")))
 		"traveler":
-			hud.set_prompt("E", "与来访旅人阿远交谈（以物易物 · 换一张新手绘图纸）")
+			hud.set_prompt("E", "和阿远换图纸")
 		"cat_hidden_find":
 			var find_entry: Dictionary = target["find"]
 			hud.set_prompt("E", str(find_entry.get("prompt", "顺着橘子的视线翻看角落")))
@@ -2105,18 +2105,18 @@ func _update_interaction_prompt() -> void:
 			if visitor_system and visitor_system.is_cat_adopted():
 				hud.set_prompt("E", "轻抚流浪橘猫「橘子」")
 			else:
-				hud.set_prompt("E", "蹲下喂它一点小鱼干，邀请流浪橘猫跟你回家")
+				hud.set_prompt("E", "喂它小鱼干，带它回家")
 		"wild_harvest":
 			var entry: Dictionary = target["entry"]
 			var req_t := str(entry.get("required_tool", "axe"))
 			var tdef := BackpackData.get_tool_def(req_t)
-			var wverb := "砍伐" if req_t == "axe" else "敲采"
+			var wverb := "砍伐" if req_t == "axe" else "开采"
 			if game_mode == "story" and equipped_tool != req_t:
 				hud.set_prompt(str(int(tdef["slot"])), "需按 %d 切换【%s】才能%s %s" % [int(tdef["slot"]), str(tdef["name"]), wverb, str(entry["name"])])
 			else:
 				hud.set_prompt("左键 / E", "用%s%s %s（耐久 %d/%d）" % [str(tdef["name"]), wverb, str(entry["name"]), int(entry["hp"]), int(entry["max_hp"])])
 		"wildflower":
-			hud.set_prompt("E", "采下窗边野花 · 留一枝插瓶")
+			hud.set_prompt("E", "摘一枝野花插瓶")
 		"scavenge":
 			var node: Dictionary = target["node"]
 			var req_tool := str(node.get("required_tool", ""))
@@ -2150,7 +2150,7 @@ func _handle_interact() -> void:
 	if target.get("kind") == "commission_supply":
 		var next_key := commission.next_unplaced_item_key()
 		if next_key.is_empty():
-			hud.show_toast("清单家具已摆齐 · 对准家具按 %s 重摆 / %s 收起" % [Keybindings.label("relocate"), Keybindings.label("dismantle")])
+			hud.show_toast("家具已摆齐。按 %s 重摆，按 %s 收起。" % [Keybindings.label("relocate"), Keybindings.label("dismantle")])
 		else:
 			_start_shed_placement(next_key)
 		return
@@ -2176,7 +2176,7 @@ func _handle_interact() -> void:
 			return
 		"night_radio_static":
 			night_physical_action.emit("radio_off")
-			hud.show_toast("你按掉了收音机开关，屋里重新安静下来")
+			hud.show_toast("收音机已关闭")
 			return
 		"trash_prop":
 			if equipped_tool in ["mop", "hammer", "roller"]:
@@ -2204,7 +2204,7 @@ func _handle_interact() -> void:
 			var wp: Vector3 = target["waterPos"]
 			fishing.start_cast(player.global_position, wp, current_biome_id, time_weather.get_night_factor() > 0.5, time_weather.weather)
 			audio.play_fishing_splash(false)
-			hud.show_toast("浮漂落入水面，静静等待水波晃动...")
+			hud.show_toast("等鱼咬钩")
 		"penthouse_elevator":
 			player.reset_pose(cabin.get_lobby_exit_world_pos(), cabin.rotation.y + PI, -0.04)
 			audio.play_switch_click(false)
@@ -2215,7 +2215,7 @@ func _handle_interact() -> void:
 				player.reset_pose(cabin.get_penthouse_spawn_world_pos(), cabin.rotation.y, -0.04)
 				audio.play_switch_click(true)
 				audio.play_wind_chime(true)
-				hud.show_toast("叮——私人电梯直达 68 层纽约云端摩天公寓，尽享全落地窗夜景！")
+				hud.show_toast("68 层到了。")
 			else:
 				var inside_door := cabin.is_inside(player.global_position)
 				if cabin.door_bolted and inside_door and not _door_just_unbolted:
@@ -2224,12 +2224,12 @@ func _handle_interact() -> void:
 					_door_unbolt_elapsed = _elapsed
 					audio.play_switch_click(false)
 					night_physical_action.emit("door_unbolt")
-					hud.show_toast("门闩抽开了 · 再按 [E] 推门")
+					hud.show_toast("门闩已打开。再按 [E] 开门。")
 				elif not cabin.door_open and not cabin.door_bolted and inside_door and day_cycle.is_dark() and not _door_just_unbolted:
 					cabin.set_door_bolted(true)
 					audio.play_switch_click(true)
 					night_physical_action.emit("door_bolt")
-					hud.show_toast("门闩拉上 · 夜里的风被挡在门外")
+					hud.show_toast("门闩已插好")
 				else:
 					_door_just_unbolted = false
 					var opened := cabin.toggle_door()
@@ -2239,9 +2239,9 @@ func _handle_interact() -> void:
 					_persist_state()
 					if not opened and cabin.stage == 2 and inside_door:
 						if day_cycle.is_dark():
-							hud.show_toast("木门合上 · 再按 [E] 拉上门闩")
+							hud.show_toast("门已关好。再按 [E] 插上门闩。")
 						else:
-							hud.show_toast("木门合上，屋内暖灯轻摇，屋外风声瞬间温柔下来")
+							hud.show_toast("门关好了。")
 						if game_mode == "free_build":
 							_advance_tutorial(3)
 					return
@@ -2251,7 +2251,7 @@ func _handle_interact() -> void:
 		"wind_chime":
 			cabin.ring_wind_chime(1.25)
 			audio.play_wind_chime(false)
-			hud.show_toast("清脆的风铃声在门廊下轻轻回荡")
+			hud.show_toast("风铃响了。")
 		"campfire_seat":
 			var fire_pos := cabin.get_campfire_world_pos()
 			var seat_pos := cabin.get_campfire_seat_world_pos()
@@ -2262,7 +2262,7 @@ func _handle_interact() -> void:
 			var lit := cabin.toggle_campfire()
 			audio.play_pickup()
 			_persist_state()
-			hud.show_toast("院前篝火已点燃，火星在微风中轻轻跃动" if lit else "院前篝火已熄灭")
+			hud.show_toast("篝火已点燃" if lit else "院前篝火已熄灭")
 		"furniture":
 			var f_item: Dictionary = target["item"]
 			var f_name := str(f_item.get("blueprint", {}).get("name", "家具"))
@@ -2274,7 +2274,7 @@ func _handle_interact() -> void:
 					if memory.is_empty():
 						hud.show_toast("把湖畔的春天，留在这间小屋里。")
 					else:
-						hud.show_toast("第 %d 天 · %s。那天在%s旁，我带回了一点粉色的春天。" % [
+						hud.show_toast("第 %d 天，%s。我在%s旁摘了这朵花。" % [
 							int(memory.day) + 1, BiomeConfig.get_weather_label(memory.weather), memory.source])
 				"rest":
 					if _try_sleep_in_bed(f_item):
@@ -2311,13 +2311,13 @@ func _handle_interact() -> void:
 					player.enter_rest(seat_pos, yaw, "sit", f_name)
 					_persist_state()
 					if herbal_bath:
-						hud.show_toast("放入一包粗麻草药布包，桧木温汤泛起草木清香，温热的水汽袅袅升起")
+						hud.show_toast("加了一包草药。")
 					else:
-						hud.show_toast("温热的水汽袅袅升起，洗去一整天的疲惫（背包有粗麻布时可加一包草药）")
+						hud.show_toast("有粗麻布就能加包草药。")
 				"radio":
 					if night_director != null and night_director.is_radio_static_active() and _placed_item_inside_cabin(f_item):
 						night_physical_action.emit("radio_off")
-						hud.show_toast("你按掉了收音机开关，屋里重新安静下来")
+						hud.show_toast("收音机已关闭")
 					else:
 						_open_radio_ui()
 				"vinyl":
@@ -2326,12 +2326,12 @@ func _handle_interact() -> void:
 					if playing:
 						journal_stats["musicPlayed"] = int(journal_stats.get("musicPlayed", 0)) + 1
 						_evaluate_and_sync_journal()
-					hud.show_toast("温暖的旋律在小屋里缓缓流淌" if playing else "音乐已暂停")
+					hud.show_toast("音乐已开始播放" if playing else "音乐已暂停")
 				"guitar":
 					audio.play_guitar_chord()
 					journal_stats["musicPlayed"] = int(journal_stats.get("musicPlayed", 0)) + 1
 					_evaluate_and_sync_journal()
-					hud.show_toast("清澈温暖的民谣吉他和弦在房间里轻轻回荡")
+					hud.show_toast("弹了一段民谣。")
 				"grow":
 					var stage := int(f_item.get("growthStage", 0))
 					audio.play_water_pour()
@@ -2340,12 +2340,12 @@ func _handle_interact() -> void:
 						f_item["growthStage"] = stage
 						placement.apply_plant_growth(inst_id, stage)
 						if stage == 1:
-							hud.show_toast("浇下清泉，「%s」探出了嫩绿的新芽！" % f_name)
+							hud.show_toast("「%s」发芽了。" % f_name)
 						elif stage == 2:
-							hud.show_toast("细心照料下，「%s」抽出了繁茂枝叶！" % f_name)
+							hud.show_toast("「%s」长出新叶了。" % f_name)
 						else:
 							journal_stats["bloomsGrown"] = int(journal_stats.get("bloomsGrown", 0)) + 1
-							hud.show_toast("「%s」绚丽绽放！满屋洋溢着清新花香" % f_name)
+							hud.show_toast("「%s」开花了。" % f_name)
 					else:
 						f_item["growthStage"] = 0
 						placement.apply_plant_growth(inst_id, 0)
@@ -2359,7 +2359,7 @@ func _handle_interact() -> void:
 					audio.play_pickup()
 					journal_stats["brewCount"] = int(journal_stats.get("brewCount", 0)) + 1
 					_evaluate_and_sync_journal()
-					hud.show_toast("热气腾腾的茶饮与暖汤已备好，满屋飘散着温暖香气")
+					hud.show_toast("茶和汤都好了。")
 				"xmas_tree":
 					var new_t_lit := not bool(f_item.get("isLit", true))
 					f_item["isLit"] = new_t_lit
@@ -2372,7 +2372,7 @@ func _handle_interact() -> void:
 					_persist_state()
 					night_physical_action.emit("lights_on" if new_t_lit else "lights_off")
 					_evaluate_and_sync_journal()
-					hud.show_toast("璀璨圣诞树彩灯点亮！八音盒响起，或许能吸引圣诞老人路过哦~" if new_t_lit else "圣诞树彩灯已暂歇，八音盒余音袅袅")
+					hud.show_toast("彩灯亮了，八音盒也响了。听听有没有雪橇声。" if new_t_lit else "彩灯和八音盒已关闭")
 				"xmas_stocking":
 					if festival and festival.stocking_gift_ready:
 						festival.stocking_gift_ready = false
@@ -2382,17 +2382,17 @@ func _handle_interact() -> void:
 						audio.play_gift_open()
 						_persist_state()
 						_refresh_quest_and_inventory()
-						hud.show_toast("从红绒圣诞袜里摸出了圣诞老人留下的惊喜：%s ×2！" % CraftApi.get_material_name(pick))
+						hud.show_toast("圣诞袜里有%s ×2" % CraftApi.get_material_name(pick))
 					else:
 						audio.play_pickup()
 						if festival and current_festival_id == "christmas":
 							festival.hasten_santa_visit(10.0)
-						hud.show_toast("往红绒圣诞袜里塞进了一张温暖心愿纸条，等圣诞老人飞过夜空吧~")
+						hud.show_toast("许愿纸条已放进圣诞袜。")
 				"xmas_musicbox":
 					audio.play_christmas_chime()
 					journal_stats["musicPlayed"] = int(journal_stats.get("musicPlayed", 0)) + 1
 					_evaluate_and_sync_journal()
-					hud.show_toast("水晶球里的雪花轻轻飞舞，清澈的圣诞八音盒旋律在屋内流淌")
+					hud.show_toast("八音盒响了。")
 				"xmas_feast":
 					placement.trigger_placed_steam(inst_id)
 					audio.play_pickup()
@@ -2400,7 +2400,7 @@ func _handle_interact() -> void:
 					if festival and current_festival_id == "christmas":
 						festival.hasten_santa_visit(5.0)
 					_evaluate_and_sync_journal()
-					hud.show_toast("肉桂热红酒与姜饼的甜香飘向雪夜，圣诞老人很快就会闻香而来！")
+					hud.show_toast("姜饼和热红酒的香味会引来圣诞老人。")
 				"shield":
 					var closed_now := not bool(f_item.get("shieldClosed", false))
 					f_item["shieldClosed"] = closed_now
@@ -2410,10 +2410,10 @@ func _handle_interact() -> void:
 					var is_curtain := CraftCatalog.catalog_id(f_item.get("blueprint", {})) == "cat_linen_curtains"
 					if closed_now:
 						night_physical_action.emit("curtain_draw")
-						hud.show_toast("窗帘拉上 · 窗外视线被挡住了，自己也看不到外面" if is_curtain else "遮蔽展开 · 挡住了视线")
+						hud.show_toast("窗帘已拉上" if is_curtain else "已挡住视线")
 					else:
 						night_physical_action.emit("curtain_open")
-						hud.show_toast("窗帘拉开 · 外面的光景回来了" if is_curtain else "遮蔽收起 · 视线重新通透")
+						hud.show_toast("窗帘已拉开" if is_curtain else "已收起遮挡")
 				"light":
 					var new_lit := not bool(f_item.get("isLit", true))
 					f_item["isLit"] = new_lit
@@ -2423,7 +2423,7 @@ func _handle_interact() -> void:
 					_persist_state()
 					night_physical_action.emit("lights_on" if new_lit else "lights_off")
 					var light_tier_lbl := str(LightNetwork.TIER_LABELS.get(light_network.indoor_tier, "无"))
-					hud.show_toast("已点亮「%s」· 室内光域 %s" % [f_name, light_tier_lbl] if new_lit else "已关闭「%s」· 室内光域 %s" % [f_name, light_tier_lbl])
+					hud.show_toast("已点亮「%s」，室内亮度%s" % [f_name, light_tier_lbl] if new_lit else "已关闭「%s」，室内亮度%s" % [f_name, light_tier_lbl])
 				"fireplace":
 					var new_lit := not bool(f_item.get("isLit", true))
 					f_item["isLit"] = new_lit
@@ -2435,7 +2435,7 @@ func _handle_interact() -> void:
 					_persist_state()
 					night_physical_action.emit("lights_on" if new_lit else "lights_off")
 					var fire_tier_lbl := str(LightNetwork.TIER_LABELS.get(light_network.indoor_tier, "无"))
-					hud.show_toast("点亮了「%s」的炉火，橘红色暖光摇曳 · 室内光域 %s" % [f_name, fire_tier_lbl] if new_lit else "已熄灭「%s」的炉火 · 室内光域 %s" % [f_name, fire_tier_lbl])
+					hud.show_toast("「%s」生了火，室内亮度%s" % [f_name, fire_tier_lbl] if new_lit else "「%s」已熄火，室内亮度%s" % [f_name, fire_tier_lbl])
 		"santa_gift":
 			if festival:
 				festival.open_gift(target["gift"])
@@ -2488,7 +2488,7 @@ func _flower_hint() -> String:
 	if not _flower_sample().is_empty():
 		return "在工作台种进花箱" if flower_wish.flowerForm == "box" else "在工作台插入青瓷瓶"
 	if current_biome_id != "lakeside":
-		return "按 [%s] 切换到晴雨湖畔" % Keybindings.label("cycle_biome")
+		return "按 [%s] 前往晴雨湖畔" % Keybindings.label("cycle_biome")
 	if int(journal_stats.get("flowerDay", -1)) == time_weather.day_count:
 		return "今天已采过，明天再去倒木旁看看"
 	return "去松林倒木旁采一株粉色野花"
@@ -2507,7 +2507,7 @@ func _pick_wildflower() -> void:
 	audio.play_pickup()
 	_persist_state()
 	_refresh_quest_and_inventory()
-	hud.show_toast("带回一株野花 · 图鉴「一枝野花」可将留枝插瓶")
+	hud.show_toast("摘到野花。打开图鉴，选「一枝野花」插瓶。")
 
 
 func _handle_workbench_interact() -> void:
@@ -2560,16 +2560,16 @@ func _handle_workbench_interact() -> void:
 		_persist_state()
 		_refresh_quest_and_inventory()
 		if Cabin.is_highrise_style_id(built_style):
-			hud.show_chapter_banner("「%s」落成！" % s_name, "在大厦正门按 [E] 乘私人电梯直达 68 层云端公寓（大平层 / 跃层 / 天窗阁楼均可随时切换）！")
+			hud.show_chapter_banner("「%s」落成！" % s_name, "在大厦正门按 [E] 乘电梯去 68 层。")
 		else:
-			hud.show_chapter_banner("「%s」落成！" % s_name, "关上木门感受室内暖光与隔音，按 [Tab] 继续挑选外观套件与现代豪宅家具！")
+			hud.show_chapter_banner("「%s」落成！" % s_name, "按 [Tab] 选家具或扩建房屋。")
 		return
 
 	# Allow crafting active festival decor anytime, even during Story Mode chapters!
 	if not active_wish.is_empty() and not str(active_wish.get("festival", "")).is_empty():
 		var f_reqs: Array = active_wish.get("quest", {}).get("requirements", [])
 		if not _has_requirements(f_reqs):
-			hud.show_toast("当前节日造物材料尚未集齐，请查看右上角清单")
+			hud.show_toast("还缺材料，查看右上角清单。")
 			return
 		_pending_placement_bp = active_wish.duplicate(true)
 		audio.play_pickup()
@@ -2606,7 +2606,7 @@ func _handle_workbench_interact() -> void:
 		var exp_def: Dictionary = Cabin.EXPANSION_DEFS[active_expansion_id]
 		var exp_reqs: Array = exp_def.get("requirements", [])
 		if not _has_requirements(exp_reqs):
-			hud.show_toast("当前外观套件材料尚未集齐，请查看右上角清单")
+			hud.show_toast("扩建还缺材料，查看右上角清单。")
 			return
 		_consume_requirements(exp_reqs)
 		var built_exp_id := active_expansion_id
@@ -2619,19 +2619,19 @@ func _handle_workbench_interact() -> void:
 		_persist_state()
 		_refresh_quest_and_inventory()
 		if not advanced:
-			hud.show_toast("「%s」完工！出门去看看崭新的空间吧" % exp_name)
+			hud.show_toast("「%s」已完工" % exp_name)
 		return
 
 	if active_wish.is_empty():
 		if game_mode == "free_build":
-			hud.show_toast("按 Tab 打开装修图鉴，直接挑选房屋、院落或家具就能免费建造摆放")
+			hud.show_toast("按 [Tab] 打开图鉴，建造无需材料。")
 		else:
-			hud.show_toast("按 Tab 查看主线进度，完成主线后可解锁全部图鉴")
+			hud.show_toast("按 Tab 查看任务。")
 		return
 
 	var reqs: Array = active_wish.get("quest", {}).get("requirements", [])
 	if not _has_requirements(reqs):
-		hud.show_toast("当前蓝图材料尚未集齐，请查看右上角清单")
+		hud.show_toast("还缺材料，查看右上角清单。")
 		return
 
 	_pending_placement_bp = active_wish.duplicate(true)
@@ -2669,7 +2669,7 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 		hud.set_placement_mode(false)
 		_persist_state()
 		_refresh_quest_and_inventory()
-		hud.show_toast("已重新摆放「%s」并自动存档" % item_name)
+		hud.show_toast("已重摆「%s」" % item_name)
 		return
 
 	var was_starter_free := _starter_free_item
@@ -2707,9 +2707,9 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 	_persist_state()
 	_refresh_quest_and_inventory()
 	if new_letter:
-		hud.show_toast("青瓷瓶已摆好 · 门前信箱里有阿远的亲笔信")
+		hud.show_toast("青瓷瓶摆好了。去信箱收阿远的信。")
 	elif not advanced:
-		hud.show_toast("已将「%s」摆放完毕并自动存档" % item_name)
+		hud.show_toast("已摆好「%s」" % item_name)
 
 
 func _on_placement_cancelled() -> void:
@@ -2778,7 +2778,7 @@ func _start_shed_placement(item_key: String, relocating_record: Dictionary = {})
 	_pending_placement_bp = bp.duplicate(true)
 	var dye_id := str(relocating_record.get("dyeId", ""))
 	audio.play_pickup()
-	hud.set_placement_mode(true, "棚屋清单 · " + str(bp.get("name", "家具")), CraftCatalog.get_dye_name(dye_id))
+	hud.set_placement_mode(true, "棚屋清单：" + str(bp.get("name", "家具")), CraftCatalog.get_dye_name(dye_id))
 	placement.start_placement(_pending_placement_bp, dye_id, _relocating_shed_item)
 	placement.spawn_on_confirm = false
 	placement.allow_fallback = false
@@ -2830,7 +2830,7 @@ func _on_my_wish_selected(wish_id: String) -> void:
 func _on_blueprint_code_imported(code: String) -> void:
 	var decoded := CraftApi.decode_blueprint_code(code)
 	if decoded.is_empty():
-		hud.set_wish_import_status("蓝图码无法识别，请确认完整复制了以 LCW1: 开头的分享码。")
+		hud.set_wish_import_status("蓝图码无效。请复制以 LCW1: 开头的完整代码。")
 		hud.show_toast("蓝图码无法识别，请检查是否复制完整")
 		return
 	var bp := CraftApi.sanitize_blueprint(decoded, str(decoded.get("name", "好友分享蓝图")))
@@ -2839,7 +2839,7 @@ func _on_blueprint_code_imported(code: String) -> void:
 		return
 	_remember_my_wish(bp)
 	hud.clear_wish_import_input()
-	hud.set_wish_import_status("已导入「%s」到我的蓝图！" % str(bp.get("name", "物件")))
+	hud.set_wish_import_status("已导入蓝图「%s」" % str(bp.get("name", "物件")))
 	hud.show_toast("已导入好友分享的蓝图「%s」" % str(bp.get("name", "物件")))
 
 
@@ -2981,7 +2981,7 @@ func _on_select_biome(biome_id: String) -> void:
 	_apply_biome(biome_id, true)
 	if leaving_pier:
 		player.reset_pose(cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35), player.rotation.y)
-	hud.show_toast("已切换地形包：「%s」" % current_biome["name"])
+	hud.show_toast("已到达%s" % current_biome["name"])
 
 
 func _on_select_weather(weather: String) -> void:
@@ -2993,9 +2993,9 @@ func _on_select_weather(weather: String) -> void:
 func _on_select_festival(festival_id: String) -> void:
 	_apply_festival(festival_id, true)
 	if festival_id == "christmas":
-		hud.show_toast("圣诞冬夜已开启！按 [Tab] 打造圣诞树/圣诞袜，夜晚抬头留意圣诞老人雪橇~")
+		hud.show_toast("按 [Tab] 挑圣诞装饰。夜里留意雪橇声。")
 	else:
-		hud.show_toast("已切回平日四季，回归宁静自然时光")
+		hud.show_toast("已关闭节日装饰")
 
 
 func _apply_festival(festival_id: String, apply_preferred_weather: bool = false) -> void:
@@ -3015,11 +3015,11 @@ func _apply_festival(festival_id: String, apply_preferred_weather: bool = false)
 
 
 func _on_santa_flyby_started() -> void:
-	hud.show_chapter_banner("叮当当~ 圣诞老人来了！", "抬头望向夜空！驯鹿鲁道夫正拉着发光雪橇飞过小屋上空...")
+	hud.show_chapter_banner("圣诞老人来了", "快看，雪橇飞过屋顶了！")
 
 
 func _on_santa_gift_dropped(gift_count: int) -> void:
-	hud.show_toast("圣诞老人在门前空投了 %d 份发光礼物盒，还偷偷往圣诞袜里塞了惊喜！" % gift_count)
+	hud.show_toast("门前有 %d 份礼物，别漏了圣诞袜里的那份。" % gift_count)
 
 
 func _on_santa_gift_opened(reward: Dictionary) -> void:
@@ -3036,7 +3036,7 @@ func _on_santa_gift_opened(reward: Dictionary) -> void:
 	_persist_state()
 	_refresh_quest_and_inventory()
 	var msg := str(reward.get("message", "圣诞快乐！"))
-	hud.show_chapter_banner("拆开了圣诞老人的礼物！（%s）" % " + ".join(parts), msg)
+	hud.show_chapter_banner("拆开礼物，获得%s" % " + ".join(parts), msg)
 
 
 func _on_snowman_interacted(message: String, bonus_mat: String) -> void:
@@ -3073,7 +3073,7 @@ func _on_expansion_wished(exp_id: String) -> void:
 	_persist_state()
 	_refresh_quest_and_inventory()
 	hud.close_wish()
-	hud.show_toast("已选定外观套件「%s」，收集材料后回工作台一键建成" % exp_name)
+	hud.show_toast("选好了「%s」。备齐材料后回工作台。" % exp_name)
 
 
 func _furnish_nordic_room() -> void:
@@ -3119,7 +3119,7 @@ func _on_house_style_selected(style_id: String) -> void:
 	if not JourneyProfile.HOUSE_STYLE_DEFS.has(style_id):
 		return
 	if game_mode == "story" and not hud.story_completed and story_chapter < 1 and style_id != "classic_log":
-		hud.show_toast("先用经典原木小屋完成第一章，更多房型会在图鉴里陆续开放")
+		hud.show_toast("完成第一章后可换房型。")
 		return
 	var s_name := str(JourneyProfile.HOUSE_STYLE_DEFS[style_id]["name"])
 	if game_mode == "free_build":
@@ -3152,19 +3152,19 @@ func _on_house_style_selected(style_id: String) -> void:
 	_persist_state()
 	_refresh_quest_and_inventory()
 	hud.close_wish()
-	hud.show_toast("已选定房屋蓝图「%s」，收集材料后回工作台一键建造" % s_name)
+	hud.show_toast("选好了「%s」。备齐材料后回工作台。" % s_name)
 
 
 func _on_catalog_item_selected(item_id: String) -> void:
 	if _at_shed() and not commission.delivered():
 		var shed_key := commission.item_key_for_catalog_id(item_id)
 		if shed_key.is_empty():
-			hud.show_toast("老顾棚屋仅限摆放清单三件（暖黄落地灯、松木单人床、木椅）")
+			hud.show_toast("棚屋只能放暖黄落地灯、松木单人床和木椅。")
 			return
 		hud.close_wish()
 		if commission.is_item_placed(shed_key):
 			var label := str(commission.ITEM_MAP[shed_key].label)
-			hud.show_toast("棚屋已摆好「%s」· 对准它按 F 可重摆" % label)
+			hud.show_toast("已摆好「%s」。按 F 重摆。" % label)
 			return
 		_start_shed_placement(shed_key)
 		return
@@ -3265,18 +3265,18 @@ func _on_day_phase_changed(phase: int, previous: int) -> void:
 	# per-frame call in _process keeps it correct across loads/sleeps.
 	audio.set_night_mode(phase == DayCycle.Phase.NIGHT)
 	if phase == DayCycle.Phase.DAY and previous == DayCycle.Phase.MORNING:
-		hud.show_toast("天色大亮，适合动手翻修和出门拾荒")
+		hud.show_toast("天亮了，可以出门找材料了。")
 	elif phase == DayCycle.Phase.NIGHT:
 		if m5_slice:
 			_refresh_quest_and_inventory()
-		hud.show_toast("夜幕降临，冷雾漫过湖面 · 留神门窗，或在床边按 [E] 睡到天亮")
+		hud.show_toast("天黑了。留意门窗，也可以在床边按 [E] 睡到天亮。")
 
 
 func _on_dusk_warning() -> void:
 	if app_phase != "playing":
 		return
 	hud.set_night_note("")
-	hud.show_toast("日落了，天快黑了 · 入夜前收尾，或回屋准备过夜")
+	hud.show_toast("太阳快落山了，该收工了。")
 
 
 func _on_night_ended(night_day: int) -> void:
@@ -3285,12 +3285,12 @@ func _on_night_ended(night_day: int) -> void:
 		_refresh_quest_and_inventory()
 	var summary := light_network.settle_night(night_day)
 	var night_lines: Array[String] = night_director.finalize_at_settlement(night_day) if night_director != null else []
-	var note := str(summary.get("text", "")).trim_prefix("清晨结算 · ").trim_prefix("昨夜")
+	var note := str(summary.get("text", "")).trim_prefix("清晨结算：").trim_prefix("昨夜")
 	if not night_lines.is_empty():
 		note = "\n".join(PackedStringArray(night_lines))
 	if player != null and player.is_resting:
 		player.exit_rest(true)
-	hud.set_night_note("昨夜 · " + note, true)
+	hud.set_night_note("昨夜：" + note, true)
 	_maybe_play_laogu_move_in_radio(night_day)
 
 
@@ -3540,7 +3540,7 @@ func _on_night_event_resolved(event_id: String, trigger: String, _result: Dictio
 			journal_stats["clues"] = clues
 	_persist_state()
 	if event_id == "knock_01" and trigger == "door_open":
-		hud.show_toast("门外空无一人 · 地上一个旧布袋，灯油已收下")
+		hud.show_toast("门外没人。布袋里有些灯油。")
 	elif event_id == "radio_static" and trigger == "radio_listen":
 		hud.show_toast("电流声里漏出一句被截断的呼号……（已记入清晨手记）")
 
@@ -3676,14 +3676,14 @@ func _order_target_hint(order: Dictionary) -> String:
 		return ""
 	var np: Vector3 = node["position"]
 	var state := "待拆解" if scavenge.is_node_available(node) else "今日已拾完，明日刷新"
-	return "「%s」· 约 %d 米 · %s（%s）" % [str(node["name"]), int(_flat_dist(player.global_position, np)), _compass_dir(player.global_position, np), state]
+	return "%s，约 %d 米（%s，%s）" % [str(node["name"]), int(_flat_dist(player.global_position, np)), _compass_dir(player.global_position, np), state]
 
 
 func _material_hint(mat_id: String, fallback: String) -> String:
 	var node := _scavenge_target_for_material(mat_id)
 	if not node.is_empty():
 		var np: Vector3 = node["position"]
-		return "%s · 约 %d 米" % [str(node["name"]), int(_flat_dist(player.global_position, np))]
+		return "%s，约 %d 米" % [str(node["name"]), int(_flat_dist(player.global_position, np))]
 	return fallback
 
 
@@ -3703,19 +3703,19 @@ func _update_guide_hint() -> void:
 		var p := player.global_position
 		if scavenge.wildflowers and scavenge.wildflowers.visible:
 			var pos := scavenge.wildflowers.global_position
-			hint = "松林倒木 · %d 米 · %s" % [roundi(_flat_dist(p, pos)), _compass_dir(p, pos)]
+			hint = "松林倒木，%d 米（%s）" % [roundi(_flat_dist(p, pos)), _compass_dir(p, pos)]
 		elif not _flower_sample().is_empty():
 			var bench := cabin.get_workbench_world_pos_for(p)
-			hint = "工作台 · %d 米 · %s" % [roundi(_flat_dist(p, bench)), _compass_dir(p, bench)]
+			hint = "工作台，%d 米（%s）" % [roundi(_flat_dist(p, bench)), _compass_dir(p, bench)]
 		hud.update_guide_hint(hint)
 		return
 	if mailbox:
 		var mstatus := mailbox.get_order_status(journal_stats)
 		if mstatus.get("letter", false):
-			hud.update_guide_hint("门前信箱 · 阿远寄来了一张压花画图纸")
+			hud.update_guide_hint("去门前信箱取阿远的压花画图纸")
 			return
 		if bool(mstatus.get("ready", false)):
-			hud.update_guide_hint("◆ 旅人回礼已就绪 · 回门前旧木信箱领取")
+			hud.update_guide_hint("去门前信箱领取回礼")
 			return
 		var order: Dictionary = mstatus.get("order", {})
 		var target_node := _resolve_order_target_node(order)
@@ -3723,9 +3723,9 @@ func _update_guide_hint() -> void:
 			var p := player.global_position
 			var np: Vector3 = target_node["position"]
 			if scavenge.is_node_available(target_node):
-				hud.update_guide_hint("◆ 信箱委托目标 · 「%s」· 约 %d 米 · %s" % [str(target_node["name"]), int(_flat_dist(p, np)), _compass_dir(p, np)])
+				hud.update_guide_hint("去%s，约 %d 米（%s）" % [str(target_node["name"]), int(_flat_dist(p, np)), _compass_dir(p, np)])
 			else:
-				hud.update_guide_hint("◆ 信箱委托目标「%s」今日已拾完 · 明日刷新" % str(target_node["name"]))
+				hud.update_guide_hint("%s今天已搜完，明天再来。" % str(target_node["name"]))
 			return
 	var missing_mat := ""
 	for r_v in _active_requirements:
@@ -3737,23 +3737,23 @@ func _update_guide_hint() -> void:
 			break
 	if missing_mat.is_empty():
 		if not _active_requirements.is_empty():
-			hud.update_guide_hint("◆ 材料已齐备 · 回木屋工作台打造")
+			hud.update_guide_hint("材料齐了，回木屋工作台制作。")
 		else:
 			var clue_node := _night_clue_node()
 			if not clue_node.is_empty() and scavenge.is_node_available(clue_node):
 				var pc := player.global_position
 				var npc: Vector3 = clue_node["position"]
-				hud.update_guide_hint("◇ 昨夜纸条 · 「%s」· 约 %d 米 · %s" % [str(clue_node["name"]), int(_flat_dist(pc, npc)), _compass_dir(pc, npc)])
+				hud.update_guide_hint("纸条提到的%s，约 %d 米（%s）" % [str(clue_node["name"]), int(_flat_dist(pc, npc)), _compass_dir(pc, npc)])
 			else:
 				hud.update_guide_hint("")
 		return
 	var node := _scavenge_target_for_material(missing_mat)
 	if node.is_empty():
-		hud.update_guide_hint("◆ %s今日已拾完 · 明日刷新，或砍伐野生树木补充" % CraftApi.get_material_name(missing_mat))
+		hud.update_guide_hint("%s今天已搜完。明天再来，或去砍树。" % CraftApi.get_material_name(missing_mat))
 		return
 	var p2 := player.global_position
 	var np2: Vector3 = node["position"]
-	hud.update_guide_hint("◆ 去「%s」%s · 约 %d 米 · %s" % [str(node["name"]), str(node.get("action_verb", "采集")), int(_flat_dist(p2, np2)), _compass_dir(p2, np2)])
+	hud.update_guide_hint("%s%s，约 %d 米（%s）" % [str(node.get("action_verb", "采集")), str(node["name"]), int(_flat_dist(p2, np2)), _compass_dir(p2, np2)])
 
 
 func _refresh_quest_and_inventory() -> void:
@@ -3795,10 +3795,10 @@ func _refresh_quest_and_inventory() -> void:
 			})
 		view = {
 			"label": "房屋蓝图建造",
-			"title": "建造 · %s" % str(sdef.get("name", "小屋")),
+			"title": "建造%s" % str(sdef.get("name", "小屋")),
 			"flavor": str(sdef.get("description", "")),
 			"requirements": req_list,
-			"footerNote": "材料已齐备！回工作台按 [E] 一键建成房屋" if ready else "按 [Tab] 可在全能图鉴中切换其他房型",
+			"footerNote": "回工作台按 [E] 建房" if ready else "按 [Tab] 换房型",
 		}
 	elif not active_wish.is_empty() and not str(active_wish.get("festival", "")).is_empty():
 		var fquest: Dictionary = active_wish.get("quest", {})
@@ -3814,10 +3814,10 @@ func _refresh_quest_and_inventory() -> void:
 			})
 		view = {
 			"label": "圣诞限定装扮任务",
-			"title": "%s · %s" % [fquest.get("title", "节日造物"), active_wish.get("name", "节日装饰")],
+			"title": "%s：%s" % [fquest.get("title", "节日造物"), active_wish.get("name", "节日装饰")],
 			"flavor": str(fquest.get("flavorText", "")),
 			"requirements": freq_list,
-			"footerNote": "材料已齐备！回工作台按 [E] 合成并进入摆放模式" if fready else "按 [Tab] 可随时切换其他圣诞限定造物",
+			"footerNote": "回工作台按 [E] 制作" if fready else "按 [Tab] 可随时切换其他圣诞限定造物",
 		}
 	elif game_mode == "story" and story_chapter < chapters.size() and not side_wish:
 		var ch: Dictionary = chapters[story_chapter]
@@ -3838,7 +3838,7 @@ func _refresh_quest_and_inventory() -> void:
 				"title": str(ch["title"]),
 				"flavor": str(ch["flavor"]),
 				"requirements": req_list,
-				"footerNote": "材料已齐备！回到室内角落工作台按 [E] 建造" if ready else "跟随任务指引出门拾荒，按 [Tab] 可阅旅人手记",
+				"footerNote": "回工作台按 [E] 建造" if ready else "先收集材料。按 [B] 查看来源。",
 			}
 		elif ch_kind == "craft_item" and not active_wish.is_empty():
 			var reqs: Array = active_wish.get("quest", {}).get("requirements", [])
@@ -3856,7 +3856,7 @@ func _refresh_quest_and_inventory() -> void:
 				"title": str(ch["title"]),
 				"flavor": str(ch["flavor"]),
 				"requirements": req_list,
-				"footerNote": "材料已齐备！回工作台按 [E] 合成并摆放" if ready else "主线专属偏好任务 · 收集齐材料后回工作台打造",
+				"footerNote": "回工作台按 [E] 制作" if ready else "集齐材料，回工作台制作。",
 			}
 		elif ch_kind == "build_expansion" and Cabin.EXPANSION_DEFS.has(active_expansion_id):
 			var exp_def: Dictionary = Cabin.EXPANSION_DEFS[active_expansion_id]
@@ -3875,7 +3875,7 @@ func _refresh_quest_and_inventory() -> void:
 				"title": str(ch["title"]),
 				"flavor": str(ch["flavor"]),
 				"requirements": req_list,
-				"footerNote": "材料已齐备！回工作台按 [E] 建成外观扩建" if ready else "主线终章 · 完成后解锁完整图鉴",
+				"footerNote": "回工作台按 [E] 扩建" if ready else "完工后解锁全部图鉴",
 			}
 	elif not active_expansion_id.is_empty() and Cabin.EXPANSION_DEFS.has(active_expansion_id):
 		var exp_def: Dictionary = Cabin.EXPANSION_DEFS[active_expansion_id]
@@ -3891,10 +3891,10 @@ func _refresh_quest_and_inventory() -> void:
 			})
 		view = {
 			"label": "外观套件建造",
-			"title": "扩建 · %s" % str(exp_def.get("name", "")),
+			"title": "扩建%s" % str(exp_def.get("name", "")),
 			"flavor": str(exp_def.get("description", "")),
 			"requirements": req_list,
-			"footerNote": "材料已齐备！回工作台按 [E] 一键建成" if ready else "按 [Tab] 可在图鉴中切换其他方案",
+			"footerNote": "回工作台按 [E] 建造" if ready else "按 [Tab] 可在图鉴中切换其他方案",
 		}
 	elif not active_wish.is_empty():
 		var quest: Dictionary = active_wish.get("quest", {})
@@ -3910,17 +3910,17 @@ func _refresh_quest_and_inventory() -> void:
 			})
 		view = {
 			"label": "手作造物任务",
-			"title": "%s · %s" % [quest.get("title", "手作蓝图"), active_wish.get("name", "家具")],
+			"title": "%s：%s" % [quest.get("title", "手作蓝图"), active_wish.get("name", "家具")],
 			"flavor": str(quest.get("flavorText", "")),
 			"requirements": req_list,
-			"footerNote": "材料已齐备！回工作台按 [E] 合成并进入摆放模式" if ready else ("摆好后继续主线" if side_wish and game_mode == "story" else "按 [Tab] 可更换图鉴"),
+			"footerNote": "回工作台按 [E] 制作" if ready else ("摆好后继续主线" if side_wish and game_mode == "story" else "按 [Tab] 可更换图鉴"),
 		}
 	elif game_mode == "free_build":
 		if cabin.stage < 0:
 			view = {
 				"label": "装修模式",
 				"title": "在%s自由搭建" % current_biome["name"],
-				"flavor": "按 Tab 打开装修图鉴，不用收集材料，直接挑一套喜欢的房子建成，或者先在空地上自由摆放家具。",
+				"flavor": "按 Tab 选房子或家具，无需材料。",
 				"requirements": [],
 				"footerNote": "按 Tab 打开图鉴，按 F 调整家具位置，按 X 移除",
 			}
@@ -3928,15 +3928,15 @@ func _refresh_quest_and_inventory() -> void:
 			view = {
 				"label": "装修模式",
 				"title": "随心装修你的家",
-				"flavor": "按 Tab 打开装修图鉴，所有房屋、庭院套件和家具都免材料直接建造摆放。",
+				"flavor": "按 Tab 选家具、建房或扩建庭院，无需材料。",
 				"requirements": [],
 				"footerNote": "已摆放 %d 件家具，按 Tab 打开图鉴继续装修" % placed_items.size(),
 			}
 	else:
 		view = {
 			"label": "主线已完成",
-			"title": "慢慢享受你在%s的家" % current_biome["name"],
-			"flavor": "全部 5 步主线已经完成，所有图鉴都已解锁，随时可以按 Tab 添置新家具，或者在菜单里重新开始。",
+			"title": "%s的新家" % current_biome["name"],
+			"flavor": "已解锁全部图鉴。想重新开始，打开暂停菜单。",
 			"requirements": [],
 			"footerNote": "已摆放 %d 件家具，按 Tab 打开图鉴" % placed_items.size(),
 		}
@@ -3971,8 +3971,8 @@ func _evaluate_and_sync_journal() -> void:
 		var first_ms: Dictionary = newly[0]
 		hud.update_inventory(inventory)
 		hud.show_chapter_banner(
-			"★ 达成隐居里程碑 · %s" % str(first_ms["title"]),
-			"%s（已自动发放奖励材料到背包，按 [Tab] 隐居日志查看全部成就）" % str(first_ms["desc"])
+			"达成里程碑「%s」" % str(first_ms["title"]),
+			"%s。奖励已放入背包。" % str(first_ms["desc"])
 		)
 		audio.play_build()
 		_persist_state()
@@ -3983,7 +3983,7 @@ func _evaluate_and_sync_journal() -> void:
 
 func _on_fish_bite_started() -> void:
 	audio.play_fishing_splash(true)
-	hud.show_toast("浮漂剧烈晃动！鱼咬钩了，快按 [E] 提竿！")
+	hud.show_toast("鱼咬钩了！按 [E] 提竿")
 
 
 func _on_fish_caught(fish_def: Dictionary) -> void:
@@ -4004,8 +4004,8 @@ func _on_fish_caught(fish_def: Dictionary) -> void:
 
 	_persist_state()
 	_refresh_quest_and_inventory()
-	var tag := "【新图鉴！】" if is_new else ""
-	hud.show_toast("%s钓获 [%s] %s！附赠 %s +1" % [tag, rarity, fname, CraftApi.get_material_name(bonus_mat)])
+	var tag := "新发现：" if is_new else ""
+	hud.show_toast("%s钓到[%s] %s，获得%s ×1" % [tag, rarity, fname, CraftApi.get_material_name(bonus_mat)])
 
 
 func _on_fishing_cancelled(reason: String) -> void:
@@ -4037,7 +4037,7 @@ func _capture_photo() -> void:
 		journal_stats["photosTaken"] = int(journal_stats.get("photosTaken", 0)) + 1
 		_persist_state()
 		_evaluate_and_sync_journal()
-		hud.show_toast("已拍下高清纪念照并保存至 %s" % ProjectSettings.globalize_path(file_path))
+		hud.show_toast("照片已保存至 %s" % ProjectSettings.globalize_path(file_path))
 	else:
 		hud.show_toast("截图保存失败（错误码 %d）" % err)
 
@@ -4183,12 +4183,12 @@ func _mop_aim_hint() -> Dictionary:
 			var need := float(spot["need"])
 			var prog := clampf(float(spot["scrub"]) / maxf(0.01, need), 0.0, 1.0)
 			return {
-				"text": "按住左键左右扫擦污渍 · 已清理 %d%%（%d / %d）" % [pct, clean_sys.cleaned_count, clean_sys.total],
+				"text": "按住左键擦洗，已清理 %d%%（%d/%d）" % [pct, clean_sys.cleaned_count, clean_sys.total],
 				"meter": "清洁度 %d%%" % pct,
 				"value": prog,
 				"priority": true,
 			}
-		var ready := "拖把就绪 · 对准棚屋污渍按住左键并移动准星扫擦 · 已清理 %d%%" % pct if at_shed else "拖把就绪 · 对准污渍按住左键并移动准星扫擦 · 已清理 %d%%" % pct
+		var ready := "按住左键擦洗棚屋，已清理 %d%%" % pct if at_shed else "按住左键擦洗，已清理 %d%%" % pct
 		if remaining > 0 and remaining <= CleaningDecal.ASSIST_REMAINING and not clean_sys.chain_done:
 			ready += "（剩 %d 处）" % remaining
 		return {
@@ -4209,9 +4209,9 @@ func _mop_aim_hint() -> Dictionary:
 
 func _on_house_stage(stage: int) -> void:
 	match stage:
-		condition.Stage.CLEARED: hud.show_toast("清理完成 · 用修补锤封好窗台、墙洞和檐口")
-		condition.Stage.SEALED: hud.show_toast("房屋已封好 · 到门边检查电箱")
-		condition.Stage.POWERED: hud.show_toast("木屋已通电 · 回到电闸拍摄翻新对比照")
+		condition.Stage.CLEARED: hud.show_toast("拿修补锤修好窗台、墙洞和屋檐。")
+		condition.Stage.SEALED: hud.show_toast("房子修好了，去检查门边的电箱。")
+		condition.Stage.POWERED: hud.show_toast("木屋通电了，回电闸旁拍照。")
 
 func _use_breaker() -> void:
 	_refresh_condition()
@@ -4219,7 +4219,7 @@ func _use_breaker() -> void:
 		# 拉闸通电 gets the heavy breaker clunk + hum swell (v0.38-a),
 		# not the light switch tick used for lamps/latches.
 		audio.play_breaker_clunk()
-		hud.show_toast("室内灯已亮 · " + condition.hint())
+		hud.show_toast(condition.hint())
 		night_physical_action.emit("lights_on")
 		_refresh_condition()
 	elif condition.stage < condition.Stage.POWERED:
@@ -4235,7 +4235,7 @@ func _use_breaker() -> void:
 			_refresh_quest_and_inventory()
 			_persist_state()
 		if ok and m5_slice:
-			hud.show_toast("木屋翻新完成 · 照片已保存")
+			hud.show_toast("翻新照片已保存")
 		else:
 			hud.show_toast("翻新前后照片已存入 " + ProjectSettings.globalize_path(condition.folder) if ok else "照片保存失败，请检查截图目录")
 
@@ -4243,24 +4243,24 @@ func _guiding_renovation() -> bool:
 	return bool(journey_profile.get("renovating", false)) and _renovation_available() and story_chapter == 2
 
 func _slice_card() -> Dictionary:
-	var title := "黄昏 · 留在木屋"
-	var hint := "天快黑了。关上门，听听湖边的动静。"
-	var note := "天亮后，去屋旁看看有没有来信。"
+	var title := "留在木屋等天黑"
+	var hint := "关好门，留意外面的动静。"
+	var note := ""
 	if _slice_dawn:
-		title = "老顾来信 · 栈桥棚屋"
-		hint = "出门左转，沿木屋外墙走到湖边。对准老顾的木牌按 [%s] 接单。" % Keybindings.label("interact")
-		note = "老顾：昨晚看见你家亮灯了，手艺借我使使？"
+		title = "去接老顾的委托"
+		hint = "出门左转，沿外墙走到湖边。对准木牌按 [%s] 接单。" % Keybindings.label("interact")
+		note = "老顾：那间棚屋漏风，能帮我补补吗？"
 		if commission.delivered():
-			title = "回家看看对岸"
-			hint = "回到木屋窗前，找找老顾家的灯。"
-			note = "栈桥棚屋已交房"
+			title = "回家看看对岸的灯"
+			hint = "老顾今晚就搬进去。"
+			note = "棚屋已交房"
 		elif commission.accepted():
 			title = "翻新栈桥棚屋"
-			hint = "从桥头抱起蓄电池，沿栈桥送到棚屋。装好后按工单翻新、通电并交房。"
-			note = "到棚屋门口查看工单进度"
+			hint = "按工单修好棚屋，装上蓄电池，拉闸通电。"
+			note = "蓄电池在桥头，交房工单在棚屋后墙。"
 	elif day_cycle.is_night():
-		title = "第一夜 · 守着木屋"
-		hint = "留心门窗外的声音。天亮前，可以给墙面刷上喜欢的颜色。"
+		title = "在木屋过夜"
+		hint = "留意门窗外的声音，等到天亮。"
 	return {"label": "湖畔手记", "title": title, "flavor": hint, "footerNote": note}
 
 
@@ -4271,14 +4271,14 @@ func _update_renovation_card(force := false) -> void:
 	if not force and step == _renovation_step:
 		return
 	_renovation_step = step
-	var title := "拍下翻新前后"
-	var hint := "回到电闸按 [%s] 拍照。也可以先按 [%s] 拿滚筒，按住左键横刷墙面。" % [Keybindings.label("interact"), Keybindings.label("toggle_roller")]
+	var title := "拍下修好的木屋"
+	var hint := "到电闸旁按 [%s] 拍照。想先刷墙就按 [%s] 拿滚筒。" % [Keybindings.label("interact"), Keybindings.label("toggle_roller")]
 	if condition.remaining > 0:
-		title = "清走垃圾 · 剩 %d 件" % condition.remaining
-		hint = "先开门，再对准垃圾按 [%s] 抓起。出门向左看，对准废料筐按左键。" % Keybindings.label("interact")
+		title = "清走垃圾（还剩 %d 件）" % condition.remaining
+		hint = "先开门。按 [%s] 拿起垃圾，左键扔进门外左侧的筐。" % Keybindings.label("interact")
 	elif condition.grime < CleaningDecal.CHAIN_RATIO:
-		title = "擦净污渍 · %d%% / 90%%" % int(round(condition.grime * 100.0))
-		hint = "[%s] 拿拖把，按住左键扫过地板、墙面和窗户。" % Keybindings.label("toggle_mop")
+		title = "擦净污渍（%d%%/90%%）" % int(round(condition.grime * 100.0))
+		hint = "按 [%s] 拿拖把，按住左键擦地板、墙和窗户。" % Keybindings.label("toggle_mop")
 	elif not condition.missing.is_empty() or not condition.fuse_installed:
 		title = condition.missing if not condition.missing.is_empty() else "装保险丝"
 		var where := "门旁的电箱"
@@ -4286,11 +4286,11 @@ func _update_renovation_card(force := false) -> void:
 			"补墙洞": where = "面向湖面时左手边的墙洞"
 			"封檐口漏点": where = "墙洞同侧靠门的屋檐"
 			"加固窗台": where = "朝湖的窗台下方"
-		hint = "[%s] 拿修补锤，对准%s，逐次点击左键。" % [Keybindings.label("toggle_hammer"), where]
+		hint = "按 [%s] 拿修补锤，对准%s，连续点击左键。" % [Keybindings.label("toggle_hammer"), where]
 	elif not condition.breaker_on:
 		title = "点亮木屋"
-		hint = "找到门边电箱旁的橙色手柄，按 [%s] 拉闸。" % Keybindings.label("interact")
-	hud.update_quest({"label": "湖畔翻新", "title": title, "flavor": hint, "footerNote": "施工进度仅本次有效 · 照片永久保留"})
+		hint = "对准门边的橙色手柄，按 [%s] 拉闸。" % Keybindings.label("interact")
+	hud.update_quest({"label": "湖畔翻新", "title": title, "flavor": hint, "footerNote": "退出后施工进度会重置，照片会保留。"})
 
 func _renovation_guide_hint() -> String:
 	if cleaning_decal == null or condition == null or app_phase != "playing" or photo_mode:
@@ -4306,9 +4306,9 @@ func _renovation_guide_hint() -> String:
 	if near.is_empty():
 		return ""
 	if remaining > CleaningDecal.ASSIST_REMAINING:
-		return "◇ 剩余 %d 处污渍 · 最近在%s · 约 %d 米" % [remaining, str(near["area"]), roundi(float(near["distance"]))]
+		return "剩余 %d 处污渍，最近的在%s，约 %d 米。" % [remaining, str(near["area"]), roundi(float(near["distance"]))]
 	var np: Vector3 = near["world_pos"]
-	return "◆ 只剩 %d 处污渍 · 在%s（约 %d 米 · %s）· 金色微光处" % [remaining, str(near["area"]), roundi(float(near["distance"])), _compass_dir(player.global_position, np)]
+	return "只剩 %d 处污渍。看%s的金色微光，约 %d 米（%s）。" % [remaining, str(near["area"]), roundi(float(near["distance"])), _compass_dir(player.global_position, np)]
 
 
 func _refresh_condition() -> void:
@@ -4349,14 +4349,14 @@ func _repair_contact(spot: Dictionary) -> bool:
 		commission.record_repair(str(spot.id), int(spot.step))
 		if spot.step == spot.fixed.size():
 			create_tween().tween_interval(0.12).finished.connect(audio.play_switch_click.bind(true))
-			hud.show_toast(spot.label + " · 已修好")
+			hud.show_toast(spot.label + "已修好")
 		return true
 	if not repairs.strike(spot):
 		return false
 	audio.play_tool_hit("pickaxe" if spot.id == "install_fuse" else "axe", 0.9 + 0.16 * spot.step)
 	if spot.step == spot.fixed.size():
 		create_tween().tween_interval(0.12).finished.connect(audio.play_switch_click.bind(true))
-		hud.show_toast(spot.label + " · 已修好")
+		hud.show_toast(spot.label + "已修好")
 	return true
 
 
@@ -4370,12 +4370,12 @@ func _renovation_hint() -> bool:
 		if equipped_tool == "hammer":
 			var shed_done: bool = shed_target.step == shed_target.fixed.size()
 			var hammer_lbl := "修补锤 Lv.2" if _tool_tier("drill") >= 2 else "修补锤"
-			hud.set_prompt(hammer_lbl, shed_target.label + (" · 已修好" if shed_done else " · 逐次点击左键"))
+			hud.set_prompt(hammer_lbl, shed_target.label + ("已修好" if shed_done else "，点击左键敲击"))
 			hud.set_clean_meter("%d / %d" % [shed_target.step, shed_target.fixed.size()], float(shed_target.step) / float(shed_target.fixed.size()))
 		else:
 			var shed_paint = commission.shed_paint
 			var shed_paint_done: bool = shed_target.color == shed_paint.shade
-			hud.set_prompt("滚筒", "%s · %s 换色 · 按住左键横扫" % [shed_paint.COLORS[shed_paint.shade][0], Keybindings.label("recolor")])
+			hud.set_prompt("滚筒", "%s    %s 换色，按住左键横刷" % [shed_paint.COLORS[shed_paint.shade][0], Keybindings.label("recolor")])
 			hud.set_clean_meter("已上色" if shed_paint_done else "滚涂", 1.0 if shed_paint_done else shed_target.progress)
 		return true
 	var target := _aim_renovation()
@@ -4384,11 +4384,11 @@ func _renovation_hint() -> bool:
 	if equipped_tool == "hammer":
 		var done: bool = target.step == target.fixed.size()
 		var hammer_lbl := "修补锤 Lv.2" if _tool_tier("drill") >= 2 else "修补锤"
-		hud.set_prompt(hammer_lbl, target.label + (" · 已修好" if done else " · 逐次点击左键"))
+		hud.set_prompt(hammer_lbl, target.label + ("已修好" if done else "，点击左键敲击"))
 		hud.set_clean_meter("%d / %d" % [target.step, target.fixed.size()], float(target.step) / target.fixed.size())
 	else:
 		var done: bool = target.color == paint.shade
-		hud.set_prompt("滚筒", "%s · %s 换色 · 按住左键横扫" % [paint.COLORS[paint.shade][0], Keybindings.label("recolor")])
+		hud.set_prompt("滚筒", "%s    %s 换色，按住左键横刷" % [paint.COLORS[paint.shade][0], Keybindings.label("recolor")])
 		hud.set_clean_meter("已上色" if done else "滚涂", 1.0 if done else target.progress)
 	return true
 
@@ -4522,18 +4522,18 @@ func _on_grime_spot_cleaned(world_pos: Vector3, cleaned: int, total: int) -> voi
 	audio.play_stain_clean()
 	var remaining := cleaning_decal.count_remaining()
 	if remaining == CleaningDecal.ASSIST_REMAINING and not cleaning_decal.chain_done:
-		hud.show_toast("还剩 %d 处污渍 · 金色微光标记位置，右上角提示方位" % remaining)
+		hud.show_toast("还剩 %d 处污渍，找发金光的地方。" % remaining)
 
 
 func _on_grime_chain_started(remaining: int) -> void:
 	audio.play_stain_chain_finish()
 	if remaining > 0:
-		hud.show_toast("清理达到 90%% · 剩余 %d 处污渍自动冲净！" % remaining)
+		hud.show_toast("已擦净 90%%，剩下的 %d 处也冲干净了。" % remaining)
 
 
 func _on_grime_all_cleaned() -> void:
 	_clean_complete_day = time_weather.get_day_count()
-	hud.show_toast("屋内污渍全部清理干净，焕然一新！")
+	hud.show_toast("污渍擦干净了。")
 
 
 func _on_trash_binned(material_id: String, world_pos: Vector3) -> void:
@@ -4543,7 +4543,7 @@ func _on_trash_binned(material_id: String, world_pos: Vector3) -> void:
 	audio.play_prop_drop()
 	audio.play_pickup()
 	var remaining := props_carry.get_remaining_count() if props_carry else 0
-	hud.show_toast("垃圾入筐 · 回收 %s ×1（还剩 %d 件垃圾）" % [mat_name, remaining])
+	hud.show_toast("回收%s ×1，还剩 %d 件垃圾" % [mat_name, remaining])
 
 
 func _on_shed_trash_binned(material_id: String, world_pos: Vector3) -> void:
@@ -4553,7 +4553,7 @@ func _on_shed_trash_binned(material_id: String, world_pos: Vector3) -> void:
 	audio.play_prop_drop()
 	audio.play_pickup()
 	var remaining := commission.shed_props.get_remaining_count() if commission.shed_props else 0
-	hud.show_toast("棚屋垃圾入筐 · 回收 %s ×1（还剩 %d 件）" % [mat_name, remaining])
+	hud.show_toast("回收%s ×1，棚屋还剩 %d 件垃圾" % [mat_name, remaining])
 	_persist_state()
 
 
@@ -4652,7 +4652,7 @@ func _reset_save() -> void:
 		hud.refresh_keybindings()
 	_clear_world_progress()
 	_enter_onboarding()
-	hud.show_toast("存档已重置，重新开启你的隐居问卷")
+	hud.show_toast("存档已重置，请重新选择住处。")
 
 
 func _clear_world_progress() -> void:
@@ -4816,7 +4816,7 @@ func _on_starter_item_selected(item_id: String) -> void:
 	audio.play_pickup()
 	# New-player shortcut: the first placement is free and jumps straight to placing.
 	_start_furniture_placement(bp, "", true)
-	hud.show_toast("这件先不收材料 · 对准地面按左键放下「%s」" % str(bp.get("name", "家具")))
+	hud.show_toast("这件免费。对准地面，左键放下「%s」。" % str(bp.get("name", "家具")))
 
 
 func _on_mode_selected(mode: String) -> void:
@@ -4855,7 +4855,7 @@ func _finish_tutorial() -> void:
 	_sync_starter_guide()
 	_sync_first_day_guide()
 	if hud:
-		hud.show_chapter_banner("第一日手记完成", "你已经摸清了门道。接下来跟着自己的节奏慢慢住下来吧，按 F3 可展开完整手记，按 F1 随时查看键位手册。")
+		hud.show_chapter_banner("第一日手记完成", "按 F3 看手记，按 F1 查按键。")
 
 
 func _update_tutorial_tick() -> void:
@@ -5014,15 +5014,15 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 		_persist_state()
 		_refresh_quest_and_inventory()
 		var open_note := (
-			"圣诞氛围已开启，按 Tab 可以随时查看圣诞限定装饰，夜里抬头还能遇见圣诞老人的雪橇。"
+			"按 Tab 选圣诞装饰。夜里留意屋顶的雪橇。"
 			if chosen_fest == "christmas"
-			else "跟着右上角的提示一步步把房子搭起来吧，按 R 可以随时切换天气。"
+			else "看右上角的任务。按 R 切换天气。"
 		)
 		time_weather.time_of_day = DayCycle.MORNING_START
 		time_weather.day_count = 0
 		_sync_day_cycle()
 		if renovate:
-			hud.show_toast("湖畔翻新 · 收拾破屋，修好电箱，拉闸点亮第一盏灯")
+			hud.show_toast("收拾木屋，修好电箱，拉闸通电。")
 		else:
 			hud.show_chapter_banner("欢迎来到%s" % title, open_note)
 	else:
@@ -5096,7 +5096,7 @@ func _enter_site_walking() -> void:
 	player.set_pointer_locked(true)
 	_site_marker.visible = true
 	hud.set_site_select_ui("site_walking", [], 0, true)
-	hud.show_toast("自由漫步探索地形，找到心仪平地后按 [E] 放下工作台扎营")
+	hud.show_toast("找块平地，按 [E] 放下工作台。")
 
 
 func _update_site_walking_preview() -> void:
@@ -5144,7 +5144,7 @@ func _confirm_camp_site(world_pos: Vector3) -> void:
 	_persist_state()
 	_refresh_quest_and_inventory()
 	var title := JourneyProfile.generate_cabin_title(journey_profile)
-	hud.show_chapter_banner("营地已扎好：%s" % title, "按 Tab 打开装修图鉴，不用收集材料，直接挑一套房子和喜欢的家具开始布置吧。")
+	hud.show_chapter_banner("营地已扎好：%s" % title, "按 Tab 选房子和家具，无需材料。")
 
 
 func _restore_story_target(recover_placed: bool = false) -> void:
@@ -5214,7 +5214,7 @@ func _on_story_switch_to_decorate() -> void:
 	_sync_hud_journey_mode()
 	_persist_state()
 	_refresh_quest_and_inventory()
-	hud.show_toast("已切换到装修模式！按 Tab 可以免材料自由建造和摆放任意房型与家具")
+	hud.show_toast("已切换到装修模式。按 Tab 自由建造。")
 
 
 func _on_story_keep_playing() -> void:
@@ -5223,7 +5223,7 @@ func _on_story_keep_playing() -> void:
 	_sync_hud_journey_mode()
 	_persist_state()
 	_refresh_quest_and_inventory()
-	hud.show_toast("已解锁全部图鉴，祝你在这里住得开心")
+	hud.show_toast("已解锁全部图鉴")
 
 
 func _on_update_action_clicked() -> void:
@@ -5234,22 +5234,22 @@ func _on_update_action_clicked() -> void:
 		hud.set_update_ui("正在通过「%s」下载热更新包..." % updater.get_active_route_name(), "下载中...", true, true)
 		updater.start_download_update()
 	else:
-		hud.set_update_ui("当前版本 %s · 正在并发测速检查更新..." % updater.get_version_label(), "检查中...", true, false)
+		hud.set_update_ui("版本 %s，正在检查更新" % updater.get_version_label(), "检查中...", true, false)
 		updater.check_for_updates()
 
 
 func _on_update_check_finished(has_update: bool, r_info: Dictionary, err_msg: String) -> void:
 	if not err_msg.is_empty():
-		hud.set_update_ui("当前版本 %s · 暂未连上更新源（可稍后重试）" % updater.get_version_label(), "重新检查", false, false)
+		hud.set_update_ui("版本 %s，暂时无法检查更新" % updater.get_version_label(), "重新检查", false, false)
 		return
 	if has_update:
 		var new_ver := str(r_info.get("version", "新版本"))
 		var pck_sz := int(r_info.get("pckSize", 0))
 		var sz_hint := "（约 %.1f MB）" % (float(pck_sz) / 1048576.0) if pck_sz > 0 else ""
-		hud.set_update_ui("发现新版本 v%s！已优选「%s」%s" % [new_ver, updater.get_active_route_name(), sz_hint], "一键热更新", false, true)
-		hud.show_toast("发现新版本 v%s！按 [ESC] 在菜单点击「一键热更新」即可自动升级" % new_ver)
+		hud.set_update_ui("新版本 v%s，下载源「%s」%s" % [new_ver, updater.get_active_route_name(), sz_hint], "一键热更新", false, true)
+		hud.show_toast("发现新版本 v%s。按 [Esc] 选择「一键热更新」。" % new_ver)
 	else:
-		hud.set_update_ui("当前版本 %s · 已是最新版本" % updater.get_version_label(), "检查更新", false, false)
+		hud.set_update_ui("已是最新版本 %s" % updater.get_version_label(), "检查更新", false, false)
 
 
 func _on_update_route_switched(route_name: String, reason: String) -> void:
@@ -5262,9 +5262,9 @@ func _on_update_download_progress(received_bytes: int, total_bytes: int) -> void
 	var spd := updater.get_download_speed_bps()
 	var spd_str := ""
 	if spd >= 1048576.0:
-		spd_str = " · %.1f MB/s" % (spd / 1048576.0)
+		spd_str = "    %.1f MB/s" % (spd / 1048576.0)
 	elif spd >= 1024.0:
-		spd_str = " · %.0f KB/s" % (spd / 1024.0)
+		spd_str = "    %.0f KB/s" % (spd / 1024.0)
 	if total_bytes > 0:
 		var pct := int(roundf(float(received_bytes) / float(total_bytes) * 100.0))
 		var mb_rec := float(received_bytes) / 1048576.0
@@ -5277,8 +5277,8 @@ func _on_update_download_progress(received_bytes: int, total_bytes: int) -> void
 
 func _on_update_ready(r_info: Dictionary) -> void:
 	var new_ver := str(r_info.get("version", "新版本"))
-	hud.set_update_ui("v%s 热更新包已就绪！点击右侧立即重启生效" % new_ver, "立即重启生效", false, true)
-	hud.show_toast("v%s 更新下载完成！点击「立即重启生效」即可体验新版" % new_ver)
+	hud.set_update_ui("v%s 已下载，重启后生效。" % new_ver, "立即重启生效", false, true)
+	hud.show_toast("v%s 已下载。选择「立即重启生效」安装。" % new_ver)
 
 
 func _on_update_failed(reason: String) -> void:
@@ -5469,7 +5469,7 @@ func _confirm_cabin_edit() -> void:
 	audio.play_build()
 	_persist_state()
 	_refresh_quest_and_inventory()
-	hud.show_toast("房屋位置与朝向已更新（朝向 %d°，屋内家具已同步搬迁）" % int(roundf(rad_to_deg(cabin_yaw))))
+	hud.show_toast("房屋和家具已搬好（朝向 %d°）" % int(roundf(rad_to_deg(cabin_yaw))))
 
 
 func _cancel_cabin_edit() -> void:
@@ -5502,7 +5502,7 @@ func _apply_graphics_quality(preset_id: String, show_feedback: bool = false) -> 
 
 	match preset_id:
 		"high":
-			label = "精致（原生分辨率 · SSAO · 体积雾）"
+			label = "精致（原生分辨率，SSAO，体积雾）"
 			if vp and not is_web:
 				vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 				vp.scaling_3d_scale = 1.0
@@ -5512,7 +5512,7 @@ func _apply_graphics_quality(preset_id: String, show_feedback: bool = false) -> 
 			if terrain:
 				terrain.set_grass_density_scale(1.0)
 		"low":
-			label = "流畅（FSR 67% · 关闭 SSAO · 集显稳帧）"
+			label = "流畅（FSR 67%，关闭 SSAO）"
 			if vp and not is_web:
 				vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
 				vp.scaling_3d_scale = 0.67
@@ -5523,7 +5523,7 @@ func _apply_graphics_quality(preset_id: String, show_feedback: bool = false) -> 
 			if terrain:
 				terrain.set_grass_density_scale(0.24)
 		_:
-			label = "均衡（FSR 2.2 80% · 轻 SSAO · 默认）"
+			label = "均衡（FSR 2.2 80%，轻度 SSAO）"
 			if vp and not is_web:
 				vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
 				vp.scaling_3d_scale = 0.80
@@ -5558,11 +5558,11 @@ func _on_select_tool(tool_id: String) -> void:
 		if tool_id == "none":
 			hud.show_toast("已收起工具（空手）")
 		elif tool_id == "hammer":
-			hud.show_toast("修补锤 · 对准破损处逐次点击左键")
+			hud.show_toast("对准破损处，点击左键敲击")
 		elif tool_id == "roller":
-			hud.show_toast("滚筒 · 按住左键刷墙 · %s 换色" % Keybindings.label("recolor"))
+			hud.show_toast("按住左键刷墙，%s 换色" % Keybindings.label("recolor"))
 		elif tool_id == "mop":
-			hud.show_toast("已手持：旧棉线拖把 · 按住左键扫擦污渍")
+			hud.show_toast("按住左键擦洗污渍")
 		else:
 			hud.show_toast("已手持：%s" % BackpackData.get_tool_name(tool_id))
 
@@ -5620,7 +5620,7 @@ func _collect_node(node: Dictionary) -> void:
 		return
 
 	if not bool(res.get("completed", false)):
-		hud.show_toast("%s「%s」 · %d / %d" % [verb, node_name, int(res["hitsDone"]), int(res["hitsNeeded"])])
+		hud.show_toast("%s「%s」    %d / %d" % [verb, node_name, int(res["hitsDone"]), int(res["hitsNeeded"])])
 		return
 	_today_scavenges += 1
 	var scav_node_id := str(res.get("nodeId", ""))
@@ -5670,11 +5670,11 @@ func _collect_node(node: Dictionary) -> void:
 
 	if bool(res.get("handPickup", false)):
 		if str(res.get("kind", "")) == "weather_relic":
-			hud.show_toast("拂开积雪，拾得雪藏遗物 · %s" % "、".join(parts))
+			hud.show_toast("在雪里找到%s" % "、".join(parts))
 		else:
-			hud.show_toast("拾得水岸旧物 · %s" % "、".join(parts))
+			hud.show_toast("在岸边捡到%s" % "、".join(parts))
 	else:
-		hud.show_toast("%s「%s」完成 · %s" % [verb, str(res.get("nodeName", node_name)), "、".join(parts)])
+		hud.show_toast("%s「%s」，获得%s" % [verb, str(res.get("nodeName", node_name)), "、".join(parts)])
 
 
 func _handle_stoke_interact() -> void:
@@ -5700,7 +5700,7 @@ func _handle_stoke_interact() -> void:
 		hud.show_toast("先按 [E] 点燃%s，再往里添柴吧" % ("院前篝火" if is_campfire else "「%s」" % f_name))
 		return
 	if int(inventory.get("driftwood", 0)) < 1:
-		hud.show_toast("背包里没有浮木了，去倒木堆拾些干柴再回来添柴（需 1 浮木）")
+		hud.show_toast("去倒木堆找 1 份浮木添柴。")
 		return
 
 	inventory["driftwood"] = int(inventory.get("driftwood", 0)) - 1
@@ -5715,14 +5715,14 @@ func _handle_stoke_interact() -> void:
 	_persist_state()
 	_evaluate_and_sync_journal()
 	if is_campfire:
-		hud.show_toast("往篝火里添了一根干浮木，火苗噼啪窜高，暖意更足了")
+		hud.show_toast("添了 1 份浮木。")
 	else:
 		hud.show_toast("往「%s」里添了一根浮木，炉火噼啪作响烧得更旺了" % f_name)
 
 
 func _handle_wild_harvest_hit(entry: Dictionary) -> void:
 	var req_tool := str(entry.get("required_tool", "axe"))
-	var verb := "砍伐" if req_tool == "axe" else "敲采"
+	var verb := "砍伐" if req_tool == "axe" else "开采"
 	if game_mode == "story" and equipped_tool != req_tool:
 		var tdef := BackpackData.get_tool_def(req_tool)
 		audio.play_switch_click(false)
@@ -5737,7 +5737,7 @@ func _handle_wild_harvest_hit(entry: Dictionary) -> void:
 
 func _collect_wild(entry: Dictionary) -> void:
 	var req_tool := str(entry.get("required_tool", "axe"))
-	var verb := "砍伐" if req_tool == "axe" else "敲采"
+	var verb := "砍伐" if req_tool == "axe" else "开采"
 	audio.play_tool_hit(req_tool)
 	var res := terrain.hit_harvestable_resource(entry)
 	if res.is_empty():
@@ -5761,7 +5761,7 @@ func _collect_wild(entry: Dictionary) -> void:
 	_refresh_quest_and_inventory()
 	if game_mode == "story":
 		_advance_tutorial(1)
-	hud.show_toast("砍倒「%s」！已存入背包 [B]：%s+%d" % [str(res["name"]), CraftApi.get_material_name(mat_id), cnt] if req_tool == "axe" else "敲碎「%s」！已存入背包 [B]：%s+%d" % [str(res["name"]), CraftApi.get_material_name(mat_id), cnt])
+	hud.show_toast("砍倒%s，获得%s ×%d" % [str(res["name"]), CraftApi.get_material_name(mat_id), cnt] if req_tool == "axe" else "敲碎%s，获得%s ×%d" % [str(res["name"]), CraftApi.get_material_name(mat_id), cnt])
 
 
 func _on_mailbox_claim() -> void:
@@ -5773,7 +5773,7 @@ func _on_mailbox_claim() -> void:
 		_persist_state()
 		_refresh_quest_and_inventory()
 		hud.close_mailbox()
-		hud.show_toast("已收下「松林压花画」· 在图鉴的%s中直接挂画" % ("绿植墙饰" if hud.story_completed else "湖畔散步"))
+		hud.show_toast("已收到「松林压花画」。在图鉴的%s里选它挂上。" % ("绿植墙饰" if hud.story_completed else "湖畔散步"))
 		return
 	var rewards := mailbox.claim_current_order(journal_stats)
 	if rewards.is_empty():

@@ -1030,7 +1030,7 @@ func _test_m2_card1(store: RefCounted) -> bool:
 	assert(game.light_network.indoor_tier == "mid" and game.light_network.indoor_lit_count == 1)
 	# The status bar shows phase + light summary.
 	assert(game.hud._status_period_lbl.text == "夜晚")
-	assert(game.hud._status_light_lbl.visible and game.hud._status_light_lbl.text.contains("光域"))
+	assert(game.hud._status_light_lbl.visible and game.hud._status_light_lbl.text.contains("亮度"))
 	# Save/load roundtrip keeps time_of_day and day_count; phase is derived.
 	game.time_weather.time_of_day = 0.80
 	game.time_weather.day_count = 7
@@ -1070,7 +1070,7 @@ func _test_m2_card1(store: RefCounted) -> bool:
 	assert(reloaded.day_cycle.get_phase() == DayCycle.Phase.DAWN_SETTLEMENT, "sleep enters dawn settlement")
 	assert(reloaded.time_weather.day_count == 8 and is_equal_approx(reloaded.time_weather.time_of_day, DayCycle.MORNING_START))
 	assert(reloaded.hud._night_note.visible and reloaded.hud._quest_panel.is_ancestor_of(reloaded.hud._night_note))
-	assert(reloaded.hud._night_note.text.begins_with("昨夜 · "), reloaded.hud._night_note.text)
+	assert(reloaded.hud._night_note.text.begins_with("昨夜："), reloaded.hud._night_note.text)
 	reloaded._try_show_evening_summary(8, true, 1.0)
 	assert(reloaded._evening_summary_shown_day != 8)
 	# Settlement finishes after SETTLEMENT_SECONDS and returns to morning.
@@ -1332,7 +1332,7 @@ func _test_m2_card3(store: RefCounted) -> bool:
 
 	# Morning summary splices the night line after the light-network text.
 	game._on_night_ended(0)
-	assert(game.hud._night_note.text.begins_with("昨夜 · "), game.hud._night_note.text)
+	assert(game.hud._night_note.text.begins_with("昨夜："), game.hud._night_note.text)
 	assert(game.hud._night_note.text.contains("湿纸条"), game.hud._night_note.text)
 	assert(not paper.visible, "paper strip is taken in by morning")
 
@@ -1549,7 +1549,7 @@ func _test_m2_trial() -> bool:
 	game.night_physical_action.emit("door_bolt")
 	game.day_cycle.night_ended.emit(0)
 	assert(bool(game.night_flags.get("night_props_cleared", false)), "base _on_night_ended ran finalize")
-	assert(game.hud._night_note.text.begins_with("昨夜 · "), game.hud._night_note.text)
+	assert(game.hud._night_note.text.begins_with("昨夜："), game.hud._night_note.text)
 	timing = JSON.parse_string(FileAccess.get_file_as_string(timing_path))
 	assert(timing.morning_ms != null and int(timing.morning_night_day) == 0)
 	assert(timing.first_sandbox_request_ms != null and timing.knock_started_ms != null)
@@ -2109,7 +2109,7 @@ func _test_m4_card1(store: RefCounted) -> bool:
 	net.update(10.0, outdoor_oil, null, fake_cabin, true, true, true, true, true, true)
 	net.update(10.0, outdoor_oil, null, fake_cabin, true, true, true, true, true, true)
 	var status_buff := net.get_status_text()
-	assert(status_buff.contains("（门廊灯·省油）"), status_buff)
+	assert(status_buff.contains("（门廊灯省油）"), status_buff)
 	var s_buff := net.settle_night(1)
 	assert(bool(s_buff.porchEfficiency) and int(s_buff.porchBurnSeconds) == 10 and int(s_buff.porchSavedSeconds) == 20, str(s_buff))
 	assert(int(s_buff.electricSeconds) == 30 and int(s_buff.oilSeconds) == 10, str(s_buff))
@@ -2224,7 +2224,7 @@ func _test_m4_card1(store: RefCounted) -> bool:
 	game.day_cycle.sync_state(0.92, 1)
 	game._update_light_network(20.0, true)
 	assert(game.light_network.porch_efficiency_active and game.light_network.porch_lamp_lit, "porch buff active at lakeside night")
-	assert(game.light_network.get_status_text().contains("（门廊灯·省油）"), game.light_network.get_status_text())
+	assert(game.light_network.get_status_text().contains("（门廊灯省油）"), game.light_network.get_status_text())
 	assert(game.day_cycle.sleep_until_morning(game.time_weather), "sleep to next morning")
 	assert(game.radio_channel_id == "laogu_living", "next morning auto-plays laogu_living: " + game.radio_channel_id)
 	assert(bool(game.night_flags.get("laogu_living_played", false)) and int(game.night_flags.get("laogu_living_night", -1)) == 1, "move-in radio flag persisted")
@@ -2806,7 +2806,7 @@ func _test_m5_card1(store: RefCounted) -> bool:
 	await RenderingServer.frame_post_draw
 	await process_frame
 	assert(not game._guiding_renovation() and game.active_wish.is_empty())
-	assert(game.hud._quest_title.text.contains("黄昏"))
+	assert(game.hud._quest_title.text.contains("留在木屋等天黑"))
 	assert(game.time_weather.time_of_day >= DayCycle.NIGHT_START - 16.0 / TimeWeather.DAY_DURATION_SECONDS)
 	var chapter: Dictionary = JourneyProfile.get_story_chapters(game.journey_profile, game.current_biome)[2]
 	assert(not game._advance_story_if_matching(chapter.kind, chapter.itemId))
@@ -2816,7 +2816,7 @@ func _test_m5_card1(store: RefCounted) -> bool:
 	game.cabin.set_stage(2)
 	game.cabin.set_door_open(false)
 	game.day_cycle.update(0.01, 0.92, 0)
-	assert(game.hud._quest_title.text.contains("第一夜"))
+	assert(game.hud._quest_title.text.contains("在木屋过夜"))
 	game.time_weather.time_of_day = 0.92
 	_key(KEY_T)
 	assert(game.day_cycle.is_night() and game.time_weather.time_of_day == 0.92)
@@ -2824,7 +2824,7 @@ func _test_m5_card1(store: RefCounted) -> bool:
 	assert(game.night_director.get_active_event_id() == "knock_01")
 	game.night_physical_action.emit("door_bolt")
 	game.day_cycle.update(0.01, DayCycle.MORNING_START, 1)
-	assert(game.hud._quest_title.text.contains("老顾来信"))
+	assert(game.hud._quest_title.text.contains("去接老顾的委托"))
 	assert(bool(game.night_flags.get("night_props_cleared", false)), "base _on_night_ended ran finalize")
 	timing = JSON.parse_string(FileAccess.get_file_as_string(timing_path))
 	assert(timing.morning_ms != null and timing.mornings.size() == 1, "morning recorded once")
