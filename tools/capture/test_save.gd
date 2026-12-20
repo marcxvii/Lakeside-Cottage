@@ -1051,11 +1051,16 @@ func _test_m2_card1(store: RefCounted) -> bool:
 	_key(KEY_E)
 	assert(reloaded.day_cycle.get_phase() == DayCycle.Phase.DAWN_SETTLEMENT, "sleep enters dawn settlement")
 	assert(reloaded.time_weather.day_count == 8 and is_equal_approx(reloaded.time_weather.time_of_day, DayCycle.MORNING_START))
-	assert(reloaded.hud._evening_title_lbl.text.contains("清晨结算") and reloaded.hud._evening_card.visible)
-	assert(reloaded.hud._evening_weather_lbl.text.contains("清晨结算"), reloaded.hud._evening_weather_lbl.text)
+	assert(reloaded.hud._night_note.visible and reloaded.hud._quest_panel.is_ancestor_of(reloaded.hud._night_note))
+	assert(reloaded.hud._night_note.text.begins_with("昨夜 · "), reloaded.hud._night_note.text)
+	reloaded._try_show_evening_summary(8, true, 1.0)
+	assert(reloaded._evening_summary_shown_day != 8)
 	# Settlement finishes after SETTLEMENT_SECONDS and returns to morning.
 	reloaded.day_cycle.update(DayCycle.SETTLEMENT_SECONDS + 0.1, reloaded.time_weather.time_of_day, reloaded.time_weather.day_count, true)
 	assert(reloaded.day_cycle.get_phase() == DayCycle.Phase.MORNING)
+	assert(reloaded.hud._night_note.visible)
+	reloaded._on_dusk_warning()
+	assert(not reloaded.hud._night_note.visible)
 	reloaded.queue_free()
 	await process_frame
 	assert(store.reset() == OK)
@@ -1306,8 +1311,8 @@ func _test_m2_card3(store: RefCounted) -> bool:
 
 	# Morning summary splices the night line after the light-network text.
 	game._on_night_ended(0)
-	assert(game.hud._evening_weather_lbl.text.contains("清晨结算"), game.hud._evening_weather_lbl.text)
-	assert(game.hud._evening_weather_lbl.text.contains("湿纸条"), game.hud._evening_weather_lbl.text)
+	assert(game.hud._night_note.text.begins_with("昨夜 · "), game.hud._night_note.text)
+	assert(game.hud._night_note.text.contains("湿纸条"), game.hud._night_note.text)
 	assert(not paper.visible, "paper strip is taken in by morning")
 
 	# Branch: timeout pays the lamp-oil cost (1 -> 0, never negative).
@@ -1424,7 +1429,7 @@ func _test_m2_card3(store: RefCounted) -> bool:
 	assert(game.night_director.get_active_event_id().is_empty(), "settlement closes the open knock")
 	assert(bool(game.night_flags.get("knock_01_done_ignored", false)))
 	assert(int(game.night_flags.get("lamp_oil", -1)) == 0, "finalized timeout pays the lamp-oil cost")
-	assert(game.hud._evening_weather_lbl.text.contains("敲门声持续了一会儿"), game.hud._evening_weather_lbl.text)
+	assert(game.hud._night_note.text.contains("敲门声持续了一会儿"), game.hud._night_note.text)
 
 	# Natural draw path: with knock already done, window_stare draws on its own
 	# (seeded per night) and cannot redraw once resolved the same night.
@@ -1503,19 +1508,42 @@ func _test_m2_trial() -> bool:
 	game.player.set_physics_process(false)
 	assert(game.cabin.stage == 2 and game.night_director != null)
 	assert(game.condition.folder == folder.path_join("photos"))
+	var mask := game.time_weather._roof_collider
+	assert(mask.visible)
+	for corner: Vector3 in [Vector3(-3.2, -0.4, -2.6), Vector3(3.2, 3.4, 2.6)]:
+		assert(AABB(-mask.size * 0.5, mask.size).has_point(mask.to_local(game.cabin.to_global(corner))))
 	assert(game.get_night_physical_state().get("has_shield_furniture", false))
 	var timing_path := folder.path_join("timing.json")
 	assert(FileAccess.file_exists(timing_path))
 	var timing: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(timing_path))
 	assert(timing.knock_started_ms == null and timing.morning_ms == null)
+	assert(timing.performance.quality == game.graphics_quality and timing.performance.frames == 0)
 	game.day_cycle.night_ended.emit(0)
 	assert(bool(game.night_flags.get("night_props_cleared", false)), "base _on_night_ended ran finalize")
-	assert(game.hud._evening_weather_lbl.text.contains("清晨结算"), game.hud._evening_weather_lbl.text)
+	assert(game.hud._night_note.text.begins_with("昨夜 · "), game.hud._night_note.text)
 	timing = JSON.parse_string(FileAccess.get_file_as_string(timing_path))
 	assert(timing.morning_ms != null and int(timing.morning_night_day) == 0)
+	# Verify the draw mask follows a rotated home and releases a roofless frame.
+	var weather := game.time_weather
+	var origin := Vector3(20.0, 3.0, -5.0)
+	weather.set_roof_collider_pos(origin, PI / 2.0)
+	weather.update_weather(0.0, origin, true)
+	var layers := [weather._rain_mat, weather._rain_veil_mat, weather._rain_splash_mat, weather._mist_mat]
+	for layer: ShaderMaterial in layers:
+		var to_local_space: Transform3D = layer.get_shader_parameter("world_to_cabin")
+		assert((to_local_space * (origin + Vector3(0, 1.8, -3))).is_equal_approx(Vector3(3, 0, 0)))
+		assert(layer.get_shader_parameter("shelter_half_size") == mask.size * 0.5)
+	weather.update_weather(0.0, origin, false)
+	for layer: ShaderMaterial in layers:
+		assert(layer.get_shader_parameter("shelter_half_size") == Vector3.ZERO)
+	var final_quality := game.graphics_quality
+	game.graphics_quality = "low" if final_quality != "low" else "balanced"
+	var exit_quality := game.graphics_quality
 	game.queue_free()
 	await process_frame
 	await process_frame
+	timing = JSON.parse_string(FileAccess.get_file_as_string(timing_path))
+	assert(timing.performance.quality == exit_quality and timing.morning_ms != null)
 	print("PASS M2 first-night human launcher isolation, staging and settlement recording")
 	return true
 

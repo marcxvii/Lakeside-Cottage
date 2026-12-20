@@ -1,0 +1,64 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "cabinStage": 2,
+  "gameMode": "story",
+  "graphicsQuality": "balanced",
+  "weather": "heavy_rain",
+  "timeOfDay": 0.19,
+  "hud": true,
+  "renovating": true,
+  "shots": [
+    {
+      "name": "01-morning-porch",
+      "action": "play",
+      "pos": [
+        -2.4,
+        0.05,
+        6.2
+      ],
+      "ground": true,
+      "yaw": -0.32,
+      "pitch": 0.02,
+      "time": 0.19
+    },
+    {
+      "name": "05-night-breaker",
+      "action": "breaker_power",
+      "hud": false,
+      "pos": [
+        -2.4,
+        0.05,
+        6.2
+      ],
+      "ground": true,
+      "yaw": -0.32,
+      "pitch": 0.02,
+      "time": 0.92
+    },
+    {
+      "name": "03-room-day",
+      "action": "m2_room_furnish",
+      "pos": [
+        2.7,
+        0.35,
+        1.98
+      ],
+      "yaw": 0.94,
+      "pitch": -0.23,
+      "time": 0.45
+    },
+    {
+      "name": "04-night-unpowered-room",
+      "action": "play",
+      "pos": [
+        2.4,
+        0.35,
+        -1.8
+      ],
+      "yaw": 2.1,
+      "pitch": -0.23,
+      "time": 0.92
+    }
+  ]
+}

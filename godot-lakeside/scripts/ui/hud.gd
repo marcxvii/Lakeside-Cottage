@@ -255,17 +255,7 @@ var _mailbox_clue_panel: PanelContainer
 var _mailbox_clue_lbl: Label
 var _mailbox_claim_btn: Button
 
-var _evening_card: PanelContainer
-var _evening_title_lbl: Label
-var _evening_headline_lbl: Label
-var _evening_weather_lbl: Label
-var _evening_items_lbl: Label
-var _evening_cozy_lbl: Label
-var _evening_harvest_lbl: Label
-var _evening_mail_lbl: Label
-var _evening_phase: String = "hidden"
-var _evening_timer: float = 0.0
-var _evening_alpha: float = 0.0
+var _night_note: Label
 
 var _reading_overlay: ColorRect
 var _reading_kicker_lbl: Label
@@ -325,7 +315,6 @@ func _ready() -> void:
 	_build_tool_hotbar()
 	_build_backpack_modal()
 	_build_mailbox_modal()
-	_build_evening_summary_modal()
 	_build_reading_modal()
 	_build_radio_modal()
 	_build_visitor_modal()
@@ -363,7 +352,6 @@ func _process(delta: float) -> void:
 		if _chapter_timer <= 0.0:
 			_chapter_banner.visible = false
 	_tick_first_day_line(delta)
-	_tick_evening_card(delta)
 	_tick_guide_dot(delta)
 
 
@@ -750,6 +738,8 @@ func _build_quest_card() -> void:
 	)
 	_quest_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_quest_panel)
+	# Wrapped labels report their final height only after the container sorts.
+	_quest_panel.minimum_size_changed.connect(_fit_quest_panel_to_content, CONNECT_DEFERRED)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 6)
@@ -805,6 +795,11 @@ func _build_quest_card() -> void:
 	_guide_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_guide_lbl.visible = false
 	vbox.add_child(_guide_lbl)
+
+	_night_note = _hud_label("", 13, TEXT_GOLD)
+	_night_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_night_note.visible = false
+	vbox.add_child(_night_note)
 
 
 func update_guide_hint(text: String) -> void:
@@ -3056,175 +3051,23 @@ func close_mailbox() -> void:
 	mailbox_closed.emit()
 
 
-func _build_evening_summary_modal() -> void:
-	_evening_card = PanelContainer.new()
-	_evening_card.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_evening_card.offset_left = -380.0
-	_evening_card.offset_right = -24.0
-	_evening_card.offset_top = 320.0
-	_evening_card.offset_bottom = 640.0
-	_evening_card.custom_minimum_size = Vector2(356, 0)
-	_evening_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_evening_card.add_theme_stylebox_override(
-		"panel",
-		_make_glass_style(Color(0.10, 0.085, 0.075, 0.88), Color(1.0, 0.80, 0.48, 0.58), 14, 20, 16)
-	)
-	_evening_card.visible = false
-	_evening_card.modulate.a = 0.0
-	add_child(_evening_card)
-
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_evening_card.add_child(v)
-
-	_evening_title_lbl = _hud_label("今夜小结 · 第 1 夜", 12, TEXT_GOLD)
-	v.add_child(_evening_title_lbl)
-
-	_evening_headline_lbl = _hud_label("回到小屋，把门轻轻关上", 18, TEXT_WHITE)
-	_evening_headline_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(_evening_headline_lbl)
-
-	_evening_weather_lbl = _hud_label("", 13, TEXT_BRIGHT)
-	_evening_weather_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(_evening_weather_lbl)
-
-	var rule := _make_hud_rule(Color(1.0, 0.80, 0.48, 0.24))
-	rule.custom_minimum_size = Vector2(0.0, 1.0)
-	v.add_child(rule)
-
-	_evening_items_lbl = _hud_label("", 13, TEXT_WHITE)
-	_evening_items_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(_evening_items_lbl)
-
-	_evening_cozy_lbl = _hud_label("", 13, TEXT_MINT)
-	_evening_cozy_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(_evening_cozy_lbl)
-
-	_evening_harvest_lbl = _hud_label("", 13, TEXT_BRIGHT)
-	_evening_harvest_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(_evening_harvest_lbl)
-
-	_evening_mail_lbl = _hud_label("", 13, TEXT_GOLD)
-	_evening_mail_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(_evening_mail_lbl)
-
-	var foot := _hud_label("不用关闭，它会自己淡去 · 专心待在屋里吧", 10, Color(0.72, 0.77, 0.78, 0.72))
-	v.add_child(foot)
+func set_night_note(note: String) -> void:
+	_night_note.text = note
+	_night_note.visible = not note.is_empty()
+	call_deferred("_fit_quest_panel_to_content")
 
 
 func open_evening_summary(data: Dictionary) -> void:
-	if data.is_empty():
-		return
-	var day_num := int(data.get("day", 1))
-	_evening_title_lbl.text = "今夜小结 · 第 %d 夜" % day_num
-	_evening_weather_lbl.text = "窗外：%s" % str(data.get("timeLabel", ""))
-	var placed_today: Array = data.get("placedToday", [])
-	if placed_today.is_empty():
-		_evening_items_lbl.text = "今日新添：没有添置新物件，安安静静地度过一天也很好。"
-	else:
-		var names: PackedStringArray = []
-		for n in placed_today:
-			names.append(str(n))
-		var shown := names
-		var extra := ""
-		if shown.size() > 4:
-			var trimmed: PackedStringArray = []
-			for i in range(4):
-				trimmed.append(shown[i])
-			shown = trimmed
-			extra = " 等 %d 件" % names.size()
-		_evening_items_lbl.text = "今日新添：%s%s" % ["、".join(shown), extra]
-
-	var cozy_now := int(data.get("cozyNow", 0))
-	var cozy_delta := int(data.get("cozyDelta", 0))
-	var rank_title := str(data.get("rankTitle", "初临山野"))
-	if cozy_delta > 0:
-		_evening_cozy_lbl.text = "温馨度 +%d（当前 %d · %s）" % [cozy_delta, cozy_now, rank_title]
-	elif cozy_delta < 0:
-		_evening_cozy_lbl.text = "温馨度 %d（当前 %d · %s）" % [cozy_delta, cozy_now, rank_title]
-	else:
-		_evening_cozy_lbl.text = "温馨度保持 %d（%s）" % [cozy_now, rank_title]
-
-	var catches := int(data.get("catchesToday", 0))
-	var scavenges := int(data.get("scavengesToday", 0))
-	if catches <= 0 and scavenges <= 0:
-		_evening_harvest_lbl.text = "今日收获：在屋里安静休整，也是很好的一天。"
-	else:
-		_evening_harvest_lbl.text = "今日收获：整理旧迹 %d 处 · 成功垂钓 %d 次" % [scavenges, catches]
-
-	var mail_sender := str(data.get("mailSender", ""))
-	if not str(data.get("flowerNote", "")).is_empty():
-		if catches <= 0 and scavenges <= 0:
-			_evening_harvest_lbl.text = data.flowerNote
+	# Give priority to one actionable reminder. Keep the task visible.
+	var note := str(data.get("flowerNote", ""))
+	if note.is_empty():
+		if data.get("hasLetter", false):
+			note = "明早去信箱取阿远的压花画图纸。"
+		elif data.get("mailReady", false):
+			note = "明早去信箱取回礼。"
 		else:
-			_evening_harvest_lbl.text += "\n" + str(data.flowerNote)
-	var clue_preview := str(data.get("cluePreview", ""))
-	if data.get("hasLetter", false):
-		_evening_mail_lbl.text = "明早信箱 · 阿远寄来一封信，信里夹着一张压花画图纸。"
-	elif mail_sender.is_empty():
-		_evening_mail_lbl.text = "明早信箱：安安静静的，大概只有风和落叶会路过。"
-	elif bool(data.get("mailReady", false)):
-		_evening_mail_lbl.text = "明早信箱：%s 的回礼已经备好，出门记得去开信箱。" % mail_sender
-	else:
-		_evening_mail_lbl.text = "明早信箱：%s 来信「%s」—— %s" % [mail_sender, str(data.get("mailTitle", "")), str(data.get("mailGoal", ""))]
-	if not clue_preview.is_empty():
-		_evening_mail_lbl.text += "\n" + clue_preview
-
-	_evening_phase = "show"
-	_evening_timer = 11.0
-	_evening_alpha = 0.0
-	_evening_card.visible = true
-	_evening_card.modulate.a = 0.0
-	_place_evening_card_below_quest()
-	call_deferred("_place_evening_card_below_quest")
-
-
-func _place_evening_card_below_quest() -> void:
-	if _evening_card == null:
-		return
-	var vp := get_viewport().get_visible_rect().size
-	var margin := 12.0 if (vp.x < 780.0 or _is_touch_ui) else 24.0
-	var ecw := minf(356.0, maxf(260.0, vp.x * 0.34))
-	var card_h := maxf(160.0, _evening_card.get_combined_minimum_size().y)
-	var top := 76.0
-	if _quest_panel != null and _quest_panel.visible:
-		top = _quest_panel.offset_top + maxf(40.0, _quest_panel.get_combined_minimum_size().y) + 12.0
-	var max_top := maxf(12.0, vp.y - card_h - margin)
-	if top > max_top:
-		top = max_top
-	_evening_card.offset_left = -(ecw + margin)
-	_evening_card.offset_right = -margin
-	_evening_card.offset_top = top
-	_evening_card.offset_bottom = top + card_h
-
-
-func dismiss_evening_summary() -> void:
-	if _evening_phase == "hidden":
-		return
-	_evening_phase = "fade"
-	_evening_timer = 0.0
-
-
-func _tick_evening_card(delta: float) -> void:
-	if _evening_card == null or _evening_phase == "hidden":
-		return
-	if _evening_phase == "show":
-		_evening_timer -= delta
-		_evening_alpha = move_toward(_evening_alpha, 1.0, delta * 2.2)
-		_evening_card.modulate.a = _evening_alpha
-		if _evening_timer <= 0.0:
-			_evening_phase = "fade"
-	elif _evening_phase == "fade":
-		_evening_alpha = move_toward(_evening_alpha, 0.0, delta * 0.9)
-		_evening_card.modulate.a = _evening_alpha
-		if _evening_alpha <= 0.01:
-			_evening_phase = "hidden"
-			_evening_card.visible = false
-
-
-func is_evening_card_showing() -> bool:
-	return _evening_phase == "show" and _evening_card != null and _evening_card.visible
+			note = str(data.get("cluePreview", ""))
+	set_night_note(note)
 
 
 func _build_reading_modal() -> void:
@@ -4505,25 +4348,6 @@ func update_status(time_weather_label: String, sheltered: bool, phase_label: Str
 		_status_light_lbl.visible = not light_text.is_empty()
 
 
-func show_morning_settlement(data: Dictionary) -> void:
-	if data.is_empty() or _evening_card == null:
-		return
-	_evening_title_lbl.text = str(data.get("title", "清晨结算"))
-	_evening_headline_lbl.text = str(data.get("headline", "天亮了，昨夜的小结"))
-	_evening_weather_lbl.text = str(data.get("weather", ""))
-	_evening_items_lbl.text = ""
-	_evening_cozy_lbl.text = ""
-	_evening_harvest_lbl.text = ""
-	_evening_mail_lbl.text = ""
-	_evening_phase = "show"
-	_evening_timer = 10.5
-	_evening_alpha = 0.0
-	_evening_card.visible = true
-	_evening_card.modulate.a = 0.0
-	_place_evening_card_below_quest()
-	call_deferred("_place_evening_card_below_quest")
-
-
 func update_inventory(inv: Dictionary) -> void:
 	_cached_inventory = inv.duplicate(true)
 	var total := BackpackData.get_total_material_count(inv)
@@ -4718,8 +4542,6 @@ func _update_responsive_layout() -> void:
 	if _story_complete_card:
 		var scw := minf(560.0, maxf(300.0, vp.x - 28.0))
 		_story_complete_card.custom_minimum_size = Vector2(scw, 0)
-	if _evening_card:
-		_place_evening_card_below_quest()
 
 	if _site_aerial_dock:
 		var dock_half := minf(400.0, maxf(150.0, vp.x * 0.47))

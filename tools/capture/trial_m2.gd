@@ -14,7 +14,38 @@ class NightTrial extends "res://scripts/main.gd":
 		"morning_ms": null, "morning_night_day": null, "settlement_lines": [],
 	}
 
+	# Wall-clock intervals include stalls that the game simulation clamps away.
+	var last_frame_us := 0
+	var frame_count := 0
+	var total_us := 0
+	var worst_us := 0
+	var slow_frames := 0
+
+	func _process(delta: float) -> void:
+		super(delta)
+		var now := Time.get_ticks_usec()
+		if started < 0 or app_phase != "playing" or not get_window().has_focus():
+			last_frame_us = 0
+			return
+		if last_frame_us > 0:
+			var elapsed := now - last_frame_us
+			frame_count += 1
+			total_us += elapsed
+			worst_us = maxi(worst_us, elapsed)
+			if elapsed > 33333:
+				slow_frames += 1
+		last_frame_us = now
+
+	func _exit_tree() -> void:
+		if started >= 0:
+			record()
+
 	func record() -> void:
+		times["performance"] = {
+			"quality": graphics_quality, "window_px": [get_window().size.x, get_window().size.y],
+			"frames": frame_count, "over_33ms": slow_frames, "worst_ms": worst_us / 1000.0,
+			"mean_fps": frame_count * 1000000.0 / maxi(total_us, 1),
+		}
 		var file := FileAccess.open(timing_path, FileAccess.WRITE)
 		if file:
 			file.store_line(JSON.stringify(times))

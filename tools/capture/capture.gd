@@ -429,7 +429,7 @@ func _exercise(action: String) -> bool:
 			game._on_night_ended(0)
 			await process_frame
 			await process_frame
-			return game.hud._evening_weather_lbl.text.contains("湿纸条")
+			return game.hud._night_note.text.contains("湿纸条")
 		"m2_bolt_door":
 			game.cabin.set_door_open(false)
 			game.cabin.set_door_bolted(true)
@@ -644,7 +644,7 @@ func _exercise(action: String) -> bool:
 			return placed.blueprint.flowerMemory.weather == "clear" and (action != "flower_vase" or placed.position[1] > 1.0)
 		"flower_evening":
 			game._try_show_evening_summary(game.time_weather.day_count, true, 1.0)
-			return hud.is_evening_card_showing() and hud._evening_harvest_lbl.text.contains("松林倒木堆")
+			return hud._night_note.visible and hud._night_note.text.contains("松林倒木堆")
 		"flower_mail":
 			_key(KEY_ENTER)
 			game.player.is_pointer_locked = true

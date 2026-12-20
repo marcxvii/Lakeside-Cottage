@@ -27,13 +27,13 @@ var _stars_mesh: MultiMeshInstance3D
 var _stars_mat: StandardMaterial3D
 
 var _rain_particles: GPUParticles3D
-var _rain_mat: StandardMaterial3D
+var _rain_mat: ShaderMaterial
 var _rain_veil_particles: GPUParticles3D
-var _rain_veil_mat: StandardMaterial3D
+var _rain_veil_mat: ShaderMaterial
 var _rain_splash_particles: GPUParticles3D
-var _rain_splash_mat: StandardMaterial3D
+var _rain_splash_mat: ShaderMaterial
 var _mist_particles: GPUParticles3D
-var _mist_mat: StandardMaterial3D
+var _mist_mat: ShaderMaterial
 var _snow_particles: GPUParticles3D
 var _snow_mat: StandardMaterial3D
 var _snow_near_particles: GPUParticles3D
@@ -42,6 +42,7 @@ var _dust_particles: GPUParticles3D
 var _firefly_particles: GPUParticles3D
 var _roof_collider: GPUParticlesCollisionBox3D
 var _roof_base_pos: Vector3 = Vector3.ZERO
+var _rain_mask_dirty := true
 var _roof_yaw: float = 0.0
 var _rain_intensity: float = 0.0
 var _snow_intensity: float = 0.0
@@ -390,12 +391,21 @@ func _build_stars() -> void:
 	add_child(_stars_mesh)
 
 
+func _rain_material(texture: Texture2D, streak: bool) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/cabin_rain.gdshader")
+	mat.set_shader_parameter("drop_texture", texture)
+	mat.set_shader_parameter("streak", streak)
+	return mat
+
+
 func _build_weather_particles() -> void:
-	# Roof collision mask so rain & snow particles disappear on contact with completed cabin roof
+	# Cover the whole cabin from below grade to the ridge. Splashes and mist
+	# spawn below the roof, and wind can carry streaks in from the sides.
 	_roof_collider = GPUParticlesCollisionBox3D.new()
 	_roof_collider.name = "CabinRoofPrecipMask"
-	_roof_collider.size = Vector3(7.5, 1.6, 6.3)
-	_roof_collider.position = Vector3(0.0, 3.6, 0.0)
+	_roof_collider.size = Vector3(7.5, 5.2, 6.3)
+	_roof_collider.position = Vector3(0.0, 1.8, 0.0)
 	_roof_collider.cull_mask = 0xFFFFFFFF
 	add_child(_roof_collider)
 
@@ -416,13 +426,7 @@ func _build_weather_particles() -> void:
 
 	var rain_mesh := QuadMesh.new()
 	rain_mesh.size = Vector2(0.052, 1.05)
-	_rain_mat = StandardMaterial3D.new()
-	_rain_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_rain_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_rain_mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
-	_rain_mat.albedo_texture = rain_tex
-	_rain_mat.albedo_color = Color(0.84, 0.92, 1.0, 0.44)
-	_rain_mat.no_depth_test = false
+	_rain_mat = _rain_material(rain_tex, true)
 	rain_mesh.material = _rain_mat
 
 	_rain_particles = GPUParticles3D.new()
@@ -452,12 +456,7 @@ func _build_weather_particles() -> void:
 
 	var veil_mesh := QuadMesh.new()
 	veil_mesh.size = Vector2(0.18, 2.35)
-	_rain_veil_mat = StandardMaterial3D.new()
-	_rain_veil_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_rain_veil_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_rain_veil_mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
-	_rain_veil_mat.albedo_texture = rain_tex
-	_rain_veil_mat.albedo_color = Color(0.76, 0.86, 0.96, 0.14)
+	_rain_veil_mat = _rain_material(rain_tex, true)
 	veil_mesh.material = _rain_veil_mat
 
 	_rain_veil_particles = GPUParticles3D.new()
@@ -499,13 +498,7 @@ func _build_weather_particles() -> void:
 
 	var splash_mesh := QuadMesh.new()
 	splash_mesh.size = Vector2(0.36, 0.26)
-	_rain_splash_mat = StandardMaterial3D.new()
-	_rain_splash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_rain_splash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_rain_splash_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	_rain_splash_mat.vertex_color_use_as_albedo = true
-	_rain_splash_mat.albedo_texture = wisp_tex
-	_rain_splash_mat.albedo_color = Color(0.85, 0.92, 0.98, 0.62)
+	_rain_splash_mat = _rain_material(wisp_tex, false)
 	splash_mesh.material = _rain_splash_mat
 
 	_rain_splash_particles = GPUParticles3D.new()
@@ -550,17 +543,7 @@ func _build_weather_particles() -> void:
 
 	var mist_mesh := QuadMesh.new()
 	mist_mesh.size = Vector2(8.5, 3.8)
-	_mist_mat = StandardMaterial3D.new()
-	_mist_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mist_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mist_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	_mist_mat.billboard_keep_scale = true
-	_mist_mat.vertex_color_use_as_albedo = true
-	_mist_mat.albedo_texture = wisp_tex
-	_mist_mat.albedo_color = Color(0.90, 0.94, 0.98, 0.65)
-	_mist_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	_mist_mat.disable_fog = false
-	_mist_mat.no_depth_test = false
+	_mist_mat = _rain_material(wisp_tex, false)
 	mist_mesh.material = _mist_mat
 
 	_mist_particles = GPUParticles3D.new()
@@ -764,10 +747,11 @@ func set_weather(new_weather: String) -> void:
 
 
 func set_roof_collider_pos(cabin_world_pos: Vector3, cabin_yaw: float = 0.0) -> void:
+	_rain_mask_dirty = true
 	_roof_base_pos = cabin_world_pos
 	_roof_yaw = cabin_yaw
 	if _roof_collider:
-		_roof_collider.position = cabin_world_pos + Vector3(0.0, 3.6, 0.0)
+		_roof_collider.position = cabin_world_pos + Vector3(0.0, 1.8, 0.0)
 		_roof_collider.rotation.y = cabin_yaw
 
 
@@ -991,19 +975,19 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 	if _rain_mat != null:
 		var r_alpha := (0.56 if is_heavy else 0.40)
 		var r_col := Color(0.84, 0.92, 1.0, r_alpha).lerp(Color(0.56, 0.68, 0.84, r_alpha * 0.78), night_factor)
-		_rain_mat.albedo_color = r_col
+		_rain_mat.set_shader_parameter("tint", r_col)
 	if _rain_veil_mat != null:
 		var v_alpha := (0.22 if is_heavy else 0.13)
 		var v_col := Color(0.76, 0.86, 0.96, v_alpha).lerp(Color(0.36, 0.46, 0.62, v_alpha * 0.75), night_factor)
-		_rain_veil_mat.albedo_color = v_col
+		_rain_veil_mat.set_shader_parameter("tint", v_col)
 	if _rain_splash_mat != null:
 		var sp_alpha := (0.72 if is_heavy else 0.54)
 		var sp_col := Color(0.86, 0.93, 1.0, sp_alpha).lerp(Color(0.48, 0.60, 0.76, sp_alpha * 0.68), night_factor)
-		_rain_splash_mat.albedo_color = sp_col
+		_rain_splash_mat.set_shader_parameter("tint", sp_col)
 	if _mist_mat != null:
 		var m_alpha := 0.34 if weather == "mist" else 0.20
 		var m_col := fog_col.lightened(0.14)
-		_mist_mat.albedo_color = Color(m_col.r, m_col.g, m_col.b, m_alpha * lerpf(1.0, 0.52, night_factor))
+		_mist_mat.set_shader_parameter("tint", Color(m_col.r, m_col.g, m_col.b, m_alpha * lerpf(1.0, 0.52, night_factor)))
 	if _snow_mat != null:
 		_snow_mat.albedo_color = Color(0.98, 0.99, 1.0, 0.90).lerp(Color(0.68, 0.78, 0.92, 0.76), night_factor)
 	if _snow_near_mat != null:
@@ -1025,9 +1009,18 @@ func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
 	_snow_near_particles.amount_ratio = clampf(_snow_intensity, 0.05, 1.0)
 
 	# Enable roof mask only when cabin has roof (stage >= 1), following cabin position & yaw
+	var mask_changed := _roof_collider.visible != has_roof
 	_roof_collider.visible = has_roof
-	_roof_collider.position = (_roof_base_pos + Vector3(0.0, 3.6, 0.0)) if has_roof else Vector3(0.0, -80.0, 0.0)
+	_roof_collider.position = (_roof_base_pos + Vector3(0.0, 1.8, 0.0)) if has_roof else Vector3(0.0, -80.0, 0.0)
 	_roof_collider.rotation.y = _roof_yaw
+
+	if mask_changed or _rain_mask_dirty:
+		_rain_mask_dirty = false
+		var inverse := _roof_collider.global_transform.affine_inverse()
+		var half_size := _roof_collider.size * 0.5 if has_roof else Vector3.ZERO
+		for mat: ShaderMaterial in [_rain_mat, _rain_veil_mat, _rain_splash_mat, _mist_mat]:
+			mat.set_shader_parameter("world_to_cabin", inverse)
+			mat.set_shader_parameter("shelter_half_size", half_size)
 
 	var is_raining := weather == "rain" or weather == "heavy_rain"
 	_rain_particles.amount_ratio = 1.0 if is_heavy else 0.55

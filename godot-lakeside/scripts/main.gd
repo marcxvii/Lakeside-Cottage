@@ -134,7 +134,6 @@ var _today_scavenges: int = 0
 var _day_start_cozy: int = -1
 var _starter_active: bool = false
 var _starter_free_item: bool = false
-var _slept_in_bed: bool = false
 var _door_just_unbolted: bool = false
 var _door_unbolt_elapsed: float = 0.0
 
@@ -1016,6 +1015,9 @@ func _on_visitor_trade() -> void:
 
 func _try_show_evening_summary(day_now: int, is_sheltered: bool, night_factor: float) -> void:
 	if _guiding_renovation():
+		return
+	# Dawn is still dark enough to pass the lighting threshold after sleep.
+	if time_weather.time_of_day >= DayCycle.MORNING_START and time_weather.time_of_day < DayCycle.DUSK_START:
 		return
 	if not is_sheltered or night_factor < 0.55:
 		return
@@ -2954,43 +2956,32 @@ func _on_day_phase_changed(phase: int, previous: int) -> void:
 func _on_dusk_warning() -> void:
 	if app_phase != "playing":
 		return
+	hud.set_night_note("")
 	hud.show_toast("日落了，天快黑了 · 入夜前收尾，或回屋准备过夜")
 
 
 func _on_night_ended(night_day: int) -> void:
-	hud.dismiss_evening_summary()
-	var slept := _slept_in_bed
-	_slept_in_bed = false
 	var summary := light_network.settle_night(night_day)
 	var night_lines: Array[String] = night_director.finalize_at_settlement(night_day) if night_director != null else []
-	var weather_text := str(summary.get("text", ""))
+	var note := str(summary.get("text", "")).trim_prefix("清晨结算 · ").trim_prefix("昨夜")
 	if not night_lines.is_empty():
-		weather_text += "\n" + "\n".join(PackedStringArray(night_lines))
-	var options := {
-		"title": "清晨结算 · 第 %d 夜" % (night_day + 1),
-		"headline": "一觉睡到天亮，昨夜的小结" if slept else "天亮了，昨夜的小结",
-		"weather": weather_text,
-		"sleptInBed": slept,
-	}
+		note = "\n".join(PackedStringArray(night_lines))
 	if player != null and player.is_resting:
 		player.exit_rest(true)
-	hud.show_morning_settlement(options)
+	hud.set_night_note("昨夜 · " + note)
 
 
 func _on_settlement_finished() -> void:
 	if app_phase != "playing":
 		return
 	_refresh_quest_and_inventory()
-	hud.show_toast("清晨结算结束 · 崭新的一天开始了")
 
 
 func _try_sleep_in_bed(f_item: Dictionary) -> bool:
 	if not day_cycle.can_sleep() or not _is_bed_furniture(f_item):
 		return false
-	_slept_in_bed = true
 	var slept := day_cycle.sleep_until_morning(time_weather)
 	if not slept:
-		_slept_in_bed = false
 		return false
 	_persist_state()
 	return true
@@ -4114,9 +4105,9 @@ func _clear_world_progress() -> void:
 	hud.update_backpack_relics([])
 	_relocating_item = {}
 	story_chapter = 0
+	hud.set_night_note("")
 	_evening_summary_shown_day = -2
 	cabin.reset_porch_lamp()
-	_slept_in_bed = false
 	if day_cycle != null:
 		_sync_day_cycle()
 	_today_placed_names.clear()

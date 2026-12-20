@@ -1,10 +1,10 @@
 {
-  "version": "0.35.0",
-  "buildNumber": 59,
+  "version": "0.35.1",
+  "buildNumber": 60,
   "commit": "local",
   "date": "2026-12-20",
   "engine": "4.8",
-  "notes": "M2 物理第一夜：昼夜五时段与光源网络、手动门闩/窗帘/开关灯、敲门与窗外凝视两个无弹窗物理事件、清晨小结。真人第一夜盲测入口为根目录 Play-M2.cmd。",
+  "notes": "修复湖畔木屋室内雨滴穿模。清晨在右侧任务栏回顾昨夜，晚间小结不再遮挡任务。真人第一夜盲测入口为根目录 Play-M2.cmd。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"
