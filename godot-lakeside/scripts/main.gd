@@ -788,6 +788,9 @@ func _process(delta: float) -> void:
 				cabin.ring_wind_chime(0.55)
 				audio.play_wind_chime(is_sheltered or chime_dist > 8.5)
 
+	# v0.38-a night hush: driven every frame so loads/sleeps that jump
+	# straight into night still collapse the daylight bed smoothly.
+	audio.set_night_mode(day_cycle.is_night())
 	audio.update_acoustics(
 		dt,
 		is_sheltered,
@@ -899,12 +902,17 @@ func _play_walkie_talkie(channel_id: String) -> void:
 	_radio_line_idx = 0
 	_radio_caption_timer = 0.0
 	if audio != null:
-		audio.set_radio_channel(channel_id)
-		audio.play_radio_tune()
+		# v0.38-a walkie layer: band-passed handset voice + PTT squelch
+		# key-up, distinct from the warm broadcast tuning sweep below.
+		audio.set_radio_channel(channel_id, true)
+		audio.play_walkie_squelch(true)
 	_update_radio_captions(0.0)
 
 
 func _stop_radio() -> void:
+	# Walkie key-down squelch tail before the channel drops (v0.38-a).
+	if audio.is_radio_walkie():
+		audio.play_walkie_squelch(false)
 	radio_channel_id = ""
 	audio.stop_radio()
 	hud.set_radio_caption("")
@@ -922,7 +930,8 @@ func _on_radio_channel_selected(channel_id: String) -> void:
 	radio_channel_id = channel_id
 	_radio_line_idx = 0
 	_radio_caption_timer = 0.0
-	audio.set_radio_channel(channel_id)
+	# Broadcast stations stay warm/full-range (v0.38-a walkie split).
+	audio.set_radio_channel(channel_id, false)
 	audio.play_radio_tune()
 	var heard: Array = journal_stats.get("radioChannelsHeard", [])
 	if not heard.has(channel_id):
@@ -2146,7 +2155,7 @@ func _handle_interact() -> void:
 			_sync_tool_tiers()
 			_update_light_network(0.0, false)
 			audio.play_build()
-			audio.play_wind_chime(true)
+			audio.play_delivery_sting()
 			_play_walkie_talkie(str(res.get("radio_channel", "laogu_done")))
 			_refresh_quest_and_inventory()
 			_persist_state()
@@ -3246,6 +3255,9 @@ func _sync_day_cycle() -> void:
 func _on_day_phase_changed(phase: int, previous: int) -> void:
 	if app_phase != "playing":
 		return
+	# v0.38-a: phase edge drives the night-hush duck immediately; the
+	# per-frame call in _process keeps it correct across loads/sleeps.
+	audio.set_night_mode(phase == DayCycle.Phase.NIGHT)
 	if phase == DayCycle.Phase.DAY and previous == DayCycle.Phase.MORNING:
 		hud.show_toast("天色大亮，适合动手翻修和出门拾荒")
 	elif phase == DayCycle.Phase.NIGHT:
@@ -4183,7 +4195,9 @@ func _on_house_stage(stage: int) -> void:
 func _use_breaker() -> void:
 	_refresh_condition()
 	if condition.pull():
-		audio.play_switch_click(true)
+		# 拉闸通电 gets the heavy breaker clunk + hum swell (v0.38-a),
+		# not the light switch tick used for lamps/latches.
+		audio.play_breaker_clunk()
 		hud.show_toast("室内灯已亮 · " + condition.hint())
 		night_physical_action.emit("lights_on")
 		_refresh_condition()
@@ -4513,7 +4527,9 @@ func _on_shed_powered_on() -> void:
 		horizon_lights.append(hid)
 	_apply_horizon_lights()
 	if audio != null:
-		audio.play_switch_click(true)
+		# Shed breaker throw + first-beacon sting (v0.38-a).
+		audio.play_breaker_clunk()
+		audio.play_delivery_sting()
 	# Persisted by the progress_changed emit right after this handler and
 	# by _handle_interact; avoid a third full save write of the same state.
 

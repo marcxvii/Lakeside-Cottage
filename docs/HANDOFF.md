@@ -8,15 +8,11 @@
 ## 一、下一条提示词（直接复制到新窗口）
 
 ```
-继续 Lakeside Cottage M5 卡 1（v0.38-a）：30 分钟垂直切片整合 + 翻新 ASMR / 对讲机滤波电流声 / 入夜骤静反差（M5 垂直切片与 Go/No-Go 熔断评审前技术整合）。先读 CLAUDE.md、VISION.md、ROADMAP.md 与 docs/REBOOT_BLUEPRINT.md 的 §9（30 分钟垂直切片与体验节拍）、§10（音效与氛围反差）及 M5 章节。
-1. 音效与氛围升级（`ambient_audio.gd`）：
-   - 翻新六大动词（扫擦拖把、修补锤敲击、滚筒刷墙、垃圾抓取/投掷入筐、拉闸通电）补齐随机音高与轻微音色变体（ASMR 层次感，零刺耳峰值）。
-   - 对讲机通道播放叠加轻度带通滤波 + 开关麦电流“咔哒/沙沙”声，与普通电台/环境音拉开层次。
-   - 入夜骤静反差：黄昏转入夜晚（`day_cycle` 进入 `night`）时环境风鸟虫鸣平滑收敛至极低底噪，与关门低通隔音、门外敲门/屋顶抓挠/收音机白噪形成明确听觉反差。
-2. 30 分钟垂直切片整合与独立试玩入口（`Play-M5.cmd` / `trial_m5.py` / `trial_m5.gd`）：
-   - 按蓝图 §9 硬范围整合 M1–M4（仅湖畔 `lakeside`、自家破木屋翻新通电 → 第一夜物理事件 → 次日接老顾栈桥棚屋委托、抱蓄电池赶黄昏、翻新通电交房点亮对岸 Horizon Beacon → 第二夜含橘子预警与老顾搬入次日对讲机），隔离玩家主存档，记录关键里程碑计时与 Go/No-Go 四项熔断指标反馈表。
-3. 全流程回归：新增/扩展存档与交互回归覆盖 M1→M4 串联路径，确保 M1–M4 既有回归与旧档/自由沙盒不破。
-按 AGENTS.md 通过 capture.ps1 隔离桌面同机位基线与 -Before 复拍，检查原图，跑 -Regression all，跨系统跑全套，改工具另跑 test_review.py。同步交接与路线图，按门禁审查、提交推送并核对远端。
+继续 Lakeside Cottage M5 卡 2（v0.38-b）：M5 垂直切片真人盲测与 Go/No-Go 熔断评审（不新增量产内容）。先读 docs/HANDOFF.md「M5 卡 1 技术回归」与试玩记录说明、ROADMAP.md M5 行、docs/REBOOT_BLUEPRINT.md §9 与 M5 章节（含四项熔断标准）。
+1. 真人盲测执行：由真人双击根目录 Play-M5.cmd（30 分钟切片：破屋翻新通电 → 第一夜 → 次日接老顾单、抱蓄电池赶黄昏、棚屋交房点亮对岸 → 第二夜远眺灯火），Agent 禁止代开前台窗口、禁止场外提示。目标 3–5 名从未玩过者的反馈（timing.json 里程碑计时 + feedback.txt 四问原文），结果存 tools/capture/output/trials/*m5slice-*（不入库）。
+2. Go/No-Go 判定：按蓝图四项标准逐人核对（≥3/5 主动想续玩下一单、能复述昨晚事件与自己的应对、交付瞬间对岸亮灯愿意拍照/感叹、无人卡关超 1 分钟或「廉价感」评价）。达标 → 记录 Go 结论并把 M6 首单写成下一条提示词；不达标 → 在 HANDOFF 列回炉清单（只回炉被点名项，严禁顺势量产新客户/新地图/新事件）。
+3. 仅当盲测指向具体可修问题（卡点、听不见的事件、亮灯时刻无感等）时做最小修复 + 对应回归复跑 + 复拍；无指向性问题则只更文档结论。
+按 AGENTS.md：同机位基线与 -Before 复拍、-Regression all、跨系统 -Suite all -Fixed、改 capture 工具另跑 test_review.py。同步 HANDOFF/ROADMAP，按门禁审查、提交推送并核对远端。
 ```
 
 ---
@@ -46,7 +42,7 @@
 | M4 卡 1 v0.37-a | **已完成并推送**（`3ec479c`） | 老顾搬入栈桥棚屋（`ShedInhabited`：老顾身影与提灯、檐角暖灯、两侧窗缝暖光影、茶凳保温瓶，支持按 `E` 打招呼且不重复发奖）、次日清晨对讲机自动播报 `laogu_living`（按夜/标志位双防重播，无弹窗）、`lakeside_porch_efficiency` 降低自家门廊灯及户外油灯夜间消耗 50% 并在状态栏「（门廊灯·省油）」与清晨结算「门廊省油减耗」可见、二级拖把（1.65x 扫擦速度 / 1.35x 范围 / +0.6m 触达）与二级修补锤（每次 2 步 / 冷却 0.55x）落地生效；`horizon_lights` 已交付读档自愈；存档回归第 17 项 |
 | M4 卡 2 v0.37-b | **已完成并推送**（`041493a`） | 橘子高冷监工 AI：白天在栈桥棚屋墙角（`cat_find_laogu_note`，附对讲机彩蛋 `laogu_secret_note`）与湖畔木屋院东（`cat_find_lakeside_tin`）嗅探隐藏旧物，靠近停下竖耳盯角、按 `E` 翻看触发轻度幽默文本且持久化于 `journal_stats.catFinds` 防重复、零数值加成、保留领养与撸猫；夜晚 `night_director` 抽取 `knock_01`/`window_stare` 前约 10 秒发 `event_warning`，橘子在自家屋内炸毛/哈气（`play_cat_hiss`）/朝门或窗紧盯（零弹窗/零预警字幕），10 秒预警期内提前拉闩/拉帘/关灯即生效，事件结算后屋内原地平静休息不穿墙沉地；未领养/自由沙盒/非湖畔生态/旧档全兼容；存档回归第 18 项 |
 | M4 卡 3 v0.37-c | **已完成（本轮推送）** | 补齐 M4 两个物理夜晚事件：`scratch_roof`（屋顶轻抓闷声 `play_roof_scratch` + 天花板落屑 `NightRoofDust` 与地面灰堆 `NightRoofDustPile`；开灯/点暖炉 `keep_warm_light`、关灯静立 4 秒 `lights_off_stand_still`、35 秒超时记 `roof_leak` 与灰堆留至清晨）与 `radio_static`（短波白噪 `play_radio_static_burst` + 工作台内置收音机 `NightCabinRadio`/已摆 `cat_arcade_radio` 脉冲暖光；按 `E` 关机 `radio_off` 零弹窗、贴近静听 5 秒 `radio_listen` 获截断呼号线索 `clue_night_callsign`、远离超时 `noise_pollution`）；接入 `night_events.json` 与 `RebootData` 校验、每夜 ≤2 事件硬上限、橘子 10 秒 `roof`（抬头盯顶）/`radio` 预警与提前回应免播开场音效、清晨小结与读档恢复及自由沙盒隔离；存档回归第 19 项 |
-| M5 卡 1 v0.38-a | 下一项 | 30 分钟垂直切片整合 + 翻新 ASMR / 对讲机电流声 / 入夜骤静 + `Play-M5.cmd` 试玩入口，见蓝图 §9、§10 与 M5 |
+| M5 卡 1 v0.38-a | **已完成（本轮推送）** | 30 分钟垂直切片技术整合：翻新六动词 ASMR 随机变体（修补锤逐击音高/噪声抖动、拖把/滚筒双层湿声+泡沫层、垃圾抓取双层+抛投/落地随机音高、拉闸重音 `play_breaker_clunk`、交付/beacon `play_delivery_sting`）、对讲机通道从广播中分层（带通削低高频 + squelch 电流沙沙 + PTT 咔哒启停键，与 FM/AM 电台暖满声道拉开）、入夜骤静（`set_night_mode` 由 `day_cycle` 相位每帧同步，风/溪声 ~2 秒塌陷至 16% 低底、雨声保留 55% 地板，让敲门/抓挠/白噪穿透）；新增 `Play-M5.cmd`/`trial_m5.py`/`trial_m5.gd` 真人入口（隔离存档、从破屋开局全程主线锁定、轮询记录首次亮灯→通电→接单→抱/装蓄电池→棚屋通电→远景灯→交房→次日老顾报平安与每夜事件/橘子预警/清晨结算原文 + 性能，退出后问 Go/No-Go 四项）；存档回归第 20 项 |
 | M6 至 M8 | 排队 | M6–M8 量产与打包，见 ROADMAP.md 与蓝图 §13 |
 
 ---
@@ -59,6 +55,14 @@
   - `radio_static`：木屋通电后可自然抽取；触发时播放 `ambient_audio.play_radio_static_burst`（9s/18s/27s 渐弱重播），屋内未摆收音机时在工作台角亮起内置复古短波收音机 `NightCabinRadio`（发光琥珀刻度盘 + 双黄铜旋钮 + 呼吸光晕），若已摆 `cat_arcade_radio` 则隐藏兜底机直接作用于已摆家具；对准按 `E` 物理关机（零弹窗、不打开电台面板），贴近 2.45m 静听 5 秒触发 `radio_listen` 获 `clue_night_callsign` 线索，远离 35 秒超时记 `noise_pollution`。
   - 兼容与隔离：`night_director.gd` 增加 `_events_triggered_this_night < 2` 硬上限；`visitor_system.gd` 扩展橘子 10 秒预警支持 `roof`（抬头仰视天花板）与 `radio` 方向；自由沙盒与旧档完全隔离。
 - 验证：新增 `scenarios/m4-night-events.json` 四机位（`01-scratch-roof` 落屑 → `02-radio-static` 工作台亮盘与 `[E]` 提示 → `03-radio-silenced` 关机无弹窗 → `04-morning-summary` 清晨小结两句合排），首轮目视发现收音机正面背对屋内，调整朝向并补格栅与黄铜旋钮后复拍 `m4c-night-events3` / `m4c-night-events-final` 四张均衡档 1280×720 原图全部核查通过；改前基线 `m4c-before-*` vs 改后对照中 `m2-night`（6 张）与 `m4-cat-monitor`（4 张）共 10 张 RMSE 全 0.00；`-Suite all -Fixed` 47 组全过（报告在 `tools/capture/output/m4c-suite-all/index.html`）；独立只读审查 0 Critical / 0 High，发现 3 处低成本 Medium（`main.gd` 可空三元显式类型与 `clues` 类型守卫、`night_director.gd` 生成持久夜道具时重置 `night_props_cleared`、橘子 10 秒预警期提前应对跳过开场音效），已一轮全部修复并补 `dust_pile` 清晨清除断言（同时因 save 回归扩至 19 组将 `regression.py` 单套超时由 120s 提至 240s），复跑 `test_review.py` 8 项、`-Regression all`（save 19 项 + story 2 项）与 `m4c-night-events-final` 全过。注：同一夜晚中途存档读档后的单夜计数持久化留待 M5/M6 按需扩展。M4 全部 3 张卡技术验收完成（待 M5 垂直切片合并真人盲测）。
+
+### M5 卡 1 技术回归
+
+- 音频升级（`ambient_audio.gd`，全部程序化合成、零新资源）：翻新 ASMR 变体——`play_tool_hit` 每次叠加 ±6% 音高与 0.78–1.28x 噪声增益（调用方步进音高 `0.9+0.16*step` 保留）、滚筒 `play_mop_scrub(rolling)` 加泡沫沙沙层与逐次湿声增益、垃圾抓取加随机振铃层 + 0.90–1.14x 播放音高、抛投/落地/开关/调台同步随机化；新增 `play_breaker_clunk`（低沉机括闷响 + 锁扣 + 通电后 50/100Hz 电流嗡声渐起渐落）替换自家电闸与棚屋电箱的轻 tick，新增 `play_delivery_sting`（D 大调五声音阶短 motif + 暖 pad，棚屋首次通电点 beacon 与老顾交房成功时各响一次，无循环 BGM）。
+- 对讲机分层：`set_radio_channel(id, walkie)` 新增分层参数（默认 false，旧调用兼容）；`main._play_walkie_talkie` 走 walkie=true + `play_walkie_squelch(true)`（PTT 咔哒 + 电流闸门沙沙），`_stop_radio` 在 walkie 时先播 key-down squelch 尾音；`_fill_radio_buffer` 的 walkie 分支做带通（低通减去高通 1.35x 拉薄）+ 开键 squelch 沙沙按 2.6/s 衰减 + AM 颤音 0.86–1.0 调制，广播台维持原暖满合成与随机扫频调台声。
+- 入夜骤静：`AmbientAudio.set_night_mode(bool)` 由 `main` 每帧以 `day_cycle.is_night()` 同步（读档直接进夜/睡觉跳夜也成立），相位变化时同帧再同步一次；`update_acoustics` 内 `_night_duck` 以 dt*1.4 平滑塌陷至 0.16（退出夜晚对称恢复），风/溪目标乘 duck、程序化雨声与真实雨层乘 0.55 地板因子——关门低通（350Hz）不变，门外敲门/屋顶抓挠/收音机白噪因此穿透夜底。
+- 试玩入口：根目录 `Play-M5.cmd` → `tools/capture/trial_m5.py`/`trial_m5.gd`（镜像 M1/M2 范式，隔离存档 `trial.json`、照片进试玩目录）；从破屋开局（跳过问卷、断言 guiding renovation），主线锁定（`_on_story_switch_to_decorate` 记录 `first_sandbox_request_ms` 后保持主线，与 M2 同款 `_trial_*` 防遮蔽回调）；`_poll_milestones` 轮询公开状态记录 first_light/powered/commission_accepted/battery_carried/installed/shed_powered/beacon_lit/delivered/laogu_living，信号记录每次 `event_warning`（含方向）、`event_started/resolved` 与每夜清晨结算原文，`_exit_tree` 与里程碑变化即落盘 `timing.json`（含性能帧统计）；退出后 `trial_m5.py` 汇总里程碑/事件/清晨原文/ERROR 行数并问 Go/No-Go 四项熔断问题，前提问题（是否给过场外提示）居首。
+- 验证：新增存档回归第 20 项（duck 白天 >0.9/夜晚 <0.35 且风溪目标 <35% 恢复对称、walkie 经 `_play_walkie_talkie`/`_stop_radio`/广播选中三路主路径分层、全部新旧 SFX 入口可调用且抓取音高在 0.85–1.25、试玩隔离开局/沙盒锁定/第一夜 knock→door_bolt→清晨记录/接单+远景灯轮询落盘）；`m2-night` 改前基线 `m5a-before-m2night` vs 改后 `m5a-after-m2night` 6 张均衡档 RMSE 全 0.00（纯音频改动、拼图与原图逐张核查无视觉变化）；`-Regression all`（save 20 项 + story 2 项，`regression.py` 期望同步 19→20）全 PASS；`test_review.py` 8 项通过；`-Suite all -Fixed` 47 组全过（报告 `tools/capture/output/m5a-suite-all/index.html`）。提交前只读审查 0 Critical / 1 High / 0 Medium / 6 Low：High 为交房处 build+sting+风铃+对讲机同帧连发被双通道播放器顶掉 sting，已修复（新增第三 SFX 通道空闲优先选位、移除交付处风铃连发，并补雨层 ducking 与多发音高断言）；其余 Low 按门禁忽略。真人盲测未执行：卡 2 由真人双击 `Play-M5.cmd` 完成 3–5 人四项熔断判定后才许进 M6。
 
 ### M4 卡 2 技术回归
 
@@ -106,6 +110,7 @@
 - 从进入湖畔经典木屋开始按实际经过时间计时，暂停也计时。timing.json 的 first_light_ms 记录首次亮灯，powered_ms 记录清理、封屋和亮灯全部完成。未触发为 null。玩家可自行决定先亮灯还是先清理，分别记录两者，以便核实亮灯是否带来预期的成就感。
 - 结果按次保存在 tools/capture/output/trials/，不提交个人反馈。离开本场景、重置或切图后请重新启动一轮。只见到计时文件时不可推断是否给过提示或玩家感受。
 - **M2 第一夜试玩（`Play-M2.cmd`）**：由真人双击根目录 `Play-M2.cmd` 启动（等同 M1 入口的隔离方式，禁止 Agent 代开前台窗口）。`trial_m2.gd` 用独立存档把玩家放在黄昏（timeOfDay 0.76，距入夜约 83 秒）的 stage 2 湖畔木屋内，窗帘与落地灯预置、门关未栓；口令只有「在屋里过一夜」。退出后 `trial_m2.py` 按 `timing.json` 记录敲门/窗外事件的出现时刻、结算 trigger、清晨结算时刻与结算原文、日志 ERROR 行数，再问六个问题（有无场外提示、是否察觉敲门及应对、是否察觉人影/霜及应对、清晨结算复述、卡点、最有感一下）。结果目录为 `tools/capture/output/trials/<时间戳>m2night-*`（含 `game.log`/`timing.json`/`feedback.txt`），不提交个人反馈。
+- **M5 垂直切片试玩（`Play-M5.cmd`）**：真人双击启动（30 分钟切片：破屋翻新通电 → 第一夜 → 次日接老顾单、抱蓄电池赶黄昏、棚屋翻新通电交房点亮对岸 → 第二夜远眺灯火等清晨）；隔离存档、全程主线锁定（切沙盒被拦并记录时刻）；`timing.json` 记录里程碑计时（首次亮灯/通电/接单/抱装蓄电池/棚屋通电/远景灯/交房/次日老顾报平安）、每次夜晚预警与事件起止触发、每夜清晨结算原文与性能帧统计；退出后先问是否给过场外提示，再问蓝图四项熔断（是否想续玩下一单、能否复述昨夜事件与应对、交付对岸亮灯是否想拍照/感叹、是否卡关超 1 分钟或觉廉价）加音效/橘子预警感受。结果目录 `tools/capture/output/trials/<时间戳>m5slice-*`，不入库；须攒满 3–5 名无提示盲测再按卡 2 做 Go/No-Go 判定。
 
 ### M2 技术回归记录
 - v0.35.1 第四轮（20261220-152258-m2night-42phyms3）**通过**。无场外提示。117.930 秒请求装修，仍在主线。118.420 秒敲门，玩家「察觉了，开门了」，133.801 秒实际以 door_bolt 结算，之后是否开门未知。264.810 秒清晨原文「你把门闩拉上了。门底塞进一张湿纸条。」玩家复述「我把门闸拉上了，门底下传进来一张纸条」，关键动作和结果一致。「没有卡住」，最有感「修补和采集」。game.log ERROR 0。

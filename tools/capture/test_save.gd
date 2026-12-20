@@ -159,6 +159,9 @@ func _run() -> void:
 	if not await _test_m4_card3(store):
 		quit(1)
 		return
+	if not await _test_m5_card1(store):
+		quit(1)
+		return
 	quit()
 
 
@@ -2681,6 +2684,138 @@ func _test_m4_card3(store: RefCounted) -> bool:
 	await process_frame
 	assert(store.reset() == OK)
 	print("PASS M4 card3 scratch_roof and radio_static physical events, real input, Juzi warning, cap, settlement and save restore")
+	return true
+
+
+func _test_m5_card1(store: RefCounted) -> bool:
+	# M5 card 1: vertical-slice audio (ASMR variants, walkie vs broadcast
+	# layering, night hush ducking) and the Play-M5 human launcher
+	# (isolated fresh save, milestone/warning/morning recording, story
+	# lock). Full M1-M4 gameplay chains stay covered by tests 8-19.
+	var folder := OS.get_temp_dir().path_join("cottage-m5trial-%s" % ResourceUID.create_id())
+	assert(DirAccess.make_dir_absolute(folder) == OK)
+	var launcher: Script = load(get_script().resource_path.get_base_dir().path_join("trial_m5.gd"))
+	var game: Game = launcher.start_trial(root, folder)
+	assert(game != null and game._save_store.path == folder.path_join("trial.json"))
+	await physics_frame
+	await physics_frame
+	game.player.set_physics_process(false)
+	assert(game._guiding_renovation(), "slice starts as a fresh lakeside renovation")
+	assert(game.condition.folder == folder.path_join("photos"))
+	var timing_path := folder.path_join("timing.json")
+	assert(FileAccess.file_exists(timing_path))
+	var timing: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(timing_path))
+	for key: String in ["first_light_ms", "powered_ms", "commission_accepted_ms", "battery_carried_ms",
+			"battery_installed_ms", "shed_powered_ms", "delivered_ms", "beacon_lit_ms",
+			"laogu_living_ms", "morning_ms", "first_sandbox_request_ms"]:
+		assert(timing.has(key) and timing[key] == null, key)
+	assert(timing.events_started.is_empty() and timing.mornings.is_empty())
+
+	# --- Night hush ducking: day bed full, night bed collapsed. ---
+	var audio: AmbientAudio = game.audio
+	audio.set_night_mode(false)
+	for _i in range(4):
+		audio.update_acoustics(0.5, false, false, "clear", true)
+	var day_duck := audio.get_night_duck()
+	var day_wind := audio._target_wind
+	var day_stream := audio._target_stream
+	assert(day_duck > 0.9 and day_wind > 0.1 and day_stream > 0.1, "day bed: duck=%f wind=%f stream=%f" % [day_duck, day_wind, day_stream])
+	audio.set_night_mode(true)
+	for _i in range(8):
+		audio.update_acoustics(0.5, false, false, "clear", true)
+	assert(audio.is_night_mode() and audio.get_night_duck() < 0.35, "night duck=%f" % audio.get_night_duck())
+	assert(audio._target_wind < day_wind * 0.35 and audio._target_stream < day_stream * 0.35, "night targets collapse: wind=%f stream=%f" % [audio._target_wind, audio._target_stream])
+	audio.set_night_mode(false)
+	for _i in range(4):
+		audio.update_acoustics(0.5, false, false, "clear", true)
+	assert(audio.get_night_duck() > 0.85, "dawn restores the bed: duck=%f" % audio.get_night_duck())
+
+	# Rain layers duck to a higher floor than wind/stream (never fully
+	# silenced): day drizzle gain vs night drizzle gain after settling.
+	for _i in range(5):
+		audio.update_acoustics(0.5, false, false, "rain", false)
+	var day_drizzle := audio._cur_drizzle_gain
+	assert(day_drizzle > 0.3, "day rain layer audible: gain=%f" % day_drizzle)
+	audio.set_night_mode(true)
+	for _i in range(8):
+		audio.update_acoustics(0.5, false, false, "rain", false)
+	assert(audio._cur_drizzle_gain < day_drizzle * 0.8 and audio._cur_drizzle_gain > 0.05,
+		"night rain ducks but keeps its floor: day=%f night=%f" % [day_drizzle, audio._cur_drizzle_gain])
+	audio.set_night_mode(false)
+	for _i in range(4):
+		audio.update_acoustics(0.5, false, false, "clear", false)
+
+	# --- Walkie vs broadcast layering through the real main paths. ---
+	game._play_walkie_talkie("laogu_living")
+	assert(game.radio_channel_id == "laogu_living" and audio.is_radio_walkie(), "walkie channel keys as handset")
+	game._stop_radio()
+	assert(game.radio_channel_id == "" and not audio.is_radio_walkie(), "walkie key-down clears handset mode")
+	game._on_radio_channel_selected("radio_weather")
+	assert(game.radio_channel_id == "radio_weather" and not audio.is_radio_walkie(), "broadcast stays full-range")
+	game._stop_radio()
+
+	# --- ASMR entry points all render without error; pitch varies. ---
+	audio.play_walkie_squelch(true)
+	audio.play_walkie_squelch(false)
+	audio.play_breaker_clunk()
+	audio.play_delivery_sting()
+	audio.play_tool_hit("axe", 1.0)
+	audio.play_tool_hit("pickaxe", 1.0)
+	audio.play_mop_scrub(true)
+	audio.play_mop_scrub(false)
+	var pitch_min := 99.0
+	var pitch_max := 0.0
+	for _i in range(6):
+		audio.play_prop_grab()
+		var grab_pitch := audio.get_last_sfx_pitch()
+		assert(grab_pitch > 0.85 and grab_pitch < 1.25, "grab pitch variant=%f" % grab_pitch)
+		pitch_min = minf(pitch_min, grab_pitch)
+		pitch_max = maxf(pitch_max, grab_pitch)
+	assert(pitch_max - pitch_min > 0.01, "grab pitch actually varies across strikes: %f..%f" % [pitch_min, pitch_max])
+	audio.play_prop_throw()
+	audio.play_prop_drop()
+	audio.play_switch_click(true)
+	audio.play_radio_tune()
+	audio.play_stain_clean()
+
+	# --- Story lock + milestone recording on the slice launcher. ---
+	game.hud.story_switch_to_decorate_clicked.emit()
+	assert(game.game_mode == "story" and game.journey_profile.mode == "story")
+	timing = JSON.parse_string(FileAccess.get_file_as_string(timing_path))
+	assert(timing.first_sandbox_request_ms != null, "sandbox request recorded")
+
+	# --- Slice smoke: first-night knock -> bolt -> morning recorded. ---
+	game.cabin.set_stage(2)
+	game.cabin.set_door_open(false)
+	game.day_cycle.sync_state(0.92, 0)
+	game.night_director.update_tick(8.5, game._build_night_director_ctx())
+	assert(game.night_director.get_active_event_id() == "knock_01")
+	game.night_physical_action.emit("door_bolt")
+	game.day_cycle.night_ended.emit(0)
+	assert(bool(game.night_flags.get("night_props_cleared", false)), "base _on_night_ended ran finalize")
+	timing = JSON.parse_string(FileAccess.get_file_as_string(timing_path))
+	assert(timing.morning_ms != null and timing.mornings.size() == 1, "morning recorded once")
+	assert(timing.events_resolved.size() == 1 and str(timing.events_resolved[0].trigger) == "door_bolt")
+
+	# --- Commission accept + beacon state poll into timing. ---
+	game.player.is_pointer_locked = true
+	game.player.camera.current = true
+	game.time_weather.day_count = 1
+	game.player.reset_pose(Vector3(6, 0, 0), 0, -0.35)
+	game._sync_commission()
+	_key(KEY_E)
+	await process_frame
+	assert(game.commission.accepted(), "letters accepts the slice commission")
+	game.horizon_lights.append("lakeside_laogu_shed")
+	game._poll_milestones()
+	timing = JSON.parse_string(FileAccess.get_file_as_string(timing_path))
+	assert(timing.commission_accepted_ms != null and timing.beacon_lit_ms != null, "commission + beacon milestones recorded: %s" % str(timing))
+
+	game.queue_free()
+	await process_frame
+	await process_frame
+	assert(store.reset() == OK)
+	print("PASS M5 card1 night hush ducking, walkie/broadcast layering, ASMR variants and 30-minute slice launcher recording")
 	return true
 
 

@@ -9,6 +9,7 @@ var _vinyl_player: AudioStreamPlayer
 var _vinyl_playback: AudioStreamGeneratorPlayback
 var _sfx_player: AudioStreamPlayer
 var _sfx_player_2: AudioStreamPlayer
+var _sfx_player_3: AudioStreamPlayer
 
 # Real Public Domain HD Multi-Layer Rain Audio Players (replaces harsh white noise!)
 var _rain_drizzle_player: AudioStreamPlayer
@@ -31,6 +32,15 @@ var _radio_channel: String = ""
 var _radio_gain: float = 0.0
 var _radio_time: float = 0.0
 var _radio_lp: float = 0.0
+# v0.38-a: walkie-talkie channels get a thin band-pass + squelch hiss so
+# they read as a keyed handset, distinct from warm broadcast stations.
+var _radio_walkie: bool = false
+var _radio_hp: float = 0.0
+var _radio_squelch: float = 0.0
+# v0.38-a: night hush — lerped 1.0 (day) toward 0.16 (deep night bed).
+var _night_mode: bool = false
+var _night_duck: float = 1.0
+var _last_sfx_pitch: float = 1.0
 
 var _ambient_bus_idx: int = -1
 var _lowpass_effect: AudioEffectLowPassFilter
@@ -93,6 +103,14 @@ func _ready() -> void:
 	_sfx_player_2.name = "SfxPlayer2"
 	_sfx_player_2.bus = "Master"
 	add_child(_sfx_player_2)
+
+	# Third one-shot lane (v0.38-a review fix): delivery chains build +
+	# sting + walkie squelch in one frame — two lanes let later calls
+	# overwrite the 2.8s sting before it can sound.
+	_sfx_player_3 = AudioStreamPlayer.new()
+	_sfx_player_3.name = "SfxPlayer3"
+	_sfx_player_3.bus = "Master"
+	add_child(_sfx_player_3)
 
 	var v_gen := AudioStreamGenerator.new()
 	v_gen.mix_rate = _mix_rate
@@ -185,17 +203,23 @@ func update_acoustics(
 ) -> void:
 	_target_cutoff = 350.0 if is_sheltered else (1800.0 if is_partially_sheltered else 12000.0)
 
+	# Night hush (v0.38-a): entering night collapses the daylight bed
+	# (wind/stream) toward a very low floor over ~2s so knocks, roof
+	# scratches and radio static cut through. Rain keeps a higher floor.
+	_night_duck = lerpf(_night_duck, 0.16 if _night_mode else 1.0, minf(1.0, dt * 1.4))
+	var rain_duck := lerpf(0.55, 1.0, _night_duck)
+
 	var is_heavy := weather == "heavy_rain"
 	var is_raining := weather == "rain" or is_heavy
 
 	var wind_base := 0.42 if is_heavy else (0.28 if weather == "rain" else (0.17 if weather == "snow" else 0.20))
-	_target_wind = wind_base * (0.48 if is_sheltered else (0.76 if is_partially_sheltered else 1.0))
+	_target_wind = wind_base * (0.48 if is_sheltered else (0.76 if is_partially_sheltered else 1.0)) * _night_duck
 
 	if not is_raining or _has_real_rain_audio:
 		_target_rain = 0.0
 	else:
 		var fallback_base := 0.28 if is_heavy else 0.18
-		_target_rain = fallback_base * (0.55 if is_sheltered else (0.78 if is_partially_sheltered else 1.0))
+		_target_rain = fallback_base * (0.55 if is_sheltered else (0.78 if is_partially_sheltered else 1.0)) * rain_duck
 
 	if _has_real_rain_audio:
 		var t_drizzle := 0.0
@@ -211,15 +235,15 @@ func update_acoustics(
 			t_heavy = 0.52 if is_sheltered else (0.76 if is_partially_sheltered else 1.0)
 			t_drops = 0.16 if is_sheltered else (0.36 if is_partially_sheltered else 0.50)
 			t_window = 0.96 if is_sheltered else (0.52 if is_partially_sheltered else 0.0)
-		_cur_drizzle_gain = _update_rain_layer(_rain_drizzle_player, _cur_drizzle_gain, t_drizzle, dt, -5.5)
-		_cur_heavy_gain = _update_rain_layer(_rain_heavy_player, _cur_heavy_gain, t_heavy, dt, -3.5)
-		_cur_drops_gain = _update_rain_layer(_rain_drops_player, _cur_drops_gain, t_drops, dt, -7.0)
-		_cur_window_gain = _update_rain_layer(_rain_window_player, _cur_window_gain, t_window, dt, -5.0)
+		_cur_drizzle_gain = _update_rain_layer(_rain_drizzle_player, _cur_drizzle_gain, t_drizzle * rain_duck, dt, -5.5)
+		_cur_heavy_gain = _update_rain_layer(_rain_heavy_player, _cur_heavy_gain, t_heavy * rain_duck, dt, -3.5)
+		_cur_drops_gain = _update_rain_layer(_rain_drops_player, _cur_drops_gain, t_drops * rain_duck, dt, -7.0)
+		_cur_window_gain = _update_rain_layer(_rain_window_player, _cur_window_gain, t_window * rain_duck, dt, -5.0)
 
 	if not has_stream:
 		_target_stream = 0.0
 	else:
-		_target_stream = 0.10 if is_sheltered else (0.15 if is_partially_sheltered else 0.20)
+		_target_stream = (0.10 if is_sheltered else (0.15 if is_partially_sheltered else 0.20)) * _night_duck
 
 	var smooth := minf(1.0, dt * 4.5)
 	_current_cutoff = lerpf(_current_cutoff, _target_cutoff, smooth)
@@ -237,29 +261,59 @@ func update_acoustics(
 	_fill_radio_buffer()
 
 
-func set_radio_channel(channel_id: String) -> void:
-	if channel_id == _radio_channel:
+func set_radio_channel(channel_id: String, walkie: bool = false) -> void:
+	if channel_id == _radio_channel and walkie == _radio_walkie:
 		return
 	_radio_channel = channel_id
+	_radio_walkie = walkie and not channel_id.is_empty()
 	if not channel_id.is_empty():
 		_radio_time = 0.0
+		_radio_hp = 0.0
+		# Opening squelch burst when a walkie channel keys up.
+		_radio_squelch = 1.0 if _radio_walkie else 0.0
 
 
 func get_radio_channel() -> String:
 	return _radio_channel
 
 
-func toggle_radio_channel(channel_id: String) -> String:
+func is_radio_walkie() -> bool:
+	return _radio_walkie and not _radio_channel.is_empty()
+
+
+func toggle_radio_channel(channel_id: String, walkie: bool = false) -> String:
 	if _radio_channel == channel_id:
 		_radio_channel = ""
+		_radio_walkie = false
 		return ""
 	_radio_channel = channel_id
+	_radio_walkie = walkie and not channel_id.is_empty()
 	_radio_time = 0.0
+	_radio_hp = 0.0
+	_radio_squelch = 1.0 if _radio_walkie else 0.0
 	return _radio_channel
 
 
 func stop_radio() -> void:
 	_radio_channel = ""
+	_radio_walkie = false
+	_radio_squelch = 0.0
+
+
+func set_night_mode(active: bool) -> void:
+	_night_mode = active
+
+
+func is_night_mode() -> bool:
+	return _night_mode
+
+
+func get_night_duck() -> float:
+	return _night_duck
+
+
+func get_last_sfx_pitch() -> float:
+	return _last_sfx_pitch
 
 
 func _radio_mode_for(channel: String) -> int:
@@ -338,6 +392,17 @@ func _fill_radio_buffer() -> void:
 		# Occasional tuning crackle
 		if _rng.randf() < 0.0009:
 			sample += _rng.randf_range(-0.05, 0.05)
+
+		if _radio_walkie:
+			# Walkie-talkie band-pass: strip lows/highs vs broadcast warmth,
+			# add decaying squelch hiss + a soft AM flutter so voices read
+			# as a keyed handset a valley away, not a studio mic.
+			_radio_hp += (sample - _radio_hp) * 0.28
+			var band := (sample - _radio_hp) * 1.35
+			_radio_squelch = maxf(0.0, _radio_squelch - inv_rate * 2.6)
+			var squelch := _rng.randf_range(-1.0, 1.0) * (0.020 + 0.09 * _radio_squelch)
+			var flutter := 0.86 + 0.14 * sin(_radio_time * TAU * 7.0)
+			sample = band * 0.85 * flutter + squelch * 0.5
 
 		sample = clampf(sample * _radio_gain, -0.85, 0.85)
 		_radio_playback.push_frame(Vector2(sample, sample))
@@ -697,16 +762,22 @@ func play_switch_click(on: bool) -> void:
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 
-	var f0 := 680.0 if on else 460.0
+	# Slight per-click pitch/noise variation (v0.38-a) so repeated light
+	# and latch clicks stay mechanical rather than identical samples.
+	var f0 := (680.0 if on else 460.0) * _rng.randf_range(0.93, 1.09)
+	var tick_gain := _rng.randf_range(0.05, 0.13)
+	var lp := 0.0
 	for i in range(samples):
 		var t := float(i) / _mix_rate
 		var env := exp(-t * 48.0)
-		var val := sin(t * TAU * f0) * env * 0.18
+		var white := _rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * 0.45
+		var val := sin(t * TAU * f0) * env * 0.18 + (white - lp) * exp(-t * 85.0) * tick_gain
 		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
 		data[i * 2] = s16 & 0xFF
 		data[i * 2 + 1] = (s16 >> 8) & 0xFF
 
-	_play_pcm_wav(data)
+	_play_pcm_wav(data, _rng.randf_range(0.96, 1.05))
 
 
 func play_jump() -> void:
@@ -919,29 +990,112 @@ func play_gift_open() -> void:
 	_play_pcm_wav(data)
 
 
+func play_walkie_squelch(opening: bool = true) -> void:
+	# PTT key-up/down: a mechanical "ka-da" click wrapped in a short
+	# static gate burst, so walkie lines audibly key before they speak.
+	var duration := 0.18
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var lp := 0.0
+	var click_freq := _rng.randf_range(1500.0, 2100.0)
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var u := t / duration
+		var white := _rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * 0.5
+		var gate := (white - lp) * 0.20 * exp(-t * 16.0)
+		var click := sin(t * TAU * click_freq) * exp(-t * 55.0) * 0.16
+		var tail := 0.0
+		if not opening:
+			tail = sin(t * TAU * 920.0) * exp(-t * 30.0) * 0.05 * (1.0 - u * 0.5)
+		var val := (gate + click + tail) * (0.7 + 0.3 * sin(t * TAU * 31.0))
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	_play_pcm_wav(data, _rng.randf_range(0.94, 1.08))
+
+
+func play_breaker_clunk() -> void:
+	# Heavy breaker throw for 拉闸通电: low mechanical thud + latch click,
+	# then a brief mains-hum swell as the lamps come alive (no spike).
+	var duration := 0.60
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var thud_freq := _rng.randf_range(150.0, 175.0)
+	var lp := 0.0
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var white := _rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * 0.4
+		var thud := sin(t * TAU * lerpf(thud_freq, 58.0, clampf(t / 0.30, 0.0, 1.0))) * exp(-t * 13.0) * 0.42
+		var latch := (white - lp) * exp(-t * 60.0) * 0.22
+		var hum_env := 0.0
+		if t > 0.09:
+			hum_env = minf(1.0, (t - 0.09) / 0.06) * exp(-(t - 0.09) * 5.5)
+		var hum := (sin(t * TAU * 50.0) * 0.6 + sin(t * TAU * 100.0) * 0.3) * hum_env * 0.10
+		var val := thud + latch + hum
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	_play_pcm_wav(data, _rng.randf_range(0.96, 1.04))
+
+
+func play_delivery_sting() -> void:
+	# Warm resolving motif on delivery / first beacon light (blueprint
+	# §11.2: no looped BGM — one short earned sting). Gentle D-major
+	# pentatonic ascent with a soft pad tail, well under any peak.
+	var duration := 2.8
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var notes: Array[float] = [293.66, 369.99, 440.0, 587.33, 739.99]
+	var jitter := _rng.randf_range(0.99, 1.02)
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var val := 0.0
+		for idx in range(notes.size()):
+			var nt := t - float(idx) * 0.16
+			if nt >= 0.0:
+				var env := minf(1.0, nt / 0.05) * exp(-nt * 1.9)
+				val += sin(nt * TAU * notes[idx] * jitter) * env * 0.075
+				val += sin(nt * TAU * notes[idx] * jitter * 2.0) * env * 0.018
+		var pad_env := minf(1.0, t / 0.5) * exp(-maxf(t - 0.6, 0.0) * 1.4)
+		val += (sin(t * TAU * 293.66 * jitter) + sin(t * TAU * 440.0 * jitter) * 0.7) * pad_env * 0.030
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	_play_pcm_wav(data)
+
+
 func play_tool_hit(tool_id: String, pitch: float = 1.0) -> void:
 	var duration := 0.22
 	var samples := int(_mix_rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
+	# ASMR variation (v0.38-a): per-strike tone/noise jitter on top of the
+	# caller's step progression so repeated hammering never sounds canned.
+	var tone_jitter := _rng.randf_range(0.94, 1.07)
+	var noise_gain := _rng.randf_range(0.78, 1.28)
 
 	for i in range(samples):
 		var t := float(i) / _mix_rate
 		var val := 0.0
 		if tool_id == "axe":
 			# Crisp woody chop thud + splinter crack
-			var thud := sin(t * TAU * (135.0 - t * 240.0)) * exp(-t * 24.0) * 0.42
-			var crack := randf_range(-1.0, 1.0) * exp(-t * 42.0) * 0.28
+			var thud := sin(t * TAU * (135.0 * tone_jitter - t * 240.0)) * exp(-t * 24.0) * 0.42
+			var crack := _rng.randf_range(-1.0, 1.0) * exp(-t * 42.0) * 0.28 * noise_gain
 			val = thud + crack
 		elif tool_id == "pickaxe":
 			# Bright metallic clink + stone chip
-			var clink := (sin(t * TAU * 1480.0) * 0.24 + sin(t * TAU * 2310.0) * 0.16) * exp(-t * 18.0)
-			var chip := randf_range(-1.0, 1.0) * exp(-t * 36.0) * 0.20
+			var clink := (sin(t * TAU * 1480.0 * tone_jitter) * 0.24 + sin(t * TAU * 2310.0 * tone_jitter) * 0.16) * exp(-t * 18.0)
+			var chip := _rng.randf_range(-1.0, 1.0) * exp(-t * 36.0) * 0.20 * noise_gain
 			val = clink + chip
 		else:
 			# Crowbar metallic pry crunch
-			var clang := (sin(t * TAU * 620.0) * 0.22 + sin(t * TAU * 990.0) * 0.18) * exp(-t * 20.0)
-			var scrape := randf_range(-1.0, 1.0) * exp(-t * 28.0) * 0.22
+			var clang := (sin(t * TAU * 620.0 * tone_jitter) * 0.22 + sin(t * TAU * 990.0 * tone_jitter) * 0.18) * exp(-t * 20.0)
+			var scrape := _rng.randf_range(-1.0, 1.0) * exp(-t * 28.0) * 0.22 * noise_gain
 			val = clang + scrape
 		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
 		data[i * 2] = s16 & 0xFF
@@ -1053,6 +1207,10 @@ func play_mop_scrub(rolling: bool = false) -> void:
 	var band := 0.0
 	var band2 := 0.0
 	var pitch_bias := _rng.randf_range(0.86, 1.22)
+	# Second ASMR layer per stroke (v0.38-a): foam hiss on the roller,
+	# deeper wet body on the mop — both re-rolled every stroke.
+	var layer_gain := _rng.randf_range(0.65, 1.25)
+	var foam_gain := _rng.randf_range(0.5, 1.2)
 	for i in range(samples):
 		var t := float(i) / _mix_rate
 		var u := t / duration
@@ -1060,11 +1218,12 @@ func play_mop_scrub(rolling: bool = false) -> void:
 		band += (white - band) * 0.36
 		band2 += (band - band2) * 0.12
 		var env := sin(u * PI) * (0.55 + 0.45 * sin(t * TAU * 7.0 * pitch_bias))
-		var wet := band2 * 0.34 + band * 0.05
+		var wet := band2 * 0.34 * layer_gain + band * 0.05
 		var squeak := sin(t * TAU * 1240.0 * pitch_bias) * 0.012 * exp(-t * 14.0)
 		if rolling:
 			squeak = 0
 			env = sin(u * PI) * (0.8 + 0.2 * sin(t * TAU * 22 * pitch_bias))
+			wet += (white - band) * 0.045 * foam_gain
 		var val := (wet + squeak) * env * 0.72
 		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
 		data[i * 2] = s16 & 0xFF
@@ -1123,17 +1282,23 @@ func play_prop_grab() -> void:
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 	var lp := 0.0
+	# Two-layer grab (v0.38-a): cloth/body thump + a randomised rattle
+	# tick so each handful of trash lifts differently.
+	var lp_alpha := _rng.randf_range(0.13, 0.26)
+	var rattle_freq := _rng.randf_range(700.0, 1500.0)
+	var rattle_gain := _rng.randf_range(0.02, 0.07)
 	for i in range(samples):
 		var t := float(i) / _mix_rate
 		var u := t / duration
 		var white := _rng.randf_range(-1.0, 1.0)
-		lp += (white - lp) * 0.18
+		lp += (white - lp) * lp_alpha
 		var env := sin(u * PI)
 		var val := lp * 0.42 * env * (0.7 + 0.3 * sin(t * TAU * 28.0))
+		val += sin(t * TAU * rattle_freq) * exp(-t * 26.0) * rattle_gain
 		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
 		data[i * 2] = s16 & 0xFF
 		data[i * 2 + 1] = (s16 >> 8) & 0xFF
-	_play_pcm_wav(data)
+	_play_pcm_wav(data, _rng.randf_range(0.90, 1.14))
 
 
 func play_prop_drop() -> void:
@@ -1150,7 +1315,7 @@ func play_prop_drop() -> void:
 		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
 		data[i * 2] = s16 & 0xFF
 		data[i * 2 + 1] = (s16 >> 8) & 0xFF
-	_play_pcm_wav(data)
+	_play_pcm_wav(data, _rng.randf_range(0.94, 1.08))
 
 
 func play_prop_throw() -> void:
@@ -1159,35 +1324,41 @@ func play_prop_throw() -> void:
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 	var lp := 0.0
+	var whoosh_freq := _rng.randf_range(165.0, 225.0)
+	var whoosh_alpha := _rng.randf_range(0.24, 0.38)
 	for i in range(samples):
 		var t := float(i) / _mix_rate
 		var u := t / duration
 		var white := _rng.randf_range(-1.0, 1.0)
-		lp += (white - lp) * 0.3
+		lp += (white - lp) * whoosh_alpha
 		var env := sin(u * PI)
-		var val := lp * 0.3 * env + sin(t * TAU * 190.0) * 0.08 * env
+		var val := lp * 0.3 * env + sin(t * TAU * whoosh_freq) * 0.08 * env
 		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
 		data[i * 2] = s16 & 0xFF
 		data[i * 2 + 1] = (s16 >> 8) & 0xFF
-	_play_pcm_wav(data)
+	_play_pcm_wav(data, _rng.randf_range(0.92, 1.18))
 
 
 func play_radio_tune() -> void:
+	# Broadcast tuning sweep (v0.38-a): randomised landing pitch + static
+	# wash so channel-hopping feels like sliding a dial, never identical.
 	var duration := 0.22
 	var samples := int(_mix_rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
+	var sweep_end := _rng.randf_range(760.0, 980.0)
+	var static_gain := _rng.randf_range(0.09, 0.16)
 	for i in range(samples):
 		var t := float(i) / _mix_rate
 		var u := t / duration
 		var white := _rng.randf_range(-1.0, 1.0)
-		var sweep := sin(t * TAU * lerpf(420.0, 880.0, u)) * 0.16
+		var sweep := sin(t * TAU * lerpf(420.0, sweep_end, u)) * 0.16
 		var env := minf(1.0, t / 0.01) * exp(-t * 9.0)
-		var val := (white * 0.12 + sweep) * env
+		var val := (white * static_gain + sweep) * env
 		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
 		data[i * 2] = s16 & 0xFF
 		data[i * 2 + 1] = (s16 >> 8) & 0xFF
-	_play_pcm_wav(data)
+	_play_pcm_wav(data, _rng.randf_range(0.97, 1.05))
 
 
 func play_thunder(volume: float = 1.0) -> void:
@@ -1220,12 +1391,22 @@ func play_thunder(volume: float = 1.0) -> void:
 
 
 func _play_pcm_wav(pcm_data: PackedByteArray, pitch: float = 1.0) -> void:
+	_last_sfx_pitch = pitch
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
 	wav.mix_rate = int(_mix_rate * pitch)
 	wav.stereo = false
 	wav.data = pcm_data
 
-	var player := _sfx_player if not _sfx_player.playing else _sfx_player_2
+	# Prefer an idle lane so same-frame chains (delivery sting etc.)
+	# never overwrite a sound that just started; only when every lane
+	# is busy does the oldest lane get replaced.
+	var player := _sfx_player
+	if player.playing:
+		player = _sfx_player_2
+	if player.playing:
+		player = _sfx_player_3
+	if player.playing:
+		player = _sfx_player
 	player.stream = wav
 	player.play()
