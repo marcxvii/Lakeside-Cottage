@@ -23,6 +23,10 @@
 | [04-alpine-stone-fireplace.jpg](./04-alpine-stone-fireplace.jpg) | **高山原木石砌壁炉大厅** | 双层挑高人字坡顶与整面山形落地窗框住雪山湖泊 + 巨型毛石壁炉与真实炉火 + 焦糖色拉扣皮沙发与复古地毯 + 铁艺烛台吊灯 |
 | [05-alpine-chalet-exterior.jpg](./05-alpine-chalet-exterior.jpg) | **雪山双层木石别墅外观** | 双层大屋檐木石结构 + 蓝调时刻室内暖光整面透出 + 宽敞石材露台与无边水景；远景看去极强的归属感与生活气息 |
 | [06-lakeside-lodge-sunrise.jpg](./06-lakeside-lodge-sunrise.jpg) | **晨曦湖畔大木屋与码头** | 多坡顶木石大宅 + 挑高玻璃立面暖光 + 石板小径、松林、木栈桥与小船 + 湖面晨光倒影；湖畔理想家园的终极氛围目标 |
+| [07-corner-lake-hearth-living.jpg](./07-corner-lake-hearth-living.jpg) | **湖畔转角落地窗与壁炉客厅** | 嵌入式原木壁炉储柴壁龛 + 深色细框转角全景玻璃 + 米白转角布艺沙发与暖毛毯 + 窗外紧贴松林与湖面 |
+| [08-alpine-double-height-hall.jpg](./08-alpine-double-height-hall.jpg) | **双层挑高石砌壁炉大厅** | 巨型毛石壁炉与厚重原木壁炉架托臂 + 挑高山形落地窗框住雪山与高大松树 + 温暖对称围合客厅 |
+| [09-l-shaped-open-dining-villa.jpg](./09-l-shaped-open-dining-villa.jpg) | **L 型多分区海景/湖景平层别墅** | 客厅与独立木顶餐区通过黑框门洞/转角形成真实空间层次（避免单一大通间办公室感）+ 宽幅无框推拉玻璃露台 |
+| [10-panoramic-twilight-bedroom.jpg](./10-panoramic-twilight-bedroom.jpg) | **暮色 270° 全景主卧套房** | 温润原木平顶配点状暖色筒灯 + 竖向木格栅床头洗墙灯 + 低矮宽大软包双人床 + 270° 转角全景暮色窗与临窗休闲沙发 |
 
 ---
 

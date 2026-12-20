@@ -9,7 +9,7 @@
   "hud": false,
   "showcase": true,
   "shots": [
-    {"name": "perf-day-living", "pos": [0.4, 0.82, 2.75], "yaw": 0.52, "pitch": -0.05, "time": 0.44, "weather": "clear"},
-    {"name": "perf-dusk-living", "pos": [0.4, 0.82, 2.75], "yaw": 0.52, "pitch": -0.05, "time": 0.77, "weather": "clear"}
+    {"name": "perf-day-living", "pos": [-0.15, 0.82, 2.55], "yaw": 0.48, "pitch": -0.05, "time": 0.44, "weather": "clear"},
+    {"name": "perf-dusk-bedroom", "pos": [-10.6, 0.82, 2.25], "yaw": 0.14, "pitch": -0.04, "time": 0.82, "weather": "clear"}
   ]
 }

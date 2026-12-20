@@ -2268,7 +2268,8 @@ func _handle_interact() -> void:
 		elif kind == "seat":
 			var seat: Dictionary = sc_hit.get("seat", {})
 			var wpos := lakeside_showcase.to_global(seat["local_pos"])
-			player.enter_rest(wpos, float(seat.get("look_yaw", 0.0)), "sit", str(seat.get("prompt", "休憩观景")), float(seat.get("pitch", -0.02)))
+			var pose_type := str(seat.get("pose_type", "sit"))
+			player.enter_rest(wpos, float(seat.get("look_yaw", 0.0)), pose_type, str(seat.get("prompt", "休憩观景")), float(seat.get("pitch", -0.02)))
 			audio.play_click()
 		return
 	var target := _get_current_interact_target()
@@ -3213,7 +3214,7 @@ func enter_showcase_mode() -> void:
 	lakeside_showcase.rotation.y = 0.0
 	lakeside_showcase.activate()
 	_set_showcase_reed_clearance(lakeside_showcase.global_position, true)
-	time_weather.set_roof_collider_pos(lakeside_showcase.global_position, 0.0, Vector3(13.2, 6.8, 9.6))
+	time_weather.set_roof_collider_pos(lakeside_showcase.global_position + Vector3(-3.0, 0.0, 0.0), 0.0, Vector3(20.0, 7.0, 10.6))
 	time_weather.time_of_day = 0.44
 	time_weather.set_weather("clear")
 	var pose := lakeside_showcase.get_spawn_pose()
@@ -3279,29 +3280,53 @@ func exit_showcase_mode() -> void:
 
 
 var _saved_reed_transforms: Dictionary = {}
+var _saved_grass_transforms: Dictionary = {}
 
 
 func _set_showcase_reed_clearance(center: Vector3, active: bool) -> void:
 	if terrain == null:
 		return
 	var reeds := terrain.find_child("WaterfrontReeds", true, false) as MultiMeshInstance3D
-	if reeds == null or reeds.multimesh == null:
-		return
-	var mm := reeds.multimesh
-	if active:
-		_saved_reed_transforms.clear()
-		for i in range(mm.instance_count):
-			var xf := mm.get_instance_transform(i)
-			var p := xf.origin
-			if absf(p.x - center.x) < 6.5 and p.z >= center.z - 7.4 and p.z <= center.z + 4.4:
-				_saved_reed_transforms[i] = xf
-				mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3(0.0, -50.0, 0.0)))
-	else:
-		for i_key in _saved_reed_transforms.keys():
-			var idx := int(i_key)
-			if idx >= 0 and idx < mm.instance_count:
-				mm.set_instance_transform(idx, _saved_reed_transforms[i_key])
-		_saved_reed_transforms.clear()
+	if reeds != null and reeds.multimesh != null:
+		var mm := reeds.multimesh
+		if active:
+			_saved_reed_transforms.clear()
+			for i in range(mm.instance_count):
+				var xf := mm.get_instance_transform(i)
+				var p := xf.origin
+				if p.x >= center.x - 12.6 and p.x <= center.x + 6.5 and p.z >= center.z - 7.5 and p.z <= center.z + 4.4:
+					_saved_reed_transforms[i] = xf
+					mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3(0.0, -50.0, 0.0)))
+		else:
+			for i_key in _saved_reed_transforms.keys():
+				var idx := int(i_key)
+				if idx >= 0 and idx < mm.instance_count:
+					mm.set_instance_transform(idx, _saved_reed_transforms[i_key])
+			_saved_reed_transforms.clear()
+	# Also clear tall ground grass tufts under the expanded L-shaped interior & bedroom wing
+	var grass := terrain.find_child("MeadowGrass", true, false) as MultiMeshInstance3D
+	if grass == null:
+		for child in terrain.find_children("*", "MultiMeshInstance3D", true, false):
+			var mmi := child as MultiMeshInstance3D
+			if mmi != null and mmi != reeds and mmi.multimesh != null and mmi.multimesh.instance_count > 400:
+				grass = mmi
+				break
+	if grass != null and grass.multimesh != null:
+		var gmm := grass.multimesh
+		if active:
+			_saved_grass_transforms.clear()
+			for i in range(gmm.instance_count):
+				var xf := gmm.get_instance_transform(i)
+				var p := xf.origin
+				if p.x >= center.x - 12.4 and p.x <= center.x + 6.3 and p.z >= center.z - 7.3 and p.z <= center.z + 4.3:
+					_saved_grass_transforms[i] = xf
+					gmm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3(0.0, -50.0, 0.0)))
+		else:
+			for i_key in _saved_grass_transforms.keys():
+				var idx := int(i_key)
+				if idx >= 0 and idx < gmm.instance_count:
+					gmm.set_instance_transform(idx, _saved_grass_transforms[i_key])
+			_saved_grass_transforms.clear()
 
 
 func _on_select_biome(biome_id: String) -> void:

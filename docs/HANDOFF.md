@@ -20,7 +20,7 @@
 
 | 轮次 | 主要体验目标 | 状态 | 说明 |
 |---|---|---|---|
-| **第一轮** | **高品质湖景样板间** | **进行中（待制作人审美验收）** | 已建立独立可进入、可自由漫步/坐下观景/开关移门与壁炉且零存档污染的 88 m² 挑高人字坡顶湖景样板间 + 37 m² 悬挑临水玻璃露台（`scripts/world/lakeside_showcase.gd`），精选 18 件高模 CC0/工坊家具组合、重做连续远景雪峰与对岸松林带；已提供 `Play-Showcase.cmd` 与主菜单「湖景样板间」入口，完成白天/沙发观景/壁炉餐区/黄昏室内/黄昏外观/夜晚/雨天 8 机位真实 GPU 截图、3 轮迭代对比与三档画质性能采集 |
+| **第一轮** | **高品质湖景样板间** | **进行中（待制作人审美验收）** | 已升级为 **142 m² L 型多分区湖景住宅**（玄关木格栅隔断 → 88 m² 挑高 5.05m 客厅与内嵌储柴壁龛毛石壁炉 → 临湖餐区 → 穿廊门洞 → 49 m² 独立 270° 全景主卧套房，含 3.25m 木平顶点状筒灯、木格栅床头墙与可躺卧观景大床 + 17.6m 环绕悬挑临水玻璃露台，`scripts/world/lakeside_showcase.gd`）；10 张视觉基准参考图已全量入库 `docs/references/interior_vision/`；提供 `Play-Showcase.cmd` 与主菜单「湖景样板间」独立零存档污染入口，完成 8 机位多房间真实 GPU 截图（v5）与回归验证 |
 | **第二轮** | **家具摆放系统体验打磨** | 待第一轮验收 | 碰撞检测、包围体重叠、墙面穿模、摆放边界、红/绿预览反馈、旋转精度、撤销操作 |
 | **第三轮** | **委托装修自由度提升** | 待开始 | 将客户需求从硬编码指定型号（`ITEM_MAP` / `REQUIRED_ITEM_ORDER`）改为品类与合理属性要求 |
 | **第四轮** | **清洁、修补与刷墙操作手感** | 待开始 | 核心翻新动词反馈节奏、视觉表现与操作流畅度 |
@@ -41,6 +41,7 @@
   - [time_weather.gd](../godot-lakeside/scripts/core/time_weather.gd)
   - [lakeside-showcase.json](../tools/capture/scenarios/lakeside-showcase.json)
 - **真实 GPU 截图与对比报告**：
-  - 最终 8 机位实机图与 HTML 报告：`tools/capture/output/r1-showcase-v3/index.html`
-  - 迭代前后同机位对比报告：`tools/capture/output/r1-showcase-v3-comparison.html`
+  - 最新 142 m² 多分区（客厅/穿廊/主卧白天与暮色/L型外观/夜晚/雨天）8 机位报告：`tools/capture/output/r1-showcase-v5/index.html`
+  - 单厅阶段 8 机位对比报告：`tools/capture/output/r1-showcase-v3-comparison.html`
+  - 三档画质 180 帧 GPU 性能报告：`tools/capture/output/r1-showcase-perf-v2/index.html`
   - 原版湖畔小屋基线参考：`tools/capture/output/r1-baseline/index.html`

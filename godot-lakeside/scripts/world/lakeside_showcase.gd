@@ -17,8 +17,12 @@ const FLOOR_Y := 0.78
 const HALF_W := 5.8
 const HALF_D := 3.8
 const EAVE_H := 3.35
-const RIDGE_H := 4.95
+const RIDGE_H := 5.05
 const DECK_DEPTH := 3.15
+# West Master Bedroom Suite Wing (X = -11.8 to -5.8, Z = -4.4 to +3.8 -> 49 m² private L-shaped wing)
+const BED_WEST_X := -11.8
+const BED_NORTH_Z := -4.4
+const BED_CEIL_H := 3.25
 
 var is_showcase_active: bool = false
 var terrace_door_open: bool = false
@@ -67,14 +71,18 @@ func is_on_deck_or_interior(world_pos: Vector3) -> bool:
 	if not is_showcase_active:
 		return false
 	var lp := to_local(world_pos)
-	return absf(lp.x) <= HALF_W + 0.65 and lp.z >= -(HALF_D + DECK_DEPTH + 0.45) and lp.z <= HALF_D + 0.85
+	return lp.x >= BED_WEST_X - 0.65 and lp.x <= HALF_W + 0.65 and lp.z >= -(HALF_D + DECK_DEPTH + 0.45) and lp.z <= HALF_D + 0.85
 
 
 func is_player_inside(world_pos: Vector3) -> bool:
 	if not is_showcase_active:
 		return false
 	var lp := to_local(world_pos)
-	return absf(lp.x) < HALF_W - 0.15 and absf(lp.z) < HALF_D - 0.15 and lp.y >= FLOOR_Y - 0.25
+	if lp.y < FLOOR_Y - 0.25:
+		return false
+	var in_great_room := lp.x >= -HALF_W + 0.12 and lp.x <= HALF_W - 0.12 and absf(lp.z) < HALF_D - 0.12
+	var in_bedroom := lp.x >= BED_WEST_X + 0.12 and lp.x <= -HALF_W + 0.15 and lp.z >= BED_NORTH_Z + 0.12 and lp.z <= HALF_D - 0.12
+	return in_great_room or in_bedroom
 
 
 func get_spawn_pose() -> Dictionary:
@@ -246,6 +254,7 @@ func _build_all() -> void:
 	add_child(_root)
 
 	_build_architecture()
+	_build_bedroom_wing()
 	_build_fireplace()
 	_build_drapery_and_art()
 	_build_curated_furniture()
@@ -392,14 +401,25 @@ func _build_architecture() -> void:
 	arch.add_child(_box(Vector3(0.22, EAVE_H, 2.55), mat_plaster, Vector3(HALF_W - 0.02, FLOOR_Y + EAVE_H * 0.5, 2.52), true, Cabin.LAYER_WORLD | Cabin.LAYER_WALL))
 	arch.add_child(_box(Vector3(0.08, EAVE_H, 2.55), mat_exterior_cladding, Vector3(HALF_W + 0.12, FLOOR_Y + EAVE_H * 0.5, 2.52), false))
 
-	# 8. WEST HEARTH WALL (X = -HALF_W)
-	# Solid warm plaster wall flanking the stone chimney + tall narrow north corner window
-	arch.add_child(_box(Vector3(0.22, EAVE_H, 6.2), mat_plaster, Vector3(-HALF_W + 0.02, FLOOR_Y + EAVE_H * 0.5, 0.70), true, Cabin.LAYER_WORLD | Cabin.LAYER_WALL))
-	arch.add_child(_box(Vector3(0.08, EAVE_H, 6.2), mat_exterior_cladding, Vector3(-HALF_W - 0.12, FLOOR_Y + EAVE_H * 0.5, 0.70), false))
-	# Narrow vertical lakeside accent window at NW corner (Z = -3.55 to -2.40)
-	arch.add_child(_box(Vector3(0.24, 0.38, 1.2), mat_plaster, Vector3(-HALF_W, FLOOR_Y + 0.19, -2.98), true))
-	arch.add_child(_box(Vector3(0.24, 0.26, 1.2), mat_plaster, Vector3(-HALF_W, FLOOR_Y + EAVE_H - 0.13, -2.98), true))
-	arch.add_child(_box(Vector3(0.03, EAVE_H - 0.62, 1.15), mat_glass, Vector3(-HALF_W, FLOOR_Y + 0.38 + (EAVE_H - 0.62) * 0.5, -2.98), true))
+	# 8. WEST HEARTH PARTITION WALL (X = -HALF_W) — separates Great Room from Master Bedroom Wing
+	# Center solid core behind the stone fireplace (Z = -1.45 to +1.45)
+	arch.add_child(_box(Vector3(0.24, EAVE_H, 2.95), mat_plaster, Vector3(-HALF_W, FLOOR_Y + EAVE_H * 0.5, 0.0), true, Cabin.LAYER_WORLD | Cabin.LAYER_WALL))
+	# North semi-private vertical oak-slat screen (Z = -3.65 to -1.55) letting lake light filter across wings
+	for nsi in range(11):
+		var nsz := -3.52 + float(nsi) * 0.19
+		arch.add_child(_box(Vector3(0.08, EAVE_H - 0.18, 0.065), mat_oak_slat, Vector3(-HALF_W, FLOOR_Y + EAVE_H * 0.5, nsz), true))
+	# South Gallery Corridor Portal opening (Z = +1.45 to +3.55, H = 2.48m) framed in warm dark timber!
+	arch.add_child(_box(Vector3(0.26, EAVE_H - 2.48, 2.25), mat_plaster, Vector3(-HALF_W, FLOOR_Y + 2.48 + (EAVE_H - 2.48) * 0.5, 2.52), true))
+	arch.add_child(_box(Vector3(0.30, 0.10, 2.18), mat_timber_beam, Vector3(-HALF_W, FLOOR_Y + 2.48, 2.52), false))
+	arch.add_child(_box(Vector3(0.30, 2.48, 0.12), mat_timber_beam, Vector3(-HALF_W, FLOOR_Y + 1.24, 1.48), true))
+	arch.add_child(_box(Vector3(0.30, 2.48, 0.12), mat_timber_beam, Vector3(-HALF_W, FLOOR_Y + 1.24, 3.58), true))
+
+	# Entry Foyer Architectural Wood-Slat Divider (separates South entry & coffee bar from Living Room sofa!)
+	for fsi in range(9):
+		var fsz := 2.02 + float(fsi) * 0.185
+		arch.add_child(_box(Vector3(0.06, EAVE_H - 0.12, 0.08), mat_oak_slat, Vector3(1.92, FLOOR_Y + EAVE_H * 0.5, fsz), true))
+	arch.add_child(_box(Vector3(0.10, 0.08, 1.72), mat_timber_beam, Vector3(1.92, FLOOR_Y + 0.04, 2.78), false))
+	arch.add_child(_box(Vector3(0.10, 0.08, 1.72), mat_timber_beam, Vector3(1.92, FLOOR_Y + EAVE_H - 0.08, 2.78), false))
 
 	# 9. SOUTH FEATURE WALL & GARDEN ENTRY (Z = +HALF_D)
 	# Main south wall with entry doorway opening at X ∈ [+0.25, +1.55]
@@ -471,7 +491,189 @@ func _build_architecture() -> void:
 
 	# Baseboard trim along solid walls
 	arch.add_child(_box(Vector3(HALF_W * 2.0 - 0.2, 0.11, 0.04), mat_timber_beam, Vector3(0.0, FLOOR_Y + 0.055, HALF_D - 0.13), false))
-	arch.add_child(_box(Vector3(0.04, 0.11, 6.0), mat_timber_beam, Vector3(-HALF_W + 0.13, FLOOR_Y + 0.055, 0.70), false))
+
+
+func _build_bedroom_wing() -> void:
+	# West Master Lakeview Bedroom Suite Wing (X = -11.8 to -5.8, Z = -4.4 to +3.8 -> 49 m²)
+	# Inspired by Reference 09 (L-shaped multi-zone wing transition) & Reference 10 (twilight 270° wood-ceiling bedroom)
+	var wing := Node3D.new()
+	wing.name = "MasterBedroomWing"
+	_root.add_child(wing)
+
+	var wing_w := (-HALF_W) - BED_WEST_X # 6.0 m
+	var wing_cx := (BED_WEST_X - HALF_W) * 0.5 # -8.8 m
+	var wing_d := HALF_D - BED_NORTH_Z # 8.2 m
+	var wing_cz := (BED_NORTH_Z + HALF_D) * 0.5 # -0.3 m
+
+	var mat_oak_floor := ProceduralTextures.make_material(
+		"parquet", Color(0.84, 0.74, 0.62, 1.0), 0.56, 0.0, Vector3(0.45, 0.45, 0.45), "parquet_normal", 0.52, true, "parquet_rough"
+	)
+	var mat_oak_ceiling := ProceduralTextures.make_material(
+		"wood_planks", Color(0.76, 0.60, 0.44, 1.0), 0.72, 0.0, Vector3(0.42, 0.42, 0.42), "wood_planks_normal", 0.58, true, "wood_planks_rough"
+	)
+	var mat_timber_beam := ProceduralTextures.make_material(
+		"wood_planks", Color(0.44, 0.32, 0.22, 1.0), 0.72, 0.0, Vector3(0.55, 0.55, 0.55), "wood_planks_normal", 0.60, true, "wood_planks_rough"
+	)
+	var mat_oak_slat := ProceduralTextures.make_material(
+		"wood_planks", Color(0.68, 0.52, 0.36, 1.0), 0.66, 0.0, Vector3(0.6, 0.6, 0.6), "wood_planks_normal", 0.52, true, "wood_planks_rough"
+	)
+	var mat_plaster := ProceduralTextures.make_material(
+		"plaster", Color(0.91, 0.88, 0.83, 1.0), 0.88, 0.0, Vector3(0.55, 0.55, 0.55), "plaster_normal", 0.32, true, "plaster_rough"
+	)
+	var mat_exterior_cladding := ProceduralTextures.make_material(
+		"wood_planks", Color(0.46, 0.35, 0.26, 1.0), 0.78, 0.0, Vector3(0.5, 0.5, 0.5), "wood_planks_normal", 0.65, true, "wood_planks_rough"
+	)
+	var mat_stone := ProceduralTextures.make_material(
+		"stone_wall", Color(0.76, 0.73, 0.68, 1.0), 0.90, 0.0, Vector3(0.55, 0.55, 0.55), "stone_wall_normal", 0.92, true, "stone_wall_rough"
+	)
+	var mat_deck_wood := ProceduralTextures.make_material(
+		"wood_planks", Color(0.66, 0.54, 0.42, 1.0), 0.76, 0.0, Vector3(0.48, 0.48, 0.48), "wood_planks_normal", 0.62, true, "wood_planks_rough"
+	)
+	var mat_charcoal := StandardMaterial3D.new()
+	mat_charcoal.albedo_color = Color(0.14, 0.15, 0.17, 1.0)
+	mat_charcoal.roughness = 0.42
+	mat_charcoal.metallic = 0.58
+
+	var mat_pin_led := StandardMaterial3D.new()
+	mat_pin_led.albedo_color = Color(1.0, 0.94, 0.82, 1.0)
+	mat_pin_led.emission_enabled = true
+	mat_pin_led.emission = Color(1.0, 0.78, 0.48, 1.0)
+	mat_pin_led.emission_energy_multiplier = 2.0
+	_emissive_mats.append(mat_pin_led)
+
+	var mat_glass := _make_architectural_glass()
+	var mat_rail_glass := _make_railing_glass()
+
+	# 1. Foundation Plinth (strictly below oak floor) + Bedroom Floor Slab
+	var plinth_top := FLOOR_Y - 0.15
+	var plinth_bot := -0.85
+	var plinth_h := plinth_top - plinth_bot
+	wing.add_child(_box(Vector3(wing_w + 0.36, plinth_h, wing_d + 0.36), mat_stone, Vector3(wing_cx, plinth_bot + plinth_h * 0.5, wing_cz), true))
+	wing.add_child(_box(Vector3(wing_w + 0.06, 0.14, wing_d), mat_oak_floor, Vector3(wing_cx, FLOOR_Y - 0.07, wing_cz), true, Cabin.LAYER_WORLD | Cabin.LAYER_FLOOR))
+
+	# 2. Wrap-Around Lakeside Deck Extension in front of Master Bedroom (Z = -4.4 to -6.95)
+	var wdeck_d := (HALF_D + DECK_DEPTH) - absf(BED_NORTH_Z) # 2.55 m
+	var wdeck_cz := BED_NORTH_Z - wdeck_d * 0.5
+	wing.add_child(_box(Vector3(wing_w + 0.42, 0.16, wdeck_d), mat_deck_wood, Vector3(wing_cx - 0.12, FLOOR_Y - 0.10, wdeck_cz), true, Cabin.LAYER_WORLD | Cabin.LAYER_FLOOR))
+	for wpx: float in [BED_WEST_X + 0.25, wing_cx]:
+		wing.add_child(_box(Vector3(0.42, 1.85, 0.42), mat_stone, Vector3(wpx, FLOOR_Y - 1.05, -HALF_D - DECK_DEPTH + 0.32), false))
+	var rail_y := FLOOR_Y + 0.48
+	wing.add_child(_box(Vector3(wing_w + 0.32, 0.92, 0.03), mat_rail_glass, Vector3(wing_cx - 0.10, rail_y, -HALF_D - DECK_DEPTH + 0.06), true))
+	wing.add_child(_box(Vector3(wing_w + 0.42, 0.055, 0.08), mat_timber_beam, Vector3(wing_cx - 0.10, FLOOR_Y + 0.96, -HALF_D - DECK_DEPTH + 0.06), false))
+	wing.add_child(_box(Vector3(0.03, 0.92, wdeck_d), mat_rail_glass, Vector3(BED_WEST_X - 0.16, rail_y, wdeck_cz), true))
+	wing.add_child(_box(Vector3(0.08, 0.055, wdeck_d + 0.1), mat_timber_beam, Vector3(BED_WEST_X - 0.16, FLOOR_Y + 0.96, wdeck_cz), false))
+	wing.add_child(_box(Vector3(0.065, 0.98, 0.065), mat_charcoal, Vector3(BED_WEST_X - 0.16, rail_y, -HALF_D - DECK_DEPTH + 0.06), false))
+	wing.add_child(_box(Vector3(0.065, 0.98, 0.065), mat_charcoal, Vector3(wing_cx, rail_y, -HALF_D - DECK_DEPTH + 0.06), false))
+
+	# 3. Intimate Warm Honey-Oak Flat Plank Ceiling (H = 3.25m) + Architectural Flat Roof Fascia + Warm Pin-Spot Downlights (Ref 10!)
+	wing.add_child(_box(Vector3(wing_w + 1.15, 0.14, wing_d + 1.55), mat_oak_ceiling, Vector3(wing_cx - 0.35, FLOOR_Y + BED_CEIL_H + 0.07, wing_cz - 0.25), true, Cabin.LAYER_WORLD | Cabin.LAYER_CEILING))
+	wing.add_child(_box(Vector3(wing_w + 1.35, 0.24, wing_d + 1.75), mat_charcoal, Vector3(wing_cx - 0.35, FLOOR_Y + BED_CEIL_H + 0.24, wing_cz - 0.25), false))
+	# Recessed warm pin-spot downlights across bedroom & gallery corridor (Ref 10 ceiling vibe!)
+	for px: float in [-10.4, -8.8, -7.2, -6.2]:
+		for pz: float in [-2.6, 0.2, 2.5]:
+			wing.add_child(_box(Vector3(0.09, 0.02, 0.09), mat_pin_led, Vector3(px, FLOOR_Y + BED_CEIL_H - 0.01, pz), false))
+
+	# 4. Corner Stone Piers & 270° Floor-to-Ceiling Panoramic North + West Bedroom Glass (Ref 10!)
+	wing.add_child(_box(Vector3(0.36, BED_CEIL_H + 0.1, 0.36), mat_charcoal, Vector3(BED_WEST_X, FLOOR_Y + BED_CEIL_H * 0.5, BED_NORTH_Z), true))
+	wing.add_child(_box(Vector3(0.44, BED_CEIL_H + 0.1, 0.44), mat_stone, Vector3(BED_WEST_X, FLOOR_Y + BED_CEIL_H * 0.5, HALF_D), true))
+	# North bedroom panoramic glass wall (Z = BED_NORTH_Z, X = -11.65 to -5.95)
+	wing.add_child(_box(Vector3(wing_w, 0.14, 0.22), mat_timber_beam, Vector3(wing_cx, FLOOR_Y + 0.07, BED_NORTH_Z), false))
+	wing.add_child(_box(Vector3(wing_w, 0.20, 0.24), mat_charcoal, Vector3(wing_cx, FLOOR_Y + BED_CEIL_H - 0.10, BED_NORTH_Z), true))
+	wing.add_child(_box(Vector3(wing_w - 0.32, BED_CEIL_H - 0.28, 0.03), mat_glass, Vector3(wing_cx, FLOOR_Y + BED_CEIL_H * 0.5, BED_NORTH_Z), true))
+	for bmx: float in [-9.8, -7.8]:
+		wing.add_child(_box(Vector3(0.09, BED_CEIL_H - 0.22, 0.14), mat_charcoal, Vector3(bmx, FLOOR_Y + BED_CEIL_H * 0.5, BED_NORTH_Z), false))
+	# Short return glass connecting BED_NORTH_Z (-4.4) back to Great Room north line (-3.8)
+	wing.add_child(_box(Vector3(0.03, BED_CEIL_H - 0.28, 0.62), mat_glass, Vector3(-HALF_W - 0.05, FLOOR_Y + BED_CEIL_H * 0.5, -4.10), true))
+
+	# West bedroom panoramic glass bay (X = BED_WEST_X, Z = -4.25 to +0.85) + solid SW plaster wall (+0.85 to +3.8)
+	wing.add_child(_box(Vector3(0.22, 0.14, 5.2), mat_timber_beam, Vector3(BED_WEST_X, FLOOR_Y + 0.07, -1.70), false))
+	wing.add_child(_box(Vector3(0.24, 0.20, 5.2), mat_charcoal, Vector3(BED_WEST_X, FLOOR_Y + BED_CEIL_H - 0.10, -1.70), true))
+	wing.add_child(_box(Vector3(0.03, BED_CEIL_H - 0.28, 5.05), mat_glass, Vector3(BED_WEST_X, FLOOR_Y + BED_CEIL_H * 0.5, -1.70), true))
+	for bmz: float in [-2.6, -0.8, 0.85]:
+		wing.add_child(_box(Vector3(0.14, BED_CEIL_H - 0.22, 0.09), mat_charcoal, Vector3(BED_WEST_X, FLOOR_Y + BED_CEIL_H * 0.5, bmz), false))
+	wing.add_child(_box(Vector3(0.22, BED_CEIL_H, 3.0), mat_plaster, Vector3(BED_WEST_X + 0.02, FLOOR_Y + BED_CEIL_H * 0.5, 2.35), true, Cabin.LAYER_WORLD | Cabin.LAYER_WALL))
+	wing.add_child(_box(Vector3(0.08, BED_CEIL_H, 3.0), mat_exterior_cladding, Vector3(BED_WEST_X - 0.12, FLOOR_Y + BED_CEIL_H * 0.5, 2.35), false))
+
+	# 5. South Master Headboard Wall (Z = HALF_D) with Vertical Oak Slat Accent & Warm Grazing Cove (Ref 10!)
+	wing.add_child(_box(Vector3(wing_w + 0.2, BED_CEIL_H, 0.22), mat_plaster, Vector3(wing_cx, FLOOR_Y + BED_CEIL_H * 0.5, HALF_D - 0.02), true, Cabin.LAYER_WORLD | Cabin.LAYER_WALL))
+	wing.add_child(_box(Vector3(wing_w + 0.2, BED_CEIL_H, 0.08), mat_exterior_cladding, Vector3(wing_cx, FLOOR_Y + BED_CEIL_H * 0.5, HALF_D + 0.12), false))
+	# Full-height vertical oak slat headboard feature behind the king bed (X = -10.6 to -7.0)
+	for hsi in range(25):
+		var hsx := -10.55 + float(hsi) * 0.145
+		wing.add_child(_box(Vector3(0.055, BED_CEIL_H - 0.18, 0.055), mat_oak_slat, Vector3(hsx, FLOOR_Y + BED_CEIL_H * 0.5, HALF_D - 0.15), false))
+	# Warm grazing LED strip at top of headboard slats
+	wing.add_child(_box(Vector3(3.65, 0.03, 0.03), mat_pin_led, Vector3(-8.80, FLOOR_Y + BED_CEIL_H - 0.14, HALF_D - 0.16), false))
+
+	# 6. Plush Low-Platform King Bed + Layered Soft Bedding & Nightstands (Ref 10 centerpiece!)
+	var mat_bed_wood := ProceduralTextures.make_material(
+		"wood_planks", Color(0.56, 0.42, 0.29, 1.0), 0.65, 0.0, Vector3(0.7, 0.7, 0.7), "wood_planks_normal", 0.5, true
+	)
+	var mat_sheet := StandardMaterial3D.new()
+	mat_sheet.albedo_color = Color(0.95, 0.92, 0.87, 1.0)
+	mat_sheet.roughness = 0.92
+	var mat_duvet := StandardMaterial3D.new()
+	mat_duvet.albedo_color = Color(0.86, 0.82, 0.76, 1.0)
+	mat_duvet.roughness = 0.94
+	var mat_throw := StandardMaterial3D.new()
+	mat_throw.albedo_color = Color(0.28, 0.30, 0.32, 1.0)
+	mat_throw.roughness = 0.95
+	var mat_pillow := StandardMaterial3D.new()
+	mat_pillow.albedo_color = Color(0.96, 0.94, 0.90, 1.0)
+	mat_pillow.roughness = 0.90
+
+	var bx := -8.80
+	var bz := 1.85 # Headboard toward South (+Z), foot facing North (-Z) panoramic lake & mountains!
+	# Wide low oak platform base & upholstered headboard cushion
+	wing.add_child(_box(Vector3(2.38, 0.24, 2.48), mat_bed_wood, Vector3(bx, FLOOR_Y + 0.12, bz), true))
+	wing.add_child(_box(Vector3(2.44, 0.92, 0.14), mat_duvet, Vector3(bx, FLOOR_Y + 0.58, bz + 1.24), true))
+	# Thick plush mattress + folded duvet + textured charcoal throw blanket across foot of bed
+	wing.add_child(_box(Vector3(2.12, 0.26, 2.24), mat_sheet, Vector3(bx, FLOOR_Y + 0.36, bz - 0.04), true))
+	wing.add_child(_box(Vector3(2.18, 0.18, 1.56), mat_duvet, Vector3(bx, FLOOR_Y + 0.44, bz - 0.36), false))
+	wing.add_child(_box(Vector3(2.22, 0.12, 0.62), mat_throw, Vector3(bx, FLOOR_Y + 0.49, bz - 0.82), false))
+	# 4 layered plump pillows leaning against the headboard
+	for p_spec: Array in [
+		[Vector3(bx - 0.52, FLOOR_Y + 0.62, bz + 0.92), Vector3(0.82, 0.34, 0.20), -0.35],
+		[Vector3(bx + 0.52, FLOOR_Y + 0.62, bz + 0.92), Vector3(0.82, 0.34, 0.20), -0.35],
+		[Vector3(bx - 0.46, FLOOR_Y + 0.56, bz + 0.72), Vector3(0.62, 0.26, 0.16), -0.25],
+		[Vector3(bx + 0.46, FLOOR_Y + 0.56, bz + 0.72), Vector3(0.62, 0.26, 0.16), -0.25],
+	]:
+		var pil := _box(p_spec[1], mat_pillow, p_spec[0], false)
+		pil.rotation.x = float(p_spec[2])
+		wing.add_child(pil)
+
+	# Flanking oak floating nightstands + warm glowing linen bedside table lamps
+	for side: float in [-1.0, 1.0]:
+		var nx := bx + side * 1.56
+		wing.add_child(_box(Vector3(0.56, 0.46, 0.46), mat_bed_wood, Vector3(nx, FLOOR_Y + 0.23, bz + 0.92), true))
+		# Bedside lamp base & warm glowing shade
+		var lbase := CylinderMesh.new()
+		lbase.top_radius = 0.05
+		lbase.bottom_radius = 0.075
+		lbase.height = 0.20
+		var lbi := MeshInstance3D.new()
+		lbi.mesh = lbase
+		lbi.material_override = mat_charcoal
+		lbi.position = Vector3(nx, FLOOR_Y + 0.56, bz + 0.92)
+		wing.add_child(lbi)
+		var lshade := CylinderMesh.new()
+		lshade.top_radius = 0.11
+		lshade.bottom_radius = 0.15
+		lshade.height = 0.22
+		var lsi := MeshInstance3D.new()
+		lsi.mesh = lshade
+		lsi.material_override = mat_pin_led
+		lsi.position = Vector3(nx, FLOOR_Y + 0.74, bz + 0.92)
+		wing.add_child(lsi)
+
+	# Register interactive lakeview king bed seat ("lie" pose facing the 270° panoramic windows!)
+	_seats.append({
+		"prompt": "躺在湖景主卧休息看风景",
+		"local_pos": Vector3(bx, FLOOR_Y + 0.58, bz + 0.35),
+		"look_yaw": 0.08,
+		"pitch": -0.02,
+		"pose_type": "lie",
+		"radius": 2.45,
+	})
 
 
 func _build_fireplace() -> void:
@@ -510,8 +712,27 @@ func _build_fireplace() -> void:
 	# Upper stone chimney breast rising cleanly through the vaulted ceiling & above roof
 	var upper_h := 3.65
 	fp.add_child(_box(Vector3(0.84, upper_h, 2.58), mat_stone, Vector3(cx, FLOOR_Y + 1.39 + upper_h * 0.5, 0.0), true))
-	# Thick solid-oak mantel beam
-	fp.add_child(_box(Vector3(0.38, 0.17, 2.74), mat_mantel, Vector3(cx + 0.34, FLOOR_Y + 1.48, 0.0), true))
+	# Thick solid-oak mantel beam + heavy alpine timber corbel brackets (Reference 08)
+	fp.add_child(_box(Vector3(0.40, 0.17, 2.76), mat_mantel, Vector3(cx + 0.34, FLOOR_Y + 1.48, 0.0), true))
+	for bkz: float in [-0.95, 0.95]:
+		fp.add_child(_box(Vector3(0.28, 0.22, 0.14), mat_mantel, Vector3(cx + 0.26, FLOOR_Y + 1.30, bkz), false))
+
+	# Recessed Vertical Stacked-Firewood Niche built right into the stone masonry (Reference 07!)
+	fp.add_child(_box(Vector3(0.46, 0.96, 0.44), mat_firebox, Vector3(cx + 0.24, FLOOR_Y + 0.84, -1.04), false))
+	for wi in range(5):
+		var wy := FLOOR_Y + 0.44 + float(wi) * 0.165
+		for wj in range(2):
+			var wz := -1.14 + float(wj) * 0.19
+			var wlog := MeshInstance3D.new()
+			var wcyl := CylinderMesh.new()
+			wcyl.top_radius = 0.058
+			wcyl.bottom_radius = 0.064
+			wcyl.height = 0.42
+			wlog.mesh = wcyl
+			wlog.material_override = mat_mantel
+			wlog.position = Vector3(cx + 0.26, wy, wz)
+			wlog.rotation = Vector3(0.0, 0.0, PI * 0.5)
+			fp.add_child(wlog)
 
 	# Split logs & live shader flames inside firebox
 	_flame_group = Node3D.new()
@@ -620,12 +841,10 @@ func _build_drapery_and_art() -> void:
 
 
 func _build_curated_furniture() -> void:
-	# 18 Curated High-Quality Furniture Pieces (mostly Poly Haven CC0 + best workshop GLBs)
-	# Organized into 4 cohesive zones: Living/Lakefront, Hearth, Dining/Coffee Nook, Lakeside Deck
+	# Curated High-Quality Furniture Ensemble across Great Room, Dining, Deck & Master Bedroom Suite
 	var group := Node3D.new()
 	group.name = "CuratedFurniture"
 	_root.add_child(group)
-	_seats.clear()
 
 	# Format: [catalog_id, local_pos, rot_y, scale_vec, seat_info_or_null]
 	var specs: Array[Array] = [
@@ -669,11 +888,9 @@ func _build_curated_furniture() -> void:
 		["cat_coffee_bar", Vector3(4.88, FLOOR_Y, 2.55), -PI * 0.5, Vector3(1.10, 1.05, 1.08), null],
 		["cat_cc0_ceiling_lamp", Vector3(3.25, FLOOR_Y + 2.72, 0.55), 0.0, Vector3(1.05, 1.05, 1.05), null],
 
-		# --- Zone 4: South Feature Wall & Hearth Side ---
+		# --- Zone 4: South Feature Wall ---
 		["cat_cc0_modern_cabinet", Vector3(-2.25, FLOOR_Y, 3.22), PI, Vector3(1.22, 1.08, 1.08), null],
 		["cat_cc0_desk_lamp", Vector3(-1.62, FLOOR_Y + 0.91, 3.22), -2.4, Vector3(1.0, 1.0, 1.0), null],
-		["cat_bookshelf", Vector3(-5.25, FLOOR_Y, 2.52), PI * 0.5, Vector3(1.12, 1.12, 1.08), null],
-		["cat_firewood_rack", Vector3(-5.18, FLOOR_Y, -2.02), PI * 0.5, Vector3(0.85, 0.85, 0.85), null],
 
 		# --- Zone 5: Cantilevered Lakeside Deck Lounge ---
 		["cat_cc0_lounge_chair", Vector3(-2.65, FLOOR_Y - 0.02, -5.35), PI + 0.14, Vector3(1.06, 1.06, 1.06), {
@@ -684,6 +901,19 @@ func _build_curated_furniture() -> void:
 			"radius": 1.9,
 		}],
 		["cat_cc0_lounge_chair", Vector3(-0.95, FLOOR_Y - 0.02, -5.35), PI - 0.14, Vector3(1.06, 1.06, 1.06), null],
+
+		# --- Zone 6: Private Master Lakeview Bedroom Suite Furnishings (Reference 10) ---
+		["cat_woven_rug", Vector3(-8.80, FLOOR_Y + 0.008, 1.15), 0.0, Vector3(1.65, 1.0, 1.85), null],
+		["cat_cozy_sofa", Vector3(-8.95, FLOOR_Y, -2.55), 0.18, Vector3(1.05, 1.02, 1.05), {
+			"prompt": "坐在主卧临窗沙发观景",
+			"local_pos": Vector3(-8.95, FLOOR_Y + 0.42, -2.55),
+			"look_yaw": -0.18,
+			"pitch": -0.02,
+			"radius": 2.1,
+		}],
+		["cat_cc0_modern_coffee_table", Vector3(-8.95, FLOOR_Y, -1.45), 0.0, Vector3(0.92, 0.95, 0.92), null],
+		["cat_olive_tree_pot", Vector3(-11.05, FLOOR_Y, -3.55), 0.4, Vector3(1.08, 1.12, 1.08), null],
+		["cat_bookshelf", Vector3(-6.22, FLOOR_Y, -0.10), -PI * 0.5, Vector3(1.08, 1.10, 1.05), null],
 	]
 
 	var mat_rod := StandardMaterial3D.new()
@@ -876,7 +1106,7 @@ func _build_lighting_and_probe() -> void:
 		_accent_lights.append(al)
 
 	# 4. Exterior Lakeside Deck Eave Warm Spill (for dusk/night alpine lodge silhouette, Reference 05 & 06)
-	for dp: Vector3 in [Vector3(-2.6, FLOOR_Y + 2.85, -HALF_D - 1.15), Vector3(2.6, FLOOR_Y + 2.85, -HALF_D - 1.15)]:
+	for dp: Vector3 in [Vector3(-8.8, FLOOR_Y + 2.85, -HALF_D - 1.35), Vector3(-2.6, FLOOR_Y + 2.85, -HALF_D - 1.15), Vector3(2.6, FLOOR_Y + 2.85, -HALF_D - 1.15)]:
 		var dl := OmniLight3D.new()
 		dl.light_color = Color(1.0, 0.78, 0.48, 1.0)
 		dl.light_energy = 0.55
@@ -886,11 +1116,35 @@ func _build_lighting_and_probe() -> void:
 		lights.add_child(dl)
 		_deck_lights.append(dl)
 
-	# 5. Interior ReflectionProbe for rich oak floor, brass & glass bounce reflections
+	# 4b. Master Bedroom Suite Warm Pin-Spot & Bedside Lamps (Reference 10 cozy twilight atmosphere)
+	var bed_main := OmniLight3D.new()
+	bed_main.light_color = Color(1.0, 0.82, 0.56, 1.0)
+	bed_main.light_energy = 0.85
+	bed_main.omni_range = 9.5
+	bed_main.omni_attenuation = 1.6
+	bed_main.position = Vector3(-8.8, FLOOR_Y + 2.85, 0.2)
+	lights.add_child(bed_main)
+	_cove_lights.append(bed_main)
+
+	for bpos: Vector3 in [
+		Vector3(-7.45, FLOOR_Y + 0.95, 2.95),
+		Vector3(-10.15, FLOOR_Y + 0.95, 2.95),
+		Vector3(-6.2, FLOOR_Y + 2.85, 2.55),
+	]:
+		var bl := OmniLight3D.new()
+		bl.light_color = Color(1.0, 0.78, 0.48, 1.0)
+		bl.light_energy = 0.65
+		bl.omni_range = 6.2
+		bl.omni_attenuation = 1.7
+		bl.position = bpos
+		lights.add_child(bl)
+		_accent_lights.append(bl)
+
+	# 5. Interior ReflectionProbe covering BOTH Great Room & Master Bedroom Suite
 	_reflection_probe = ReflectionProbe.new()
 	_reflection_probe.name = "ShowcaseReflectionProbe"
-	_reflection_probe.size = Vector3(HALF_W * 2.0 + 3.0, RIDGE_H + 2.5, HALF_D * 2.0 + 4.5)
-	_reflection_probe.position = Vector3(0.0, FLOOR_Y + RIDGE_H * 0.48, -0.8)
+	_reflection_probe.size = Vector3((HALF_W - BED_WEST_X) + 4.0, RIDGE_H + 2.5, HALF_D * 2.0 + 5.5)
+	_reflection_probe.position = Vector3((HALF_W + BED_WEST_X) * 0.5, FLOOR_Y + RIDGE_H * 0.48, -0.8)
 	_reflection_probe.intensity = 1.05
 	_reflection_probe.ambient_mode = ReflectionProbe.AMBIENT_ENVIRONMENT
 	_reflection_probe.update_mode = ReflectionProbe.UPDATE_ONCE
