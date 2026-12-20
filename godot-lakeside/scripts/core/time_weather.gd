@@ -810,9 +810,9 @@ func get_wetness() -> float:
 	return _rain_intensity
 
 
-func update_weather(dt: float, player_pos: Vector3, has_roof: bool) -> void:
+func update_weather(dt: float, player_pos: Vector3, has_roof: bool, clock_rate := 1.0) -> void:
 	var prev_tod := time_of_day
-	time_of_day = fposmod(time_of_day + dt / DAY_DURATION_SECONDS, 1.0)
+	time_of_day = fposmod(time_of_day + dt * clock_rate / DAY_DURATION_SECONDS, 1.0)
 	if time_of_day < prev_tod:
 		day_count += 1
 

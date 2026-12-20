@@ -501,6 +501,15 @@ func _start_event(event_id: String, night_day: int) -> void:
 
 
 func _update_knock(dt: float, ctx: Dictionary) -> void:
+	if bool(ctx.get("slice_first_night", false)):
+		# Let a previously thrown bolt count after the knock has sounded.
+		if _elapsed >= 2.0 and bool(ctx.get("door_bolted", false)):
+			_resolve("door_bolt", ctx)
+			return
+		# One repeat still plays at 11 seconds if the player stays quiet.
+		if _elapsed >= 18.0:
+			_resolve("timeout", ctx)
+			return
 	_wiggle_t += dt
 	var wiggle := 0.05 * sin(_wiggle_t * 26.0) * exp(-_wiggle_t * 0.9)
 	if is_instance_valid(_cabin):

@@ -40,6 +40,10 @@ static func phase_for_time(time_of_day: float) -> int:
 	return Phase.NIGHT
 
 
+func reset_settlement_history() -> void:
+	_settled_night_day = -1
+
+
 func sync_state(time_of_day: float, day_count: int) -> void:
 	_settling = false
 	_settlement_timer = 0.0

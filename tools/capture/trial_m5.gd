@@ -17,7 +17,7 @@ class SliceTrial extends "res://scripts/main.gd":
 		"mornings": [], "morning_ms": null, "settlement_lines": [],
 		"commission_accepted_ms": null, "battery_carried_ms": null,
 		"battery_installed_ms": null, "shed_powered_ms": null,
-		"delivered_ms": null, "beacon_lit_ms": null, "laogu_living_ms": null,
+		"delivered_ms": null, "beacon_lit_ms": null, "window_ms": null, "laogu_living_ms": null,
 		"performance": {},
 	}
 
@@ -112,6 +112,8 @@ class SliceTrial extends "res://scripts/main.gd":
 				_mark("delivered_ms")
 		if not horizon_lights.is_empty():
 			_mark("beacon_lit_ms")
+		if _slice_seen_light:
+			_mark("window_ms")
 		if bool(night_flags.get("laogu_living_played", false)):
 			_mark("laogu_living_ms")
 

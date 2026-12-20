@@ -105,8 +105,11 @@ var comfort_show_hands: bool = true
 var journey_profile: Dictionary = {}
 var story_chapter: int = 0
 # Opt-in only for the isolated Play-M5 run and its capture fixture.
+const SLICE_DUSK := DayCycle.NIGHT_START - 5.0 / TimeWeather.DAY_DURATION_SECONDS
 var m5_slice := false
 var _slice_dawn := false
+var _slice_knock_over := false
+var _slice_seen_light := false
 var camp_center: Vector2 = Vector2(0.0, 0.5)
 var camp_placed: bool = true
 var cabin_yaw: float = 0.0
@@ -653,8 +656,8 @@ func _hands_busy() -> bool:
 
 
 func _toggle_manual_time() -> void:
-	if m5_slice and not _slice_dawn:
-		hud.show_toast("第一夜过后才能切换昼夜")
+	if m5_slice and (not _slice_dawn or (_slice_seen_light and not night_flags.get("laogu_living_played", false))):
+		hud.show_toast("天亮后才能切换昼夜")
 		return
 	var now_night := time_weather.toggle_day_night()
 	day_cycle.sync_state(time_weather.time_of_day, time_weather.day_count)
@@ -696,7 +699,12 @@ func _process(delta: float) -> void:
 	time_weather.set_harbor_sky(city or in_penthouse)
 	var has_roof := cabin.visible and cabin.stage >= 1
 	var weather_focus_pos := _preview_camera.global_position if (app_phase == "onboarding" or app_phase == "site_aerial") else player.global_position
-	time_weather.update_weather(dt, weather_focus_pos, has_roof)
+	var clock_rate := 1.0
+	if m5_slice and app_phase == "playing":
+		if _slice_dawn and commission.delivered() and not _slice_seen_light:
+			_update_slice_window()
+		clock_rate = _slice_clock_rate()
+	time_weather.update_weather(dt, weather_focus_pos, has_roof, clock_rate)
 	day_cycle.update(dt, time_weather.time_of_day, time_weather.day_count, app_phase == "playing")
 	if time_weather.consume_thunder() and audio != null:
 		var inside_thunder := cabin.visible and cabin.is_inside(player.global_position) and cabin.stage == 2
@@ -2242,6 +2250,8 @@ func _handle_interact() -> void:
 						if game_mode == "free_build":
 							_advance_tutorial(3)
 					return
+				if m5_slice and not _slice_dawn:
+					_refresh_quest_and_inventory()
 				_persist_state()
 		"workbench":
 			_handle_workbench_interact()
@@ -3266,6 +3276,7 @@ func _on_day_phase_changed(phase: int, previous: int) -> void:
 	elif phase == DayCycle.Phase.NIGHT:
 		if m5_slice:
 			_refresh_quest_and_inventory()
+			return
 		hud.show_toast("天黑了，有床就能按 [%s] 睡到天亮" % Keybindings.label("interact"))
 
 
@@ -3277,7 +3288,8 @@ func _on_dusk_warning() -> void:
 
 
 func _on_night_ended(night_day: int) -> void:
-	if m5_slice:
+	if m5_slice and not _slice_dawn and not _guiding_renovation():
+		_play_walkie_talkie("laogu_offer")
 		_slice_dawn = true
 		_refresh_quest_and_inventory()
 	var summary := light_network.settle_night(night_day)
@@ -3300,11 +3312,18 @@ func _maybe_play_laogu_move_in_radio(night_day: int) -> void:
 		return
 	if int(night_flags.get("laogu_living_night", -1)) == night_day:
 		return
-	if night_day < commission.delivered_day():
+	if m5_slice:
+		# The window visit proves delivery even after midnight, when the
+		# calendar day is already one ahead of the night being settled.
+		if not _slice_seen_light:
+			return
+	elif night_day < commission.delivered_day():
 		return
 	night_flags["laogu_living_played"] = true
 	night_flags["laogu_living_night"] = night_day
 	_play_walkie_talkie("laogu_living")
+	if m5_slice:
+		_refresh_quest_and_inventory()
 	_persist_state()
 
 
@@ -3495,6 +3514,7 @@ func _build_night_director_ctx() -> Dictionary:
 	var precip := time_weather != null and (time_weather.weather == "rain" or time_weather.weather == "heavy_rain" or time_weather.weather == "snow")
 	return {
 		"is_night": day_cycle.is_night(),
+		"slice_first_night": m5_slice and not _slice_dawn,
 		"night_day": day_cycle.get_night_day(),
 		"inside_cabin": cabin.visible and cabin.stage >= 1 and cabin.is_inside(player.global_position),
 		"cabin_stage": cabin.stage,
@@ -3529,6 +3549,9 @@ func _on_night_event_warning_cleared() -> void:
 
 
 func _on_night_event_resolved(event_id: String, trigger: String, _result: Dictionary) -> void:
+	if m5_slice and not _slice_dawn and event_id == "knock_01":
+		_slice_knock_over = true
+		_refresh_quest_and_inventory()
 	if event_id == "radio_static" and trigger == "radio_listen":
 		var clues_v: Variant = journal_stats.get("clues", null)
 		var clues: Array = clues_v if clues_v is Array else []
@@ -4227,7 +4250,7 @@ func _use_breaker() -> void:
 			journey_profile.erase("renovating")
 			if m5_slice and not _slice_dawn and not day_cycle.is_night():
 				# Fast renovators still see dusk. Never rewind a late finish.
-				time_weather.time_of_day = maxf(time_weather.time_of_day, DayCycle.NIGHT_START - 15.0 / TimeWeather.DAY_DURATION_SECONDS)
+				time_weather.time_of_day = maxf(time_weather.time_of_day, SLICE_DUSK)
 			_restore_story_target()
 			_refresh_quest_and_inventory()
 			_persist_state()
@@ -4239,17 +4262,49 @@ func _use_breaker() -> void:
 func _guiding_renovation() -> bool:
 	return bool(journey_profile.get("renovating", false)) and _renovation_available() and story_chapter == 2
 
+# Advance only the sun. Physics, event responses and captions use real seconds.
+func _slice_clock_rate() -> float:
+	if _guiding_renovation():
+		return 0.0 if time_weather.time_of_day >= SLICE_DUSK and not day_cycle.is_night() else 1.0
+	if not _slice_dawn and day_cycle.is_night():
+		return 48.0 if _slice_knock_over else 3.6
+	if _slice_seen_light and day_cycle.is_night() and not bool(night_flags.get("laogu_living_played", false)):
+		return 4.0
+	return 1.0
+
+
+func _update_slice_window() -> void:
+	if day_cycle.is_settling() or not cabin.is_inside(player.global_position):
+		return
+	var pos := cabin.to_local(player.global_position)
+	var view := -player.camera.global_basis.z
+	var target := player.camera.global_position.direction_to(commission.LAOGU_POS + Vector3.UP * 1.5)
+	if pos.z >= -0.6 or absf(pos.x) >= 2.6 or view.dot(target) <= 0.8:
+		return
+	_slice_seen_light = true
+	if not day_cycle.is_night():
+		time_weather.time_of_day = maxf(time_weather.time_of_day, SLICE_DUSK)
+	_play_walkie_talkie("laogu_window")
+	_refresh_quest_and_inventory()
+
+
 func _slice_card() -> Dictionary:
-	var title := "留在木屋等天黑"
-	var hint := "关好门"
+	var title := "守好木屋"
+	var hint := "天快黑了，关好门"
 	var note := ""
 	if _slice_dawn:
-		title = "去接老顾的委托"
+		title = "去看老顾的工单"
 		hint = "出门左转，沿外墙走到湖边的木牌前按 [%s]" % Keybindings.label("interact")
-		note = "老顾：我那破棚子四面漏风，接不接？"
+		note = "修好对岸的棚屋，老顾拿灯油和工具升级件抵工钱"
 		if commission.delivered():
 			title = "回木屋看看对岸"
-			hint = "站到朝湖的窗前"
+			hint = "走到朝湖的窗前，看向栈桥尽头的棚屋"
+			if _slice_seen_light:
+				title = "第一单已交付"
+				hint = "今晚留意屋里的动静，天亮后听对讲机"
+				if bool(night_flags.get("laogu_living_played", false)):
+					title = "湖畔试玩结束"
+					hint = "老顾已入住，按 Esc 退出试玩"
 			note = ""
 		elif commission.accepted():
 			note = ""
@@ -4271,8 +4326,13 @@ func _slice_card() -> Dictionary:
 					title = "去桥头拿蓄电池"
 					hint = "对准蓄电池按 [%s] 抱起" % Keybindings.label("interact")
 	elif day_cycle.is_night():
-		title = "熬到天亮"
-		hint = "留意门窗外的动静"
+		title = "留意门外的动静"
+		hint = "有人敲门时，对准门按 [%s] 插上门闩" % Keybindings.label("interact")
+		if cabin.door_bolted:
+			hint = "门闩已插好"
+		if _slice_knock_over:
+			title = "天快亮了"
+			hint = "听听对讲机"
 	return {"label": "湖畔手记", "title": title, "flavor": hint, "footerNote": note}
 
 
@@ -4302,7 +4362,10 @@ func _update_renovation_card(force := false) -> void:
 	elif not condition.breaker_on:
 		title = "拉闸通电"
 		hint = "对准门边的橙色手柄按 [%s]" % Keybindings.label("interact")
-	hud.update_quest({"label": "湖畔翻新", "title": title, "flavor": hint, "footerNote": "退出会重置施工进度，照片保留"})
+	var footer := "退出会重置施工进度，照片保留"
+	if m5_slice and condition.remaining > 0:
+		footer = "长雾过后，我回到湖边的老屋。今晚得有个能住的地方"
+	hud.update_quest({"label": "湖畔翻新", "title": title, "flavor": hint, "footerNote": footer})
 
 func _renovation_guide_hint() -> String:
 	if cleaning_decal == null or condition == null or app_phase != "playing" or photo_mode:
@@ -4668,6 +4731,11 @@ func _reset_save() -> void:
 
 
 func _clear_world_progress() -> void:
+	_slice_dawn = false
+	_slice_knock_over = false
+	_slice_seen_light = false
+	if day_cycle != null:
+		day_cycle.reset_settlement_history()
 	time_weather.day_count = 0
 	_last_day_seen = 0
 	scavenge.set_day(0)
@@ -5020,6 +5088,8 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 		app_phase = "playing"
 		player.movement_enabled = true
 		player.set_pointer_locked(true)
+		if m5_slice and renovate:
+			_play_walkie_talkie("laogu_return")
 		if not renovate:
 			_start_tutorial()
 		_sync_hud_journey_mode()

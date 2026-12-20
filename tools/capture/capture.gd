@@ -13,6 +13,11 @@ class CaptureGame extends "res://scripts/main.gd":
 			time_weather.time_of_day = locked_time - minf(delta, 0.05) / TimeWeather.DAY_DURATION_SECONDS
 		super(delta)
 
+	# Fixed captures advance exactly the single tick compensated above.
+	# Interactive trials and regressions use the real slice clock.
+	func _slice_clock_rate() -> float:
+		return 1.0 if locked_time >= 0.0 else super()
+
 	func _load_save_data() -> Dictionary:
 		return save_override.duplicate(true)
 

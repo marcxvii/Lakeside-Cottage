@@ -1440,6 +1440,21 @@ func _test_m2_card3(store: RefCounted) -> bool:
 	assert(bool(game.night_flags.get("stare_timeout", false)))
 	assert(game.night_director.get_active_event_id().is_empty())
 
+	# Slice-only knock timing, including a bolt thrown before the sound.
+	for bolted: bool in [false, true]:
+		game.night_flags = {}
+		game.night_director.sync_flags(game.night_flags)
+		game.day_cycle.sync_state(0.95, 8)
+		assert(game.night_director.debug_start_event("knock_01", 8))
+		var ctx := game._build_night_director_ctx()
+		ctx.slice_first_night = true
+		ctx.door_bolted = bolted
+		game.night_director.update_tick(1.9 if bolted else 17.9, ctx)
+		assert(game.night_director.get_active_event_id() == "knock_01")
+		game.night_director.update_tick(0.2, ctx)
+		assert(game.night_director.get_active_event_id().is_empty())
+		assert(bool(game.night_flags.get("note_under_door" if bolted else "knock_01_done_ignored", false)))
+
 	# Settlement while an event is still open: finalize applies its timeout.
 	game.night_flags = {"lamp_oil": 1}
 	game.night_director.sync_flags(game.night_flags)
@@ -2216,6 +2231,21 @@ func _test_m4_card1(store: RefCounted) -> bool:
 	game.repairs.cooldown = 0.0
 	assert(game.repairs.strike(rspot) and int(rspot.step) == 3, "second strike finishes 3-step spot")
 
+	# Viewing the lake from home must finish the return objective exactly once.
+	game.m5_slice = true
+	game.active_wish = {}  # The legacy fixture above starts with a furniture wish.
+	game._slice_dawn = true
+	game.time_weather.time_of_day = 0.48
+	game.day_cycle.sync_state(0.48, 1)
+	var window := game.cabin.to_global(Vector3(0, Cabin.FLOOR_Y, -1.6))
+	game.player.reset_pose(window, PI, 0.0)
+	game._process(0.0)
+	assert(not game._slice_seen_light and game.time_weather.time_of_day == 0.48)
+	game.player.reset_pose(window, 0.0, 0.0)
+	game._process(0.0)
+	assert(game._slice_seen_light and game.radio_channel_id == "laogu_window")
+	assert(game.hud._quest_title.text == "第一单已交付")
+	assert(game.time_weather.time_of_day > 0.86)
 	# 5) Next morning after delivery: laogu_living plays once, porch buff reduces night burn, anti-replay holds across reload.
 	game._stop_radio()
 	game.condition.breaker_on = true
@@ -2226,6 +2256,8 @@ func _test_m4_card1(store: RefCounted) -> bool:
 	assert(game.light_network.porch_efficiency_active and game.light_network.porch_lamp_lit, "porch buff active at lakeside night")
 	assert(game.light_network.get_status_text().contains("（门廊灯省油）"), game.light_network.get_status_text())
 	assert(game.day_cycle.sleep_until_morning(game.time_weather), "sleep to next morning")
+	assert(game.hud._quest_title.text == "湖畔试玩结束")
+	game.m5_slice = false
 	assert(game.radio_channel_id == "laogu_living", "next morning auto-plays laogu_living: " + game.radio_channel_id)
 	assert(bool(game.night_flags.get("laogu_living_played", false)) and int(game.night_flags.get("laogu_living_night", -1)) == 1, "move-in radio flag persisted")
 	var last_settle: Dictionary = game.light_network.get_last_settlement()
@@ -2259,6 +2291,22 @@ func _test_m4_card1(store: RefCounted) -> bool:
 	assert(game2.cleaning_decal.tool_tier == 2 and game2.repairs.tool_tier == 2, "tier-2 tools restored on reload")
 	game2._on_night_ended(3)
 	assert(game2.radio_channel_id == "", "laogu_living does not replay after reload")
+
+	# Delivery after midnight belongs to the previous evening's settlement.
+	game2.m5_slice = true
+	game2._slice_dawn = true
+	game2.active_wish = {}
+	game2.night_flags.erase("laogu_living_played")
+	game2.night_flags.erase("laogu_living_night")
+	game2.time_weather.day_count = game2.commission.delivered_day()
+	game2.time_weather.time_of_day = 0.06
+	game2.day_cycle.sync_state(0.06, game2.time_weather.day_count)
+	assert(game2.day_cycle.get_night_day() == game2.commission.delivered_day() - 1)
+	game2.player.reset_pose(game2.cabin.to_global(Vector3(0, Cabin.FLOOR_Y, -1.6)), 0.0, 0.0)
+	game2._process(0.0)
+	assert(game2._slice_seen_light and game2.time_weather.time_of_day == 0.06)
+	assert(game2.day_cycle.sleep_until_morning(game2.time_weather))
+	assert(game2.radio_channel_id == "laogu_living" and game2.hud._quest_title.text == "湖畔试玩结束")
 	game2.queue_free()
 	await process_frame
 	assert(store.reset() == OK)
@@ -2702,11 +2750,13 @@ func _test_m5_card1(store: RefCounted) -> bool:
 	game.player.set_physics_process(false)
 	assert(game._guiding_renovation(), "slice starts as a fresh lakeside renovation")
 	assert(game.condition.folder == folder.path_join("photos"))
+	assert(game.radio_channel_id == "laogu_return")
+	assert(game.hud._quest_footer.text.contains("长雾"))
 	var timing_path := folder.path_join("timing.json")
 	assert(FileAccess.file_exists(timing_path))
 	var timing: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(timing_path))
 	for key: String in ["first_light_ms", "powered_ms", "commission_accepted_ms", "battery_carried_ms",
-			"battery_installed_ms", "shed_powered_ms", "delivered_ms", "beacon_lit_ms",
+			"battery_installed_ms", "shed_powered_ms", "delivered_ms", "beacon_lit_ms", "window_ms",
 			"laogu_living_ms", "morning_ms", "first_sandbox_request_ms"]:
 		assert(timing.has(key) and timing[key] == null, key)
 	assert(timing.events_started.is_empty() and timing.mornings.is_empty())
@@ -2806,8 +2856,10 @@ func _test_m5_card1(store: RefCounted) -> bool:
 	await RenderingServer.frame_post_draw
 	await process_frame
 	assert(not game._guiding_renovation() and game.active_wish.is_empty())
-	assert(game.hud._quest_title.text.contains("留在木屋等天黑"))
-	assert(game.time_weather.time_of_day >= DayCycle.NIGHT_START - 16.0 / TimeWeather.DAY_DURATION_SECONDS)
+	assert(game.hud._quest_title.text.contains("守好木屋"))
+	assert(game.time_weather.time_of_day >= DayCycle.NIGHT_START - 5.0 / TimeWeather.DAY_DURATION_SECONDS)
+	game._sync_commission()
+	assert(game.commission.board_locked)
 	var chapter: Dictionary = JourneyProfile.get_story_chapters(game.journey_profile, game.current_biome)[2]
 	assert(not game._advance_story_if_matching(chapter.kind, chapter.itemId))
 	assert(game.story_chapter == 2)
@@ -2816,15 +2868,25 @@ func _test_m5_card1(store: RefCounted) -> bool:
 	game.cabin.set_stage(2)
 	game.cabin.set_door_open(false)
 	game.day_cycle.update(0.01, 0.92, 0)
-	assert(game.hud._quest_title.text.contains("熬到天亮"))
+	assert(game.hud._quest_title.text.contains("留意门外的动静"))
 	game.time_weather.time_of_day = 0.92
 	_key(KEY_T)
 	assert(game.day_cycle.is_night() and game.time_weather.time_of_day == 0.92)
 	game.night_director.update_tick(8.5, game._build_night_director_ctx())
 	assert(game.night_director.get_active_event_id() == "knock_01")
-	game.night_physical_action.emit("door_bolt")
-	game.day_cycle.update(0.01, DayCycle.MORNING_START, 1)
-	assert(game.hud._quest_title.text.contains("去接老顾的委托"))
+	assert(game._slice_clock_rate() == 3.6)
+	game.player.reset_pose(game.cabin.global_position + Vector3(0, Cabin.FLOOR_Y, 1.45), PI, 0.0)
+	await physics_frame
+	await physics_frame
+	_key(KEY_E)
+	assert(game.cabin.door_bolted and game._slice_clock_rate() == 48.0)
+	for i in range(90):
+		game.time_weather.update_weather(0.05, game.player.global_position, true, game._slice_clock_rate())
+		game.day_cycle.update(0.05, game.time_weather.time_of_day, game.time_weather.day_count)
+		if game.day_cycle.is_settling():
+			break
+	assert(game.day_cycle.is_settling() and game.radio_channel_id == "laogu_offer")
+	assert(game.hud._quest_title.text.contains("去看老顾的工单"))
 	assert(bool(game.night_flags.get("night_props_cleared", false)), "base _on_night_ended ran finalize")
 	timing = JSON.parse_string(FileAccess.get_file_as_string(timing_path))
 	assert(timing.morning_ms != null and timing.mornings.size() == 1, "morning recorded once")
@@ -2845,6 +2907,20 @@ func _test_m5_card1(store: RefCounted) -> bool:
 	_key(KEY_E)
 	assert(game.commission.carrying() and game.hud._quest_title.text == "把蓄电池送到棚屋")
 	game._poll_milestones()
+	game.player.reset_pose(Vector3(6, 0.1, -8), 0, -0.3)
+	game.player.set_physics_process(true)
+	for i in 30:
+		await physics_frame
+		if game.player.is_on_floor():
+			break
+	game.player.set_physics_process(false)
+	game._sync_commission()
+	_key(KEY_E)
+	assert(game.commission.phase() == "dropped" and game.hud._quest_title.text == "捡回蓄电池")
+	game.player.reset_pose(game.player.global_position, 0, -1.45)
+	game._sync_commission()
+	_key(KEY_E)
+	assert(game.commission.carrying() and game.hud._quest_title.text == "把蓄电池送到棚屋")
 	game.player.reset_pose(Vector3(6, 0, -47), 0, -0.46)
 	game._sync_commission()
 	_key(KEY_E)
@@ -2859,6 +2935,10 @@ func _test_m5_card1(store: RefCounted) -> bool:
 	assert(timing.battery_carried_ms != null and timing.battery_installed_ms != null and timing.shed_powered_ms != null)
 	assert(timing.commission_accepted_ms != null and timing.beacon_lit_ms != null, "commission + beacon milestones recorded: %s" % str(timing))
 
+	game._slice_seen_light = true
+	game._clear_world_progress()
+	assert(not game._slice_dawn and not game._slice_seen_light and not game._slice_knock_over)
+	assert(game.day_cycle.get_settlement_day() == -1)
 	game.queue_free()
 	await process_frame
 	await process_frame

@@ -5,10 +5,12 @@
   "gameMode": "story",
   "graphicsQuality": "balanced",
   "weather": "clear",
-  "timeOfDay": 0.90,
+  "timeOfDay": 0.9,
   "hud": true,
   "shots": [
-    {"name": "inhabited_night", "action": "m4_laogu_inhabited", "time": 0.90, "pos": [6.0, 0.0, -44.75], "yaw": 0.0, "pitch": -0.10},
+    {"name": "inhabited_night", "action": "m4_laogu_inhabited", "time": 0.9, "pos": [6.0, 0.0, -44.75], "yaw": 0.0, "pitch": -0.1},
+    {"name": "portrait", "action": "play", "time": 0.46, "pos": [5.9, 0, -46.2], "yaw": 0, "pitch": -0.12, "hud": false},
+    {"name": "lake_window", "action": "play", "time": 0.92, "pos": [0, 0.35, -1.5], "yaw": -0.12, "pitch": 0},
     {"name": "home_beacon_buff", "action": "m4_home_beacon_buff", "time": 0.92, "pos": [3.2, 0.0, -5.2], "ground": true, "yaw": 0.0, "pitch": 0.0},
     {"name": "morning_radio", "action": "m4_morning_radio", "time": 0.14, "pos": [0.0, 0.35, 1.2], "yaw": 0.0, "pitch": -0.02}
   ]

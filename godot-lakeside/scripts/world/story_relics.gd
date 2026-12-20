@@ -181,6 +181,33 @@ const RADIO_CHANNELS: Array[Dictionary] = [
 		],
 	},
 	{
+		"id": "laogu_return",
+		"title": "老顾",
+		"subtitle": "重返湖畔",
+		"requiresRelic": "",
+		"hidden": true,
+		"oneShot": true,
+		"lines": ["喂，听得见吗？我是老顾，以前带你干活的包工头", "长雾一起，湖边就断了电。你那老屋空了好几年，先把漏的地方补上", "我在对岸。天黑前把灯点上，让我知道你安顿好了"],
+	},
+	{
+		"id": "laogu_offer",
+		"title": "老顾",
+		"subtitle": "栈桥来信",
+		"requiresRelic": "",
+		"hidden": true,
+		"oneShot": true,
+		"lines": ["昨晚看见你家的灯了。手艺没丢啊", "我那棚屋漏风又没电，昨晚只能睡船上。帮我修修？", "灯油和工具升级件抵工钱。工单钉在你屋外的木牌上"],
+	},
+	{
+		"id": "laogu_window",
+		"title": "老顾",
+		"subtitle": "隔湖通话",
+		"requiresRelic": "",
+		"hidden": true,
+		"oneShot": true,
+		"lines": ["昨晚我在船上，就盯着你那盏灯。今晚换你看我的了"],
+	},
+	{
 		"id": "laogu_done",
 		"title": "老顾",
 		"subtitle": "栈桥棚屋交房",
@@ -189,7 +216,7 @@ const RADIO_CHANNELS: Array[Dictionary] = [
 		"oneShot": true,
 		"lines": [
 			"暖灰墙，黄灯。嘿，我随口一说你还真记住了",
-			"钱和旧账本都给你留好了，今晚我就搬",
+			"灯油、升级件，还有我那本旧账，都是你的了",
 		],
 	},
 	{
@@ -201,7 +228,7 @@ const RADIO_CHANNELS: Array[Dictionary] = [
 		"oneShot": true,
 		"lines": [
 			"跟我说的差点意思。行吧，起码床底下不灌风了",
-			"钱照付，旧账本也归你",
+			"灯油和升级件照给，旧账本也归你",
 		],
 	},
 	{

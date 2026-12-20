@@ -14,7 +14,7 @@ const PICKUP := Vector3(6.85, 0, -3.6)
 const POWER_BOX := Vector3(4.75, 1.45, -49.38)
 const SUPPLY_BOX := Vector3(4.15, 0.34, -45.45)
 const LAOGU_POS := Vector3(5.95, 0.0, -47.55)
-const LAOGU_MODEL := "res://assets/models/characters/traveler.glb"
+const GuModel := preload("res://scripts/world/laogu.gd")
 const REQUIRED_ITEM_ORDER: Array[String] = ["warm_lamp_01", "bed_simple", "chair_wood"]
 const ITEM_MAP := {
 	"warm_lamp_01": {"catalog_id": "cat_floor_lamp", "label": "暖黄落地灯", "light_tag": "warm_yellow"},
@@ -797,9 +797,13 @@ func sync(enabled: bool, playing: bool) -> void:
 		if shed_inhabited_group.visible:
 			_laogu_anim_t += get_process_delta_time()
 			if _laogu_root != null:
-				_laogu_root.rotation.y = -0.18 + sin(_laogu_anim_t * 0.7) * 0.04
+				var offset := player.global_position - _laogu_root.global_position
+				var facing := -0.18
+				if offset.length_squared() < 12.25 and offset.z > 0.1:
+					facing = clampf(atan2(offset.x, offset.z), -0.8, 0.8)
+				_laogu_root.rotation.y = rotate_toward(_laogu_root.rotation.y, facing, get_process_delta_time() * 1.6)
 			if _laogu_lantern_light != null:
-				_laogu_lantern_light.light_energy = 1.05 + 0.14 * sin(_laogu_anim_t * 5.2)
+				_laogu_lantern_light.light_energy = 0.22 + 0.025 * sin(_laogu_anim_t * 5.2)
 			if _laogu_eave_light != null:
 				_laogu_eave_light.light_energy = 1.2 + 0.1 * sin(_laogu_anim_t * 4.1 + 1.1)
 	hands.visible = carrying()
@@ -1129,19 +1133,12 @@ func _build_inhabited_visuals() -> void:
 	_laogu_root.position = LAOGU_POS
 	_laogu_root.rotation.y = -0.18
 	shed_inhabited_group.add_child(_laogu_root)
-	var scene := load(LAOGU_MODEL) as PackedScene
-	if scene != null:
-		var inst := scene.instantiate()
-		if inst is Node3D:
-			_laogu_root.add_child(inst)
-			CharacterMaterials.apply(inst)
-	else:
-		_box(_laogu_root, Vector3(0.0, 0.9, 0.0), Vector3(0.45, 1.7, 0.32), Color("5b4d3e"))
+	_laogu_root.add_child(GuModel.new().build())
 	_laogu_lantern_light = OmniLight3D.new()
 	_laogu_lantern_light.name = "LaoguLanternLight"
-	_laogu_lantern_light.position = Vector3(0.306, 1.50, 0.292)
+	_laogu_lantern_light.position = Vector3(0.42, 1.64, 0.71)
 	_laogu_lantern_light.light_color = Color(1.0, 0.76, 0.42)
-	_laogu_lantern_light.light_energy = 1.05
+	_laogu_lantern_light.light_energy = 0.22
 	_laogu_lantern_light.omni_range = 5.5
 	_laogu_lantern_light.omni_attenuation = 1.5
 	_laogu_lantern_light.shadow_enabled = false
