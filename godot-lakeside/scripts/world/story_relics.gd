@@ -215,6 +215,18 @@ const RADIO_CHANNELS: Array[Dictionary] = [
 			"滋——「凑合。墙灰差半度，算了。屋里暖和着呢，夜里望过来记得看我这盏灯。」",
 		],
 	},
+	{
+		"id": "laogu_secret_note",
+		"title": "对讲机 · 老顾",
+		"subtitle": "墙角旧纸条",
+		"requiresRelic": "",
+		"hidden": true,
+		"oneShot": true,
+		"lines": [
+			"滋——「喂，你翻我栈桥墙角干嘛？那张『去年把水平尺掉湖里、拿筷子比划着砌歪了半堵墙』的废纸早该烧了！」",
+			"「……那只橘猫带的路？好家伙，少给它喂小鱼干，听见没有！」",
+		],
+	},
 ]
 
 const NOTE_CANDIDATES: Array[Vector3] = [

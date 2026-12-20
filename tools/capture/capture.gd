@@ -710,6 +710,53 @@ func _exercise(action: String) -> bool:
 			await process_frame
 			var settled := game.light_network.get_last_settlement()
 			return game.radio_channel_id == "laogu_living" and bool(game.night_flags.get("laogu_living_played", false)) and bool(settled.get("porchEfficiency", false)) and str(settled.get("text", "")).contains("门廊省油减耗")
+		"m4_cat_sniff_shed":
+			game.visitor_system.set_cat_adopted(true)
+			game.journal_stats["catAdopted"] = true
+			game.journal_stats["catFinds"] = []
+			game.visitor_system.sync_discovered_finds([])
+			game.visitor_system.set_context("lakeside", true)
+			game.time_weather.time_of_day = 0.48
+			game.day_cycle.sync_state(0.48, 0)
+			game.player.reset_pose(Vector3(6.15, 0.0, -47.25), -0.84, -0.42)
+			for _i in 35:
+				game.visitor_system.update_system(0.1, game._elapsed + _i * 0.1, 0, 0.0, game.player.global_position, false, false, false)
+			await process_frame
+			await process_frame
+			var target := game._get_current_interact_target()
+			return game.visitor_system.is_cat_sniffing() and target.get("kind") == "cat_hidden_find" and str(target.get("find", {}).get("id", "")) == "cat_find_laogu_note"
+		"m4_cat_find_radio":
+			_key(KEY_E)
+			await process_frame
+			var finds: Array = game.journal_stats.get("catFinds", [])
+			return finds.has("cat_find_laogu_note") and game.radio_channel_id == "laogu_secret_note" and not game.visitor_system.is_cat_sniffing()
+		"m4_cat_warn_door":
+			game._stop_radio()
+			game.hud._process(10.0)
+			game.time_weather.time_of_day = 0.92
+			game.day_cycle.sync_state(0.92, 0)
+			game.condition.breaker_on = true
+			game.cabin.breaker_on = true
+			game.cabin.door_open = false
+			game.cabin.door_bolted = false
+			game.night_flags.clear()
+			game.night_director.sync_flags(game.night_flags)
+			game.player.reset_pose(Vector3(0.45, Cabin.FLOOR_Y, -0.85), 2.68, -0.26)
+			game._update_light_network(0.0, false)
+			game.night_director.update_tick(8.5, game._build_night_director_ctx())
+			game.visitor_system.update_system(0.08, game._elapsed + 1.0, 0, 0.95, game.player.global_position, true, false, true)
+			await process_frame
+			return game.night_director.get_pending_event_id() == "knock_01" and game.night_director.get_active_event_id().is_empty() and game.visitor_system.is_night_warning_active() and game.visitor_system.get_night_warning_direction() == "door"
+		"m4_cat_warn_window":
+			game.time_weather.day_count = 1
+			game.day_cycle.sync_state(0.92, 1)
+			game.night_flags["knock_01_done"] = true
+			game.night_director.sync_flags(game.night_flags)
+			game.player.reset_pose(Vector3(-0.85, Cabin.FLOOR_Y, 0.55), -0.78, -0.22)
+			game.night_director.debug_start_warning("window_stare", 1)
+			game.visitor_system.update_system(0.08, game._elapsed + 2.0, 1, 0.95, game.player.global_position, true, false, true)
+			await process_frame
+			return game.night_director.get_pending_event_id() == "window_stare" and game.visitor_system.is_night_warning_active() and game.visitor_system.get_night_warning_direction() == "window"
 		"door_open", "door_close":
 			var opening := action == "door_open"
 			if game.cabin.door_open == opening or game._get_current_interact_target().get("kind") != "door":

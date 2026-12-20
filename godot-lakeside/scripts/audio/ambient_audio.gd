@@ -937,6 +937,34 @@ func play_cat_meow() -> void:
 	_play_pcm_wav(data)
 
 
+func play_cat_hiss(volume: float = 1.0) -> void:
+	# Tense, airy feline hiss (no jump-scare spike): high-passed breath + low throat rasp.
+	var vol := clampf(volume, 0.1, 1.5)
+	var duration := 0.46
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var lp := 0.0
+	var hp_prev := 0.0
+	var phase := 0.0
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var u := t / duration
+		var env := minf(1.0, u / 0.12) * pow(maxf(0.0, 1.0 - u), 1.35)
+		var white := _rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * 0.55
+		var hiss := (white - lp) - hp_prev * 0.25
+		hp_prev = white - lp
+		var growl_freq := lerpf(190.0, 145.0, u)
+		phase += growl_freq / _mix_rate
+		var rasp := sin(phase * TAU) * 0.22 + sin(phase * TAU * 2.0) * 0.12
+		var val := (hiss * 0.24 + rasp * 0.07) * env * vol
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	_play_pcm_wav(data)
+
+
 func play_paper_rustle() -> void:
 	var duration := 0.26
 	var samples := int(_mix_rate * duration)

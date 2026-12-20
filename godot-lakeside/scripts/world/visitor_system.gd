@@ -20,6 +20,38 @@ const TRAVELER_SEAT_HEIGHT := 0.36
 const TRAVELER_MODEL := "res://assets/models/characters/traveler.glb"
 const CAT_MODEL := "res://assets/models/characters/cat.glb"
 const CAT_PURR_SECONDS := 2.4
+const CAT_SNIFF_PLAYER_RANGE := 9.5
+const CAT_SNIFF_CAT_RANGE := 8.5
+const CAT_SNIFF_RELEASE_RANGE := 12.0
+const CAT_WARN_DOOR_LOCAL := Vector3(-0.95, 0.35, 1.05)
+const CAT_WARN_WINDOW_LOCAL := Vector3(0.55, 0.35, -1.05)
+const CAT_DOOR_TARGET_LOCAL := Vector3(0.0, 0.35, 2.6)
+const CAT_WINDOW_TARGET_LOCAL := Vector3(1.6, 0.35, -2.6)
+
+const CAT_HIDDEN_FINDS: Array[Dictionary] = [
+	{
+		"id": "cat_find_laogu_note",
+		"biome": "lakeside",
+		"anchor": "world",
+		"pos": Vector3(8.05, 0.0, -48.95),
+		"stand_offset": Vector3(-0.68, 0.0, 0.58),
+		"prompt": "顺着橘子的视线翻看角落（老顾遗落的旧纸条）",
+		"toast": "砖缝里藏着老顾的旧纸条：『去年水平尺掉湖里，拿筷子比划砌歪了半堵墙』",
+		"radio_id": "laogu_secret_note",
+		"prop_kind": "note",
+	},
+	{
+		"id": "cat_find_lakeside_tin",
+		"biome": "lakeside",
+		"anchor": "cabin",
+		"pos": Vector3(5.65, 0.0, 3.35),
+		"stand_offset": Vector3(-0.65, 0.0, 0.55),
+		"prompt": "顺着橘子的视线翻看角落（埋在草根下的旧铁盒）",
+		"toast": "翻出一个生锈的薄荷糖铁盒，里头夹着半张《湖畔避暑指南》和一张歪歪扭扭的大橘猫涂鸦",
+		"radio_id": "",
+		"prop_kind": "tin",
+	},
+]
 
 const TRAVELER_OFFERS: Array[Dictionary] = [
 	{
@@ -93,6 +125,9 @@ var _cabin_pos: Vector3 = Vector3.ZERO
 var _cabin_yaw: float = 0.0
 var _cabin_visible: bool = false
 var _in_penthouse: bool = false
+var _biome_id: String = "lakeside"
+var _story_mode: bool = true
+var _audio: Node
 
 # --- Cat ---------------------------------------------------------------
 var _cat_adopted: bool = false
@@ -109,6 +144,18 @@ var _cat_yaw: float = 0.0
 var _cat_speed: float = 0.0
 var _cat_pet_timer: float = 0.0
 var _cat_blink_t: float = 0.0
+var _discovered_finds: Dictionary = {}
+var _finds_root: Node3D
+var _find_nodes: Dictionary = {}
+var _sniff_find_id: String = ""
+var _sniff_target_pos: Vector3 = Vector3.ZERO
+var _sniff_stand_pos: Vector3 = Vector3.ZERO
+var _sniff_arrived: bool = false
+var _night_warning_dir: String = ""
+var _night_warning_event_id: String = ""
+var _night_warning_t: float = 0.0
+var _night_hiss_stage: int = 0
+var _cat_indoor_calm: bool = false
 
 # --- Traveler ----------------------------------------------------------
 var _traveler_root: Node3D
@@ -126,6 +173,7 @@ var _last_announced_day: int = -999
 func _ready() -> void:
 	name = "VisitorSystem"
 	_build_cat()
+	_build_hidden_finds()
 	_build_traveler()
 	if _cat_root:
 		_cat_root.visible = false
@@ -235,12 +283,251 @@ func sync_to_cabin(cabin_pos: Vector3, cabin_visible: bool, cabin_yaw: float, te
 	_cabin_visible = cabin_visible
 	_cabin_yaw = cabin_yaw
 	_terrain = terrain
+	_cat_indoor_calm = false
 	if _cat_root:
 		var cat_pos := _local_to_ground(CAT_SPAWN_LOCAL if not _cat_adopted else CAT_REST_LOCAL)
 		_cat_root.position = cat_pos
 		_cat_root.visible = cabin_visible and not _in_penthouse
 	if _traveler_root:
 		_traveler_root.position = _local_to_ground(TRAVELER_LOCAL)
+	_sync_find_positions()
+
+
+func _local_to_cabin_world(local: Vector3) -> Vector3:
+	var rotated := Vector3(local.x, 0.0, local.z).rotated(Vector3.UP, _cabin_yaw)
+	return Vector3(_cabin_pos.x + rotated.x, _cabin_pos.y + local.y, _cabin_pos.z + rotated.z)
+
+
+func _cat_ground_y(wx: float, wz: float) -> float:
+	if _biome_id == "lakeside":
+		# Laogu pier and shed deck sit at y = 0.0 above lakebed terrain.
+		if absf(wx - 6.0) <= 1.45 and wz <= -2.8 and wz >= -44.2:
+			return 0.0
+		if absf(wx - 6.0) <= 3.15 and wz <= -44.0 and wz >= -50.2:
+			return 0.0
+	if _terrain != null:
+		return _terrain.get_height_at(wx, wz)
+	return _cabin_pos.y
+
+
+func _build_hidden_finds() -> void:
+	_finds_root = Node3D.new()
+	_finds_root.name = "CatHiddenFinds"
+	add_child(_finds_root)
+	_find_nodes.clear()
+	for def: Dictionary in CAT_HIDDEN_FINDS:
+		var find_id := str(def.get("id", ""))
+		var holder := Node3D.new()
+		holder.name = find_id
+		holder.visible = false
+		_finds_root.add_child(holder)
+		var kind := str(def.get("prop_kind", "note"))
+		if kind == "note":
+			var paper := MeshInstance3D.new()
+			var pmesh := BoxMesh.new()
+			pmesh.size = Vector3(0.24, 0.014, 0.18)
+			paper.mesh = pmesh
+			var pmat := StandardMaterial3D.new()
+			pmat.albedo_color = Color(0.92, 0.87, 0.74)
+			pmat.roughness = 0.88
+			paper.material_override = pmat
+			paper.position = Vector3(0.0, 0.012, 0.0)
+			paper.rotation.y = 0.32
+			holder.add_child(paper)
+			var clip := MeshInstance3D.new()
+			var cmesh := BoxMesh.new()
+			cmesh.size = Vector3(0.06, 0.018, 0.025)
+			clip.mesh = cmesh
+			var cmat := StandardMaterial3D.new()
+			cmat.albedo_color = Color(0.72, 0.24, 0.18)
+			cmat.roughness = 0.55
+			clip.material_override = cmat
+			clip.position = Vector3(-0.06, 0.022, -0.05)
+			clip.rotation.y = 0.32
+			holder.add_child(clip)
+		else:
+			var tin := MeshInstance3D.new()
+			var tmesh := BoxMesh.new()
+			tmesh.size = Vector3(0.18, 0.055, 0.13)
+			tin.mesh = tmesh
+			var tmat := StandardMaterial3D.new()
+			tmat.albedo_color = Color(0.32, 0.48, 0.46)
+			tmat.roughness = 0.62
+			tmat.metallic = 0.35
+			tin.material_override = tmat
+			tin.position = Vector3(0.0, 0.028, 0.0)
+			tin.rotation.y = -0.25
+			holder.add_child(tin)
+		_find_nodes[find_id] = holder
+
+
+func _find_world_pos(def: Dictionary) -> Vector3:
+	var anchor := str(def.get("anchor", "world"))
+	var raw: Vector3 = def.get("pos", Vector3.ZERO)
+	if anchor == "cabin":
+		return _local_to_ground(raw)
+	return Vector3(raw.x, _cat_ground_y(raw.x, raw.z) + raw.y, raw.z)
+
+
+func _find_stand_world_pos(def: Dictionary) -> Vector3:
+	var base := _find_world_pos(def)
+	var off: Vector3 = def.get("stand_offset", Vector3(-0.65, 0.0, 0.55))
+	if str(def.get("anchor", "world")) == "cabin":
+		off = Vector3(off.x, 0.0, off.z).rotated(Vector3.UP, _cabin_yaw)
+	var wx := base.x + off.x
+	var wz := base.z + off.z
+	return Vector3(wx, _cat_ground_y(wx, wz), wz)
+
+
+func _sync_find_positions() -> void:
+	for def: Dictionary in CAT_HIDDEN_FINDS:
+		var find_id := str(def.get("id", ""))
+		var node := _find_nodes.get(find_id, null) as Node3D
+		if node != null:
+			node.position = _find_world_pos(def)
+			if _discovered_finds.has(find_id):
+				node.visible = false
+
+
+func set_audio(audio_node: Node) -> void:
+	_audio = audio_node
+
+
+func set_context(biome_id: String, story_mode: bool) -> void:
+	_biome_id = biome_id
+	_story_mode = story_mode
+	if not _story_mode or _biome_id != "lakeside":
+		_clear_sniff()
+	if not _story_mode:
+		clear_night_warning()
+
+
+func sync_discovered_finds(ids: Array) -> void:
+	_discovered_finds.clear()
+	for id_v: Variant in ids:
+		var s := str(id_v).strip_edges()
+		if not s.is_empty():
+			_discovered_finds[s] = true
+	if not _sniff_find_id.is_empty() and _discovered_finds.has(_sniff_find_id):
+		_clear_sniff()
+	_sync_find_positions()
+
+
+func mark_find_discovered(find_id: String) -> void:
+	if find_id.is_empty():
+		return
+	_discovered_finds[find_id] = true
+	var node := _find_nodes.get(find_id, null) as Node3D
+	if node != null:
+		node.visible = false
+	if _sniff_find_id == find_id:
+		_clear_sniff()
+
+
+func _clear_sniff() -> void:
+	if not _sniff_find_id.is_empty():
+		var node := _find_nodes.get(_sniff_find_id, null) as Node3D
+		if node != null:
+			node.visible = false
+	_sniff_find_id = ""
+	_sniff_arrived = false
+
+
+func _get_find_def(find_id: String) -> Dictionary:
+	for def: Dictionary in CAT_HIDDEN_FINDS:
+		if str(def.get("id", "")) == find_id:
+			return def
+	return {}
+
+
+func is_cat_sniffing() -> bool:
+	return not _sniff_find_id.is_empty() and _sniff_arrived
+
+
+func get_active_sniff_find() -> Dictionary:
+	if not is_cat_sniffing() or _discovered_finds.has(_sniff_find_id):
+		return {}
+	var def := _get_find_def(_sniff_find_id)
+	if def.is_empty():
+		return {}
+	return {
+		"id": _sniff_find_id,
+		"pos": _sniff_target_pos,
+		"prompt": str(def.get("prompt", "顺着橘子的视线翻看角落")),
+		"toast": str(def.get("toast", "")),
+		"radio_id": str(def.get("radio_id", "")),
+	}
+
+
+func get_interactable_hidden_find(player_pos: Vector3) -> Dictionary:
+	var active := get_active_sniff_find()
+	if active.is_empty() or _cat_root == null or not _cat_root.visible:
+		return {}
+	var fpos: Vector3 = active["pos"]
+	var d_find := Vector2(player_pos.x - fpos.x, player_pos.z - fpos.z).length()
+	var d_cat := Vector2(player_pos.x - _cat_root.position.x, player_pos.z - _cat_root.position.z).length()
+	if d_find < 2.65 or d_cat < 2.35:
+		return active
+	return {}
+
+
+func trigger_night_warning(event_id: String, direction: String) -> bool:
+	if not _cat_adopted or not _cabin_visible or _in_penthouse or not _story_mode:
+		return false
+	if direction != "door" and direction != "window":
+		return false
+	_clear_sniff()
+	_hearth_start = Vector3.INF
+	_hearth_end = Vector3.INF
+	_cat_pet_timer = 0.0
+	_cat_resting = false
+	_cat_speed = 0.0
+	_night_warning_dir = direction
+	_night_warning_event_id = event_id
+	_night_warning_t = 0.0
+	_night_hiss_stage = 0
+	_cat_indoor_calm = true
+	if _cat_root != null:
+		var spot_local := CAT_WARN_DOOR_LOCAL if direction == "door" else CAT_WARN_WINDOW_LOCAL
+		var target_local := CAT_DOOR_TARGET_LOCAL if direction == "door" else CAT_WINDOW_TARGET_LOCAL
+		var spot_w := _local_to_cabin_world(spot_local)
+		var target_w := _local_to_cabin_world(target_local)
+		_cat_root.position = spot_w
+		_cat_yaw = atan2(target_w.x - spot_w.x, target_w.z - spot_w.z)
+		_cat_root.rotation.y = _cat_yaw
+		_cat_root.visible = true
+	if _audio != null and _audio.has_method("play_cat_hiss"):
+		_audio.call("play_cat_hiss", 0.95)
+	return true
+
+
+func clear_night_warning() -> void:
+	_night_warning_dir = ""
+	_night_warning_event_id = ""
+	_night_warning_t = 0.0
+	_night_hiss_stage = 0
+	if _cat_lamp_light != null:
+		_cat_lamp_light.light_energy = 0.0
+
+
+func is_night_warning_active() -> bool:
+	return not _night_warning_dir.is_empty()
+
+
+func get_night_warning_direction() -> String:
+	return _night_warning_dir
+
+
+func get_night_warning_event_id() -> String:
+	return _night_warning_event_id
+
+
+func get_cat_world_pos() -> Vector3:
+	return _cat_root.global_position if _cat_root != null else Vector3.ZERO
+
+
+func get_cat_yaw() -> float:
+	return _cat_yaw
 
 
 func _local_to_ground(local: Vector3) -> Vector3:
@@ -259,6 +546,10 @@ func reset_progress() -> void:
 	_cat_adopted = false
 	_cat_resting = false
 	_cat_pet_timer = 0.0
+	_discovered_finds.clear()
+	_clear_sniff()
+	clear_night_warning()
+	_cat_indoor_calm = false
 	_traveler_present = false
 	_last_announced_day = -999
 	if _cat_root:
@@ -266,6 +557,7 @@ func reset_progress() -> void:
 		_cat_root.visible = _cabin_visible
 	if _traveler_root:
 		_traveler_root.visible = false
+	_sync_find_positions()
 
 
 func set_cat_adopted(adopted: bool) -> void:
@@ -335,7 +627,7 @@ func update_system(
 	is_sheltered_cabin: bool
 ) -> void:
 	_in_penthouse = in_penthouse
-	_update_cat(dt, elapsed, player_pos, player_inside or in_penthouse)
+	_update_cat(dt, elapsed, night_factor, player_pos, player_inside or in_penthouse)
 	_update_traveler(dt, elapsed, day, night_factor, player_pos, is_sheltered_cabin)
 
 
@@ -359,9 +651,7 @@ func _move_cat_toward(target: Vector3, dt: float, speed: float, indoors := false
 		return true
 	var step := minf(dist, speed * dt)
 	var next_xz := Vector2(root_pos.x, root_pos.z) + Vector2(to.x, to.z).normalized() * step
-	var next_y := target.y if indoors else root_pos.y
-	if not indoors and _terrain != null:
-		next_y = _terrain.get_height_at(next_xz.x, next_xz.y)
+	var next_y := target.y if indoors else _cat_ground_y(next_xz.x, next_xz.y)
 	_cat_root.position = Vector3(next_xz.x, lerpf(root_pos.y, next_y, minf(1.0, dt * 12.0)), next_xz.y)
 	var desired_yaw := atan2(to.x, to.z)
 	_cat_yaw = lerp_angle(_cat_yaw, desired_yaw, minf(1.0, dt * 8.0))
@@ -370,7 +660,7 @@ func _move_cat_toward(target: Vector3, dt: float, speed: float, indoors := false
 	return false
 
 
-func _cat_pose(elapsed: float, dt: float, resting: bool, moving: bool, petting: bool) -> void:
+func _cat_pose(elapsed: float, dt: float, resting: bool, moving: bool, petting: bool, sniffing: bool = false, warning: bool = false) -> void:
 	if _cat_skeleton == null:
 		return
 	var ids := _cat_bone_ids
@@ -378,6 +668,47 @@ func _cat_pose(elapsed: float, dt: float, resting: bool, moving: bool, petting: 
 	var breath := sin(elapsed * 1.7)
 	# Look target pitch: curious at the player when idle, chin up when resting.
 	var root_y := 0.0
+	if warning:
+		# Night warning: arched back, flattened ears, bottle-brush tail vibrating straight up, locked forward stare.
+		var tremor := sin(elapsed * 26.0) * 0.085
+		root_y = 0.042 + sin(elapsed * 9.0) * 0.004
+		off["Spine"] = Vector3(-0.36, 0.0, tremor * 0.25)
+		off["Chest"] = Vector3(0.22, 0.0, 0.0)
+		off["Neck"] = Vector3(0.22, 0.0, 0.0)
+		off["Head"] = Vector3(-0.18 + sin(elapsed * 14.0) * 0.015, tremor * 0.22, 0.0)
+		off["Ear.L"] = Vector3(-0.32, 0.0, -0.68)
+		off["Ear.R"] = Vector3(-0.32, 0.0, 0.68)
+		off["UpperF.L"] = Vector3(-0.14, 0.0, 0.04)
+		off["UpperF.R"] = Vector3(-0.14, 0.0, -0.04)
+		off["UpperB.L"] = Vector3(0.16, 0.0, 0.04)
+		off["UpperB.R"] = Vector3(0.16, 0.0, -0.04)
+		off["Tail1"] = Vector3(0.72, tremor, 0.0)
+		off["Tail2"] = Vector3(0.28, tremor * 1.2, 0.0)
+		off["Tail3"] = Vector3(0.18, -tremor * 1.1, 0.0)
+		off["Tail4"] = Vector3(0.12, tremor * 1.3, 0.0)
+		_set_root_y(_cat_root, _cat_skeleton, ids, _cat_base, root_y)
+		_apply_pose(_cat_skeleton, ids, _cat_base, off)
+		if _cat_lamp_light:
+			_cat_lamp_light.light_energy = 0.06
+		return
+	if sniffing:
+		# Daytime sniff alert: stopped, ears perked tall, head angled down toward the corner, high curious tail.
+		var sniff_bob := sin(elapsed * 5.2) * 0.045
+		root_y = -0.012 + breath * 0.003
+		off["Chest"] = Vector3(0.12 + breath * 0.012, 0.0, 0.0)
+		off["Neck"] = Vector3(0.24, 0.0, 0.0)
+		off["Head"] = Vector3(0.26 + sniff_bob, sin(elapsed * 2.1) * 0.05, 0.0)
+		off["Ear.L"] = Vector3(0.22, 0.0, 0.12)
+		off["Ear.R"] = Vector3(0.22, 0.0, -0.12)
+		off["Tail1"] = Vector3(0.55, sin(elapsed * 1.8) * 0.12, 0.0)
+		off["Tail2"] = Vector3(0.20, sin(elapsed * 1.8 + 0.5) * 0.16, 0.0)
+		off["Tail3"] = Vector3(0.12, sin(elapsed * 2.6) * 0.22, 0.0)
+		off["Tail4"] = Vector3(0.08, sin(elapsed * 3.4) * 0.26, 0.0)
+		_set_root_y(_cat_root, _cat_skeleton, ids, _cat_base, root_y)
+		_apply_pose(_cat_skeleton, ids, _cat_base, off)
+		if _cat_lamp_light:
+			_cat_lamp_light.light_energy = 0.0
+		return
 	if petting:
 		var p := 1.0 - clampf(_cat_pet_timer / CAT_PURR_SECONDS, 0.0, 1.0)
 		var pet_arc := sin(clampf(p, 0.0, 1.0) * PI)
@@ -477,18 +808,43 @@ func _cat_pose(elapsed: float, dt: float, resting: bool, moving: bool, petting: 
 		_cat_lamp_light.light_energy = 0.0
 
 
-func _update_cat(dt: float, elapsed: float, player_pos: Vector3, player_indoors: bool) -> void:
+func _pick_nearby_hidden_find(player_pos: Vector3) -> Dictionary:
+	if _biome_id != "lakeside" or not _story_mode:
+		return {}
+	var best: Dictionary = {}
+	var best_dist := INF
+	for def: Dictionary in CAT_HIDDEN_FINDS:
+		var find_id := str(def.get("id", ""))
+		if _discovered_finds.has(find_id):
+			continue
+		if str(def.get("biome", "lakeside")) != _biome_id:
+			continue
+		var fpos := _find_world_pos(def)
+		var d_player := Vector2(player_pos.x - fpos.x, player_pos.z - fpos.z).length()
+		var d_cat := Vector2(_cat_root.position.x - fpos.x, _cat_root.position.z - fpos.z).length()
+		if d_player <= CAT_SNIFF_RELEASE_RANGE and (d_player <= CAT_SNIFF_PLAYER_RANGE or d_cat <= CAT_SNIFF_CAT_RANGE):
+			if d_player < best_dist:
+				best_dist = d_player
+				best = def
+	return best
+
+
+func _update_cat(dt: float, elapsed: float, night_factor: float, player_pos: Vector3, player_indoors: bool) -> void:
 	if _cat_root == null:
 		return
 	var cat_visible := _cabin_visible and not _in_penthouse
 	_cat_root.visible = cat_visible
 	if not cat_visible:
+		_clear_sniff()
+		clear_night_warning()
 		return
 	if _cat_pet_timer > 0.0:
 		_cat_pet_timer = maxf(0.0, _cat_pet_timer - dt)
 
 	var petting := _cat_pet_timer > 0.0
 	if not _cat_adopted:
+		_clear_sniff()
+		clear_night_warning()
 		_cat_resting = false
 		var spawn_pos := _local_to_ground(CAT_SPAWN_LOCAL)
 		_cat_root.position = Vector3(spawn_pos.x, _cat_root.position.y, spawn_pos.z)
@@ -501,9 +857,32 @@ func _update_cat(dt: float, elapsed: float, player_pos: Vector3, player_indoors:
 		_cat_pose(elapsed, dt, false, false, petting)
 		return
 
+	# Priority 1: Night 10s behavioral warning inside the player's own cabin.
+	if not _night_warning_dir.is_empty():
+		_clear_sniff()
+		_cat_resting = false
+		_cat_speed = 0.0
+		_night_warning_t += dt
+		if _night_hiss_stage == 0 and _night_warning_t >= 5.0:
+			_night_hiss_stage = 1
+			if _audio != null and _audio.has_method("play_cat_hiss"):
+				_audio.call("play_cat_hiss", 0.65)
+		var spot_local := CAT_WARN_DOOR_LOCAL if _night_warning_dir == "door" else CAT_WARN_WINDOW_LOCAL
+		var target_local := CAT_DOOR_TARGET_LOCAL if _night_warning_dir == "door" else CAT_WINDOW_TARGET_LOCAL
+		var spot_w := _local_to_cabin_world(spot_local)
+		var target_w := _local_to_cabin_world(target_local)
+		_cat_root.position = spot_w
+		var warn_yaw := atan2(target_w.x - spot_w.x, target_w.z - spot_w.z)
+		_cat_yaw = lerp_angle(_cat_yaw, warn_yaw, minf(1.0, dt * 12.0))
+		_cat_root.rotation.y = _cat_yaw
+		_cat_pose(elapsed, dt, false, false, false, false, true)
+		return
+
 	# Adopted cat: follows the player outdoors, curls up by the campfire when the player is indoors.
 	var rest_pos := _local_to_ground(CAT_REST_LOCAL)
 	if _hearth_start.is_finite():
+		_clear_sniff()
+		_cat_indoor_calm = false
 		var visiting := _hearth_end.is_finite()
 		_cat_resting = _move_cat_toward(_hearth_end if visiting else _hearth_start, dt, 1.65, true)
 		if _cat_resting and visiting:
@@ -514,16 +893,60 @@ func _update_cat(dt: float, elapsed: float, player_pos: Vector3, player_indoors:
 			_hearth_start = Vector3.INF
 			_cat_root.position = rest_pos
 	elif player_indoors:
-		var arrived := _move_cat_toward(rest_pos, dt, 4.4)
-		_cat_resting = arrived
+		_clear_sniff()
+		if _cat_indoor_calm:
+			_cat_speed = 0.0
+			_cat_resting = true
+		else:
+			var arrived := _move_cat_toward(rest_pos, dt, 4.4)
+			_cat_resting = arrived
 	else:
+		_cat_indoor_calm = false
 		_cat_resting = false
+		# Daytime sniffing near hidden curios / client privacy letters.
+		var can_sniff := _story_mode and _biome_id == "lakeside" and night_factor < 0.52 and not petting
+		if can_sniff:
+			if not _sniff_find_id.is_empty():
+				var d_rel := Vector2(player_pos.x - _sniff_target_pos.x, player_pos.z - _sniff_target_pos.z).length()
+				if _discovered_finds.has(_sniff_find_id) or d_rel > CAT_SNIFF_RELEASE_RANGE:
+					_clear_sniff()
+			if _sniff_find_id.is_empty():
+				var picked := _pick_nearby_hidden_find(player_pos)
+				if not picked.is_empty():
+					_sniff_find_id = str(picked["id"])
+					_sniff_target_pos = _find_world_pos(picked)
+					_sniff_stand_pos = _find_stand_world_pos(picked)
+					_sniff_arrived = false
+		else:
+			_clear_sniff()
+
+		if not _sniff_find_id.is_empty():
+			var d_to_stand := Vector2(_sniff_stand_pos.x - _cat_root.position.x, _sniff_stand_pos.z - _cat_root.position.z).length()
+			if d_to_stand > 18.0:
+				_cat_root.position = _sniff_stand_pos
+				_cat_speed = 0.0
+				_sniff_arrived = true
+			else:
+				_sniff_arrived = _move_cat_toward(_sniff_stand_pos, dt, 3.2)
+			var fnode := _find_nodes.get(_sniff_find_id, null) as Node3D
+			if fnode != null:
+				fnode.position = _sniff_target_pos
+				fnode.visible = _sniff_arrived and not _discovered_finds.has(_sniff_find_id)
+			if _sniff_arrived:
+				var stare_yaw := atan2(_sniff_target_pos.x - _cat_root.position.x, _sniff_target_pos.z - _cat_root.position.z)
+				_cat_yaw = lerp_angle(_cat_yaw, stare_yaw, minf(1.0, dt * 8.0))
+				_cat_root.rotation.y = _cat_yaw
+				_cat_pose(elapsed, dt, false, false, false, true, false)
+				return
+			_cat_pose(elapsed, dt, false, _cat_speed > 0.01, false, false, false)
+			return
+
 		var flat := Vector2(player_pos.x - _cat_root.position.x, player_pos.z - _cat_root.position.z)
 		var dist := flat.length()
 		if dist > 24.0:
 			# Never lose your cat on long excursions
 			var tp := player_pos + Vector3(1.1, 0.0, 1.1)
-			tp.y = _terrain.get_height_at(tp.x, tp.z) if _terrain != null else player_pos.y
+			tp.y = _cat_ground_y(tp.x, tp.z)
 			_cat_root.position = tp
 			_cat_speed = 0.0
 		elif dist > CAT_FOLLOW_STOP:

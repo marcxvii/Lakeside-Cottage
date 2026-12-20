@@ -16,6 +16,8 @@ extends Node
 ## - Sleeping / dawn with an event still open settles it as its timeout
 ##   outcome, so the result always lands in the morning summary.
 
+signal event_warning(event_id: String, direction: String)
+signal event_warning_cleared()
 signal event_started(event_id: String)
 signal event_resolved(event_id: String, trigger: String, result: Dictionary)
 
@@ -26,6 +28,7 @@ const ID_WINDOW := "window_stare"
 const FALLBACK_DURATIONS: Dictionary = {"knock_01": 35.0, "window_stare": 40.0}
 
 const INSIDE_NIGHT_GRACE_SEC := 8.0
+const WARNING_LEAD_SEC := 10.0
 const SECOND_EVENT_GAP_SEC := 6.0
 const STAND_STILL_SEC := 4.0
 const STAND_STILL_MAX_SPEED := 0.35
@@ -45,6 +48,9 @@ var _events: Dictionary = {}
 
 var _active_id: String = ""
 var _active_night_day: int = -1
+var _pending_id: String = ""
+var _pending_night_day: int = -1
+var _pending_timer: float = 0.0
 var _elapsed: float = 0.0
 var _duration: float = 0.0
 var _tracked_night_day: int = -999
@@ -85,7 +91,9 @@ func setup(cabin: Cabin, audio: Node, flags: Dictionary) -> void:
 
 func sync_flags(flags: Dictionary) -> void:
 	_flags = flags
+	_clear_pending(false)
 	_cancel_active()
+	event_warning_cleared.emit()
 	_tracked_night_day = -999
 	_drawn_this_night.clear()
 	_inside_night_time = 0.0
@@ -107,6 +115,26 @@ func get_active_event_id() -> String:
 	return _active_id
 
 
+func get_pending_event_id() -> String:
+	return _pending_id
+
+
+func get_pending_direction() -> String:
+	return event_direction(_pending_id)
+
+
+func get_pending_remaining() -> float:
+	return _pending_timer
+
+
+static func event_direction(event_id: String) -> String:
+	if event_id == ID_KNOCK:
+		return "door"
+	if event_id == ID_WINDOW:
+		return "window"
+	return ""
+
+
 func get_settlement_lines(night_day: int) -> Array[String]:
 	var lines: Array[String] = []
 	var store_v: Variant = _flags.get("night_result_lines", null)
@@ -119,8 +147,11 @@ func get_settlement_lines(night_day: int) -> Array[String]:
 
 
 func finalize_at_settlement(night_day: int) -> Array[String]:
+	_clear_pending(false)
 	if not _active_id.is_empty():
 		_resolve("timeout", _last_ctx)
+	else:
+		event_warning_cleared.emit()
 	if _paper_strip != null:
 		_paper_strip.visible = false
 	if _cloth_bag != null:
@@ -132,9 +163,19 @@ func finalize_at_settlement(night_day: int) -> Array[String]:
 func debug_start_event(event_id: String, night_day: int = 0) -> bool:
 	if _cabin == null or not _events.has(event_id):
 		return false
+	_clear_pending(false)
 	_cancel_active()
 	_start_event(event_id, night_day)
 	return _active_id == event_id
+
+
+func debug_start_warning(event_id: String, night_day: int = 0) -> bool:
+	if _cabin == null or not _events.has(event_id):
+		return false
+	_clear_pending(false)
+	_cancel_active()
+	_begin_pending(event_id, night_day)
+	return _pending_id == event_id
 
 
 func on_physical_action(action_id: String) -> void:
@@ -186,6 +227,33 @@ func update_tick(dt: float, ctx: Dictionary) -> void:
 		_update_fade(dt)
 		return
 
+	if not _pending_id.is_empty():
+		if not eligible_context or night_day != _pending_night_day:
+			_clear_pending(true)
+			return
+		_pending_timer -= dt
+		if _pending_timer <= 0.0:
+			var next_id := _pending_id
+			var next_day := _pending_night_day
+			_clear_pending(false)
+			if next_id == ID_WINDOW and bool(ctx.get("curtains_shielded", false)):
+				# Player drew curtains during the 10s warning: resolve cleanly without spawning behind curtains.
+				_active_id = ID_WINDOW
+				_active_night_day = next_day
+				_drawn_this_night[ID_WINDOW] = true
+				_resolve("curtain_draw", ctx)
+				_resolving = false
+				_hide_window_presence()
+				return
+			_start_event(next_id, next_day)
+			if next_id == ID_KNOCK:
+				if bool(ctx.get("door_bolted", false)):
+					_resolve("door_bolt", ctx)
+				elif bool(ctx.get("interior_lights_off", false)):
+					_still_armed = true
+					_still_time = 0.0
+		return
+
 	if not _active_id.is_empty():
 		_elapsed += dt
 		if _active_id == ID_KNOCK:
@@ -216,20 +284,40 @@ func _load_events() -> void:
 
 
 func _try_draw(night_day: int, ctx: Dictionary) -> void:
+	var chosen := ""
 	var knock_done := bool(_flags.get("knock_01_done", false)) or bool(_flags.get("knock_01_done_ignored", false))
 	if not knock_done and not _drawn_this_night.has(ID_KNOCK) and _events.has(ID_KNOCK):
-		_start_event(ID_KNOCK, night_day)
+		chosen = ID_KNOCK
+	elif not _drawn_this_night.has(ID_WINDOW):
+		var has_window := int(ctx.get("cabin_stage", 0)) >= 2 and not bool(ctx.get("is_penthouse", false))
+		if has_window and not bool(ctx.get("curtains_shielded", false)) and _events.has(ID_WINDOW):
+			_rng.seed = 7919 + night_day * 101
+			if _rng.randf() < WINDOW_ROLL_CHANCE:
+				chosen = ID_WINDOW
+			else:
+				_drawn_this_night[ID_WINDOW] = true
+	if chosen.is_empty():
 		return
-	if _drawn_this_night.has(ID_WINDOW):
-		return
-	var has_window := int(ctx.get("cabin_stage", 0)) >= 2 and not bool(ctx.get("is_penthouse", false))
-	if not has_window or bool(ctx.get("curtains_shielded", false)) or not _events.has(ID_WINDOW):
-		return
-	_rng.seed = 7919 + night_day * 101
-	if _rng.randf() < WINDOW_ROLL_CHANCE:
-		_start_event(ID_WINDOW, night_day)
+	if bool(ctx.get("cat_adopted", false)):
+		_begin_pending(chosen, night_day)
 	else:
-		_drawn_this_night[ID_WINDOW] = true
+		_start_event(chosen, night_day)
+
+
+func _begin_pending(event_id: String, night_day: int) -> void:
+	_pending_id = event_id
+	_pending_night_day = night_day
+	_pending_timer = WARNING_LEAD_SEC
+	event_warning.emit(event_id, event_direction(event_id))
+
+
+func _clear_pending(emit_clear: bool) -> void:
+	var had := not _pending_id.is_empty()
+	_pending_id = ""
+	_pending_night_day = -1
+	_pending_timer = 0.0
+	if emit_clear and had:
+		event_warning_cleared.emit()
 
 
 func _start_event(event_id: String, night_day: int) -> void:
@@ -402,6 +490,7 @@ func _resolve(trigger: String, _ctx: Dictionary) -> void:
 		_fade_from_frost = _frost_mat.albedo_color.a if _frost_mat != null else 0.0
 	_gap_time = SECOND_EVENT_GAP_SEC
 	event_resolved.emit(event_id, trigger, result)
+	event_warning_cleared.emit()
 
 
 func _cancel_active() -> void:

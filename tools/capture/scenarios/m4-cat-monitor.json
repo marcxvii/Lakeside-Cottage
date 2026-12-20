@@ -1,0 +1,16 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "cabinStage": 2,
+  "gameMode": "story",
+  "graphicsQuality": "balanced",
+  "weather": "clear",
+  "timeOfDay": 0.48,
+  "hud": true,
+  "shots": [
+    {"name": "day_sniff_shed", "action": "m4_cat_sniff_shed", "time": 0.48, "pos": [6.15, 0.0, -47.25], "yaw": -0.84, "pitch": -0.42},
+    {"name": "day_find_radio", "action": "m4_cat_find_radio", "time": 0.48, "pos": [6.15, 0.0, -47.25], "yaw": -0.84, "pitch": -0.42},
+    {"name": "night_warn_door", "action": "m4_cat_warn_door", "time": 0.92, "pos": [0.45, 0.35, -0.85], "yaw": 2.68, "pitch": -0.26},
+    {"name": "night_warn_window", "action": "m4_cat_warn_window", "time": 0.92, "pos": [-0.85, 0.35, 0.55], "yaw": -0.78, "pitch": -0.22}
+  ]
+}

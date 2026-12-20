@@ -8,10 +8,13 @@
 ## 一、下一条提示词（直接复制到新窗口）
 
 ```
-继续 Lakeside Cottage M4 卡 2（v0.37-b），实现橘猫「橘子」高冷监工 AI（白天废墟/湖畔嗅探隐藏旧物与客户隐私信件 + 夜晚物理事件前约 10 秒纯行为预警）。先读 CLAUDE.md、VISION.md、ROADMAP.md 与 docs/REBOOT_BLUEPRINT.md 的 §4.6（橘猫「橘子」：高冷监工）与 M4 章节。
-1. 白天嗅探隐藏旧物：在湖畔/栈桥棚屋附近踱步时，橘子能嗅出隐藏旧物或客户隐私信件（如老顾遗落的旧便签/陈年糗事）；靠近时会停下、竖耳、盯向角落，玩家靠近交互可发现隐藏交互点并触发轻度幽默文本或对讲机彩蛋（持久化防重复，无数值加成、不破坏现有撸猫/领养逻辑）。
-2. 夜晚 10 秒物理预警：`night_director` 抽取门/窗夜晚事件前约 10 秒通知 `visitor_system`，橘子在自家屋内提前炸毛、哈气、朝向对应门/窗方向紧盯（纯动作/音效表现，严禁弹窗或预警字幕），事件结算后恢复平静。
-3. 真实输入验证：白天嗅探停驻与隐藏物发现（含读档防重复）、夜晚事件前约 10 秒预警姿态与朝向（门/窗分别核验）、事件结束后恢复平静、未领养/自由沙盒与旧档兼容。
+继续 Lakeside Cottage M4 卡 3（v0.37-c），补齐 M4 的 2 个物理夜晚事件（`scratch_roof` 屋顶轻抓声 + `radio_static` 收音机突响白噪）并接入 `data/night_events.json`、`night_director.gd` 与清晨小结。先读 CLAUDE.md、VISION.md、ROADMAP.md 与 docs/REBOOT_BLUEPRINT.md 的 §6（物理化夜晚事件库）与 M4 章节。
+1. 在 `data/night_events.json` 新增 `scratch_roof` 与 `radio_static` 两条物理夜晚事件定义（严格零弹窗、零文字选项、零 Jump Scare），校验 `RebootData.validate_night_events()` 仍全过。
+2. 在 `night_director.gd` 接入两事件的物理呈现与物理回应：
+   - `scratch_roof`：屋顶持续抓挠闷声 + 屋顶木屑微粒/天花板轻响；物理回应包含保持室内安全/点暖灯或关灯静立/按既有物理信号结算，超时平稳结算并写入 `night_flags` 与清晨小结。
+   - `radio_static`：收音机/屋内突响短波白噪电流声；物理回应包含靠近收音机按 `E` 关机/调台或无视超时，接入 `ambient_audio.gd` 程序化音效，结果写入 `night_flags` 与清晨小结。
+   - 保持与 `knock_01`、`window_stare` 的每夜上限（≤2 件）、橘子 10 秒预警（屋顶/屋内事件合理兼容）及旧档/自由沙盒隔离。
+3. 真实输入验证：两事件自然/调试抽取、物理回应与超时分支、清晨小结写入与读档恢复、既有 `knock_01`/`window_stare` 回归不破。
 按 AGENTS.md 通过 capture.ps1 隔离桌面同机位基线与 -Before 复拍，检查原图，跑 -Regression all，跨系统跑全套，改工具另跑 test_review.py。同步交接与路线图，按门禁审查、提交推送并核对远端。
 ```
 
@@ -39,11 +42,18 @@
 | M3 卡 2 v0.36-b | **已完成（本轮推送）** | 棚屋独立翻新：6 件垃圾入筐、19 处污渍扫擦连锁、3 处修补、12 条滚涂（三面墙全刷才勾 `paint_wall`，默认莫兰迪暖灰，`wall_color` 仅全同色时记录）；进度存 `commissions.comm_01_laogu.shed`，与自家零串扰；存档回归第 15 项 |
 | M3 卡 3 v0.36-c | **已完成（本轮推送）** | 棚屋电箱拉闸通电（未装电池明确提示）、吊灯点亮与 `power_on` 勾选；`horizon_beacon.gd` 远景暖灯代理（发光灯泡+光晕+水面反射条）按 `horizon_lights` 存读重建；进度存 `commissions.comm_01_laogu.shed.power_on`，与自家零串扰；存档回归第 15 项扩展 |
 | M3 卡 4 v0.36-d | **已完成（本轮推送）** | 棚屋清单摆放（`warm_lamp_01`/`bed_simple`/`chair_wood` 映射图鉴三件，支持棚屋清单箱与 Tab 图鉴双入口、限定棚屋室内范围且独立存 `commissions.comm_01_laogu.shed.placed`、支持 `F` 重摆/`X` 收起与往返自家隔离）；后墙工单验收点按 `E` 逐项核验 7 项必做与 3 项老顾讲究（`wall_warm_gray`/`porch_warm_yellow`/`no_cold_white`），未齐明确列缺项；齐全后发放 `commission_data.json` 报酬（灯油/废金属/粗布、二级拖把与电钻、区域 Buff、旧账本线索，无货币）、工单置已交付、1600×900 Before/After 对比照存 `user://screenshots/`、对讲机一次性通道播 `laogu_done`/`laogu_done_partial` 与入住台词（无新弹窗）；存档回归第 16 项 |
-| M4 卡 1 v0.37-a | **已完成（本轮推送）** | 老顾搬入栈桥棚屋（`ShedInhabited`：老顾身影与提灯、檐角暖灯、两侧窗缝暖光影、茶凳保温瓶，支持按 `E` 打招呼且不重复发奖）、次日清晨对讲机自动播报 `laogu_living`（按夜/标志位双防重播，无弹窗）、`lakeside_porch_efficiency` 降低自家门廊灯及户外油灯夜间消耗 50% 并在状态栏「（门廊灯·省油）」与清晨结算「门廊省油减耗」可见、二级拖把（1.65x 扫擦速度 / 1.35x 范围 / +0.6m 触达）与二级修补锤（每次 2 步 / 冷却 0.55x）落地生效；`horizon_lights` 已交付读档自愈；存档回归第 17 项 |
-| M4 卡 2 | 下一项 | 橘子高冷监工 AI（白天嗅探隐藏旧物 + 夜晚事件前约 10 秒纯行为预警） |
-| M4 卡 3 至 M8 | 排队 | 补 2 个物理夜晚事件、M5 垂直切片与 Go/No-Go，见 ROADMAP.md 与蓝图 §13 |
+| M4 卡 1 v0.37-a | **已完成并推送**（`3ec479c`） | 老顾搬入栈桥棚屋（`ShedInhabited`：老顾身影与提灯、檐角暖灯、两侧窗缝暖光影、茶凳保温瓶，支持按 `E` 打招呼且不重复发奖）、次日清晨对讲机自动播报 `laogu_living`（按夜/标志位双防重播，无弹窗）、`lakeside_porch_efficiency` 降低自家门廊灯及户外油灯夜间消耗 50% 并在状态栏「（门廊灯·省油）」与清晨结算「门廊省油减耗」可见、二级拖把（1.65x 扫擦速度 / 1.35x 范围 / +0.6m 触达）与二级修补锤（每次 2 步 / 冷却 0.55x）落地生效；`horizon_lights` 已交付读档自愈；存档回归第 17 项 |
+| M4 卡 2 v0.37-b | **已完成（本轮推送）** | 橘子高冷监工 AI：白天在栈桥棚屋墙角（`cat_find_laogu_note`，附对讲机彩蛋 `laogu_secret_note`）与湖畔木屋院东（`cat_find_lakeside_tin`）嗅探隐藏旧物，靠近停下竖耳盯角、按 `E` 翻看触发轻度幽默文本且持久化于 `journal_stats.catFinds` 防重复、零数值加成、保留领养与撸猫；夜晚 `night_director` 抽取 `knock_01`/`window_stare` 前约 10 秒发 `event_warning`，橘子在自家屋内炸毛/哈气（`play_cat_hiss`）/朝门或窗紧盯（零弹窗/零预警字幕），10 秒预警期内提前拉闩/拉帘/关灯即生效，事件结算后屋内原地平静休息不穿墙沉地；未领养/自由沙盒/非湖畔生态/旧档全兼容；存档回归第 18 项 |
+| M4 卡 3 | 下一项 | 补 2 个物理夜晚事件（`scratch_roof`、`radio_static`），见蓝图 §6 与 M4 |
+| M5 至 M8 | 排队 | M5 垂直切片整合 + Go/No-Go、M6–M8 量产与打包，见 ROADMAP.md 与蓝图 §13 |
 
 ---
+
+### M4 卡 2 技术回归
+
+- 白天嗅探隐藏旧物：`visitor_system.gd` 新增 `CAT_HIDDEN_FINDS` 两处湖畔隐藏点（栈桥棚屋后右角 `cat_find_laogu_note` 与湖畔院东空地 `cat_find_lakeside_tin`），并补齐栈桥/棚屋甲板 `y = 0.0` 高度支撑防止橘子入水；领养后白天主线靠近时橘子自动停驻、竖耳、尾巴高举紧盯角落并显露道具，`main.gd` 在 `_get_interaction_target()` 优先响应 `cat_hidden_find`，按 `E` 翻看触发轻度幽默 toast（老顾纸条附带 `StoryRelics` 一次性对讲机彩蛋 `laogu_secret_note`），发现记录持久化至 `journal_stats.catFinds` 防重复、零材料/零温馨度加成、发现后立即恢复正常撸猫，自由沙盒/未领养/缺 `catFinds` 旧档完全兼容。
+- 夜晚 10 秒物理预警：`night_director.gd` 新增 `WARNING_LEAD_SEC := 10.0` 与 `event_warning` / `event_warning_cleared` 信号——仅已领养橘子时在 `knock_01`/`window_stare` 抽取后进入约 10 秒预警前摇（未领养维持原即时抽取、零破坏 M2 回归）；`visitor_system.gd` 收到预警后在自家屋内朝向门（`door`）或窗（`window`）呈拱背、飞机耳、炸毛颤尾姿态并播放 `ambient_audio.play_cat_hiss()`（零弹窗、零预警字幕、零 toast）；10 秒预警期内玩家提前拉门闩、拉窗帘或关灯均在事件触发刻即时生效，事件结算/天亮后橘子在屋内原地平静休息（`_cat_indoor_calm` 保持 `Cabin.FLOOR_Y`、不穿墙沉地）。
+- 验证：新增 `scenarios/m4-cat-monitor.json` 四个真实输入机位（棚屋嗅探盯纸条 → 按 `E` 翻看触发对讲机彩蛋 → 夜晚 `knock_01` 门前预警 → `window_stare` 窗前预警），`m4b-cat-monitor3` 与修复后 `m4b-cat-monitor-final` 四张均衡档 1280×720 原图已逐张目视核查（无穿插、无文字重叠、无预警弹窗）；改前基线 `m4b-before-*` vs 改后对照中 `m2-night`（6 张）、`hearth`（2 张）、`characters`（12 张）共 20 张 RMSE 全 0.00；`-Suite all -Fixed` 46 组全过（报告在 `tools/capture/output/m4b-suite-all/index.html`）；独立只读审查发现 2 High（预警期内提前拉闩/拉帘未即时结算、非湖畔生态 `set_context` 误清夜晚预警）、1 Medium（屋内预警后回院前穿墙沉地）与 2 Low，已一轮全部修复并补齐对应回归断言，复跑 `test_review.py` 8 项、`-Regression all`（save 18 项含新增第 18 项 M4 卡 2 回归、story 2 项）与 `m4b-cat-monitor-final` 全过。
 
 ### M4 卡 1 技术回归
 

@@ -153,6 +153,9 @@ func _run() -> void:
 	if not await _test_m4_card1(store):
 		quit(1)
 		return
+	if not await _test_m4_card2(store):
+		quit(1)
+		return
 	quit()
 
 
@@ -2254,6 +2257,199 @@ func _test_m4_card1(store: RefCounted) -> bool:
 	await process_frame
 	assert(store.reset() == OK)
 	print("PASS M4 card1 Laogu move-in, morning laogu_living radio anti-replay, porch efficiency buff, tier-2 tools and reload compatibility")
+	return true
+
+
+func _test_m4_card2(store: RefCounted) -> bool:
+	# M4 card 2: Juzi daytime hidden-curio sniffing (shed note + lakeside tin,
+	# persisted anti-repeat, zero stat bonus, preserves adoption & petting) and
+	# ~10s night behavioral warning (door & window directions, calm after resolve,
+	# unadopted / free-build / old-save compatibility).
+	assert(store.reset() == OK)
+	assert(store.save({
+		"version": 2,
+		"gameMode": "story",
+		"biomeId": "lakeside",
+		"cabinStage": 2,
+		"houseStyle": "classic_log",
+		"tutorialDone": true,
+		"timeOfDay": 0.48,
+		"weather": "clear",
+	}) == OK)
+	var game := Game.new()
+	game._save_store = store
+	root.add_child(game)
+	game.hud.set_start_overlay_visible(false)
+	game.player.set_physics_process(false)
+	game.player.is_pointer_locked = true
+	game.player.camera.current = true
+	await physics_frame
+
+	# 1) Old save without catFinds & unadopted cat: no sniffing, no 10s warning lead-in.
+	assert(not game.visitor_system.is_cat_adopted(), "fresh old save starts unadopted")
+	assert(game._get_cat_finds_list().is_empty(), "old save defaults to empty catFinds")
+	game.player.reset_pose(Vector3(6.2, 0.0, -47.2), -2.35, -0.3)
+	for _i in 15:
+		game.visitor_system.update_system(0.1, _i * 0.1, 0, 0.0, game.player.global_position, false, false, false)
+	assert(not game.visitor_system.is_cat_sniffing(), "unadopted cat does not sniff hidden finds")
+	# Unadopted cat at night: knock_01 starts immediately after 8.5s grace (no warning delay).
+	game.time_weather.time_of_day = 0.92
+	game.day_cycle.sync_state(0.92, 0)
+	game.player.reset_pose(Vector3(0.0, Cabin.FLOOR_Y, 0.0), 0.0, 0.0)
+	game.night_director.update_tick(8.5, game._build_night_director_ctx())
+	assert(game.night_director.get_active_event_id() == "knock_01" and game.night_director.get_pending_event_id().is_empty(), "unadopted cat keeps immediate night draw")
+	assert(not game.visitor_system.is_night_warning_active(), "unadopted cat never enters night warning")
+	game.night_flags.clear()
+	game.night_director.sync_flags(game.night_flags)
+
+	# 2) Adopt cat via normal interaction path (existing adoption preserved).
+	game.time_weather.time_of_day = 0.48
+	game.day_cycle.sync_state(0.48, 0)
+	var cat_spawn_pos: Vector3 = game.visitor_system.get_cat_world_pos()
+	game.player.reset_pose(cat_spawn_pos + Vector3(0.0, 0.0, 1.2), 0.0, -0.2)
+	assert(game._get_current_interact_target().get("kind") == "stray_cat", "unadopted cat prompt works")
+	_key(KEY_E)
+	await process_frame
+	assert(game.visitor_system.is_cat_adopted() and bool(game.journal_stats.get("catAdopted", false)), "cat adopted via E")
+
+	# 3) Daytime sniff at Laogu shed corner + interact discovery + radio easter egg + zero stat bonus.
+	var inv_before: Dictionary = game.inventory.duplicate(true)
+	var cozy_before: int = game._current_cozy_score()
+	game.player.reset_pose(Vector3(6.15, 0.0, -47.25), -2.35, -0.34)
+	for _i in 35:
+		game.visitor_system.update_system(0.1, 2.0 + _i * 0.1, 0, 0.0, game.player.global_position, false, false, false)
+	assert(game.visitor_system.is_cat_sniffing(), "adopted cat sniffs Laogu hidden note")
+	assert(absf(game.visitor_system.get_cat_world_pos().y) < 0.08, "cat stays on pier deck height y=0")
+	var sniff_target: Dictionary = game._get_current_interact_target()
+	assert(sniff_target.get("kind") == "cat_hidden_find" and str(sniff_target.get("find", {}).get("id", "")) == "cat_find_laogu_note", str(sniff_target))
+	_key(KEY_E)
+	await process_frame
+	assert(game._get_cat_finds_list().has("cat_find_laogu_note"), "laogu hidden note persisted")
+	assert(game.radio_channel_id == "laogu_secret_note", "walkie-talkie secret note played: " + game.radio_channel_id)
+	assert(not game.visitor_system.is_cat_sniffing(), "sniff cleared after discovery")
+	assert(game.inventory == inv_before and game._current_cozy_score() == cozy_before, "no material or cozy bonus from hidden find")
+	# Petting cat immediately after discovery still works cleanly.
+	var pets_before: int = int(game.journal_stats.get("catPets", 0))
+	game.player.reset_pose(game.visitor_system.get_cat_world_pos() + Vector3(0.0, 0.0, 1.0), 0.0, -0.2)
+	assert(game._get_current_interact_target().get("kind") == "stray_cat", "normal petting restored after find")
+	_key(KEY_E)
+	await process_frame
+	assert(int(game.journal_stats.get("catPets", 0)) == pets_before + 1 and game.visitor_system.is_cat_petting(), "petting preserved")
+
+	# 4) Lakeside tin find near cabin east corner.
+	game._stop_radio()
+	game.visitor_system._cat_pet_timer = 0.0
+	var tin_near := game.cabin.global_position + Vector3(5.4, 0.0, 3.7)
+	tin_near.y = game.terrain.get_height_at(tin_near.x, tin_near.z)
+	game.player.reset_pose(tin_near, 0.0, -0.25)
+	for _i in 35:
+		game.visitor_system.update_system(0.1, 6.0 + _i * 0.1, 0, 0.0, game.player.global_position, false, false, false)
+	assert(game.visitor_system.is_cat_sniffing() and str(game.visitor_system.get_active_sniff_find().get("id", "")) == "cat_find_lakeside_tin", "cat sniffs lakeside tin")
+	_key(KEY_E)
+	await process_frame
+	assert(game._get_cat_finds_list().has("cat_find_lakeside_tin"), "lakeside tin discovered")
+
+	# 5) Night 10s behavioral warning: door (knock_01) then window (window_stare), calm after resolve.
+	game.time_weather.time_of_day = 0.92
+	game.day_cycle.sync_state(0.92, 0)
+	game.cabin.door_open = false
+	game.cabin.door_bolted = false
+	game.night_flags.clear()
+	game.night_director.sync_flags(game.night_flags)
+	game.player.reset_pose(Vector3(0.0, Cabin.FLOOR_Y, 0.0), 0.0, 0.0)
+	# Grace 8.5s draws knock_01 into 10s warning lead-in (active stays empty).
+	game.night_director.update_tick(8.5, game._build_night_director_ctx())
+	assert(game.night_director.get_pending_event_id() == "knock_01" and game.night_director.get_active_event_id().is_empty(), "adopted cat triggers 10s pending warning before knock_01")
+	assert(game.visitor_system.is_night_warning_active() and game.visitor_system.get_night_warning_direction() == "door", "cat bristles toward door")
+	var door_pos := game.cabin.to_global(VisitorSystem.CAT_DOOR_TARGET_LOCAL)
+	var cat_pos := game.visitor_system.get_cat_world_pos()
+	var door_yaw := atan2(door_pos.x - cat_pos.x, door_pos.z - cat_pos.z)
+	assert(absf(angle_difference(game.visitor_system.get_cat_yaw(), door_yaw)) < 0.15, "cat faces door during knock warning")
+	# Mid-warning (5s elapsed): still pending, not active yet.
+	game.night_director.update_tick(5.0, game._build_night_director_ctx())
+	game.visitor_system.update_system(5.0, 12.0, 0, 0.95, game.player.global_position, true, false, true)
+	assert(game.night_director.get_pending_event_id() == "knock_01" and game.night_director.get_active_event_id().is_empty(), "still in 10s warning at 5s")
+	# Remaining 5.2s elapses: knock_01 starts, cat stays alert until door bolt resolves it.
+	game.night_director.update_tick(5.2, game._build_night_director_ctx())
+	assert(game.night_director.get_active_event_id() == "knock_01" and game.night_director.get_pending_event_id().is_empty(), "knock_01 starts after ~10s warning")
+	assert(game.visitor_system.is_night_warning_active(), "cat stays alert while knock_01 is active")
+	game.cabin.set_door_bolted(true)
+	game.night_physical_action.emit("door_bolt")
+	assert(game.night_director.get_active_event_id().is_empty(), "knock_01 resolved by door_bolt")
+	assert(not game.visitor_system.is_night_warning_active(), "cat calms down after knock_01 resolves")
+
+	# Window warning direction & calm after resolution.
+	game.time_weather.day_count = 1
+	game.day_cycle.sync_state(0.92, 1)
+	assert(game.night_director.debug_start_warning("window_stare", 1), "window warning started")
+	assert(game.visitor_system.is_night_warning_active() and game.visitor_system.get_night_warning_direction() == "window", "cat bristles toward window")
+	var win_pos := game.cabin.to_global(VisitorSystem.CAT_WINDOW_TARGET_LOCAL)
+	var cat_win_pos := game.visitor_system.get_cat_world_pos()
+	var win_yaw := atan2(win_pos.x - cat_win_pos.x, win_pos.z - cat_win_pos.z)
+	assert(absf(angle_difference(game.visitor_system.get_cat_yaw(), win_yaw)) < 0.15, "cat faces window during window warning")
+	game.night_director.update_tick(10.2, game._build_night_director_ctx())
+	assert(game.night_director.get_active_event_id() == "window_stare", "window_stare starts after 10s warning")
+	game.night_director.finalize_at_settlement(1)
+	assert(not game.visitor_system.is_night_warning_active(), "cat calms down after settlement")
+	# Indoor calm after warning must keep cat on cabin floor (no sinking/wall clipping).
+	game.visitor_system.update_system(0.5, 25.0, 1, 0.95, game.player.global_position, true, false, true)
+	assert(absf(game.visitor_system.get_cat_world_pos().y - (game.cabin.global_position.y + Cabin.FLOOR_Y)) < 0.06, "indoor calm cat stays on cabin floor")
+
+	# Preemptive physical actions during 10s warning: bolt before knock & curtains before window, plus non-lakeside biome retention.
+	game.time_weather.day_count = 2
+	game.day_cycle.sync_state(0.92, 2)
+	game.night_flags.clear()
+	game.night_director.sync_flags(game.night_flags)
+	game.cabin.set_door_bolted(false)
+	assert(game.night_director.debug_start_warning("knock_01", 2), "preemptive knock warning")
+	game.visitor_system.set_context("snowy_mountain", true)
+	assert(game.visitor_system.is_night_warning_active(), "non-lakeside story biome preserves night warning")
+	game.visitor_system.set_context("lakeside", true)
+	game.cabin.set_door_bolted(true)
+	game.night_director.update_tick(10.2, game._build_night_director_ctx())
+	assert(game.night_director.get_active_event_id().is_empty() and bool(game.night_flags.get("note_under_door", false)), "preemptive door_bolt resolves knock_01 immediately")
+	assert(not game.visitor_system.is_night_warning_active(), "cat calms after preemptive bolt resolve")
+
+	game.night_flags["knock_01_done"] = true
+	game.night_director.sync_flags(game.night_flags)
+	assert(game.night_director.debug_start_warning("window_stare", 2), "preemptive window warning")
+	var pre_win_ctx: Dictionary = game._build_night_director_ctx()
+	pre_win_ctx["curtains_shielded"] = true
+	game.night_director.update_tick(10.2, pre_win_ctx)
+	assert(game.night_director.get_active_event_id().is_empty() and not game.visitor_system.is_night_warning_active(), "preemptive curtain_draw resolves window_stare cleanly without spawning figure")
+	assert(game.night_director._figure_root == null or not game.night_director._figure_root.visible, "window figure stays hidden when curtains closed during warning")
+
+	# 6) Save & reload: discovered finds do not re-sniff; free_build disables sniffing & warning.
+	game._persist_state()
+	game.queue_free()
+	await process_frame
+	var game2 := Game.new()
+	game2._save_store = store
+	root.add_child(game2)
+	game2.hud.set_start_overlay_visible(false)
+	game2.player.set_physics_process(false)
+	game2.player.is_pointer_locked = true
+	game2.player.camera.current = true
+	await physics_frame
+	assert(game2.visitor_system.is_cat_adopted() and game2._get_cat_finds_list().has("cat_find_laogu_note"), "cat adoption & finds restored on reload")
+	game2.time_weather.time_of_day = 0.48
+	game2.day_cycle.sync_state(0.48, 0)
+	game2.player.reset_pose(Vector3(6.15, 0.0, -47.25), -2.35, -0.34)
+	for _i in 20:
+		game2.visitor_system.update_system(0.1, _i * 0.1, 0, 0.0, game2.player.global_position, false, false, false)
+	assert(not game2.visitor_system.is_cat_sniffing(), "already discovered find is not re-sniffed after reload")
+	# Free-build mode disables both daytime sniff and night warning.
+	game2.game_mode = "free_build"
+	game2.visitor_system.set_context("lakeside", false)
+	game2.visitor_system.sync_discovered_finds([])
+	for _i in 15:
+		game2.visitor_system.update_system(0.1, 3.0 + _i * 0.1, 0, 0.0, game2.player.global_position, false, false, false)
+	assert(not game2.visitor_system.is_cat_sniffing(), "free_build disables daytime sniff")
+	assert(not game2.visitor_system.trigger_night_warning("knock_01", "door"), "free_build blocks night warning")
+	game2.queue_free()
+	await process_frame
+	assert(store.reset() == OK)
+	print("PASS M4 card2 Juzi daytime sniff, persisted finds, 10s night door/window warning, calm recovery and mode/old-save compatibility")
 	return true
 
 

@@ -281,6 +281,8 @@ func _ready() -> void:
 
 	audio = AmbientAudio.new()
 	add_child(audio)
+	if visitor_system != null:
+		visitor_system.set_audio(audio)
 
 	night_director = NightDirectorScript.new()
 	add_child(night_director)
@@ -359,6 +361,8 @@ func _ready() -> void:
 	day_cycle.night_ended.connect(_on_night_ended)
 	day_cycle.settlement_finished.connect(_on_settlement_finished)
 	night_physical_action.connect(night_director.on_physical_action)
+	night_director.event_warning.connect(_on_night_event_warning)
+	night_director.event_warning_cleared.connect(_on_night_event_warning_cleared)
 	night_director.event_resolved.connect(_on_night_event_resolved)
 
 	touch_controls = TouchControls.new()
@@ -752,6 +756,7 @@ func _process(delta: float) -> void:
 		elif not _hearth_checked and visitor_system.is_cat_adopted():
 			_hearth_checked = true
 			_invite_cat_to_hearth()
+		visitor_system.set_context(current_biome_id, game_mode == "story")
 		visitor_system.update_system(dt, _elapsed, day_now, night_factor, player.global_position, inside, in_penthouse, is_sheltered)
 	_update_radio_captions(dt)
 	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor, time_weather.get_rain_intensity(), time_weather.weather)
@@ -846,11 +851,24 @@ func _reset_daily_tracking() -> void:
 	_day_start_cozy = _current_cozy_score()
 
 
+func _get_cat_finds_list() -> Array:
+	var raw: Variant = journal_stats.get("catFinds", [])
+	var out: Array = []
+	if raw is Array:
+		for item: Variant in raw:
+			var s := str(item).strip_edges()
+			if not s.is_empty() and not out.has(s):
+				out.append(s)
+	return out
+
+
 func _sync_story_and_visitors() -> void:
 	if story_relics:
 		story_relics.rebuild(terrain, current_biome, camp_center, cabin_yaw, journal_stats)
 	if visitor_system:
+		visitor_system.set_context(current_biome_id, game_mode == "story")
 		visitor_system.set_cat_adopted(bool(journal_stats.get("catAdopted", false)))
+		visitor_system.sync_discovered_finds(_get_cat_finds_list())
 		visitor_system.sync_to_cabin(cabin.global_position, cabin.visible, cabin_yaw, terrain)
 
 
@@ -969,6 +987,29 @@ func _handle_pickup_cassette(entry: Dictionary) -> void:
 		hud.show_toast("拾起%s！已收入背包奇物栏，在复古真空管收音机里可收听新频道「%s」" % [str(BackpackData.RELIC_DEFS[relic_id]["name"]), str(cdef.get("title", "旧磁带频道"))])
 	else:
 		hud.show_toast("这盒旧磁带已经收进背包了")
+
+
+func _handle_cat_hidden_find(find: Dictionary) -> void:
+	if visitor_system == null or find.is_empty():
+		return
+	var find_id := str(find.get("id", ""))
+	if find_id.is_empty():
+		return
+	var finds := _get_cat_finds_list()
+	if finds.has(find_id):
+		visitor_system.mark_find_discovered(find_id)
+		return
+	finds.append(find_id)
+	journal_stats["catFinds"] = finds
+	visitor_system.mark_find_discovered(find_id)
+	audio.play_paper_rustle()
+	_persist_state()
+	var toast_text := str(find.get("toast", ""))
+	if not toast_text.is_empty():
+		hud.show_toast(toast_text)
+	var radio_id := str(find.get("radio_id", ""))
+	if not radio_id.is_empty():
+		_play_walkie_talkie(radio_id)
 
 
 func _handle_cat_interact() -> void:
@@ -1769,6 +1810,9 @@ func _get_current_interact_target() -> Dictionary:
 		if visitor_system:
 			if visitor_system.is_traveler_near(p):
 				return {"kind": "traveler"}
+			var cat_find := visitor_system.get_interactable_hidden_find(p)
+			if not cat_find.is_empty():
+				return {"kind": "cat_hidden_find", "find": cat_find}
 			if visitor_system.is_cat_near(p):
 				return {"kind": "stray_cat"}
 		if story_relics:
@@ -2028,6 +2072,9 @@ func _update_interaction_prompt() -> void:
 			hud.set_prompt("E", "拾起旧磁带 · 解锁频道「%s」" % str(cass_def.get("title", "旧磁带频道")))
 		"traveler":
 			hud.set_prompt("E", "与来访旅人阿远交谈（以物易物 · 换一张新手绘图纸）")
+		"cat_hidden_find":
+			var find_entry: Dictionary = target["find"]
+			hud.set_prompt("E", str(find_entry.get("prompt", "顺着橘子的视线翻看角落")))
 		"stray_cat":
 			if visitor_system and visitor_system.is_cat_adopted():
 				hud.set_prompt("E", "轻抚流浪橘猫「橘子」")
@@ -2378,6 +2425,8 @@ func _handle_interact() -> void:
 			_handle_pickup_cassette(target["entry"])
 		"traveler":
 			_open_traveler_modal()
+		"cat_hidden_find":
+			_handle_cat_hidden_find(target["find"])
 		"stray_cat":
 			_handle_cat_interact()
 		"wild_harvest":
@@ -3401,7 +3450,19 @@ func _build_night_director_ctx() -> Dictionary:
 		"player_velocity": player.velocity,
 		"player_forward": -player.camera.global_basis.z,
 		"flashlight_active": player.is_flashlight_active(),
+		"cat_adopted": visitor_system != null and visitor_system.is_cat_adopted(),
 	}
+
+
+func _on_night_event_warning(event_id: String, direction: String) -> void:
+	# Pure behavioral warning only: no popup, no subtitle, no toast.
+	if visitor_system != null:
+		visitor_system.trigger_night_warning(event_id, direction)
+
+
+func _on_night_event_warning_cleared() -> void:
+	if visitor_system != null:
+		visitor_system.clear_night_warning()
 
 
 func _on_night_event_resolved(event_id: String, trigger: String, _result: Dictionary) -> void:
@@ -3443,6 +3504,7 @@ func _apply_biome(biome_id: String, reset_weather_to_default: bool = true) -> vo
 	if story_relics:
 		story_relics.rebuild(terrain, current_biome, camp_center, cabin_yaw, journal_stats)
 	if visitor_system:
+		visitor_system.set_context(current_biome_id, game_mode == "story")
 		visitor_system.sync_to_cabin(cabin.global_position, cabin.visible, cabin_yaw, terrain)
 	if not radio_channel_id.is_empty():
 		_stop_radio()
