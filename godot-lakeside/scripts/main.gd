@@ -147,6 +147,8 @@ var _pending_placement_bp: Dictionary = {}
 var _relocating_item: Dictionary = {}
 var _shed_placement_key: String = ""
 var _relocating_shed_item: Dictionary = {}
+var _placement_undo_stack: Array[Dictionary] = []
+const MAX_PLACEMENT_UNDO := 20
 var _evening_summary_shown_day: int = -2
 var _today_placed_names: Array[String] = []
 var _today_catches: int = 0
@@ -279,6 +281,8 @@ func _ready() -> void:
 	placement.item_confirmed.connect(_on_placement_confirmed)
 	placement.placement_cancelled.connect(_on_placement_cancelled)
 	placement.placed_items_changed.connect(_on_placed_items_changed)
+	placement.preview_state_changed.connect(_on_placement_preview_state_changed)
+	placement.placement_rejected.connect(_on_placement_rejected)
 
 	cleaning_decal = CleaningDecal.new()
 	cabin.add_child(cleaning_decal)
@@ -1730,15 +1734,23 @@ func _input(event: InputEvent) -> void:
 					placement.rotate_fine_left()
 				else:
 					placement.rotate_left()
+				audio.play_switch_click(true)
 			elif _is_action_key(key, "rotate_right"):
 				if key.shift_pressed:
 					placement.rotate_fine_right()
 				else:
 					placement.rotate_right()
+				audio.play_switch_click(true)
 			elif _is_action_key(key, "recolor"):
 				var dye_id := placement.cycle_dye()
 				audio.play_switch_click(true)
 				hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")), CraftCatalog.get_dye_name(dye_id))
+			return
+
+		# Z / Ctrl+Z: undo last furniture placement / relocate / dismantle
+		if key.keycode == KEY_Z and not showcase_mode and not _hands_busy():
+			get_viewport().set_input_as_handled()
+			undo_last_placement()
 			return
 
 		# T: toggle day/night
@@ -1839,6 +1851,18 @@ func _input(event: InputEvent) -> void:
 				placement.confirm()
 			elif mb.button_index == MOUSE_BUTTON_RIGHT:
 				placement.cancel(true)
+			elif mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				if mb.shift_pressed:
+					placement.rotate_fine_left()
+				else:
+					placement.rotate_left()
+				audio.play_switch_click(true)
+			elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				if mb.shift_pressed:
+					placement.rotate_fine_right()
+				else:
+					placement.rotate_right()
+				audio.play_switch_click(true)
 			return
 		if game_mode == "story" and not photo_mode and not player.is_resting:
 			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -2787,10 +2811,209 @@ func _handle_workbench_interact() -> void:
 	_start_furniture_placement(_pending_placement_bp)
 
 
+func _on_placement_preview_state_changed(valid: bool, reason: String, angle_deg: int) -> void:
+	hud.update_placement_feedback(valid, reason, angle_deg)
+
+
+func _on_placement_rejected(reason: String) -> void:
+	audio.play_switch_click(false)
+	hud.show_toast(reason if not reason.is_empty() else "当前位置无法摆放")
+
+
+func clear_placement_undo_history() -> void:
+	_placement_undo_stack.clear()
+
+
+func _push_placement_undo(entry: Dictionary) -> void:
+	_placement_undo_stack.append(entry)
+	while _placement_undo_stack.size() > MAX_PLACEMENT_UNDO:
+		_placement_undo_stack.pop_front()
+
+
+func undo_last_placement() -> bool:
+	if placement.is_active:
+		hud.show_toast("请先右键取消当前摆放，再按 Z 撤销")
+		return false
+	if _placement_undo_stack.is_empty():
+		hud.show_toast("没有可撤销的摆放操作")
+		return false
+
+	var entry: Dictionary = _placement_undo_stack.back()
+	var action := str(entry.get("action", ""))
+	var is_shed := bool(entry.get("is_shed", false))
+
+	if is_shed:
+		if not commission.active() or commission.delivered():
+			_placement_undo_stack.pop_back()
+			hud.show_toast("棚屋已交房，无法撤销该操作")
+			return false
+		_placement_undo_stack.pop_back()
+		var item_key := str(entry.get("item_key", ""))
+		var label := str(commission.ITEM_MAP.get(item_key, {}).get("label", "棚屋家具"))
+		if action == "place":
+			var inst_id := str(entry.get("instance_id", "shed_" + item_key))
+			var removed_shed := commission.remove_shed_item(inst_id)
+			if removed_shed.is_empty():
+				hud.show_toast("该棚屋家具已被改动，无法撤销")
+				return false
+			audio.play_pickup()
+			_persist_state()
+			_refresh_quest_and_inventory()
+			hud.show_toast("已撤销棚屋摆放%s" % label)
+			return true
+		elif action == "relocate":
+			var before_shed: Dictionary = entry.get("before_item", {})
+			if not before_shed.is_empty():
+				commission.restore_shed_item(before_shed)
+				audio.play_pickup()
+				_persist_state()
+				_refresh_quest_and_inventory()
+				hud.show_toast("已撤销棚屋移动%s" % label)
+				return true
+		elif action == "dismantle":
+			var before_shed: Dictionary = entry.get("before_item", {})
+			if not before_shed.is_empty():
+				commission.restore_shed_item(before_shed)
+				audio.play_build()
+				_persist_state()
+				_refresh_quest_and_inventory()
+				hud.show_toast("已撤销棚屋收起%s" % label)
+				return true
+		return false
+
+	# Home furniture undo
+	if action == "place":
+		var inst_id := str(entry.get("instance_id", ""))
+		var removed := _remove_placed_record(inst_id)
+		if removed.is_empty():
+			_placement_undo_stack.pop_back()
+			hud.show_toast("该家具已被改动，无法撤销")
+			return false
+		_placement_undo_stack.pop_back()
+		placement.remove_placed_item(inst_id)
+		var bp: Dictionary = removed.get("blueprint", {})
+		var item_name := str(bp.get("name", "家具"))
+		var purchase_cost := int(entry.get("purchase_cost", 0))
+		if purchase_cost > 0:
+			funds += purchase_cost
+			_v3_home_bought = maxi(0, _v3_home_bought - 1)
+			night_flags["v3_home_bought"] = _v3_home_bought
+			hud.update_funds(funds, v3_lifestyle or funds > 0)
+		var consumed_reqs: Array = entry.get("consumed_reqs", [])
+		for r_v in consumed_reqs:
+			if r_v is Dictionary:
+				var r: Dictionary = r_v
+				var mat_id := str(r.get("materialId", ""))
+				var cnt := int(r.get("count", 0))
+				if CraftApi.MATERIAL_IDS.has(mat_id) and cnt > 0:
+					inventory[mat_id] = int(inventory.get(mat_id, 0)) + cnt
+		if bp.has("flowerMemory"):
+			_keep_flower(str(bp.get("flowerForm", "")), bp.get("flowerMemory", {}))
+		if str(bp.get("id", "")).find("vinyl") != -1:
+			audio.set_vinyl_playing(false)
+		if cabin:
+			cabin.request_probe_refresh()
+		audio.play_pickup()
+		_persist_state()
+		_refresh_quest_and_inventory()
+		if purchase_cost > 0:
+			hud.show_toast("已撤销摆放%s，退回 ¥%d" % [item_name, purchase_cost])
+		else:
+			hud.show_toast("已撤销摆放%s" % item_name)
+		return true
+
+	elif action == "relocate":
+		var inst_id := str(entry.get("instance_id", ""))
+		var before_item: Dictionary = entry.get("before_item", {})
+		if before_item.is_empty():
+			_placement_undo_stack.pop_back()
+			return false
+		var removed := _remove_placed_record(inst_id)
+		if removed.is_empty():
+			_placement_undo_stack.pop_back()
+			hud.show_toast("该家具已被改动，无法撤销")
+			return false
+		_placement_undo_stack.pop_back()
+		placement.remove_placed_item(inst_id)
+		var restored := before_item.duplicate(true)
+		placed_items.append(restored)
+		placement.spawn_placed_item(restored)
+		if cabin:
+			cabin.request_probe_refresh()
+		audio.play_pickup()
+		_persist_state()
+		_refresh_quest_and_inventory()
+		hud.show_toast("已撤销移动%s" % str(restored.get("blueprint", {}).get("name", "家具")))
+		return true
+
+	elif action == "dismantle":
+		var before_item: Dictionary = entry.get("before_item", {})
+		if before_item.is_empty():
+			_placement_undo_stack.pop_back()
+			return false
+		var restore_id := str(before_item.get("instanceId", ""))
+		if not restore_id.is_empty() and not _find_placed_item(restore_id).is_empty():
+			_placement_undo_stack.pop_back()
+			hud.show_toast("该家具已在场景中，无需撤销")
+			return false
+		var v3_refund := int(entry.get("v3_refund", 0))
+		if v3_refund > 0 and funds < v3_refund:
+			hud.show_toast("余额不足 ¥%d，无法撤销收起" % v3_refund)
+			return false
+		var refunded_reqs: Array = entry.get("refunded_reqs", [])
+		for r_v in refunded_reqs:
+			if r_v is Dictionary:
+				var r: Dictionary = r_v
+				var mat_id := str(r.get("materialId", ""))
+				var cnt := int(r.get("count", 0))
+				if CraftApi.MATERIAL_IDS.has(mat_id) and cnt > 0 and int(inventory.get(mat_id, 0)) < cnt:
+					hud.show_toast("背包材料不足，无法撤销收起")
+					return false
+		var refunded_flower_form := str(entry.get("refunded_flower_form", ""))
+		if not refunded_flower_form.is_empty():
+			var flower_bucket: Array = journal_stats.get("flowers", {}).get(refunded_flower_form, [])
+			if flower_bucket.is_empty():
+				hud.show_toast("对应野花记录已使用，无法撤销收起")
+				return false
+		_placement_undo_stack.pop_back()
+		if v3_refund > 0:
+			funds -= v3_refund
+			hud.update_funds(funds, v3_lifestyle or funds > 0)
+		for r_v in refunded_reqs:
+			if r_v is Dictionary:
+				var r: Dictionary = r_v
+				var mat_id := str(r.get("materialId", ""))
+				var cnt := int(r.get("count", 0))
+				if CraftApi.MATERIAL_IDS.has(mat_id) and cnt > 0:
+					inventory[mat_id] = maxi(0, int(inventory.get(mat_id, 0)) - cnt)
+		if not refunded_flower_form.is_empty():
+			var flower_bucket: Array = journal_stats.get("flowers", {}).get(refunded_flower_form, [])
+			if not flower_bucket.is_empty():
+				flower_bucket.pop_back()
+		var restored := before_item.duplicate(true)
+		placed_items.append(restored)
+		placement.spawn_placed_item(restored)
+		if cabin:
+			cabin.request_probe_refresh()
+		audio.play_build()
+		_persist_state()
+		_refresh_quest_and_inventory()
+		var item_name := str(restored.get("blueprint", {}).get("name", "家具"))
+		if v3_refund > 0:
+			hud.show_toast("已撤销收起%s，扣回 ¥%d" % [item_name, v3_refund])
+		else:
+			hud.show_toast("已撤销收起%s" % item_name)
+		return true
+
+	_placement_undo_stack.pop_back()
+	return false
+
+
 func _on_placement_confirmed(saved_item: Dictionary) -> void:
 	if not _shed_placement_key.is_empty():
 		var item_key := _shed_placement_key
 		var was_relocate := not _relocating_shed_item.is_empty()
+		var before_shed := _relocating_shed_item.duplicate(true)
 		var ok := commission.place_shed_item(item_key, saved_item)
 		if not ok and was_relocate:
 			commission.restore_shed_item(_relocating_shed_item)
@@ -2799,6 +3022,13 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 		_pending_placement_bp = {}
 		hud.set_placement_mode(false)
 		if ok:
+			_push_placement_undo({
+				"action": "relocate" if was_relocate else "place",
+				"is_shed": true,
+				"item_key": item_key,
+				"instance_id": "shed_" + item_key,
+				"before_item": before_shed,
+			})
 			audio.play_build()
 			_persist_state()
 			var label := str(commission.ITEM_MAP.get(item_key, {}).get("label", "清单家具"))
@@ -2809,7 +3039,14 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 	if cabin:
 		cabin.request_probe_refresh()
 	if not _relocating_item.is_empty():
+		var before_reloc := _relocating_item.duplicate(true)
 		placed_items.append(saved_item)
+		_push_placement_undo({
+			"action": "relocate",
+			"is_shed": false,
+			"instance_id": str(saved_item.get("instanceId", "")),
+			"before_item": before_reloc,
+		})
 		var item_name := str(saved_item.get("blueprint", {}).get("name", "家具"))
 		_relocating_item = {}
 		_pending_placement_bp = {}
@@ -2821,9 +3058,12 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 		return
 
 	var was_starter_free := _starter_free_item
-	var bought_with_funds := _pending_purchase_cost > 0
+	var purchase_cost := _pending_purchase_cost
+	var bought_with_funds := purchase_cost > 0
+	var consumed_reqs: Array = []
 	if game_mode != "free_build" and not was_starter_free and not bought_with_funds:
 		var reqs: Array = _pending_placement_bp.get("quest", {}).get("requirements", [])
+		consumed_reqs = reqs.duplicate(true)
 		_consume_requirements(reqs)
 	if bought_with_funds:
 		_pending_purchase_cost = 0
@@ -2831,6 +3071,14 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 		night_flags["v3_home_bought"] = _v3_home_bought
 	_starter_free_item = false
 	placed_items.append(saved_item)
+	_push_placement_undo({
+		"action": "place",
+		"is_shed": false,
+		"instance_id": str(saved_item.get("instanceId", "")),
+		"purchase_cost": purchase_cost,
+		"consumed_reqs": consumed_reqs,
+		"was_starter_free": was_starter_free,
+	})
 	var item_name := str(_pending_placement_bp.get("name", "家具"))
 	_today_placed_names.append(item_name)
 	var item_id := CraftCatalog.catalog_id(_pending_placement_bp)
@@ -2925,6 +3173,7 @@ func _start_furniture_placement(bp: Dictionary, dye_id: String = "", free_starte
 	placement.spawn_on_confirm = true
 	placement.allow_fallback = true
 	placement.position_validator = func(p: Vector3) -> bool: return not commission.on_shed_platform(p.x, p.z)
+	placement.invalid_boundary_reason = "不能摆在老顾棚屋区域"
 
 
 func _start_shed_placement(item_key: String, relocating_record: Dictionary = {}) -> void:
@@ -2945,6 +3194,7 @@ func _start_shed_placement(item_key: String, relocating_record: Dictionary = {})
 	placement.spawn_on_confirm = false
 	placement.allow_fallback = false
 	placement.position_validator = func(p: Vector3) -> bool: return commission.inside_shed(p)
+	placement.invalid_boundary_reason = "请摆放在老顾棚屋室内"
 
 
 func _remember_my_wish(bp: Dictionary) -> void:
@@ -3098,6 +3348,12 @@ func _handle_dismantle_furniture() -> void:
 			return
 		var key := str(removed_shed.get("commissionItem", ""))
 		var label := str(commission.ITEM_MAP.get(key, {}).get("label", "清单家具"))
+		_push_placement_undo({
+			"action": "dismantle",
+			"is_shed": true,
+			"item_key": key,
+			"before_item": removed_shed.duplicate(true),
+		})
 		audio.play_pickup()
 		_persist_state()
 		hud.show_toast("已收起棚屋家具%s" % label)
@@ -3108,19 +3364,31 @@ func _handle_dismantle_furniture() -> void:
 	placement.remove_placed_item(aimed_id)
 	var bp: Dictionary = removed.get("blueprint", {})
 	var v3_refund := 0
+	var refunded_reqs: Array = []
+	var refunded_flower_form := ""
 	if v3_lifestyle and game_mode != "free_build":
 		v3_refund = CraftCatalog.get_item_price(bp)
 		funds += v3_refund
 		hud.update_funds(funds, true)
 	else:
 		if bp.has("flowerMemory"):
-			_keep_flower(bp.flowerForm, bp.flowerMemory)
+			refunded_flower_form = str(bp.get("flowerForm", ""))
+			_keep_flower(refunded_flower_form, bp.flowerMemory)
 		var reqs: Array = bp.get("quest", {}).get("requirements", [])
 		for r in reqs:
 			var mat_id := str(r.get("materialId", ""))
 			var cnt := int(r.get("count", 0))
 			if CraftApi.MATERIAL_IDS.has(mat_id) and cnt > 0:
 				inventory[mat_id] = int(inventory.get(mat_id, 0)) + cnt
+				refunded_reqs.append({"materialId": mat_id, "count": cnt})
+	_push_placement_undo({
+		"action": "dismantle",
+		"is_shed": false,
+		"before_item": removed.duplicate(true),
+		"v3_refund": v3_refund,
+		"refunded_reqs": refunded_reqs,
+		"refunded_flower_form": refunded_flower_form,
+	})
 	if str(bp.get("id", "")).find("vinyl") != -1:
 		audio.set_vinyl_playing(false)
 	audio.play_pickup()
@@ -3192,6 +3460,7 @@ func enter_showcase_mode() -> void:
 		player.exit_rest(false)
 	if placement.is_active:
 		placement.cancel(false)
+	clear_placement_undo_history()
 	if current_biome_id != "lakeside":
 		_apply_biome("lakeside", false)
 	var showcase_origin := Vector2(-1.8, 0.0)
@@ -3953,6 +4222,7 @@ func _on_wish_closed() -> void:
 
 
 func _apply_biome(biome_id: String, reset_weather_to_default: bool = true) -> void:
+	clear_placement_undo_history()
 	current_biome_id = biome_id
 	current_biome = BiomeConfig.get_biome(biome_id)
 	terrain.set_biome(current_biome)
@@ -5204,6 +5474,7 @@ func _clear_world_progress() -> void:
 	active_expansion_id = ""
 	active_house_style_wish = ""
 	placed_items = []
+	clear_placement_undo_history()
 	journal_stats = CozyJournal.create_default_stats()
 	equipped_tool = "axe"
 	_load_reboot_state({})
@@ -5353,6 +5624,7 @@ func _on_mode_selected(mode: String) -> void:
 		hud.set_start_overlay_visible(false)
 		return
 	if mode == "story" and game_mode == "free_build":
+		clear_placement_undo_history()
 		journey_profile["mode"] = "story"
 		game_mode = "story"
 		_sync_hud_journey_mode()
@@ -5735,6 +6007,7 @@ func _advance_story_if_matching(completed_kind: String, target_id: String = "") 
 
 
 func _on_story_switch_to_decorate() -> void:
+	clear_placement_undo_history()
 	flower_wish = {}
 	game_mode = "free_build"
 	journey_profile["mode"] = "free_build"

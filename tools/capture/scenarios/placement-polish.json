@@ -1,0 +1,30 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "gameMode": "free_build",
+  "graphicsQuality": "balanced",
+  "hud": true,
+  "shots": [
+    {
+      "name": "preview-valid-green",
+      "action": "preview_valid",
+      "pos": [0.0, 0.45, 1.8],
+      "yaw": 0.0,
+      "pitch": -0.78
+    },
+    {
+      "name": "preview-invalid-wall",
+      "action": "preview_invalid_wall",
+      "pos": [-1.8, 0.45, 0.2],
+      "yaw": 1.5708,
+      "pitch": -1.05
+    },
+    {
+      "name": "preview-invalid-overlap",
+      "action": "preview_invalid_overlap",
+      "pos": [0.0, 0.45, 1.8],
+      "yaw": 0.0,
+      "pitch": -0.78
+    }
+  ]
+}

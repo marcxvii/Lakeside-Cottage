@@ -4,6 +4,8 @@ extends Node3D
 signal item_confirmed(saved_item: Dictionary)
 signal placement_cancelled()
 signal placed_items_changed()
+signal preview_state_changed(valid: bool, reason: String, angle_deg: int)
+signal placement_rejected(reason: String)
 
 const GRID_STEP := 0.25
 const ROTATION_STEP := PI * 0.25 # 45 degrees
@@ -18,6 +20,7 @@ var placed_group: Node3D
 var spawn_on_confirm: bool = true
 var allow_fallback: bool = true
 var position_validator: Callable = Callable()
+var invalid_boundary_reason: String = "超出可摆放区域"
 
 var _camera: Camera3D
 var _current_blueprint: Dictionary = {}
@@ -27,6 +30,16 @@ var _preview_rotation_y: float = 0.0
 var _preview_pos: Vector3 = Vector3.ZERO
 var _preview_dye_id: String = ""
 var _has_valid_position: bool = false
+var _invalid_reason: String = ""
+var _preview_visual_valid: bool = true
+var _preview_valid_mat: StandardMaterial3D
+var _preview_invalid_mat: StandardMaterial3D
+var _footprint_valid_mat: StandardMaterial3D
+var _footprint_invalid_mat: StandardMaterial3D
+var _footprint_mesh: MeshInstance3D
+var _last_emitted_valid: bool = false
+var _last_emitted_reason: String = "__init__"
+var _last_emitted_angle: int = -1
 var _anim_time: float = 0.0
 var _light_bounce: OmniLight3D
 var _light_bounce_target: float = 0.0
@@ -46,39 +59,152 @@ func setup(camera: Camera3D) -> void:
 
 func start_placement(blueprint: Dictionary, initial_dye_id: String = "", original: Dictionary = {}) -> void:
 	cancel(false)
+	_ensure_preview_materials()
 	_current_blueprint = blueprint.duplicate(true)
 	_original_item = original
 	_preview_rotation_y = float(original.get("rotationY", 0.0))
 	_preview_dye_id = initial_dye_id if not initial_dye_id.is_empty() else str(_current_blueprint.get("dyeId", ""))
 	is_active = true
+	_has_valid_position = false
+	_invalid_reason = ""
+	_preview_visual_valid = true
+	_last_emitted_reason = "__init__"
+	_last_emitted_angle = -1
 
 	_preview_node = MeshBuilder.build_blueprint(_current_blueprint, true)
+	MeshBuilder.apply_preview_material(_preview_node, _preview_valid_mat)
+	_attach_footprint_guide(_preview_node)
 	_preview_node.visible = false
 	add_child(_preview_node)
+
+
+func _ensure_preview_materials() -> void:
+	if _preview_valid_mat == null:
+		_preview_valid_mat = MeshBuilder.create_preview_material(true)
+	if _preview_invalid_mat == null:
+		_preview_invalid_mat = MeshBuilder.create_preview_material(false)
+	if _footprint_valid_mat == null:
+		_footprint_valid_mat = StandardMaterial3D.new()
+		_footprint_valid_mat.albedo_color = Color(0.24, 0.92, 0.50, 0.28)
+		_footprint_valid_mat.emission_enabled = true
+		_footprint_valid_mat.emission = Color(0.18, 0.72, 0.38, 1.0)
+		_footprint_valid_mat.emission_energy_multiplier = 0.8
+		_footprint_valid_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_footprint_valid_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_footprint_valid_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if _footprint_invalid_mat == null:
+		_footprint_invalid_mat = StandardMaterial3D.new()
+		_footprint_invalid_mat.albedo_color = Color(0.96, 0.24, 0.22, 0.34)
+		_footprint_invalid_mat.emission_enabled = true
+		_footprint_invalid_mat.emission = Color(0.86, 0.18, 0.16, 1.0)
+		_footprint_invalid_mat.emission_energy_multiplier = 1.0
+		_footprint_invalid_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_footprint_invalid_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_footprint_invalid_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+
+func _attach_footprint_guide(preview_root: Node3D) -> void:
+	_footprint_mesh = null
+	var placement_type := str(_current_blueprint.get("placement", "floor"))
+	if placement_type == "wall" or placement_type == "ceiling":
+		return
+	var aabb := _get_preview_local_aabb(preview_root)
+	var quad := PlaneMesh.new()
+	quad.size = Vector2(maxf(0.22, aabb.size.x + 0.04), maxf(0.22, aabb.size.z + 0.04))
+	var mi := MeshInstance3D.new()
+	mi.name = "PlacementFootprint"
+	mi.mesh = quad
+	mi.material_override = _footprint_valid_mat
+	var center := aabb.get_center()
+	mi.position = Vector3(center.x, 0.014, center.z)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	preview_root.add_child(mi)
+	_footprint_mesh = mi
+
+
+func _get_preview_local_aabb(preview_root: Node3D) -> AABB:
+	if preview_root != null and preview_root.has_meta("local_aabb"):
+		var raw: Variant = preview_root.get_meta("local_aabb")
+		if raw is AABB:
+			return raw as AABB
+	var bs: Array = _current_blueprint.get("boundingSize", [0.6, 0.8, 0.6])
+	var sz := Vector3(
+		float(bs[0]) if bs.size() > 0 else 0.6,
+		float(bs[1]) if bs.size() > 1 else 0.8,
+		float(bs[2]) if bs.size() > 2 else 0.6
+	)
+	return AABB(Vector3(-sz.x * 0.5, 0.0, -sz.z * 0.5), sz)
+
+
+func _set_preview_visual_valid(valid: bool) -> void:
+	if _preview_node == null or _preview_visual_valid == valid:
+		return
+	_preview_visual_valid = valid
+	var target_mat := _preview_valid_mat if valid else _preview_invalid_mat
+	var content := _preview_node.get_node_or_null("Content")
+	if content != null:
+		MeshBuilder.apply_preview_material(content, target_mat)
+	else:
+		MeshBuilder.apply_preview_material(_preview_node, target_mat)
+	if _footprint_mesh != null and is_instance_valid(_footprint_mesh):
+		_footprint_mesh.material_override = _footprint_valid_mat if valid else _footprint_invalid_mat
+
+
+func _emit_preview_state_if_needed() -> void:
+	var angle_deg := get_preview_rotation_degrees()
+	if _last_emitted_valid != _has_valid_position or _last_emitted_reason != _invalid_reason or _last_emitted_angle != angle_deg:
+		_last_emitted_valid = _has_valid_position
+		_last_emitted_reason = _invalid_reason
+		_last_emitted_angle = angle_deg
+		preview_state_changed.emit(_has_valid_position, _invalid_reason, angle_deg)
+
+
+func get_preview_rotation_degrees() -> int:
+	return posmod(roundi(rad_to_deg(_preview_rotation_y)), 360)
+
+
+func is_valid_position() -> bool:
+	return _has_valid_position
+
+
+func get_invalid_reason() -> String:
+	return _invalid_reason
 
 
 func rotate_left() -> void:
 	if not is_active:
 		return
-	_preview_rotation_y += ROTATION_STEP
+	_preview_rotation_y = wrapf(_preview_rotation_y + ROTATION_STEP, 0.0, TAU)
+	if _preview_node != null:
+		_preview_node.rotation.y = _preview_rotation_y
+	update_preview()
 
 
 func rotate_right() -> void:
 	if not is_active:
 		return
-	_preview_rotation_y -= ROTATION_STEP
+	_preview_rotation_y = wrapf(_preview_rotation_y - ROTATION_STEP, 0.0, TAU)
+	if _preview_node != null:
+		_preview_node.rotation.y = _preview_rotation_y
+	update_preview()
 
 
 func rotate_fine_left() -> void:
 	if not is_active:
 		return
-	_preview_rotation_y += FINE_ROTATION_STEP
+	_preview_rotation_y = wrapf(_preview_rotation_y + FINE_ROTATION_STEP, 0.0, TAU)
+	if _preview_node != null:
+		_preview_node.rotation.y = _preview_rotation_y
+	update_preview()
 
 
 func rotate_fine_right() -> void:
 	if not is_active:
 		return
-	_preview_rotation_y -= FINE_ROTATION_STEP
+	_preview_rotation_y = wrapf(_preview_rotation_y - FINE_ROTATION_STEP, 0.0, TAU)
+	if _preview_node != null:
+		_preview_node.rotation.y = _preview_rotation_y
+	update_preview()
 
 
 func cycle_dye() -> String:
@@ -91,7 +217,12 @@ func get_dye_id() -> String:
 
 
 func confirm() -> bool:
-	if not is_active or _current_blueprint.is_empty() or not _has_valid_position:
+	if not is_active or _current_blueprint.is_empty():
+		return false
+	if _preview_node != null and _camera != null:
+		update_preview()
+	if not _has_valid_position:
+		placement_rejected.emit(_invalid_reason if not _invalid_reason.is_empty() else "当前位置无法摆放")
 		return false
 
 	var bp := _current_blueprint.duplicate(true)
@@ -630,79 +761,271 @@ func update_preview() -> void:
 
 	var placement_type := str(_current_blueprint.get("placement", "floor"))
 	var mask := _get_mask_for_placement(placement_type)
+	var player_rid := RID()
+	if _camera.get_parent() != null and _camera.get_parent().get_parent() is CollisionObject3D:
+		player_rid = (_camera.get_parent().get_parent() as CollisionObject3D).get_rid()
 
 	var query := PhysicsRayQueryParameters3D.create(origin, to_pos, mask)
 	query.collide_with_areas = false
 	query.collide_with_bodies = true
-	if _camera.get_parent() != null and _camera.get_parent().get_parent() is CollisionObject3D:
-		query.exclude = [(_camera.get_parent().get_parent() as CollisionObject3D).get_rid()]
+	if player_rid.is_valid():
+		query.exclude = [player_rid]
 	var hit := space_state.intersect_ray(query)
+
 	var is_print: bool = _current_blueprint.get("catalogId") == CraftCatalog.PRESSED_FLOWER
-	if (is_print or CraftCatalog.catalog_id(_current_blueprint) == "cat_linen_curtains") and (hit.is_empty() or absf(hit.normal.y) >= 0.35):
-		_preview_node.visible = false
-		_has_valid_position = false
-		return
+	var is_curtain: bool = CraftCatalog.catalog_id(_current_blueprint) == CURTAIN_ID
+	var needs_wall: bool = placement_type == "wall" or is_print or is_curtain
 
-	if not hit.is_empty():
-		var hit_pos: Vector3 = hit["position"]
-		var hit_normal: Vector3 = hit.get("normal", Vector3.UP)
+	var valid := false
+	var reason := ""
+	var hit_collider: Object = hit.get("collider", null) if not hit.is_empty() else null
+	var hit_normal: Vector3 = hit.get("normal", Vector3.UP) if not hit.is_empty() else Vector3.UP
 
-		if placement_type == "wall" and absf(hit_normal.y) < 0.35:
+	if needs_wall:
+		if not hit.is_empty() and absf(hit_normal.y) < 0.35:
+			var hit_pos: Vector3 = hit["position"]
 			var wall_step := 0.125
 			var wx := roundf(hit_pos.x / wall_step) * wall_step if absf(hit_normal.x) < 0.5 else hit_pos.x
 			var wz := roundf(hit_pos.z / wall_step) * wall_step if absf(hit_normal.z) < 0.5 else hit_pos.z
 			var wy := clampf(roundf(hit_pos.y / wall_step) * wall_step, Cabin.FLOOR_Y + 0.5, Cabin.FLOOR_Y + 2.35)
-			if CraftCatalog.catalog_id(_current_blueprint) == "cat_linen_curtains":
+			if is_curtain:
 				wy = clampf(wy - 0.93, Cabin.FLOOR_Y, Cabin.FLOOR_Y + 0.6)
 			elif is_print:
 				wy -= float(_current_blueprint.boundingSize[1]) * 0.5
 			_preview_pos = Vector3(wx, wy, wz) + hit_normal * 0.035
-			_preview_rotation_y = atan2(hit_normal.x, hit_normal.z)
-			_preview_node.position = _preview_pos
-			_preview_node.rotation.y = _preview_rotation_y
-			_preview_node.visible = true
-			_has_valid_position = true
-		elif hit_normal.y > 0.65 or placement_type == "ceiling":
+			_preview_rotation_y = wrapf(atan2(hit_normal.x, hit_normal.z), 0.0, TAU)
+			valid = true
+		else:
+			_place_invalid_reference(origin, forward, hit, true)
+			valid = false
+			reason = "需对准墙面摆放"
+	elif placement_type == "ceiling":
+		if not hit.is_empty() and hit_normal.y < -0.5:
+			var hit_pos: Vector3 = hit["position"]
+			var snapped_x := roundf(hit_pos.x / GRID_STEP) * GRID_STEP
+			var snapped_z := roundf(hit_pos.z / GRID_STEP) * GRID_STEP
+			var aabb := _get_preview_local_aabb(_preview_node)
+			var h := aabb.size.y if aabb.size.y > 0.05 else 0.6
+			var y := snappedf(hit_pos.y - h, 0.01)
+			_preview_pos = Vector3(snapped_x, y, snapped_z)
+			valid = true
+		else:
+			_place_invalid_reference(origin, forward, hit, false)
+			valid = false
+			reason = "需对准天花板摆放"
+	else:
+		var hit_furn := _find_furniture_root(hit_collider as Node) if hit_collider is Node else null
+		var hit_furn_is_rug := hit_furn != null and hit_collider is CollisionObject3D and _is_rug_furniture(hit_furn, hit_collider as CollisionObject3D)
+		if placement_type == "floor" and hit_furn != null and not hit_furn_is_rug:
+			var hit_pos: Vector3 = hit["position"]
+			var snapped_x := roundf(hit_pos.x / GRID_STEP) * GRID_STEP
+			var snapped_z := roundf(hit_pos.z / GRID_STEP) * GRID_STEP
+			_preview_pos = Vector3(snapped_x, snappedf(hit_furn.global_position.y, 0.01), snapped_z)
+			valid = false
+			reason = "与已有家具重叠"
+		elif not hit.is_empty() and hit_normal.y > 0.65:
+			var hit_pos: Vector3 = hit["position"]
 			var step := 0.125 if placement_type == "surface" else GRID_STEP
 			var snapped_x := roundf(hit_pos.x / step) * step
 			var snapped_z := roundf(hit_pos.z / step) * step
 			var y := snappedf(hit_pos.y, 0.01)
-			if placement_type == "ceiling":
-				var bs: Array = _current_blueprint.get("boundingSize", [0.8, 0.6, 0.8])
-				var h := float(bs[1]) if bs.size() > 1 else 0.6
-				y = snappedf(hit_pos.y - h, 0.01)
-
 			_preview_pos = Vector3(snapped_x, y, snapped_z)
-			_preview_node.position = _preview_pos
-			_preview_node.rotation.y = _preview_rotation_y
-			_preview_node.visible = true
-			_has_valid_position = true
+			if hit_normal.y < 0.78:
+				valid = false
+				reason = "地面过陡，无法平稳摆放"
+			else:
+				valid = true
+		elif hit_furn != null and not hit_furn_is_rug:
+			var hit_pos: Vector3 = hit["position"]
+			_preview_pos = Vector3(roundf(hit_pos.x / GRID_STEP) * GRID_STEP, snappedf(hit_pos.y, 0.01), roundf(hit_pos.z / GRID_STEP) * GRID_STEP)
+			valid = false
+			reason = "与已有家具重叠"
 		else:
-			if not allow_fallback:
-				_preview_node.visible = false
-				_has_valid_position = false
-				return
-			_place_fallback(origin, forward)
-	else:
-		if not allow_fallback:
-			_preview_node.visible = false
-			_has_valid_position = false
-			return
-		_place_fallback(origin, forward)
-	if _has_valid_position and position_validator.is_valid() and not bool(position_validator.call(_preview_pos)):
-		_has_valid_position = false
-		_preview_node.visible = false
+			_place_invalid_reference(origin, forward, hit, false)
+			valid = false
+			reason = "需对准地面或桌面摆放"
 
-
-func _place_fallback(origin: Vector3, forward: Vector3) -> void:
-	var approx := origin + forward * 2.3
-	var snapped_x := roundf(approx.x / GRID_STEP) * GRID_STEP
-	var snapped_z := roundf(approx.z / GRID_STEP) * GRID_STEP
-	_preview_pos = Vector3(snapped_x, Cabin.FLOOR_Y, snapped_z)
 	_preview_node.position = _preview_pos
 	_preview_node.rotation.y = _preview_rotation_y
 	_preview_node.visible = true
-	_has_valid_position = true
+
+	if valid:
+		var check := _validate_preview_placement(space_state, placement_type, hit_collider, hit_normal, player_rid)
+		valid = bool(check.get("valid", true))
+		reason = str(check.get("reason", ""))
+
+	_has_valid_position = valid
+	_invalid_reason = "" if valid else reason
+	_set_preview_visual_valid(valid)
+	_emit_preview_state_if_needed()
+
+
+func _place_invalid_reference(origin: Vector3, forward: Vector3, hit: Dictionary, face_player: bool) -> void:
+	var ref_pos := origin + forward * 2.4
+	if not hit.is_empty():
+		ref_pos = hit["position"]
+	else:
+		ref_pos.y = maxf(Cabin.FLOOR_Y, ref_pos.y - 0.6)
+	_preview_pos = Vector3(
+		roundf(ref_pos.x / GRID_STEP) * GRID_STEP,
+		snappedf(ref_pos.y, 0.01),
+		roundf(ref_pos.z / GRID_STEP) * GRID_STEP
+	)
+	if face_player:
+		_preview_rotation_y = wrapf(atan2(-forward.x, -forward.z), 0.0, TAU)
+
+
+func _validate_preview_placement(
+	space_state: PhysicsDirectSpaceState3D,
+	placement_type: String,
+	hit_collider: Object,
+	hit_normal: Vector3,
+	player_rid: RID
+) -> Dictionary:
+	# 1. Water boundary check for outdoor floor/surface placement
+	if placement_type != "wall" and placement_type != "ceiling":
+		var on_structure := false
+		if hit_collider is CollisionObject3D:
+			var layer := (hit_collider as CollisionObject3D).collision_layer
+			on_structure = (layer & (Cabin.LAYER_FLOOR | Cabin.LAYER_SURFACE)) != 0
+		if not on_structure and _preview_pos.y < TerrainLake.WATER_LEVEL + 0.06:
+			return {"valid": false, "reason": "不能摆在水里"}
+
+	# 2. Custom area boundary validator (e.g. shed interior vs home yard)
+	if position_validator.is_valid():
+		if not bool(position_validator.call(_preview_pos)):
+			return {"valid": false, "reason": invalid_boundary_reason}
+		if not allow_fallback and placement_type != "wall":
+			var aabb := _get_preview_local_aabb(_preview_node)
+			var half_x := maxf(0.0, aabb.size.x * 0.5 - 0.10)
+			var half_z := maxf(0.0, aabb.size.z * 0.5 - 0.10)
+			var center_xz := Vector3(aabb.get_center().x, 0.0, aabb.get_center().z)
+			var basis := Basis(Vector3.UP, _preview_rotation_y)
+			for sx: float in [-1.0, 1.0]:
+				for sz: float in [-1.0, 1.0]:
+					var corner := _preview_pos + basis * (center_xz + Vector3(sx * half_x, 0.0, sz * half_z))
+					if not bool(position_validator.call(corner)):
+						return {"valid": false, "reason": invalid_boundary_reason}
+
+	# 3. 3D OBB overlap & wall penetration check
+	return _check_overlap_and_walls(space_state, placement_type, hit_collider, hit_normal, player_rid)
+
+
+func _check_overlap_and_walls(
+	space_state: PhysicsDirectSpaceState3D,
+	placement_type: String,
+	hit_collider: Object,
+	_hit_normal: Vector3,
+	player_rid: RID
+) -> Dictionary:
+	var aabb := _get_preview_local_aabb(_preview_node)
+	var sz := aabb.size
+	if sz.length_squared() < 0.001:
+		return {"valid": true, "reason": ""}
+
+	var is_rug := (placement_type == "floor" and sz.y <= 0.12)
+	var inset_xz := minf(0.08, minf(sz.x, sz.z) * 0.20)
+	var box_size: Vector3
+	var local_center: Vector3
+
+	if placement_type == "wall":
+		box_size = Vector3(
+			maxf(0.06, sz.x - inset_xz),
+			maxf(0.06, sz.y - 0.06),
+			maxf(0.04, sz.z - 0.04)
+		)
+		local_center = aabb.get_center() + Vector3(0.0, 0.0, 0.03)
+	elif placement_type == "ceiling":
+		box_size = Vector3(
+			maxf(0.08, sz.x - inset_xz),
+			maxf(0.06, sz.y - 0.08),
+			maxf(0.08, sz.z - inset_xz)
+		)
+		local_center = aabb.get_center() + Vector3(0.0, -0.04, 0.0)
+	else:
+		var lift_bottom := 0.03 if is_rug else 0.08
+		var trim_top := 0.01 if is_rug else 0.05
+		var check_h := maxf(0.04, sz.y - lift_bottom - trim_top)
+		box_size = Vector3(
+			maxf(0.08, sz.x - inset_xz),
+			check_h,
+			maxf(0.08, sz.z - inset_xz)
+		)
+		local_center = Vector3(aabb.get_center().x, aabb.position.y + lift_bottom + check_h * 0.5, aabb.get_center().z)
+
+	var shape := BoxShape3D.new()
+	shape.size = box_size
+	var sq := PhysicsShapeQueryParameters3D.new()
+	sq.shape = shape
+	var basis := Basis(Vector3.UP, _preview_rotation_y)
+	sq.transform = Transform3D(basis, _preview_pos + basis * local_center)
+	sq.collision_mask = Cabin.LAYER_WORLD | Cabin.LAYER_WALL | Cabin.LAYER_SURFACE
+	sq.collide_with_areas = false
+	sq.collide_with_bodies = true
+
+	var exclude_rids: Array[RID] = []
+	if player_rid.is_valid():
+		exclude_rids.append(player_rid)
+	if hit_collider is CollisionObject3D:
+		exclude_rids.append((hit_collider as CollisionObject3D).get_rid())
+	sq.exclude = exclude_rids
+
+	var results := space_state.intersect_shape(sq, 16)
+	for res in results:
+		var col: Variant = res.get("collider", null)
+		if not (col is CollisionObject3D):
+			continue
+		var col_obj := col as CollisionObject3D
+		var furn_root := _find_furniture_root(col_obj)
+		if furn_root != null:
+			var other_is_rug := _is_rug_furniture(furn_root, col_obj)
+			if (is_rug and not other_is_rug) or (not is_rug and other_is_rug):
+				continue
+			return {"valid": false, "reason": "与已有家具重叠"}
+
+		var layer := col_obj.collision_layer
+		if (layer & Cabin.LAYER_WALL) != 0:
+			return {"valid": false, "reason": "位置穿墙，请移开一点"}
+		if (layer & (Cabin.LAYER_FLOOR | Cabin.LAYER_CEILING)) != 0:
+			continue
+		if (layer & Cabin.LAYER_WORLD) != 0:
+			if _is_terrain_collider(col_obj):
+				if hit_collider is CollisionObject3D and ((hit_collider as CollisionObject3D).collision_layer & (Cabin.LAYER_FLOOR | Cabin.LAYER_SURFACE)) != 0:
+					continue
+				return {"valid": false, "reason": "地面不平或位置受阻"}
+			return {"valid": false, "reason": "位置穿墙或受阻"}
+
+	return {"valid": true, "reason": ""}
+
+
+func _find_furniture_root(node: Node) -> Node3D:
+	var curr: Node = node
+	while curr != null:
+		if curr is Node3D and curr.has_meta("instance_id"):
+			return curr as Node3D
+		curr = curr.get_parent()
+	return null
+
+
+func _is_rug_furniture(furn_root: Node3D, col_obj: CollisionObject3D) -> bool:
+	if col_obj.collision_layer != Cabin.LAYER_SURFACE:
+		return false
+	if furn_root.has_meta("local_aabb"):
+		var raw: Variant = furn_root.get_meta("local_aabb")
+		if raw is AABB and (raw as AABB).size.y <= 0.14:
+			return true
+	return false
+
+
+func _is_terrain_collider(node: Node) -> bool:
+	var curr: Node = node
+	var depth := 0
+	while curr != null and depth < 5:
+		if curr.name.find("Terrain") != -1 or curr is TerrainLake:
+			return true
+		curr = curr.get_parent()
+		depth += 1
+	return false
 
 
 func _get_mask_for_placement(placement_type: String) -> int:
@@ -721,10 +1044,16 @@ func _cleanup_preview() -> void:
 	if _preview_node:
 		_preview_node.queue_free()
 		_preview_node = null
+	_footprint_mesh = null
 	_current_blueprint = {}
 	_original_item = {}
 	is_active = false
 	_has_valid_position = false
+	_invalid_reason = ""
+	_preview_visual_valid = true
+	_last_emitted_reason = "__init__"
+	_last_emitted_angle = -1
 	spawn_on_confirm = true
 	allow_fallback = true
 	position_validator = Callable()
+	invalid_boundary_reason = "超出可摆放区域"

@@ -1213,6 +1213,34 @@ func _exercise(action: String) -> bool:
 			await physics_frame
 			game.placement.update_preview()
 			return game.placement.confirm() and game.placed_items.size() == count + 1
+		"preview_valid":
+			game.placement.cancel(false)
+			game._start_furniture_placement(CraftCatalog.get_by_id("cat_cozy_sofa"))
+			game.placement.rotate_fine_left()
+			await physics_frame
+			game.placement.update_preview()
+			return game.placement.is_active and game.placement.is_valid_position() and game.placement.get_preview_rotation_degrees() == 15
+		"preview_invalid_wall":
+			game.placement.cancel(false)
+			game._start_furniture_placement(CraftCatalog.get_by_id("cat_cozy_sofa"))
+			await physics_frame
+			game.placement.update_preview()
+			return game.placement.is_active and not game.placement.is_valid_position() and game.placement._preview_node.visible
+		"preview_invalid_overlap":
+			game.placement.cancel(false)
+			game.placement.clear_all_placed()
+			game.placed_items.clear()
+			game._start_furniture_placement(CraftCatalog.get_by_id("cat_floor_lamp"))
+			await physics_frame
+			game.placement.update_preview()
+			if not game.placement.confirm():
+				return false
+			await physics_frame
+			await physics_frame
+			game._start_furniture_placement(CraftCatalog.get_by_id("cat_tea_table"))
+			await physics_frame
+			game.placement.update_preview()
+			return game.placement.is_active and not game.placement.is_valid_position() and game.placement.get_invalid_reason() == "与已有家具重叠"
 		"flower_wish":
 			return await _select_flower(0)
 		"flower_find":

@@ -100,6 +100,19 @@ static func build_blueprint(blueprint: Dictionary, preview_mode: bool = false) -
 		y_shift = -combined_aabb.position.y
 		content.position.y += y_shift
 
+	var col_size := combined_aabb.size
+	var col_center := combined_aabb.get_center() + Vector3(0.0, y_shift, 0.0)
+	if col_size.length_squared() < 0.01:
+		var bs: Array = blueprint.get("boundingSize", [0.6, 0.8, 0.6])
+		col_size = Vector3(float(bs[0]), float(bs[1]), float(bs[2]))
+		col_center = Vector3(0.0, col_size.y * 0.5, 0.0)
+	var aligned_box_size := Vector3(maxf(0.15, col_size.x), maxf(0.08, col_size.y), maxf(0.15, col_size.z))
+	var aligned_box_center := Vector3(col_center.x, maxf(aligned_box_size.y * 0.5, col_center.y), col_center.z)
+	if used_external and model_path == CraftCatalog.WORKSHOP + "modern_coffee_table.glb":
+		aligned_box_size.y = 0.38
+		aligned_box_center.y = 0.19
+	root.set_meta("local_aabb", AABB(aligned_box_center - aligned_box_size * 0.5, aligned_box_size))
+
 	# Mount real OmniLight3D for lamps, fireplaces, candles, etc.
 	if not preview_mode and blueprint.has("lightSource") and blueprint["lightSource"] is Dictionary:
 		var ls: Dictionary = blueprint["lightSource"]
@@ -124,10 +137,6 @@ static func build_blueprint(blueprint: Dictionary, preview_mode: bool = false) -
 
 	# Generate bounding StaticBody3D collider (outside preview mode)
 	if not preview_mode:
-		var col_size := combined_aabb.size
-		if col_size.length_squared() < 0.01:
-			var bs: Array = blueprint.get("boundingSize", [0.6, 0.8, 0.6])
-			col_size = Vector3(float(bs[0]), float(bs[1]), float(bs[2]))
 		var body := StaticBody3D.new()
 		body.name = "FurnitureCollider"
 		var placement_type := str(blueprint.get("placement", "floor"))
@@ -421,15 +430,28 @@ static func _is_baked_flame_part(part: Dictionary) -> bool:
 	return col.r > 0.9 and col.g > 0.35 and col.g < 0.8 and col.b < 0.45
 
 
-static func _create_preview_material() -> StandardMaterial3D:
+static func create_preview_material(valid: bool = true) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.36, 0.88, 0.55, 0.48)
+	if valid:
+		mat.albedo_color = Color(0.28, 0.90, 0.52, 0.50)
+		mat.emission = Color(0.15, 0.58, 0.32, 1.0)
+		mat.emission_energy_multiplier = 0.65
+	else:
+		mat.albedo_color = Color(0.95, 0.26, 0.24, 0.54)
+		mat.emission = Color(0.76, 0.16, 0.14, 1.0)
+		mat.emission_energy_multiplier = 0.85
 	mat.emission_enabled = true
-	mat.emission = Color.hex(0x258a4dff)
-	mat.emission_energy_multiplier = 0.65
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.roughness = 0.5
+	mat.roughness = 0.45
 	return mat
+
+
+static func _create_preview_material() -> StandardMaterial3D:
+	return create_preview_material(true)
+
+
+static func apply_preview_material(node: Node, mat: Material) -> void:
+	_apply_material_recursive(node, mat)
 
 
 static func _apply_material_recursive(node: Node, mat: Material) -> void:

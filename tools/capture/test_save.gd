@@ -165,6 +165,9 @@ func _run() -> void:
 	if not await _test_v3_minimal_loop(store):
 		quit(1)
 		return
+	if not await _test_placement_polish(store):
+		quit(1)
+		return
 	quit()
 
 
@@ -263,7 +266,11 @@ func _test_catalog(game: Game, store: RefCounted) -> void:
 		var pitch := 1.42 if bp.placement == "ceiling" else -0.85
 		if bp.placement == "wall":
 			pitch = -0.25
-		game.player.reset_pose(Vector3(-1.8, 0.45, 1.5), PI / 2, pitch)
+			game.player.reset_pose(Vector3(-1.8, 0.45, 1.5), PI / 2, pitch)
+		elif bp.placement == "ceiling":
+			game.player.reset_pose(Vector3(0.0, 0.45, 0.5), 0.0, pitch)
+		else:
+			game.player.reset_pose(Vector3(0.0, 0.45, 1.6), 0.0, pitch)
 		game._start_furniture_placement(bp, "navy")
 		await physics_frame
 		game.placement.update_preview()
@@ -3084,6 +3091,120 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	await process_frame
 	await process_frame
 	print("PASS v3.0 minimal playable loop (frozen night horror, cash commission, Before/After modal, furniture shop buy/refund, window beacon)")
+	return true
+
+
+func _test_placement_polish(store: RefCounted) -> bool:
+	assert(store.save({
+		"version": 3,
+		"gameMode": "story",
+		"biomeId": "lakeside",
+		"cabinStage": 2,
+		"tutorialDone": true,
+		"v3Lifestyle": true,
+		"funds": 1500,
+		"placedItems": [],
+	}) == OK)
+	var game := Game.new()
+	game._save_store = store
+	root.add_child(game)
+	game.hud.set_start_overlay_visible(false)
+	game.player.set_pointer_locked(true)
+	game.player.set_physics_process(false)
+	game.player.camera.current = true
+	await physics_frame
+	await physics_frame
+
+	# 1. Wall penetration rejection keeps red preview visible with clear reason.
+	var sofa_bp := CraftCatalog.get_by_id("cat_cozy_sofa")
+	game.player.reset_pose(Vector3(-1.8, 0.45, 0.2), PI / 2.0, -0.78)
+	game._start_furniture_placement(sofa_bp)
+	await physics_frame
+	game.placement.update_preview()
+	assert(game.placement._preview_node.visible, "invalid placement must keep preview visible")
+	assert(not game.placement.is_valid_position(), "wall-penetrating sofa must be invalid")
+	assert(not game.placement.get_invalid_reason().is_empty(), "invalid placement must report reason")
+	assert(not game.placement.confirm(), "invalid placement must block confirm")
+	game.placement.cancel(true)
+
+	# 2. Rotation precision: 45 deg and 15 deg fine rotation.
+	game.player.reset_pose(Vector3(0.0, 0.45, 1.6), 0.0, -0.85)
+	game._start_furniture_placement(CraftCatalog.get_by_id("cat_floor_lamp"))
+	await physics_frame
+	game.placement.update_preview()
+	assert(game.placement.is_valid_position(), "open floor should be valid")
+	assert(game.placement.get_preview_rotation_degrees() == 0)
+	game.placement.rotate_left()
+	assert(game.placement.get_preview_rotation_degrees() == 45)
+	game.placement.rotate_fine_left()
+	assert(game.placement.get_preview_rotation_degrees() == 60)
+	game.placement.rotate_fine_right()
+	assert(game.placement.get_preview_rotation_degrees() == 45)
+	game.placement.rotate_right()
+	assert(game.placement.get_preview_rotation_degrees() == 0)
+	game.placement.cancel(true)
+
+	# 3. Purchase + place -> overlap detection -> undo place refunds funds cleanly.
+	var lamp_price := CraftCatalog.get_item_price(CraftCatalog.get_by_id("cat_floor_lamp"))
+	game.hud.open_wish()
+	game.hud.catalog_item_selected.emit("cat_floor_lamp")
+	assert(game.funds == 1500 - lamp_price and game.placement.is_active)
+	await physics_frame
+	game.placement.update_preview()
+	assert(game.placement.is_valid_position())
+	assert(game.placement.confirm())
+	assert(game.placed_items.size() == 1)
+	await physics_frame
+	await physics_frame
+
+	# Overlap check on the exact same spot with another solid furniture item.
+	game._start_furniture_placement(CraftCatalog.get_by_id("cat_tea_table"))
+	await physics_frame
+	game.placement.update_preview()
+	assert(game.placement._preview_node.visible, "overlapping preview must stay visible in red")
+	assert(not game.placement.is_valid_position(), "overlapping furniture must be rejected")
+	assert(game.placement.get_invalid_reason() == "与已有家具重叠", "overlap reason mismatch: " + game.placement.get_invalid_reason())
+	assert(not game.placement.confirm())
+	game.placement.cancel(true)
+
+	# 4. Relocate -> undo relocate restores original coordinates.
+	var orig_pos: Array = game.placed_items[0].position.duplicate()
+	var lamp_id: String = str(game.placed_items[0].instanceId)
+	game._handle_relocate_furniture()
+	assert(game.placement.is_active)
+	game.player.reset_pose(Vector3(1.1, 0.45, 1.6), 0.0, -0.85)
+	await physics_frame
+	game.placement.update_preview()
+	assert(game.placement.is_valid_position())
+	assert(game.placement.confirm())
+	assert(game.placed_items.size() == 1 and absf(float(game.placed_items[0].position[0]) - float(orig_pos[0])) > 0.3)
+	assert(game.undo_last_placement(), "undo relocate must succeed")
+	assert(game.placed_items.size() == 1 and absf(float(game.placed_items[0].position[0]) - float(orig_pos[0])) < 0.01)
+
+	# 5. Dismantle -> refund -> insufficient funds blocks undo -> sufficient funds restores item.
+	await physics_frame
+	await physics_frame
+	game.player.reset_pose(Vector3(0.0, 0.45, 1.6), 0.0, -0.85)
+	await physics_frame
+	game._handle_dismantle_furniture()
+	assert(game.placed_items.is_empty() and game.funds == 1500, "dismantle must refund full price")
+	game.funds = 100
+	assert(not game.undo_last_placement(), "undo dismantle must fail when funds insufficient")
+	assert(game.placed_items.is_empty() and game.funds == 100)
+	game.funds = 1500
+	assert(game.undo_last_placement(), "undo dismantle must succeed when funds sufficient")
+	assert(game.placed_items.size() == 1 and game.funds == 1500 - lamp_price and str(game.placed_items[0].instanceId) == lamp_id)
+
+	# 6. Undo original place -> removes item & refunds purchase price & persists cleanly.
+	assert(game.undo_last_placement(), "undo initial place must succeed")
+	assert(game.placed_items.is_empty() and game.funds == 1500)
+	var saved_after_undo: Dictionary = store.load_state()
+	assert(int(saved_after_undo.get("funds", 0)) == 1500 and (saved_after_undo.get("placedItems", []) as Array).is_empty())
+
+	game.queue_free()
+	await process_frame
+	await process_frame
+	print("PASS Round 2 placement polish (wall penetration, overlap red/green preview, 45/15 rotation, undo place/relocate/dismantle)")
 	return true
 
 

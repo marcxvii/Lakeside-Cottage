@@ -126,6 +126,14 @@ var _help_scroll: ScrollContainer
 var _help_right_col: PanelContainer
 var _placement_banner: PanelContainer
 var _placement_label: Label
+var _placement_status_label: Label
+var _placement_valid_style: StyleBoxFlat
+var _placement_invalid_style: StyleBoxFlat
+var _placement_item_name: String = ""
+var _placement_dye_name: String = ""
+var _placement_is_valid: bool = true
+var _placement_reason: String = ""
+var _placement_angle_deg: int = 0
 var _rest_banner: PanelContainer
 var _rest_label: Label
 
@@ -1411,23 +1419,32 @@ func close_help() -> void:
 func _build_placement_banner() -> void:
 	_placement_banner = PanelContainer.new()
 	_placement_banner.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_placement_banner.offset_left = -330.0
-	_placement_banner.offset_right = 330.0
-	_placement_banner.offset_top = -118.0
-	_placement_banner.offset_bottom = -72.0
-	_placement_banner.add_theme_stylebox_override(
-		"panel",
-		_make_glass_style(Color(0.10, 0.24, 0.17, 0.86), Color(0.45, 0.90, 0.60, 0.6), 18, 16, 8)
-	)
+	_placement_banner.offset_left = -360.0
+	_placement_banner.offset_right = 360.0
+	_placement_banner.offset_top = -134.0
+	_placement_banner.offset_bottom = -70.0
+	_placement_valid_style = _make_glass_style(Color(0.10, 0.24, 0.17, 0.88), Color(0.45, 0.90, 0.60, 0.65), 16, 16, 8)
+	_placement_invalid_style = _make_glass_style(Color(0.28, 0.11, 0.11, 0.90), Color(0.95, 0.36, 0.34, 0.78), 16, 16, 8)
+	_placement_banner.add_theme_stylebox_override("panel", _placement_valid_style)
 	_placement_banner.visible = false
 	add_child(_placement_banner)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 3)
+	_placement_banner.add_child(vbox)
+
+	_placement_status_label = Label.new()
+	_placement_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_placement_status_label.add_theme_font_size_override("font_size", 14)
+	_placement_status_label.add_theme_color_override("font_color", Color(0.86, 1.0, 0.90))
+	vbox.add_child(_placement_status_label)
 
 	_placement_label = Label.new()
 	_placement_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_placement_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_placement_label.add_theme_font_size_override("font_size", 13)
-	_placement_label.add_theme_color_override("font_color", Color(0.92, 1.0, 0.94))
-	_placement_banner.add_child(_placement_label)
+	_placement_label.add_theme_font_size_override("font_size", 12)
+	_placement_label.add_theme_color_override("font_color", Color(0.86, 0.94, 0.89))
+	vbox.add_child(_placement_label)
 
 
 func _build_rest_banner() -> void:
@@ -4492,8 +4509,33 @@ func set_clean_meter(label_text: String, value: float) -> void:
 func set_placement_mode(active: bool, item_name: String = "", dye_name: String = "") -> void:
 	_placement_banner.visible = active
 	if active:
-		var dye_part := "    C 换色(%s)" % dye_name if not dye_name.is_empty() else "    C 换色"
-		_placement_label.text = "摆放%s    Q/E 旋转 45°    Shift+Q/E 微调 15°%s    左键放下    右键取消" % [item_name, dye_part]
+		_placement_item_name = item_name
+		_placement_dye_name = dye_name
+		_refresh_placement_banner()
+
+
+func update_placement_feedback(valid: bool, reason: String, angle_deg: int) -> void:
+	_placement_is_valid = valid
+	_placement_reason = reason
+	_placement_angle_deg = angle_deg
+	if _placement_banner != null and _placement_banner.visible:
+		_refresh_placement_banner()
+
+
+func _refresh_placement_banner() -> void:
+	if _placement_banner == null:
+		return
+	var dye_part := "    C 换色(%s)" % _placement_dye_name if not _placement_dye_name.is_empty() else "    C 换色"
+	if _placement_is_valid:
+		_placement_banner.add_theme_stylebox_override("panel", _placement_valid_style)
+		_placement_status_label.add_theme_color_override("font_color", Color(0.84, 1.0, 0.89))
+		_placement_status_label.text = "摆放 %s    角度 %d°    可摆放" % [_placement_item_name, _placement_angle_deg]
+	else:
+		_placement_banner.add_theme_stylebox_override("panel", _placement_invalid_style)
+		_placement_status_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.80))
+		var why := _placement_reason if not _placement_reason.is_empty() else "当前位置无法摆放"
+		_placement_status_label.text = "无法摆放 %s    %s    角度 %d°" % [_placement_item_name, why, _placement_angle_deg]
+	_placement_label.text = "Q/E 或滚轮 旋转 45°    Shift+Q/E 或 Shift+滚轮 精细 15°%s    左键放下    右键取消" % dye_part
 
 
 func set_rest_mode(resting: bool, label: String = "") -> void:
