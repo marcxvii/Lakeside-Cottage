@@ -20,12 +20,14 @@ class CaptureGame extends "res://scripts/main.gd":
 		_save_store = SaveStore.new(path)
 		var expected := commission.phase()
 		var original := commission.battery.global_position
+		var shed_before := commission.shed_snapshot()
 		super._persist_state()
 		var saved := _save_store.load_state()
 		_load_reboot_state(saved)
 		_sync_commission()
 		return saved.get("version") == 3 and commission.phase() == expected \
 			and commission.battery.global_position.is_equal_approx(original) \
+			and commission.shed_snapshot() == shed_before \
 			and not saved.inventory.has("old_battery")
 
 	func _persist_state() -> void:
@@ -120,6 +122,18 @@ func capture(label: String) -> void:
 					push_error("Unexpected swing contact at frame %d" % frame)
 					failed = true
 		await RenderingServer.frame_post_draw
+
+func _face_world_point(player: PlayerController, target: Vector3, feet: Vector3) -> void:
+	var dir := (target - feet - Vector3.UP * PlayerController.EYE_HEIGHT).normalized()
+	player.reset_pose(feet, atan2(-dir.x, -dir.z), asin(clampf(dir.y, -1.0, 1.0)))
+
+
+func _mouse_button(pressed: bool) -> void:
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = pressed
+	game._input(click)
+
 
 func _face_resource(tool: String) -> void:
 	for node: Dictionary in game.scavenge.nodes:
@@ -276,6 +290,167 @@ func _exercise(action: String) -> bool:
 			if not game.player.is_flashlight_active():
 				return false
 			_key(KEY_4)
+			return true
+		"m3_shed_trash":
+			game.player.reset_pose(Vector3(6, 0, 0), 0, -0.35)
+			await physics_frame
+			_key(KEY_E)
+			await process_frame
+			if not game.commission.active():
+				return false
+			var props = game.commission.shed_props
+			var first_item: Dictionary = props.items[0]
+			var bag_pos: Vector3 = (first_item["node"] as Node3D).global_position + Vector3(0, 0.25, 0)
+			_face_world_point(game.player, bag_pos, Vector3(4.95, 0, -48.15))
+			await physics_frame
+			await process_frame
+			if game._get_current_interact_target().get("kind") != "trash_prop_shed":
+				print("shed trash not aimed: ", game._get_current_interact_target())
+				return false
+			_key(KEY_E)
+			await process_frame
+			if not props.is_carrying():
+				return false
+			var bin_pos: Vector3 = props.get_bin_world_pos() + Vector3(0, 0.55, 0)
+			_face_world_point(game.player, bin_pos, Vector3(6.75, 0, -46.35))
+			await physics_frame
+			var binned_before := props.get_binned_indices().size()
+			for attempt in range(5):
+				if props.get_binned_indices().size() > binned_before:
+					break
+				if not props.is_carrying():
+					return false
+				_mouse_button(true)
+				_mouse_button(false)
+				for i in range(90):
+					await physics_frame
+					if props.get_binned_indices().size() > binned_before:
+						break
+				if props.get_binned_indices().size() > binned_before:
+					break
+				_face_world_point(game.player, bin_pos, Vector3(7.1, 0, -45.9))
+				await physics_frame
+			if props.get_binned_indices().size() != binned_before + 1:
+				return false
+			if not game.round_trip(output.path_join("shed_trash.json")):
+				return false
+			game.player.reset_pose(Vector3(0, Cabin.FLOOR_Y, 0), 0, -0.1)
+			await process_frame
+			await process_frame
+			if game.commission.shed_props.get_remaining_count() != 5 or game.props_carry.get_remaining_count() != 7:
+				return false
+			game.player.reset_pose(Vector3(6, 0, -45.2), 0, -0.28)
+			return not game.commission.task_done("clear_all")
+		"m3_shed_clean":
+			var cleaning = game.commission.shed_cleaning
+			_key(KEY_6)
+			await process_frame
+			if game.equipped_tool != "mop":
+				return false
+			for i in range(cleaning.spots.size()):
+				var spot: Dictionary = cleaning.spots[i]
+				if str(spot["state"]) == "done":
+					continue
+				var center: Vector3 = cleaning.to_global(spot["local_pos"])
+				var toward_center := (Vector3(6, 0, -47) - Vector3(center.x, 0, center.z))
+				if toward_center.length() < 0.05:
+					toward_center = Vector3(0, 0, 1)
+				var feet := Vector3(center.x, 0, center.z) + toward_center.normalized() * 1.55
+				_face_world_point(game.player, center, feet)
+				await physics_frame
+				await process_frame
+				_mouse_button(true)
+				var start_cleaned: int = cleaning.cleaned_count
+				for f in range(150):
+					await physics_frame
+					if cleaning.cleaned_count > start_cleaned:
+						break
+				_mouse_button(false)
+				await process_frame
+			for f in range(120):
+				await physics_frame
+				if cleaning.get_ratio() >= 1.0:
+					break
+			if cleaning.get_ratio() < 0.9 or not game.commission.task_done("clean_floor"):
+				print("shed clean ratio ", cleaning.get_ratio())
+				return false
+			if not game.round_trip(output.path_join("shed_clean.json")):
+				return false
+			game.player.reset_pose(Vector3(6, 0, -45.2), 0, -0.28)
+			return true
+		"m3_shed_repair_paint":
+			var shed_repairs = game.commission.shed_repairs
+			var shed_paint = game.commission.shed_paint
+			_key(KEY_7)
+			await process_frame
+			if game.equipped_tool != "hammer":
+				return false
+			for spot_value: Variant in shed_repairs.spots:
+				var spot: Dictionary = spot_value
+				var guard := 0
+				while int(spot.step) < spot.fixed.size() and guard < 8:
+					guard += 1
+					var mount: Node3D = spot["mount"]
+					var front := mount.global_basis.z
+					front.y = 0.0
+					var feet := mount.global_position + front.normalized() * 1.45
+					feet.y = 0.0
+					_face_world_point(game.player, mount.global_position, feet)
+					await physics_frame
+					await process_frame
+					game._update_shed_renovation(0.4, true)
+					_mouse_button(true)
+					_mouse_button(false)
+					game.player._update_held_tool_anim(0.17)
+					game.player._update_held_tool_anim(0.22)
+					await process_frame
+					await process_frame
+			if not shed_repairs.all_done() or not game.commission.task_done("seal_all"):
+				print("shed repairs not done: ", shed_repairs.get_steps())
+				return false
+			_key(KEY_8)
+			await process_frame
+			if game.equipped_tool != "roller" or shed_paint.shade != "warm_gray":
+				return false
+			for i in range(shed_paint.strips.size()):
+				var strip: Dictionary = shed_paint.strips[i]
+				if str(strip.color) == shed_paint.shade:
+					continue
+				var base: Node3D = strip["base"]
+				var center: Vector3 = base.global_position + Vector3(0, 1.4, 0)
+				var front := base.global_basis.z
+				front.y = 0.0
+				var feet := center + front.normalized() * 1.6
+				feet.y = 0.0
+				_face_world_point(game.player, center, feet)
+				await physics_frame
+				await process_frame
+				_mouse_button(true)
+				var strip_done := false
+				for f in range(240):
+					await physics_frame
+					if str(shed_paint.strips[i].color) == shed_paint.shade:
+						strip_done = true
+						break
+				_mouse_button(false)
+				await process_frame
+				if not strip_done:
+					print("shed paint strip stuck: ", i)
+					return false
+			if not shed_paint.all_painted() or not game.commission.task_done("paint_wall"):
+				return false
+			if str(game.commission.shed_snapshot().wall_color) != "warm_gray":
+				return false
+			if not game.round_trip(output.path_join("shed_paint.json")):
+				return false
+			if game.props_carry.get_remaining_count() != 7 or game.cleaning_decal.cleaned_count != 0 or not game.paint.finished.is_empty():
+				return false
+			for home_spot: Variant in game.repairs.spots:
+				if int(home_spot.step) != 0:
+					return false
+			for i in range(10):
+				game.player._update_held_tool_anim(0.1)
+			game.player.reset_pose(Vector3(6, 0, -45.2), 0.3, -0.22)
 			return true
 		"door_open", "door_close":
 			var opening := action == "door_open"

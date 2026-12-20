@@ -8,12 +8,23 @@ const COLORS := {
 	"ash": ["淡木", Color("#d5a777")],
 	"sage": ["鼠尾草绿", Color("#91aa96")],
 }
+signal strip_finished(index: int, color: String)
+
 const DURATION := 0.55
 var shade := "warm_gray"
 var strips: Array[Dictionary] = []
 var finished := {}
+var wall_mat: Material = null
 
-func _ready() -> void:
+func _clear_strips() -> void:
+	for child: Node in get_children():
+		child.queue_free()
+	strips.clear()
+	finished.clear()
+
+
+func build_for_cabin() -> void:
+	_clear_strips()
 	# Each wall faces inward along its local +Z.
 	for side in [-1, 1]:
 		var wall := _wall(Vector3(side * 3.12, Cabin.FLOOR_Y, 0), -side * PI / 2)
@@ -31,6 +42,70 @@ func _ready() -> void:
 		if i == 0 or i == 5:
 			parts.append([0.46, 2.62, 0.21 * signf(x), 0.62])
 		_add(north, x, 1.04, parts)
+
+
+func build_for_shed() -> void:
+	_clear_strips()
+	# Node sits at the shed centre; the three timber walls face inward.
+	var west := _wall(Vector3(-2.43, 0, 0), PI / 2)
+	for z: float in [-1.75, -0.58, 0.58, 1.75]:
+		_add(west, z, 1.18, [[0, 2.8]])
+	var east := _wall(Vector3(2.43, 0, 0), -PI / 2)
+	for z: float in [-1.75, -0.58, 0.58, 1.75]:
+		_add(east, z, 1.18, [[0, 2.8]])
+	var back := _wall(Vector3(0, 0, -2.40), 0)
+	for x: float in [-1.8, -0.6, 0.6, 1.8]:
+		_add(back, x, 1.18, [[0, 2.8]])
+
+
+func all_painted() -> bool:
+	if strips.is_empty():
+		return false
+	for strip: Dictionary in strips:
+		if str(strip.color) == "":
+			return false
+	return true
+
+
+func get_saved_colors() -> Array[String]:
+	var out: Array[String] = []
+	for strip: Dictionary in strips:
+		out.append(str(strip.color))
+	return out
+
+
+func apply_saved_colors(colors: Array) -> void:
+	for i in range(strips.size()):
+		var strip: Dictionary = strips[i]
+		var c := str(colors[i]) if i < colors.size() else ""
+		if c != "" and not COLORS.has(c):
+			c = ""
+		strip.color = c
+		strip.pending = ""
+		strip.progress = 0.0
+		var base: Node3D = strip.base
+		var wet: Node3D = strip.wet
+		wet.hide()
+		if c == "":
+			base.hide()
+		else:
+			var dry := _paint_material(c)
+			dry.roughness = 0.64
+			for face: MeshInstance3D in base.get_children():
+				face.material_override = dry
+			base.show()
+	finished.clear()
+	for strip: Dictionary in strips:
+		var wall: Node3D = strip.base.get_parent()
+		if finished.has(wall):
+			continue
+		var wall_done := true
+		for other: Dictionary in strips:
+			if other.base.get_parent() == wall and str(other.color) == "":
+				wall_done = false
+				break
+		if wall_done:
+			finished[wall] = true
 
 func _wall(pos: Vector3, angle: float) -> Node3D:
 	var wall := Node3D.new()
@@ -72,6 +147,25 @@ func aimed(origin: Vector3, direction: Vector3) -> Dictionary:
 				return strip
 	return {}
 
+func _paint_material(shade_id: String) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = COLORS[shade_id][1]
+	var src: Material = wall_mat
+	if src == null:
+		src = get_parent()._wall_mat
+	if src is StandardMaterial3D:
+		var sm := src as StandardMaterial3D
+		mat.albedo_texture = sm.albedo_texture
+		mat.normal_texture = sm.normal_texture
+	mat.roughness = 0.26
+	mat.normal_enabled = true
+	mat.normal_scale = 0.28
+	mat.uv1_scale = Vector3.ONE * 0.42
+	mat.uv1_triplanar = true
+	mat.uv1_world_triplanar = true
+	return mat
+
+
 func roll(strip: Dictionary, dt: float) -> bool:
 	if strip.color == shade and strip.pending.is_empty():
 		return false
@@ -81,16 +175,7 @@ func roll(strip: Dictionary, dt: float) -> bool:
 		strip.wet.hide()
 		if strip.color == shade:
 			return false
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = COLORS[shade][1]
-		mat.albedo_texture = get_parent()._wall_mat.albedo_texture
-		mat.roughness = 0.26
-		mat.normal_enabled = true
-		mat.normal_texture = get_parent()._wall_mat.normal_texture
-		mat.normal_scale = 0.28
-		mat.uv1_scale = Vector3.ONE * 0.42
-		mat.uv1_triplanar = true
-		mat.uv1_world_triplanar = true
+		var mat := _paint_material(shade)
 		for face in strip.wet.get_children():
 			face.material_override = mat
 	strip.progress = minf(1, strip.progress + dt / DURATION)
@@ -113,6 +198,9 @@ func roll(strip: Dictionary, dt: float) -> bool:
 	if strip.progress < 1:
 		return false
 	strip.color = shade
+	var finished_index := strips.find(strip)
+	if finished_index >= 0:
+		strip_finished.emit(finished_index, shade)
 	strip.progress = 0.0
 	strip.pending = ""
 	strip.wet.hide()

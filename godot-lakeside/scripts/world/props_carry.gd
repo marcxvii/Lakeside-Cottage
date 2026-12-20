@@ -5,6 +5,7 @@ extends Node3D
 ## E grabs, LMB lobs with a light arc into the bin (+1 material), RMB sets down gently.
 
 signal trash_binned(material_id: String, world_pos: Vector3)
+signal trash_binned_indexed(index: int, material_id: String)
 signal trash_picked(kind: String)
 signal trash_dropped()
 signal trash_returned(in_hand: bool)
@@ -25,6 +26,11 @@ var _flying: Array[Dictionary] = []
 var _bin_root: Node3D
 var _rng := RandomNumberGenerator.new()
 var _built := false
+var floor_y := Cabin.FLOOR_Y
+var half_w := Cabin.HALF_W
+var half_d := Cabin.HALF_D
+var bin_pos := BIN_LOCAL_POS
+var shed_mode := false
 
 
 func _ready() -> void:
@@ -34,6 +40,11 @@ func _ready() -> void:
 
 func build_for_cabin() -> void:
 	clear()
+	floor_y = Cabin.FLOOR_Y
+	half_w = Cabin.HALF_W
+	half_d = Cabin.HALF_D
+	bin_pos = BIN_LOCAL_POS
+	shed_mode = false
 	if _built:
 		return
 	_built = true
@@ -47,6 +58,31 @@ func build_for_cabin() -> void:
 		{"kind": "bag", "pos": Vector3(2.68, Cabin.FLOOR_Y, -0.9), "rot": -0.6, "material": "copper_wire"},
 		{"kind": "box", "pos": Vector3(-2.25, Cabin.FLOOR_Y, 0.6), "rot": 0.85, "material": "scrap_metal"},
 		{"kind": "bag", "pos": Vector3(-2.72, Cabin.FLOOR_Y, 1.9), "rot": -0.15, "material": "rough_fabric"},
+	]
+	for sp: Dictionary in specs:
+		_add_trash(sp["kind"], sp["pos"], float(sp["rot"]), str(sp["material"]))
+	_build_bin()
+
+
+func build_for_shed() -> void:
+	clear()
+	floor_y = Cabin.FLOOR_Y
+	half_w = 2.5
+	half_d = 2.5
+	bin_pos = Vector3(2.0, Cabin.FLOOR_Y, 2.0)
+	shed_mode = true
+	if _built:
+		return
+	_built = true
+	_rng.seed = 424243
+	# Node sits at the shed centre with y = -FLOOR_Y so local floor_y is the deck top.
+	var specs: Array[Dictionary] = [
+		{"kind": "bag", "pos": Vector3(-1.85, Cabin.FLOOR_Y, -1.75), "rot": 0.5, "material": "driftwood"},
+		{"kind": "box", "pos": Vector3(-0.75, Cabin.FLOOR_Y, -0.55), "rot": -0.3, "material": "scrap_metal"},
+		{"kind": "bag", "pos": Vector3(0.55, Cabin.FLOOR_Y, 1.35), "rot": 1.1, "material": "rough_fabric"},
+		{"kind": "box", "pos": Vector3(-1.95, Cabin.FLOOR_Y, 0.85), "rot": 0.8, "material": "scrap_metal"},
+		{"kind": "bag", "pos": Vector3(1.25, Cabin.FLOOR_Y, -1.95), "rot": -0.5, "material": "copper_wire"},
+		{"kind": "box", "pos": Vector3(1.05, Cabin.FLOOR_Y, 0.15), "rot": 0.25, "material": "driftwood"},
 	]
 	for sp: Dictionary in specs:
 		_add_trash(sp["kind"], sp["pos"], float(sp["rot"]), str(sp["material"]))
@@ -164,7 +200,7 @@ func _build_box(root: Node3D) -> void:
 func _build_bin() -> void:
 	_bin_root = Node3D.new()
 	_bin_root.name = "ScrapBin"
-	_bin_root.position = BIN_LOCAL_POS
+	_bin_root.position = bin_pos
 	add_child(_bin_root)
 
 	var frame := StandardMaterial3D.new()
@@ -246,7 +282,6 @@ func reset_all() -> void:
 			n.scale = Vector3.ONE
 			n.position = it["local_pos"]
 			n.rotation = Vector3(0.0, float(it["rot_y"]), 0.0)
-			n.collision_mask = 0
 		it["state"] = "rest"
 	for f: Dictionary in _flying:
 		var fn: Node = f.get("node", null)
@@ -348,11 +383,11 @@ func drop_carried() -> bool:
 	var local := to_local(camera.global_position + flat * 0.85)
 	carried_index = -1
 	# Outdoor ground, walls and the workbench can hide a dropped prop.
-	var blocked := absf(local.x) > Cabin.HALF_W - 0.4 or absf(local.z) > Cabin.HALF_D - 0.4
-	if blocked or (local.x > 1.0 and local.z > 0.65):
+	var blocked := absf(local.x) > half_w - 0.4 or absf(local.z) > half_d - 0.4
+	if blocked or (not shed_mode and local.x > 1.0 and local.z > 0.65):
 		_restore_trash(idx, false)
 	else:
-		local.y = Cabin.FLOOR_Y
+		local.y = floor_y
 		node.position = local
 		node.rotation = Vector3(0.0, float(it["rot_y"]), 0.0)
 		it["local_pos"] = local
@@ -401,25 +436,25 @@ func update_props(dt: float) -> void:
 		var local := to_local(global_pos)
 		# Cabin wall planes: stop against them and settle. The south doorway lets a lobbed bag pass out.
 		var hit_wall := false
-		if local.y > Cabin.FLOOR_Y - 0.2 and local.z <= Cabin.HALF_D + 0.32:
-			if local.y > Cabin.FLOOR_Y + 2.62:
-				local.y = Cabin.FLOOR_Y + 2.62
+		if local.y > floor_y - 0.2 and local.z <= half_d + 0.32:
+			if local.y > floor_y + 2.62:
+				local.y = floor_y + 2.62
 				hit_wall = true
-			if absf(local.x) > Cabin.HALF_W - 0.32:
-				local.x = signf(local.x) * (Cabin.HALF_W - 0.32)
+			if absf(local.x) > half_w - 0.32:
+				local.x = signf(local.x) * (half_w - 0.32)
 				hit_wall = true
-			if local.z < -(Cabin.HALF_D - 0.32):
-				local.z = -(Cabin.HALF_D - 0.32)
+			if local.z < -(half_d - 0.32):
+				local.z = -(half_d - 0.32)
 				hit_wall = true
-			elif local.z > Cabin.HALF_D - 0.32 and absf(local.x) > 0.78:
-				local.z = Cabin.HALF_D - 0.32
+			elif local.z > half_d - 0.32 and absf(local.x) > 0.78 and not shed_mode:
+				local.z = half_d - 0.32
 				hit_wall = true
-		var bin_local := BIN_LOCAL_POS + Vector3(0.0, 0.42, 0.0)
+		var bin_local := bin_pos + Vector3(0.0, 0.42, 0.0)
 		var bin_dist := Vector2(local.x - bin_local.x, local.z - bin_local.z).length()
 		if bin_dist < BIN_CATCH_RADIUS and local.y < bin_local.y + 1.15 and local.y > bin_local.y - 0.55:
 			_finish_binned(idx)
 			continue
-		if local.y <= Cabin.FLOOR_Y or hit_wall or float(f["age"]) > 4.0:
+		if local.y <= floor_y or hit_wall or float(f["age"]) > 4.0:
 			_restore_trash(idx, true)
 			continue
 		node.global_position = to_global(local)
@@ -438,9 +473,10 @@ func _finish_binned(idx: int) -> void:
 	var node: Node3D = it["node"]
 	node.visible = false
 	it["state"] = "gone"
-	it["local_pos"] = BIN_LOCAL_POS + Vector3(0.0, 0.12, 0.0)
+	it["local_pos"] = bin_pos + Vector3(0.0, 0.12, 0.0)
 	var material := str(it["material"])
-	trash_binned.emit(material, to_global(BIN_LOCAL_POS + Vector3(0.0, 0.5, 0.0)))
+	trash_binned.emit(material, to_global(bin_pos + Vector3(0.0, 0.5, 0.0)))
+	trash_binned_indexed.emit(idx, material)
 
 
 func get_remaining_count() -> int:
@@ -452,4 +488,29 @@ func get_remaining_count() -> int:
 
 
 func get_bin_world_pos() -> Vector3:
-	return to_global(BIN_LOCAL_POS)
+	return to_global(bin_pos)
+
+
+func restore_carried() -> void:
+	_drop_carried_instant()
+
+
+func get_binned_indices() -> Array[int]:
+	var out: Array[int] = []
+	for i in range(items.size()):
+		if str(items[i]["state"]) == "gone":
+			out.append(i)
+	return out
+
+
+func apply_saved_binned(indices: Array) -> void:
+	reset_all()
+	for v: Variant in indices:
+		var idx := int(v)
+		if idx < 0 or idx >= items.size():
+			continue
+		var it: Dictionary = items[idx]
+		var node: Node3D = it["node"]
+		node.visible = false
+		it["state"] = "gone"
+		it["local_pos"] = bin_pos + Vector3(0.0, 0.12, 0.0)

@@ -6,6 +6,7 @@ extends Node3D
 ## Window grime uses thin alpha quads because Decals cannot project onto the glass shader.
 
 signal spot_cleaned(world_pos: Vector3, cleaned: int, total: int)
+signal spot_cleaned_at(index: int)
 signal chain_started(remaining: int)
 signal all_cleaned()
 
@@ -38,6 +39,7 @@ var _glint_time: float = 0.0
 var _foam: GPUParticles3D
 var _active_scrub: Dictionary = {}
 var _spot_nodes: Array[Node] = []
+var shed_mode := false
 
 
 func _ready() -> void:
@@ -161,6 +163,7 @@ func _build_foam_particles() -> void:
 
 func build_for_cabin() -> void:
 	clear()
+	shed_mode = false
 	_grime_tex = null
 	_build_grime_texture()
 	var rng := RandomNumberGenerator.new()
@@ -232,6 +235,54 @@ func build_for_cabin() -> void:
 	_glint_time = 0.0
 
 
+func build_for_shed() -> void:
+	clear()
+	shed_mode = true
+	_grime_tex = null
+	_build_grime_texture()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261220
+	# Node sits at the shed centre on the deck top (local y = 0). Alpha quads everywhere:
+	# the pier timber is not on the cabin decal layer, and quads share the cabin dissolve.
+	var floor_spots: Array[Vector2] = [
+		Vector2(-1.8, -1.7), Vector2(-0.7, -0.9), Vector2(0.9, -1.8), Vector2(1.9, -0.7),
+		Vector2(-1.9, 0.4), Vector2(-0.2, 0.9), Vector2(1.4, 1.2), Vector2(-1.2, 1.9),
+	]
+	for p: Vector2 in floor_spots:
+		var pos := Vector3(p.x, 0.03, p.y)
+		_add_quad_spot(pos, Vector2(rng.randf_range(0.72, 1.0), rng.randf_range(0.72, 1.0)), 0.0, Vector3(-PI * 0.5, 0.0, 0.0))
+		_fix_glint_normal(pos, Vector3.UP)
+	var west_spots: Array[Vector2] = [Vector2(1.35, -1.5), Vector2(1.05, -0.2), Vector2(1.6, 1.0), Vector2(0.95, 1.9)]
+	for p: Vector2 in west_spots:
+		var pos := Vector3(-2.42, p.x, p.y)
+		_add_quad_spot(pos, Vector2(rng.randf_range(0.7, 0.95), rng.randf_range(0.62, 0.85)), 0.0, Vector3(0.0, PI * 0.5, 0.0))
+		_fix_glint_normal(pos, Vector3.RIGHT)
+	var east_spots: Array[Vector2] = [Vector2(1.5, -1.4), Vector2(1.0, -0.1), Vector2(1.65, 1.1), Vector2(1.2, 2.0)]
+	for p: Vector2 in east_spots:
+		var pos := Vector3(2.42, p.x, p.y)
+		_add_quad_spot(pos, Vector2(rng.randf_range(0.7, 0.95), rng.randf_range(0.62, 0.85)), 0.0, Vector3(0.0, -PI * 0.5, 0.0))
+		_fix_glint_normal(pos, Vector3.LEFT)
+	var back_spots: Array[Vector2] = [Vector2(-1.5, 1.45), Vector2(0.2, 1.1), Vector2(1.5, 1.55)]
+	for p: Vector2 in back_spots:
+		var pos := Vector3(p.x, p.y, -2.42)
+		_add_quad_spot(pos, Vector2(rng.randf_range(0.75, 1.0), rng.randf_range(0.62, 0.85)), 0.0)
+		_fix_glint_normal(pos, Vector3.BACK)
+	total = spots.size()
+	cleaned_count = 0
+	chain_done = false
+	_all_emitted = false
+	_demo_freeze = false
+	_glint_time = 0.0
+
+
+func _fix_glint_normal(local_pos: Vector3, normal: Vector3) -> void:
+	if spots.is_empty():
+		return
+	var glint: Sprite3D = spots[spots.size() - 1].get("glint", null)
+	if glint != null and is_instance_valid(glint):
+		glint.position = local_pos + normal * 0.09
+
+
 func _make_material() -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = _grime_tex
@@ -279,7 +330,7 @@ func _add_decal_spot(local_pos: Vector3, size: Vector3, rot: Vector3, aim_radius
 	})
 
 
-func _add_quad_spot(local_pos: Vector3, quad_size: Vector2, rot_z: float) -> void:
+func _add_quad_spot(local_pos: Vector3, quad_size: Vector2, rot_z: float, rot: Vector3 = Vector3.ZERO) -> void:
 	var mesh := QuadMesh.new()
 	mesh.size = quad_size
 	var mi := MeshInstance3D.new()
@@ -287,7 +338,7 @@ func _add_quad_spot(local_pos: Vector3, quad_size: Vector2, rot_z: float) -> voi
 	mi.mesh = mesh
 	mi.material_override = _make_material()
 	mi.position = local_pos
-	mi.rotation.z = rot_z
+	mi.rotation = rot if rot != Vector3.ZERO else Vector3(0.0, 0.0, rot_z)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	_spot_nodes.append(mi)
@@ -298,7 +349,7 @@ func _add_quad_spot(local_pos: Vector3, quad_size: Vector2, rot_z: float) -> voi
 		"glint": glint,
 		"local_pos": local_pos,
 		"base_size": Vector3(quad_size.x, quad_size.y, 1.0),
-		"base_rot": Vector3(0.0, 0.0, rot_z),
+		"base_rot": mi.rotation,
 		"aim_radius": 0.36,
 		"hardness": 0.25,
 		"scrub": 0.0,
@@ -338,6 +389,47 @@ func get_stats() -> Dictionary:
 	return {"total": total, "cleaned": cleaned_count, "ratio": get_ratio(), "chain_done": chain_done}
 
 
+func get_cleaned_indices() -> Array[int]:
+	var out: Array[int] = []
+	for i in range(spots.size()):
+		var st := str(spots[i]["state"])
+		if st == "done" or st == "dissolving" or st == "queued":
+			out.append(i)
+	return out
+
+
+func apply_saved_cleaned(indices: Array) -> void:
+	var wanted := {}
+	for v: Variant in indices:
+		wanted[int(v)] = true
+	cleaned_count = 0
+	_all_emitted = false
+	_active_scrub = {}
+	for i in range(spots.size()):
+		var spot: Dictionary = spots[i]
+		spot["scrub"] = 0.0
+		spot["dissolve"] = 0.0
+		spot["chain_delay"] = -1.0
+		var node: Node = spot["node"]
+		if wanted.has(i):
+			spot["state"] = "done"
+			spot["dissolve"] = 1.0
+			if node is Node3D:
+				(node as Node3D).visible = false
+			cleaned_count += 1
+		else:
+			spot["state"] = "dirty"
+			if node is Node3D:
+				(node as Node3D).visible = true
+			_apply_dissolve_visual(spot, 0.0)
+	chain_done = total > 0 and cleaned_count >= total
+	update_cleaning(0.0)
+	if total > 0 and cleaned_count < total and get_ratio() >= CHAIN_RATIO:
+		# Saved mid-chain: queue the remaining spots instead of stranding them dirty.
+		chain_done = false
+		trigger_chain_if_needed()
+
+
 func _world_center(spot: Dictionary) -> Vector3:
 	var local_pos: Vector3 = spot["local_pos"]
 	return to_global(local_pos)
@@ -364,7 +456,9 @@ func nearest_remaining_world(origin_world: Vector3) -> Dictionary:
 	var spot: Dictionary = spots[best]
 	var local_pos: Vector3 = spot["local_pos"]
 	var area := "地板"
-	if str(spot["kind"]) == "quad":
+	if shed_mode:
+		area = "棚屋墙面" if local_pos.y >= 0.4 else "棚屋地板"
+	elif str(spot["kind"]) == "quad":
 		area = "窗玻璃"
 	elif local_pos.y >= 0.7:
 		if local_pos.x < -(Cabin.HALF_W - 0.4):
@@ -473,6 +567,7 @@ func _begin_dissolve(idx: int, chained: bool) -> void:
 	var pos := _world_center(spot)
 	_emit_foam(pos)
 	spot_cleaned.emit(pos, cleaned_count, total)
+	spot_cleaned_at.emit(idx)
 
 
 func debug_leave_only(indices: Array[int]) -> void:

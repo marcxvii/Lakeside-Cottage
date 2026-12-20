@@ -8,10 +8,10 @@
 ## 一、下一条提示词（直接复制到新窗口）
 
 ```
-继续 Lakeside Cottage M3 卡 2（v0.36-b），实现老顾棚屋独立翻新。先读 CLAUDE.md、VISION.md、ROADMAP.md 与 docs/REBOOT_BLUEPRINT.md 的委托和 M3 章节。
-1. 沿用 commission_manager 与 comm_01_laogu。接单后在 laogu_shed 实现清垃圾、擦污渍、修补、刷墙，按 required_tasks 实时勾选，记录墙色供怪癖结算。让玩家在棚屋也能查工单。
-2. 复用 M1 操作，独立保存棚屋施工进度。兼容已接单、搬运中与已安装的 save v3，不改自家的翻新、通电、第一夜状态。禁止新增客户、地图或货币。
-3. 真实输入验证施工、往返自家、重进和安装顺序。后续卡再做通电、家具、交房、对岸灯光反射和对讲机。
+继续 Lakeside Cottage M3 卡 3（v0.36-c），实现老顾棚屋通电亮灯与远景暖灯。先读 CLAUDE.md、VISION.md、ROADMAP.md 与 docs/REBOOT_BLUEPRINT.md 的委托、Horizon Beacon 与 M3 章节。
+1. 沿用 commission_manager 与 comm_01_laogu.shed。蓄电池已安装后，在棚屋电箱旁按 E 拉闸通电（未装电池时给明确提示），记录 power_on 并即时勾选工单；棚屋内灯点亮，暖色光晕与水面/地面反光成立。通电状态独立保存，兼容棚屋已翻新/未翻新与旧档，不改自家通电、第一夜状态。
+2. 通电后把 horizon_light_id（lakeside_laogu_shed）记入 save v3 horizon_lights；在湖畔自家视野的预设远景灯位亮起暖光代理（发光低模 + 体积光晕 + 水面反光同步），读档重建、不闪烁、不丢。禁止新增客户、地图、家具清单与货币；按清单摆放、交房验收、Before/After 与对讲机留卡 4。
+3. 真实输入验证拉闸通电、缺电提示、往返自家看远景灯、重进与先翻新/先装电池两种顺序。
 按 AGENTS.md 通过 capture.ps1 隔离桌面同机位基线与 -Before 复拍，检查原图，跑 -Regression all，跨系统跑全套，改工具另跑 test_review.py。同步交接与路线图，按门禁审查、提交推送并核对远端。
 ```
 
@@ -35,9 +35,10 @@
 | M2 卡 3 v0.35-c | **已完成并推送** | 新建 `scripts/world/night_director.gd`（preload 接入，不依赖全局类缓存）：仅夜晚+自家屋内（stage≥1、非 penthouse、story 模式）抽取，入屋夜内 8 秒宽限后 knock_01 第一夜必出（错过第一夜则在首个合格夜晚补出）、同夜可间隔 6 秒续抽 window_stare（按夜种子 70% 概率），每夜至多 2 个、响应窗口读 JSON 的 35/40 秒。knock_01：三下敲门声（`ambient_audio.play_door_knock`，11/22 秒渐弱重敲）+ 门轴微动（`cabin.door_wiggle_offset`）；拉门闩→门底湿纸条道具 `NightPaperStrip`，抽闩再开门→门外旧布袋 `NightClothBag` 且奖励**当场**发放（JSON `fuel` 不新增背包材料，映射 `night_flags.lamp_oil` 计数，超时扣 1 不为负），关灯后静立 4 秒（移动重置）→提前结束，超时结算。window_stare：窗外静立人影（雾玻璃后剪影）+ 玻璃四边霜带（`play_frost_creep`）；拉窗帘→霜退人影散，手电持续照向人影 0.5 秒→散（`noise_pollution` 计入 night_flags），距玻璃 0.55 米内朝窗持续 0.8 秒→偷看被注意，超时自散。全部结果写 `night_flags`（含 `night_result_lines` 按夜存文本）防重触发并随存档恢复，`main._on_night_ended` 拼接进清晨结算，睡眠/天亮时未决事件按 timeout 结算；`scenarios/m2-night.json` 6 张逐张看图（纸条、人影与霜、拉帘后、两句小结均成立；门轴微动在静帧上不明显，机制由 test_save 断言 `door_wiggle_offset` 覆盖）；`m2-manual`/`m2-daynight` 改前基线 vs 改后 14 张 RMSE 全 0；save 13 项、story 2 项、`test_review.py` 8 项通过 |
 | M2 卡 4 / 收尾 v0.35.0 | **技术验收完成（本轮推送）** | 合并前全量验证：`-Regression all` 全 PASS（save 14 项含 M2 卡 1–3 与试玩入口镜像测试、story 2 项；`regression.py` 期望计数同步 13→14）、`-Suite all -Fixed` 31 组 CHECK 全过（m2-night 六张逐张看图）、`test_review.py` 8 项通过；`version.json` 升至 0.35.0（build 59）、CLAUDE.md 补 v0.35.0 行。新增真人试玩入口：根目录 `Play-M2.cmd` → `tools/capture/trial_m2.py`/`trial_m2.gd`（隔离存档、黄昏 0.76 入场、stage 2 木屋+窗帘/落地灯预置、记录敲门/人影起止与 trigger、清晨结算与六问反馈，目录 `tools/capture/output/trials/*m2night*` 不入库）。人影呈现本轮不调（静帧头肩剪影可辨、霜带融于亮玻璃，按卡面条件留盲测反馈再定）。 |
 | M2 真人第一夜盲测 | **第四轮通过，M2 DoD 达成** | 无场外提示，察觉敲门、物理回应、清晨复述拉闩与纸条，ERROR 0。窗外事件未触发 |
-| M3 卡 1 v0.36-a | 已实现，自动化验收 | 桥头老顾工单、栈桥棚屋、双手搬运与安装 |
-| M3 卡 2 | 下一项 | 棚屋独立清理、修补、刷墙与清单进度 |
-| M3 后续至 M8 | 排队 | 见 ROADMAP.md 与蓝图 §13 |
+| M3 卡 1 v0.36-a | 已完成并推送（`ef03570`） | 桥头老顾工单、栈桥棚屋、双手搬运与安装 |
+| M3 卡 2 v0.36-b | **已完成（本轮推送）** | 棚屋独立翻新：6 件垃圾入筐、19 处污渍扫擦连锁、3 处修补、12 条滚涂（三面墙全刷才勾 `paint_wall`，默认莫兰迪暖灰，`wall_color` 仅全同色时记录）；进度存 `commissions.comm_01_laogu.shed`，与自家零串扰；存档回归第 15 项 |
+| M3 卡 3 | 下一项 | 棚屋通电亮灯、`power_on` 勾选与 Horizon Beacon 远景暖灯 |
+| M3 后续至 M8 | 排队 | 卡 4 摆放/交房/对讲机，见 ROADMAP.md 与蓝图 §13 |
 
 ---
 
@@ -46,6 +47,13 @@
 - 湖畔主线经典木屋，朝湖右侧桥头看「老顾来信」按交互键接单。预付 1 灯油记入 night_flags.lamp_oil、2 粗布记入 rough_fabric。右侧木台抱起蓄电池，沿桥走到黄台安装。途中按交互键放下，低头再抱。工单其他项待后续卡。
 - save v3 的 commissions.comm_01_laogu.phase 记录 waiting / held / dropped / installed。放下保存世界坐标，抱持读档随玩家恢复，安装仅勾 install_battery。当前湖面没有可步行的对岸陆地，棚屋建在湖上长栈桥尽头，未加地形。
 - tools/capture/output/ 下 m3-final-comparison.html 对照四个均衡 1280×720 机位（桥头、桥面、棚屋、安装座），m3-input-verified/index.html 记录按键、落地再抱、步行、安装。角色实测 3.12 米/秒，三种状态写盘读回。m3-full 全套 41 组通过，工具单测 8 项通过。独立审查后修复暂停菜单桥上换图落水，复验抱持时保持原地图选中、安装后切海岸回屋，存档与剧情复跑见 m3-reg-final。未做 M3 真人盲测。
+
+### M3 卡 2 技术回归
+
+- 接单后棚屋出现独立施工现场：6 件垃圾（E 抓/左键投/右键轻放，入筐回收材料同自家）、废料筐在棚屋入口右手边；19 处污渍（地板 8 + 西/东墙各 4 + 后墙 3，拖把按住扫擦，≥90% 连锁冲净，末段金色微光与方位提示同自家）；3 处修补锤点（西墙空槽/后墙翘板/东檐漏点，各 3 击）；12 条滚涂竖条覆盖西/东/后三面墙，C 循环五色只改当前所在建筑的滚筒，全部条带刷完才勾 `paint_wall`。
+- 进度独立存 `commissions.comm_01_laogu.shed`（trash/grime 索引、repairs 步数、paint 条带色、wall_color）：入筐/扫擦/修补/刷墙即回写并落盘，工单纸面（桥头板 + 棚屋后墙纸）在棚屋内也能看，`clear_all`/`clean_floor`/`seal_all`/`paint_wall` 实时勾选，墙色行显示统一墙色（混色时清空）。逐条色同时保存在 paint 数组，怪癖结算以条带色重算为准。
+- 兼容：phase waiting/held/dropped/installed 迁移均保留 shed 子字典，缺 shed 的旧档在 bind 时造默认，dropped 坐标非法时回退 waiting 且保留进度；链中途存档重载会续跑连锁清完剩余污渍。自家垃圾/污渍/修补/墙漆零污染（回归断言），携自家垃圾进棚屋仍由自家系统投掷/轻放且不能再抓棚屋垃圾；携棚屋垃圾离场自动放回原位并提示。
+- 验证：`m3-shed-input` 三个真实输入动作（接单→抓抛入筐含往返自家断言；拖把逐处扫至连锁；修补全点 + 暖灰全墙滚涂）全过，`m3b-shed6` 三张逐张看图（三面墙油漆覆盖、修补板、纸面工单均成立）；`-Regression all` save 15 项（新增 M3 棚屋项：构建幂等、未接单不写状态、携物串扰、右键轻放/离场恢复、C 换色路由、落盘重载、旧档兼容、装电池保进度）、story 2 项；`test_review.py` 8 项；`m2-daynight`/`m2-manual` 改前基线 vs 改后 14 张 RMSE ≤1.58（无视觉回归）；`m3`/`m3-input` 卡 1 流程复跑全过。同机位基线在 `m3b-before`，改后对照 `m3b-final`。提交前审查（无 Critical）修复携物跨场景串扰、墙色语义、构建幂等、存档消毒与连锁续跑，修复后复跑全过。`-Suite all -Fixed` 全套 42 组通过（含新增 `m3-shed-input`），报告在 `tools/capture/output/m3b-suite-all/index.html`。未做 M3 真人盲测（留卡 4 交房后整体试玩）。
 
 ### 试玩记录说明
 

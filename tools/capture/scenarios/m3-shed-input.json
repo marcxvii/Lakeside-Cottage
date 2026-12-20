@@ -1,0 +1,7 @@
+{
+ "biome":"lakeside","houseStyle":"classic_log","cabinStage":2,"gameMode":"story","graphicsQuality":"balanced","weather":"clear","timeOfDay":0.42,"hud":true,
+ "shots":[
+ {"name":"trash","action":"m3_shed_trash","pos":[6,0,-45.2],"yaw":0,"pitch":-0.28},
+ {"name":"clean","action":"m3_shed_clean","pos":[6,0,-45.2],"yaw":0,"pitch":-0.28},
+ {"name":"renovated","action":"m3_shed_repair_paint","pos":[6,0,-45.2],"yaw":0.3,"pitch":-0.22}]
+}

@@ -294,6 +294,9 @@ func _ready() -> void:
 	add_child(hud)
 	add_child(commission)
 	commission.setup(player, terrain, hud)
+	commission.progress_changed.connect(_persist_state)
+	if commission.shed_props != null:
+		commission.shed_props.trash_binned.connect(_on_shed_trash_binned)
 	hud.start_clicked.connect(_on_start_clicked)
 	hud.new_journey_clicked.connect(_on_new_journey_clicked)
 	hud.quit_clicked.connect(func() -> void:
@@ -702,7 +705,7 @@ func _process(delta: float) -> void:
 	if night_director != null:
 		night_director.update_tick(dt, _build_night_director_ctx())
 	placement.update_light_bounce(cabin, night_factor, time_weather.get_sun_direction())
-	var holding_trash := props_carry != null and props_carry.is_carrying()
+	var holding_trash := (props_carry != null and props_carry.is_carrying()) or (commission.shed_props != null and commission.shed_props.is_carrying())
 	var active_tool := equipped_tool if (game_mode == "story" and app_phase == "playing" and not photo_mode and not placement.is_active and not holding_trash) else "none"
 	player.set_equipped_tool(active_tool)
 	scavenge.update_points(
@@ -1520,10 +1523,11 @@ func _input(event: InputEvent) -> void:
 				return
 
 		if equipped_tool == "roller" and _is_action_key(key, "recolor"):
-			var palette := paint.COLORS.keys()
-			paint.shade = palette[(palette.find(paint.shade) + 1) % palette.size()]
+			var roller_paint = commission.shed_paint if _at_shed() else paint
+			var palette: Array = roller_paint.COLORS.keys()
+			roller_paint.shade = palette[(palette.find(roller_paint.shade) + 1) % palette.size()]
 			audio.play_switch_click(true)
-			hud.show_toast("滚筒 · " + str(paint.COLORS[paint.shade][0]))
+			hud.show_toast("滚筒 · " + str(roller_paint.COLORS[roller_paint.shade][0]))
 			return
 
 		# Placement mode keys
@@ -1654,8 +1658,9 @@ func _input(event: InputEvent) -> void:
 				_cycle_tool(1)
 				return
 			if mb.button_index == MOUSE_BUTTON_LEFT:
-				if props_carry and props_carry.is_carrying():
-					props_carry.throw_carried(player.velocity)
+				var active_props := _active_props()
+				if active_props != null and active_props.is_carrying():
+					active_props.throw_carried(player.velocity)
 					audio.play_prop_throw()
 					return
 				if equipped_tool == "hammer":
@@ -1666,20 +1671,28 @@ func _input(event: InputEvent) -> void:
 					return
 				_handle_primary_click()
 				return
-			if mb.button_index == MOUSE_BUTTON_RIGHT and props_carry and props_carry.is_carrying():
-				props_carry.drop_carried()
-				audio.play_prop_drop()
-				return
+			if mb.button_index == MOUSE_BUTTON_RIGHT:
+				var right_props := _active_props()
+				if right_props != null and right_props.is_carrying():
+					right_props.drop_carried()
+					audio.play_prop_drop()
+					return
 
 
 func _get_current_interact_target() -> Dictionary:
-	if app_phase == "playing" and not photo_mode and not placement.is_active and not props_carry.is_carrying() and not fishing.is_fishing:
+	if app_phase == "playing" and not photo_mode and not placement.is_active and not props_carry.is_carrying() and not (commission.shed_props != null and commission.shed_props.is_carrying()) and not fishing.is_fishing:
 		var hint := commission.prompt()
 		if not hint.is_empty():
 			return {"kind":"commission", "hint":hint}
 	if fishing and fishing.is_fishing:
 		return {"kind": "fishing_active"}
 
+	if app_phase == "playing" and not photo_mode and _at_shed() and not commission.shed_props.is_carrying() and not props_carry.is_carrying():
+		var shed_idx: int = commission.shed_props.find_aimed_trash(player.camera.global_position, -player.camera.global_basis.z)
+		if shed_idx >= 0:
+			return {"kind": "trash_prop_shed", "index": shed_idx}
+	if app_phase == "playing" and commission.shed_props != null and commission.shed_props.is_carrying():
+		return {"kind": "trash_carrying_shed"}
 	if app_phase == "playing" and not photo_mode and props_carry and props_carry.visible and not props_carry.is_carrying():
 		var cam_forward_early := -player.camera.global_basis.z
 		var trash_idx: int = props_carry.find_aimed_trash(player.camera.global_position, cam_forward_early)
@@ -1782,8 +1795,12 @@ func _get_current_interact_target() -> Dictionary:
 
 
 func _update_interaction_prompt() -> void:
+	if commission.shed_props != null and commission.shed_props.is_carrying():
+		hud.set_prompt("左键 / 右键", "对准棚屋入口右手边的废料筐，左键投放 · 右键轻放")
+		hud.set_clean_meter("手中拿着棚屋垃圾", 1.0)
+		return
 	if props_carry and props_carry.is_carrying():
-		hud.set_prompt("左键 / 右键", "对准出门左侧的废料筐，左键投放 · 右键轻放")
+		hud.set_prompt("左键 / 右键", "手中拿着垃圾 · 左键投放 · 右键轻放" if _at_shed() else "对准出门左侧的废料筐，左键投放 · 右键轻放")
 		hud.set_clean_meter("手中拿着垃圾", 1.0)
 		return
 	var target := _get_current_interact_target()
@@ -1801,8 +1818,18 @@ func _update_interaction_prompt() -> void:
 			hud.set_prompt(Keybindings.label("toggle_hammer"), "拿起修补锤 · " + str(fault.label))
 			hud.set_clean_meter("", 0.0)
 			return
+	if target.get("kind", "") in ["", "door", "workbench"] and equipped_tool not in ["hammer", "roller", "mop"] and _at_shed():
+		var shed_fault := commission.shed_repairs.aimed(player.camera.global_position, -player.camera.global_basis.z)
+		if not shed_fault.is_empty() and shed_fault.step < shed_fault.fixed.size():
+			hud.set_prompt(Keybindings.label("toggle_hammer"), "拿起修补锤 · " + str(shed_fault.label))
+			hud.set_clean_meter("", 0.0)
+			return
 	if target.get("kind") == "trash_prop":
 		hud.set_prompt(Keybindings.label("interact"), "抓起垃圾 · 废料筐在出门左侧")
+		hud.set_clean_meter("", 0.0)
+		return
+	if target.get("kind") == "trash_prop_shed":
+		hud.set_prompt(Keybindings.label("interact"), "抓起垃圾 · 废料筐在棚屋入口右手边")
 		hud.set_clean_meter("", 0.0)
 		return
 	if _renovation_hint():
@@ -2029,6 +2056,16 @@ func _handle_interact() -> void:
 			return
 		"trash_carrying":
 			if props_carry.drop_carried():
+				audio.play_prop_drop()
+			return
+		"trash_prop_shed":
+			if equipped_tool in ["mop", "hammer", "roller"]:
+				_on_select_tool("none")
+			if commission.shed_props.grab_trash(int(target["index"])):
+				audio.play_prop_grab()
+			return
+		"trash_carrying_shed":
+			if commission.shed_props.drop_carried():
 				audio.play_prop_drop()
 			return
 		"fishing_active":
@@ -3775,10 +3812,12 @@ func _sync_reboot_cleaning_to_cabin(rebuild: bool = false) -> void:
 		repairs = RepairSpots.new()
 		paint = PaintStrips.new()
 		cabin.add_child(repairs)
+		repairs.build_for_cabin()
 		cabin.add_child(condition)
 		condition.build(repairs)
 		condition.stage_changed.connect(_on_house_stage)
 		cabin.add_child(paint)
+		paint.build_for_cabin()
 		cleaning_decal.build_for_cabin()
 		props_carry.build_for_cabin()
 	repairs.visible = _renovation_available()
@@ -3811,26 +3850,30 @@ func _handle_primary_click() -> void:
 func _mop_aim_hint() -> Dictionary:
 	if cleaning_decal == null or props_carry == null:
 		return {}
+	var at_shed := _at_shed()
+	var clean_sys: CleaningDecal = commission.shed_cleaning if at_shed else cleaning_decal
+	if clean_sys == null:
+		return {}
 	if not _is_reboot_cabin_context() or cabin.stage < 0 or not player.is_pointer_locked:
 		return {}
 	var origin := player.camera.global_position
 	var forward := -player.camera.global_basis.z
-	var idx := cleaning_decal.find_aimed_spot(origin, forward)
-	var pct := int(round(cleaning_decal.get_ratio() * 100.0))
-	var remaining := cleaning_decal.count_remaining()
+	var idx := clean_sys.find_aimed_spot(origin, forward)
+	var pct := int(round(clean_sys.get_ratio() * 100.0))
+	var remaining := clean_sys.count_remaining()
 	if equipped_tool == "mop":
 		if idx >= 0:
-			var spot: Dictionary = cleaning_decal.spots[idx]
+			var spot: Dictionary = clean_sys.spots[idx]
 			var need := float(spot["need"])
 			var prog := clampf(float(spot["scrub"]) / maxf(0.01, need), 0.0, 1.0)
 			return {
-				"text": "按住左键左右扫擦污渍 · 已清理 %d%%（%d / %d）" % [pct, cleaning_decal.cleaned_count, cleaning_decal.total],
+				"text": "按住左键左右扫擦污渍 · 已清理 %d%%（%d / %d）" % [pct, clean_sys.cleaned_count, clean_sys.total],
 				"meter": "清洁度 %d%%" % pct,
 				"value": prog,
 				"priority": true,
 			}
-		var ready := "拖把就绪 · 对准污渍按住左键并移动准星扫擦 · 已清理 %d%%" % pct
-		if remaining > 0 and remaining <= CleaningDecal.ASSIST_REMAINING and not cleaning_decal.chain_done:
+		var ready := "拖把就绪 · 对准棚屋污渍按住左键并移动准星扫擦 · 已清理 %d%%" % pct if at_shed else "拖把就绪 · 对准污渍按住左键并移动准星扫擦 · 已清理 %d%%" % pct
+		if remaining > 0 and remaining <= CleaningDecal.ASSIST_REMAINING and not clean_sys.chain_done:
 			ready += "（剩 %d 处）" % remaining
 		return {
 			"text": ready,
@@ -3906,6 +3949,8 @@ func _update_renovation_card(force := false) -> void:
 func _renovation_guide_hint() -> String:
 	if cleaning_decal == null or condition == null or app_phase != "playing" or photo_mode:
 		return ""
+	if _at_shed():
+		return ""
 	if condition.remaining > 0 or condition.grime >= CleaningDecal.CHAIN_RATIO:
 		return ""
 	var remaining := cleaning_decal.count_remaining()
@@ -3933,9 +3978,13 @@ func _renovation_available() -> bool:
 	return _is_reboot_cabin_context() and cabin.visible and cabin.stage >= 1
 
 func _aim_renovation() -> Dictionary:
+	var cam := player.camera
+	if _at_shed():
+		if equipped_tool == "hammer":
+			return commission.shed_repairs.aimed(cam.global_position, -cam.global_basis.z)
+		return commission.shed_paint.aimed(cam.global_position, -cam.global_basis.z)
 	if not _renovation_available() or not cabin.is_inside(player.global_position):
 		return {}
-	var cam := player.camera
 	if equipped_tool == "hammer":
 		return repairs.aimed(cam.global_position, -cam.global_basis.z)
 	return paint.aimed(cam.global_position, -cam.global_basis.z)
@@ -3945,7 +3994,18 @@ func _strike_repair() -> void:
 
 
 func _repair_contact(spot: Dictionary) -> bool:
-	if equipped_tool != "hammer" or spot.is_empty() or not is_same(spot, _aim_renovation()) or not repairs.strike(spot):
+	if equipped_tool != "hammer" or spot.is_empty() or not is_same(spot, _aim_renovation()):
+		return false
+	if _at_shed():
+		if not commission.shed_repairs.strike(spot):
+			return false
+		audio.play_tool_hit("axe", 0.9 + 0.16 * spot.step)
+		commission.record_repair(str(spot.id), int(spot.step))
+		if spot.step == spot.fixed.size():
+			create_tween().tween_interval(0.12).finished.connect(audio.play_switch_click.bind(true))
+			hud.show_toast(spot.label + " · 已修好")
+		return true
+	if not repairs.strike(spot):
 		return false
 	audio.play_tool_hit("pickaxe" if spot.id == "install_fuse" else "axe", 0.9 + 0.16 * spot.step)
 	if spot.step == spot.fixed.size():
@@ -3957,6 +4017,20 @@ func _repair_contact(spot: Dictionary) -> bool:
 func _renovation_hint() -> bool:
 	if equipped_tool not in ["hammer", "roller"]:
 		return false
+	if _at_shed():
+		var shed_target := _aim_renovation()
+		if shed_target.is_empty():
+			return false
+		if equipped_tool == "hammer":
+			var shed_done: bool = shed_target.step == shed_target.fixed.size()
+			hud.set_prompt("修补锤", shed_target.label + (" · 已修好" if shed_done else " · 逐次点击左键"))
+			hud.set_clean_meter("%d / %d" % [shed_target.step, shed_target.fixed.size()], float(shed_target.step) / float(shed_target.fixed.size()))
+		else:
+			var shed_paint = commission.shed_paint
+			var shed_paint_done: bool = shed_target.color == shed_paint.shade
+			hud.set_prompt("滚筒", "%s · %s 换色 · 按住左键横扫" % [shed_paint.COLORS[shed_paint.shade][0], Keybindings.label("recolor")])
+			hud.set_clean_meter("已上色" if shed_paint_done else "滚涂", 1.0 if shed_paint_done else shed_target.progress)
+		return true
 	var target := _aim_renovation()
 	if target.is_empty():
 		return false
@@ -3971,7 +4045,7 @@ func _renovation_hint() -> bool:
 	return true
 
 func _update_renovation(dt: float, can_work: bool) -> void:
-	repairs.visible = _renovation_available()
+	repairs.visible = _renovation_available() and not _at_shed()
 	paint.visible = repairs.visible
 	condition.visible = repairs.visible
 	if condition.visible:
@@ -3982,7 +4056,7 @@ func _update_renovation(dt: float, can_work: bool) -> void:
 		_record_before()
 	repairs.cooldown = maxf(0, repairs.cooldown - dt)
 	player.roller_lift = move_toward(player.roller_lift, 0, dt * 5)
-	if not can_work or not _scrub_button_down or equipped_tool != "roller" or props_carry.is_carrying():
+	if not can_work or _at_shed() or not _scrub_button_down or equipped_tool != "roller" or props_carry.is_carrying():
 		return
 	var strip := _aim_renovation()
 	if strip.is_empty():
@@ -3996,19 +4070,71 @@ func _update_renovation(dt: float, can_work: bool) -> void:
 	if strip.progress > 0:
 		player.roller_lift = strip.progress
 
+func _at_shed() -> bool:
+	return commission.shed_props != null and commission.shed_cleaning != null and commission.shed_repairs != null and commission.shed_paint != null and commission.visible and commission.active() and not commission.carrying() and commission.on_shed_platform(player.global_position.x, player.global_position.z)
+
+
+func _any_trash_carrying() -> bool:
+	if props_carry != null and props_carry.is_carrying():
+		return true
+	return commission.shed_props != null and commission.shed_props.is_carrying()
+
+
+func _active_props() -> PropsCarry:
+	if commission.shed_props != null and commission.shed_props.is_carrying():
+		return commission.shed_props
+	if props_carry != null and props_carry.is_carrying():
+		return props_carry
+	if commission.shed_props == null:
+		return props_carry
+	return commission.shed_props if _at_shed() else props_carry
+
+
+func _update_shed_renovation(dt: float, can_work: bool) -> void:
+	if commission.shed_repairs == null or commission.shed_paint == null or commission.shed_props == null:
+		return
+	commission.shed_repairs.cooldown = maxf(0, commission.shed_repairs.cooldown - dt)
+	if not can_work or not _scrub_button_down or equipped_tool != "roller" or _any_trash_carrying():
+		return
+	var strip := _aim_renovation()
+	if strip.is_empty():
+		return
+	var shed_paint = commission.shed_paint
+	if strip.color != shed_paint.shade and strip.pending != shed_paint.shade:
+		audio.play_mop_scrub(true)
+	if shed_paint.roll(strip, dt):
+		audio.play_stain_chain_finish()
+		player.impact = 0.55
+		hud.show_toast("棚屋整面墙焕然一新")
+	if strip.progress > 0:
+		player.roller_lift = strip.progress
+
+
 func _update_reboot_cleaning(dt: float) -> void:
 	if cleaning_decal == null or props_carry == null:
 		return
+	var at_shed := _at_shed()
 	var can_clean := not commission.carrying() and app_phase == "playing" and not photo_mode and not placement.is_active and not player.is_resting and player.is_pointer_locked and not hud.is_wish_open and not hud.is_backpack_open and _is_reboot_cabin_context() and cabin.stage >= 0
-	cleaning_decal.set_active(cabin.visible and cabin.stage >= 0 and _is_reboot_cabin_context())
-	props_carry.visible = cabin.visible and cabin.stage >= 0 and _is_reboot_cabin_context()
+	cleaning_decal.set_active(cabin.visible and cabin.stage >= 0 and _is_reboot_cabin_context() and not at_shed)
+	props_carry.visible = cabin.visible and cabin.stage >= 0 and _is_reboot_cabin_context() and not at_shed
+	if commission.shed_props != null and commission.shed_props.is_carrying() and not commission.on_shed_platform(player.global_position.x, player.global_position.z):
+		commission.shed_props.restore_carried()
+		if hud != null:
+			hud.show_toast("棚屋垃圾已放回原位")
 	_update_renovation(dt, can_clean)
-	if can_clean:
+	_update_shed_renovation(dt, can_clean and at_shed)
+	if cleaning_decal.total > 0:
 		cleaning_decal.update_cleaning(dt)
-		props_carry.update_props(dt)
-		var scrubbing := _scrub_button_down and equipped_tool == "mop"
+	if commission.shed_cleaning != null and commission.shed_cleaning.total > 0:
+		commission.shed_cleaning.update_cleaning(dt)
+	props_carry.update_props(dt)
+	if commission.shed_props != null:
+		commission.shed_props.update_props(dt)
+	if can_clean:
+		var scrub_sys: CleaningDecal = commission.shed_cleaning if at_shed else cleaning_decal
+		var scrubbing := _scrub_button_down and equipped_tool == "mop" and not _any_trash_carrying()
 		player.set_mop_scrubbing(scrubbing)
-		if scrubbing:
+		if scrubbing and scrub_sys != null:
 			var origin := player.camera.global_position
 			var forward := -player.camera.global_basis.z
 			var moved := false
@@ -4021,26 +4147,25 @@ func _update_reboot_cleaning(dt: float) -> void:
 				moved = moved_pos or moved_look or walking
 			_last_scrub_pos = origin
 			_last_scrub_dir = forward
-			var res := cleaning_decal.scrub_ray(origin, forward, dt, moved)
+			var res := scrub_sys.scrub_ray(origin, forward, dt, moved)
 			if bool(res["hit"]):
 				_mop_swing_clock -= dt
 				if _mop_swing_clock <= 0.0:
 					_mop_swing_clock = 0.3
 					audio.play_mop_scrub()
 			_mop_was_scrubbing = bool(res["hit"])
-			if not cleaning_decal.chain_done and cleaning_decal.get_ratio() >= CleaningDecal.CHAIN_RATIO:
-				cleaning_decal.trigger_chain_if_needed()
+			if not scrub_sys.chain_done and scrub_sys.get_ratio() >= CleaningDecal.CHAIN_RATIO:
+				scrub_sys.trigger_chain_if_needed()
 		else:
 			cleaning_decal.release_scrub()
+			if commission.shed_cleaning != null:
+				commission.shed_cleaning.release_scrub()
 			_mop_was_scrubbing = false
 			_last_scrub_pos = Vector3.INF
 			_last_scrub_dir = Vector3.INF
 			player.set_mop_scrubbing(false)
 	else:
 		_scrub_button_down = false
-		if cleaning_decal.total > 0:
-			cleaning_decal.update_cleaning(dt)
-		props_carry.update_props(dt)
 		player.set_mop_scrubbing(false)
 
 
@@ -4070,6 +4195,17 @@ func _on_trash_binned(material_id: String, world_pos: Vector3) -> void:
 	audio.play_pickup()
 	var remaining := props_carry.get_remaining_count() if props_carry else 0
 	hud.show_toast("垃圾入筐 · 回收 %s ×1（还剩 %d 件垃圾）" % [mat_name, remaining])
+
+
+func _on_shed_trash_binned(material_id: String, world_pos: Vector3) -> void:
+	var mat_name := CraftApi.get_material_name(material_id)
+	inventory[material_id] = int(inventory.get(material_id, 0)) + 1
+	hud.update_inventory(inventory)
+	audio.play_prop_drop()
+	audio.play_pickup()
+	var remaining := commission.shed_props.get_remaining_count() if commission.shed_props else 0
+	hud.show_toast("棚屋垃圾入筐 · 回收 %s ×1（还剩 %d 件）" % [mat_name, remaining])
+	_persist_state()
 
 
 func _on_trash_picked(kind: String) -> void:

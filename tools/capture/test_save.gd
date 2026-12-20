@@ -144,6 +144,9 @@ func _run() -> void:
 	if not await _test_m2_trial():
 		quit(1)
 		return
+	if not await _test_m3_shed(store):
+		quit(1)
+		return
 	quit()
 
 
@@ -1561,9 +1564,265 @@ func _test_m2_trial() -> bool:
 	return true
 
 
+func _test_m3_shed(store: RefCounted) -> bool:
+	# M3 card 2: the Laogu shed has its own trash/grime/repairs/paint saved
+	# under commissions.comm_01_laogu.shed; home renovation stays untouched
+	# and installing the battery afterwards keeps the shed progress.
+	assert(store.reset() == OK)
+	assert(store.save({"version": 2, "gameMode": "story", "biomeId": "lakeside", "cabinStage": 2,
+		"houseStyle": "classic_log", "tutorialDone": true, "timeOfDay": 0.5, "weather": "clear"}) == OK)
+	var game := Game.new()
+	game._save_store = store
+	root.add_child(game)
+	game.hud.set_start_overlay_visible(false)
+	game.player.set_physics_process(false)
+	game.player.is_pointer_locked = true
+	game.player.camera.current = true
+	await physics_frame
+	var comm = game.commission
+	assert(comm.shed_props.items.size() == 6 and comm.shed_cleaning.total == 19
+		and comm.shed_repairs.spots.size() == 3 and comm.shed_paint.strips.size() == 12, "shed systems built")
+	# Rebuilding the spot sets is idempotent, and shed progress handlers
+	# stay inert before the order is accepted.
+	comm.shed_repairs.build_for_shed()
+	comm.shed_repairs.build_for_shed()
+	comm.shed_paint.build_for_shed()
+	comm.shed_paint.build_for_shed()
+	game.repairs.build_for_cabin()
+	game.repairs.build_for_cabin()
+	assert(comm.shed_repairs.spots.size() == 3 and comm.shed_paint.strips.size() == 12 and game.repairs.spots.size() == 4, "spot rebuilds are idempotent")
+	comm.shed_props._finish_binned(5)
+	comm.shed_paint.roll(comm.shed_paint.strips[0], 1.0)
+	assert(game.commissions_state.get("comm_01_laogu") == null, "no shed state written before accepting")
+	comm.bind(game.commissions_state)
+	game.player.reset_pose(Vector3(6, 0, 0), 0, -0.35)
+	game._sync_commission()
+	assert(game._get_current_interact_target().get("kind") == "commission", "board prompt")
+	_key(KEY_E)
+	await process_frame
+	assert(comm.active() and comm.phase() == "waiting", "order accepted")
+	assert(game.commissions_state["comm_01_laogu"].get("shed") is Dictionary, "shed progress slot created")
+	assert(int(game.inventory.get("rough_fabric", 0)) == 2, "prepaid cloth kept")
+	# Grab the first shed trash with E and lob it into the shed bin.
+	var item0_pos: Vector3 = (comm.shed_props.items[0]["node"] as Node3D).global_position + Vector3(0, 0.25, 0)
+	_aim_shed_point(game, item0_pos, Vector3(4.95, 0, -48.15))
+	game._update_reboot_cleaning(0.016)
+	assert(game._get_current_interact_target().get("kind") == "trash_prop_shed", "aimed shed trash")
+	_key(KEY_E)
+	assert(comm.shed_props.is_carrying(), "E grabs shed trash")
+	var mat0: String = str(comm.shed_props.items[0]["material"])
+	var mat_before := int(game.inventory.get(mat0, 0))
+	_aim_shed_point(game, comm.shed_props.get_bin_world_pos() + Vector3(0, 0.55, 0), Vector3(6.75, 0, -46.35))
+	game._update_reboot_cleaning(0.016)
+	_mouse_button(MOUSE_BUTTON_LEFT, true)
+	_mouse_button(MOUSE_BUTTON_LEFT, false)
+	assert(not comm.shed_props.is_carrying(), "LMB throws shed trash")
+	for i in range(240):
+		comm.shed_props.update_props(1.0 / 60.0)
+	assert(comm.shed_props.get_binned_indices().size() == 1 and comm.shed_props.get_binned_indices()[0] == 0, "shed trash binned and indexed")
+	assert(int(game.inventory.get(mat0, 0)) == mat_before + 1, "shed bin grants a material")
+	assert((game.commissions_state["comm_01_laogu"].shed.trash as Array).size() == 1, "binned index persisted in state")
+	assert(not comm.task_done("clear_all"), "clear_all not done yet")
+	# Carrying home trash into the shed must not hijack the shed systems:
+	# the home trash stays active and shed trash cannot be grabbed meanwhile.
+	var home_pos: Vector3 = game.props_carry.to_global(game.props_carry.items[0]["local_pos"] + Vector3(0.0, 0.2, 0.0))
+	_aim_from_floor(game, home_pos)
+	game._update_reboot_cleaning(0.016)
+	assert(game._get_current_interact_target().get("kind") == "trash_prop", "aimed home trash")
+	_key(KEY_E)
+	assert(game.props_carry.is_carrying(), "E grabs home trash")
+	var shed_item1_pos: Vector3 = (comm.shed_props.items[1]["node"] as Node3D).global_position + Vector3(0, 0.25, 0)
+	_aim_shed_point(game, shed_item1_pos, Vector3(shed_item1_pos.x + 0.8, 0, shed_item1_pos.z + 1.1))
+	game._update_reboot_cleaning(0.016)
+	assert(game._active_props() == game.props_carry, "home trash stays active at the shed")
+	assert(game._get_current_interact_target().get("kind") == "trash_carrying", "shed trash not grabbable while carrying home trash")
+	_mouse_button(MOUSE_BUTTON_LEFT, true)
+	_mouse_button(MOUSE_BUTTON_LEFT, false)
+	for i in range(240):
+		game.props_carry.update_props(1.0 / 60.0)
+	assert(game.props_carry.is_carrying(), "thrown home trash at the shed misses and returns to hand")
+	_click(MOUSE_BUTTON_RIGHT)
+	assert(not game.props_carry.is_carrying() and not comm.shed_props.is_carrying(), "right-click puts home trash down")
+	# Right-click gently places shed trash; walking off the platform puts it back.
+	shed_item1_pos = (comm.shed_props.items[1]["node"] as Node3D).global_position + Vector3(0, 0.25, 0)
+	_aim_shed_point(game, shed_item1_pos, Vector3(shed_item1_pos.x + 0.8, 0, shed_item1_pos.z + 1.1))
+	game._update_reboot_cleaning(0.016)
+	assert(game._get_current_interact_target().get("kind") == "trash_prop_shed", "aimed shed trash again")
+	_key(KEY_E)
+	assert(comm.shed_props.is_carrying(), "E grabs shed trash again")
+	_click(MOUSE_BUTTON_RIGHT)
+	assert(not comm.shed_props.is_carrying() and str(comm.shed_props.items[1]["state"]) == "rest", "right-click places shed trash")
+	shed_item1_pos = (comm.shed_props.items[1]["node"] as Node3D).global_position + Vector3(0, 0.25, 0)
+	_aim_shed_point(game, shed_item1_pos, Vector3(shed_item1_pos.x + 0.8, 0, shed_item1_pos.z + 1.1))
+	game._update_reboot_cleaning(0.016)
+	_key(KEY_E)
+	assert(comm.shed_props.is_carrying(), "shed trash re-grabbed after placing")
+	game.player.reset_pose(Vector3(0, Cabin.FLOOR_Y, 0), 0, -0.1)
+	game._update_reboot_cleaning(0.016)
+	assert(not comm.shed_props.is_carrying() and str(comm.shed_props.items[1]["state"]) == "rest", "leaving the platform puts shed trash back")
+	# Throw the second shed trash into the bin for real.
+	shed_item1_pos = (comm.shed_props.items[1]["node"] as Node3D).global_position + Vector3(0, 0.25, 0)
+	_aim_shed_point(game, shed_item1_pos, Vector3(shed_item1_pos.x + 0.8, 0, shed_item1_pos.z + 1.1))
+	game._update_reboot_cleaning(0.016)
+	_key(KEY_E)
+	assert(comm.shed_props.is_carrying(), "shed trash grabbed for the bin")
+	_aim_shed_point(game, comm.shed_props.get_bin_world_pos() + Vector3(0, 0.55, 0), Vector3(6.75, 0, -46.35))
+	game._update_reboot_cleaning(0.016)
+	_mouse_button(MOUSE_BUTTON_LEFT, true)
+	_mouse_button(MOUSE_BUTTON_LEFT, false)
+	for i in range(240):
+		comm.shed_props.update_props(1.0 / 60.0)
+	assert(comm.shed_props.get_binned_indices().size() == 2, "second shed trash binned")
+	# Scrub every shed grime spot with the mop; the >=90% chain finishes the rest.
+	_key(KEY_6)
+	assert(game.equipped_tool == "mop")
+	for i in range(comm.shed_cleaning.spots.size()):
+		if str(comm.shed_cleaning.spots[i]["state"]) == "done":
+			continue
+		var spot_center: Vector3 = comm.shed_cleaning.to_global(comm.shed_cleaning.spots[i]["local_pos"])
+		var toward := Vector3(6, 0, -47) - Vector3(spot_center.x, 0, spot_center.z)
+		if toward.length() < 0.05:
+			toward = Vector3(0, 0, 1)
+		var scrub_feet := Vector3(spot_center.x, 0, spot_center.z) + toward.normalized() * 1.55
+		_aim_shed_point(game, spot_center, scrub_feet)
+		_mouse_button(MOUSE_BUTTON_LEFT, true)
+		var start_count: int = comm.shed_cleaning.cleaned_count
+		for tick in range(30):
+			game._update_reboot_cleaning(0.05)
+			if comm.shed_cleaning.cleaned_count > start_count:
+				break
+		_mouse_button(MOUSE_BUTTON_LEFT, false)
+		game._update_reboot_cleaning(0.016)
+	for tick in range(60):
+		comm.shed_cleaning.update_cleaning(1.0 / 60.0)
+	assert(comm.shed_cleaning.get_ratio() >= 0.9 and comm.task_done("clean_floor"), "shed grime cleaned to 90%+")
+	# Hammer every shed repair spot to completion.
+	_key(KEY_7)
+	assert(game.equipped_tool == "hammer")
+	for spot_value: Variant in comm.shed_repairs.spots:
+		var repair_spot: Dictionary = spot_value
+		var guard := 0
+		while int(repair_spot.step) < repair_spot.fixed.size() and guard < 8:
+			guard += 1
+			var mount: Node3D = repair_spot["mount"]
+			var front := mount.global_basis.z
+			front.y = 0.0
+			var repair_feet := mount.global_position + front.normalized() * 1.45
+			repair_feet.y = 0.0
+			_aim_shed_point(game, mount.global_position, repair_feet)
+			game._update_shed_renovation(0.4, true)
+			_click(MOUSE_BUTTON_LEFT)
+			game.player._update_held_tool_anim(0.17)
+			game.player._update_held_tool_anim(0.22)
+			game._update_reboot_cleaning(0.016)
+	assert(comm.shed_repairs.all_done() and comm.task_done("seal_all"), "shed repairs done")
+	assert((game.commissions_state["comm_01_laogu"].shed.repairs as Dictionary).size() == 3, "repair steps persisted")
+	# Roll every shed strip in the default warm gray and record the wall color.
+	_key(KEY_8)
+	assert(game.equipped_tool == "roller" and comm.shed_paint.shade == "warm_gray")
+	_key(KEY_C)
+	assert(comm.shed_paint.shade == "ivory" and game.paint.shade == "warm_gray", "C cycles only the shed roller at the shed")
+	for i in range(4):
+		_key(KEY_C)
+	assert(comm.shed_paint.shade == "warm_gray", "C cycles back to warm gray")
+	for i in range(comm.shed_paint.strips.size()):
+		var paint_strip: Dictionary = comm.shed_paint.strips[i]
+		var base: Node3D = paint_strip["base"]
+		var strip_center: Vector3 = base.global_position + Vector3(0, 1.4, 0)
+		var strip_front := base.global_basis.z
+		strip_front.y = 0.0
+		var paint_feet := strip_center + strip_front.normalized() * 1.6
+		paint_feet.y = 0.0
+		_aim_shed_point(game, strip_center, paint_feet)
+		_mouse_button(MOUSE_BUTTON_LEFT, true)
+		for tick in range(10):
+			game._update_shed_renovation(0.2, true)
+			if str(comm.shed_paint.strips[i].color) == "warm_gray":
+				break
+		_mouse_button(MOUSE_BUTTON_LEFT, false)
+	assert(comm.shed_paint.all_painted() and comm.task_done("paint_wall"), "shed walls painted")
+	assert(str(comm.shed_snapshot().wall_color) == "warm_gray", "wall color recorded for quirk settlement")
+	# Bin the rest of the shed trash so clear_all ticks.
+	for i in range(comm.shed_props.items.size()):
+		if str(comm.shed_props.items[i]["state"]) != "gone":
+			comm.shed_props._finish_binned(i)
+	assert(comm.shed_props.get_remaining_count() == 0 and comm.task_done("clear_all"), "clear_all ticks")
+	# Home renovation is untouched by all of the shed work.
+	assert(game.props_carry.get_remaining_count() == 7 and game.cleaning_decal.cleaned_count == 0, "home debris untouched")
+	assert(game.paint.finished.is_empty(), "home paint untouched")
+	for home_spot: Variant in game.repairs.spots:
+		assert(int(home_spot.step) == 0, "home repairs untouched")
+	# Persist and reload into a fresh scene: shed progress returns, home stays ruined.
+	game._persist_state()
+	var saved_shed: Dictionary = store.load_state().commissions["comm_01_laogu"]["shed"]
+	assert(str(saved_shed.wall_color) == "warm_gray" and (saved_shed.paint as Array).size() == 12
+		and (saved_shed.trash as Array).size() == 6, "shed progress in the save file")
+	game.queue_free()
+	await process_frame
+	var game2 := Game.new()
+	game2._save_store = store
+	root.add_child(game2)
+	game2.hud.set_start_overlay_visible(false)
+	game2.player.set_physics_process(false)
+	game2.player.is_pointer_locked = true
+	game2.player.camera.current = true
+	await physics_frame
+	var comm2 = game2.commission
+	assert(comm2.active() and comm2.phase() == "waiting", "order still waiting after reload")
+	assert(comm2.shed_props.get_remaining_count() == 0 and comm2.shed_cleaning.get_ratio() >= 0.99, "shed trash/grime restored")
+	assert(comm2.shed_repairs.all_done() and comm2.shed_paint.all_painted(), "shed repairs/paint restored")
+	assert(str(comm2.shed_snapshot().wall_color) == "warm_gray", "wall color restored")
+	assert(game2.props_carry.get_remaining_count() == 7 and game2.cleaning_decal.cleaned_count == 0, "home still untouched after reload")
+	# Installing the battery afterwards keeps the shed renovation (save v3 compat).
+	game2.player.reset_pose(Vector3(6, 0.5, -2.1), -0.48, -0.65)
+	game2._sync_commission()
+	assert(game2._get_current_interact_target().get("kind") == "commission", "battery prompt")
+	_key(KEY_E)
+	assert(comm2.phase() == "held" and game2.player.heavy_load, "battery carried two-handed")
+	game2.player.reset_pose(Vector3(6, 0, -47), 0, -0.46)
+	game2._sync_commission()
+	_key(KEY_E)
+	assert(comm2.phase() == "installed" and comm2.task_done("install_battery"), "battery installed")
+	assert(comm2.shed_paint.all_painted() and str(comm2.shed_snapshot().wall_color) == "warm_gray", "install keeps shed paint")
+	game2._persist_state()
+	var saved2: Dictionary = store.load_state()
+	assert(str(saved2.commissions["comm_01_laogu"]["phase"]) == "installed", "installed phase persisted")
+	assert((saved2.commissions["comm_01_laogu"]["shed"]["paint"] as Array).size() == 12, "shed paint persisted with install")
+	# Legacy/partial shed saves: missing shed defaults are created on bind,
+	# an invalid dropped position falls back to waiting keeping shed progress,
+	# and a save taken mid-chain resumes the chain after load.
+	game2._load_reboot_state({"version": 3, "commissions": {"active": "comm_01_laogu", "comm_01_laogu": {"phase": "held"}}, "inventory": {}, "placedItems": []})
+	assert(comm2.phase() == "held" and comm2.shed_props.get_remaining_count() == 6, "held without shed defaults")
+	assert(game2.commissions_state["comm_01_laogu"].get("shed") is Dictionary, "shed defaults created on bind")
+	game2._load_reboot_state({"version": 3, "commissions": {"active": "comm_01_laogu", "comm_01_laogu": {"phase": "dropped", "shed": {"trash": [1], "grime": [], "repairs": {}, "paint": [], "wall_color": ""}}}, "inventory": {}, "placedItems": []})
+	assert(comm2.phase() == "waiting" and comm2.shed_props.get_remaining_count() == 5, "invalid dropped falls back keeping shed")
+	game2._load_reboot_state({"version": 3, "commissions": {"active": "comm_01_laogu", "comm_01_laogu": {"phase": "dropped", "position": [6, 1, -20], "shed": {"trash": [2], "grime": [], "repairs": {}, "paint": [], "wall_color": ""}}}, "inventory": {}, "placedItems": []})
+	assert(comm2.phase() == "dropped" and comm2.shed_props.get_remaining_count() == 5, "valid dropped kept with shed")
+	var almost_clean: Array = []
+	for i in range(18):
+		almost_clean.append(i)
+	game2._load_reboot_state({"version": 3, "commissions": {"active": "comm_01_laogu", "comm_01_laogu": {"phase": "waiting", "shed": {"trash": [], "grime": almost_clean, "repairs": {}, "paint": [], "wall_color": ""}}}, "inventory": {}, "placedItems": []})
+	assert(comm2.shed_cleaning.get_ratio() >= 0.9, "mid-chain save restored at 90%+")
+	for tick in range(120):
+		comm2.shed_cleaning.update_cleaning(1.0 / 60.0)
+	assert(comm2.shed_cleaning.cleaned_count == comm2.shed_cleaning.total, "remaining spots chain-clear after load")
+	game2.queue_free()
+	await process_frame
+	assert(store.reset() == OK)
+	print("PASS M3 shed trash, scrub chain, repairs, warm-gray paint, wall color, save/reload, home isolation and battery install")
+	return true
+
+
 func _aim_from_floor(game: Game, center: Vector3) -> void:
 	var room := game.cabin.global_position
 	var feet := center.move_toward(Vector3(room.x, center.y, room.z), 1.0)
 	feet.y = room.y + Cabin.FLOOR_Y
 	var aim := (center - feet - Vector3.UP * PlayerController.EYE_HEIGHT).normalized()
 	game.player.reset_pose(feet, atan2(-aim.x, -aim.z), asin(aim.y))
+
+
+func _aim_shed_point(game: Game, target: Vector3, feet: Vector3) -> void:
+	var aim := (target - feet - Vector3.UP * PlayerController.EYE_HEIGHT).normalized()
+	var pitch := asin(clampf(aim.y, -1.0, 1.0))
+	game.player.reset_pose(feet, atan2(-aim.x, -aim.z), pitch)
+	game.player.head.rotation.x = pitch

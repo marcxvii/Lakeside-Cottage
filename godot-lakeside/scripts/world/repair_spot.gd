@@ -7,15 +7,68 @@ var wood: Material
 var steel: Material
 
 func _ready() -> void:
+	_make_materials()
+
+
+func _make_materials() -> void:
+	if wood != null:
+		return
 	wood = ProceduralTextures.make_material("wood_planks", Color("#dfac72"), 0.72, 0.0, Vector3.ONE, "wood_planks_normal", 0.7, true)
 	steel = StandardMaterial3D.new()
 	steel.albedo_color = Color("#909697")
 	steel.metallic = 0.68
 	steel.roughness = 0.37
+
+
+func _clear_spots() -> void:
+	for child: Node in get_children():
+		child.queue_free()
+	spots.clear()
+	cooldown = 0.0
+
+
+func build_for_cabin() -> void:
+	_make_materials()
+	_clear_spots()
 	_build("patch_hole", "补墙洞", Vector3(-3.11, 1.77, -1.0), PI / 2)
 	_build("fix_roof", "封檐口漏点", Vector3(-3.11, 2.58, 1.72), PI / 2)
 	_build("board_window", "加固窗台", Vector3(-1.6, 0.60, -2.51), 0)
 	_build("install_fuse", "装保险丝", Vector3(1.65, 1.78, 2.51), PI)
+
+
+func build_for_shed() -> void:
+	_make_materials()
+	_clear_spots()
+	_build("patch_side_wall", "补西墙空槽", Vector3(-2.40, 1.82, -0.7), PI / 2)
+	_build("fix_back_board", "换后墙翘板", Vector3(0.0, 2.10, -2.40), 0)
+	_build("seal_roof_edge", "封东檐漏点", Vector3(2.40, 2.30, 0.8), -PI / 2)
+
+
+func all_done() -> bool:
+	if spots.is_empty():
+		return false
+	for spot: Dictionary in spots:
+		if int(spot.step) < spot.fixed.size():
+			return false
+	return true
+
+
+func get_steps() -> Dictionary:
+	var out := {}
+	for spot: Dictionary in spots:
+		out[str(spot.id)] = int(spot.step)
+	return out
+
+
+func apply_saved_steps(saved: Dictionary) -> void:
+	for spot: Dictionary in spots:
+		var target := clampi(int(saved.get(str(spot.id), 0)), 0, spot.fixed.size())
+		for i in range(spot.fixed.size()):
+			var done_step := i < target
+			(spot.loose[i] as Node3D).visible = not done_step
+			(spot.fixed[i] as Node3D).visible = done_step
+			(spot.fixed[i] as Node3D).position.z = 0.0
+		spot.step = target
 
 func _piece(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
 	var part := MeshInstance3D.new()
