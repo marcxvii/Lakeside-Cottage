@@ -4,6 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概览
 
+**玩家文案必读**：[玩法蓝图的玩家文案规范](docs/REBOOT_BLUEPRINT.md#玩家文案)。面向成人玩家，参考 GTA 式任务指引，中文直白口语化。少用标点，短提示默认不加句号，禁用间隔号。任务写动作，人物说人话，留给玩家自己感受。
+
 Lakeside Cottage 是一款第一人称 3D **废土翻新模拟**游戏。仓库内有两套实现：
 
 - **`godot-lakeside/` — 当前唯一主开发工程**（Godot 4.8 stable，Forward+，GDScript 2.0）。所有新功能、Bug 修复、美术/着色器/UI 改动默认针对这里，除非用户明确要求改网页原型。
