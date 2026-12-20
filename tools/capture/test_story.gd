@@ -76,11 +76,27 @@ func _run() -> void:
 	_bench(game)
 	assert(game.story_chapter == 5 and game.cabin.is_expansion_built("yard_fence"))
 	assert(store.load_state().storyChapter == 5)
+	_check_fishing_prompts(game)
 	game.queue_free()
 	await process_frame
 	assert(store.reset() == OK)
 	print("PASS window, fireplace, legacy recovery, festival detour, chair, fence and completion")
 	quit()
+
+
+func _check_fishing_prompts(game: Node) -> void:
+	var saved := Keybindings.to_dict()
+	Keybindings.load_from_save({"interact": KEY_J})
+	var pos: Vector3 = game.player.global_position
+	game.fishing.start_cast(pos, pos + Vector3.FORWARD * 4, "lakeside", false)
+	game._update_interaction_prompt()
+	assert(game.hud._prompt_key_label.text == "J" and game.hud._prompt_text_label.text.begins_with("收竿"))
+	game.fishing.update_fishing(7.0, pos, game.player.camera.global_position, Vector3.FORWARD)
+	game._update_interaction_prompt()
+	assert(game.hud._prompt_key_label.text == "J" and game.hud._prompt_text_label.text == "提竿")
+	assert(game.hud._toast_label.text.contains("[J]"))
+	game.fishing.cancel()
+	Keybindings.load_from_save(saved)
 
 
 func _bench(game: Node) -> void:

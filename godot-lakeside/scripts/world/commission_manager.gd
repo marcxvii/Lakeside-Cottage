@@ -99,7 +99,7 @@ func _build_shed_systems() -> void:
 	shed_cleaning.spot_cleaned_at.connect(_on_shed_grime_cleaned)
 	shed_cleaning.chain_started.connect(func(_remaining: int) -> void:
 		if hud_ref != null:
-			hud_ref.show_toast("棚屋擦干净了。"))
+			hud_ref.show_toast("棚屋已清理干净"))
 	shed_repairs = RepairScript.new()
 	shed_repairs.position = Vector3(6, 0, -47)
 	add_child(shed_repairs)
@@ -231,10 +231,10 @@ func _check_task_toasts() -> void:
 	# clean_floor completion is announced by the chain_started toast instead.
 	var labels := {
 		"clear_all": "垃圾已清空",
-		"seal_all": "窗户和漏点都补好了。",
-		"paint_wall": "墙刷好了。",
-		"power_on": "棚屋通电了。",
-		"place_required": "家具已摆齐，到后墙查看工单。",
+		"seal_all": "漏风的地方都堵上了",
+		"paint_wall": "墙已刷完",
+		"power_on": "棚屋已通电",
+		"place_required": "家具已摆齐，去后墙看工单",
 	}
 	for task_id: String in labels.keys():
 		if bool(done.get(task_id, false)) and not bool(_task_done.get(task_id, false)) and hud_ref != null:
@@ -776,7 +776,7 @@ func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictiona
 		"quirks": quirks,
 		"photo_pair": pair_path,
 		"radio_channel": radio_ch,
-		"message": "棚屋已交房，报酬已收到。%s" % quirk_note,
+		"message": "棚屋已交房，报酬到账    %s" % quirk_note,
 	}
 	commission_delivered.emit(res)
 	progress_changed.emit()
@@ -848,7 +848,7 @@ func prompt() -> String:
 	if not visible:
 		return ""
 	if carrying():
-		return "装入电池座" if _aim(SLOT, 2.45) else "放下蓄电池，腾出双手"
+		return "装上蓄电池" if _aim(SLOT, 2.45) else "放下蓄电池"
 	if active() and phase() != "installed" and _aim(battery.position + Vector3.UP * 0.16, 2.65):
 		return "抱起蓄电池"
 	if accepted() and _aim(POWER_BOX, 2.6):
@@ -884,9 +884,9 @@ func prompt() -> String:
 func interact(inventory: Dictionary, flags: Dictionary) -> String:
 	if delivered():
 		if _aim(LAOGU_POS + Vector3.UP * 1.35, 2.8):
-			return "老顾：屋里挺暖和。你门廊那盏灯我也改了，能省点油。"
+			return "老顾：昨晚总算没挨冻。你门廊那灯我也改了，省点油"
 		_refresh_sheet()
-		return "老顾搬进去了。对岸的灯亮着。"
+		return "老顾搬进去了，灯还亮着"
 	if not active():
 		state.active = ID
 		state[ID] = {"phase": "waiting", "shed": _default_shed()}
@@ -895,7 +895,7 @@ func interact(inventory: Dictionary, flags: Dictionary) -> String:
 		_apply_shed_state()
 		_task_done = _compute_task_done()
 		_refresh_sheet()
-		return "已收预付款。去桥头拿蓄电池。"
+		return "预付款已收，蓄电池在桥头"
 	if carrying():
 		if _aim(SLOT, 2.45):
 			var entry: Dictionary = (state[ID] as Dictionary).duplicate(true)
@@ -911,28 +911,28 @@ func interact(inventory: Dictionary, flags: Dictionary) -> String:
 		dropped_entry.phase = "dropped"
 		dropped_entry.position = [p.x, p.y, p.z]
 		state[ID] = dropped_entry
-		return "已放在脚边，低头就能抱起。"
+		return "蓄电池放在脚边了"
 	if phase() != "installed" and _aim(battery.position + Vector3.UP * 0.16, 2.65):
 		var held_entry: Dictionary = (state[ID] as Dictionary).duplicate(true)
 		held_entry.phase = "held"
 		held_entry.erase("position")
 		state[ID] = held_entry
-		return "腾不出手，已收起手电。"
+		return "搬电池得用两只手，手电已收起"
 	if active() and _aim(POWER_BOX, 2.6):
 		if powered():
 			return "棚屋已通电"
 		if phase() != "installed":
-			return "没反应，得先装上蓄电池。"
+			return "先装上蓄电池"
 		var ps := _shed()
 		ps["power_on"] = true
 		_apply_power_visuals(true)
 		_check_task_toasts()
 		shed_powered_on.emit()
 		progress_changed.emit()
-		return "灯亮了，从家里也能看见。"
+		return "对岸也能看见这盏灯了"
 	if active() and _aim(shed_board, 3.2):
 		_refresh_sheet()
-		return "在工单上查看进度和墙色。"
+		return "查看工单和墙色"
 	return "蓄电池已安装" if phase() == "installed" else "沿木栈桥把蓄电池送到棚屋"
 
 

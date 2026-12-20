@@ -243,7 +243,7 @@ func start_download_update() -> void:
 	var cur_engine := "%d.%d" % [int(cur_ver.get("major", 4)), int(cur_ver.get("minor", 8))]
 	var remote_engine := str(remote_info.get("engine", cur_engine))
 	if remote_engine != cur_engine:
-		update_failed.emit("新版本升级了引擎大版本（Godot %s），请前往官网重新下载完整包。" % remote_engine)
+		update_failed.emit("新版使用 Godot %s，需从官网下载完整安装包" % remote_engine)
 		return
 
 	is_downloading = true
@@ -254,7 +254,7 @@ func start_download_update() -> void:
 
 func apply_and_restart() -> void:
 	if OS.has_feature("editor"):
-		update_failed.emit("当前在 Godot 编辑器中运行，更新包已保存，导出版本将自动重启生效。")
+		update_failed.emit("更新包已保存，编辑器内无法自动重启")
 		return
 	OS.set_restart_on_exit(true)
 	get_tree().quit()

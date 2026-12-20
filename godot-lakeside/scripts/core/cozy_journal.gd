@@ -14,18 +14,18 @@ const RANK_TIERS: Array[Dictionary] = [
 ]
 
 const FISH_CATALOG: Array[Dictionary] = [
-	{"id": "fish_silver_carp", "name": "湖畔银鲤", "biomes": ["lakeside", "rainy_rooftop"], "rarity": "常见", "bonusMat": "driftwood", "desc": "翻身时银鳞一闪，隔老远就能看见。"},
-	{"id": "fish_snow_trout", "name": "雪溪虹鳟", "biomes": ["snowy_mountain"], "rarity": "特色", "bonusMat": "weathered_stone", "desc": "栖息在冰凉澄澈的雪山溪水里，体侧带着一抹淡红虹彩。"},
-	{"id": "fish_maple_crucian", "name": "枫谷红鲫", "biomes": ["autumn_valley"], "rarity": "特色", "bonusMat": "driftwood", "desc": "从桥上看，像一片逆流而上的红叶。"},
-	{"id": "fish_bay_mackerel", "name": "海湾青花鱼", "biomes": ["coastal_lighthouse"], "rarity": "特色", "bonusMat": "scrap_metal", "desc": "追逐着灯塔海湾的浪花而来，背部闪耀着深海蓝绿纹路。"},
-	{"id": "fish_bamboo_dace", "name": "竹溪石斑", "biomes": ["bamboo_valley"], "rarity": "特色", "bonusMat": "weathered_stone", "desc": "躲在雾竹山谷青石缝间的灵巧小鱼，喜静怕喧。"},
-	{"id": "fish_lantern_koi", "name": "锦灯金鲤", "biomes": ["lakeside", "bamboo_valley", "autumn_valley"], "rarity": "珍稀", "bonusMat": "copper_wire", "desc": "传说只在夜色降临、岸边亮起暖灯时才会靠近浅滩。"},
+	{"id": "fish_silver_carp", "name": "湖畔银鲤", "biomes": ["lakeside", "rainy_rooftop"], "rarity": "常见", "bonusMat": "driftwood", "desc": "翻身时银鳞一闪，隔老远就能看见"},
+	{"id": "fish_snow_trout", "name": "雪溪虹鳟", "biomes": ["snowy_mountain"], "rarity": "特色", "bonusMat": "weathered_stone", "desc": "栖息在冰凉澄澈的雪山溪水里，体侧带着一抹淡红虹彩"},
+	{"id": "fish_maple_crucian", "name": "枫谷红鲫", "biomes": ["autumn_valley"], "rarity": "特色", "bonusMat": "driftwood", "desc": "从桥上看，像一片逆流而上的红叶"},
+	{"id": "fish_bay_mackerel", "name": "海湾青花鱼", "biomes": ["coastal_lighthouse"], "rarity": "特色", "bonusMat": "scrap_metal", "desc": "追逐着灯塔海湾的浪花而来，背部闪耀着深海蓝绿纹路"},
+	{"id": "fish_bamboo_dace", "name": "竹溪石斑", "biomes": ["bamboo_valley"], "rarity": "特色", "bonusMat": "weathered_stone", "desc": "躲在雾竹山谷青石缝间的灵巧小鱼，喜静怕喧"},
+	{"id": "fish_lantern_koi", "name": "锦灯金鲤", "biomes": ["lakeside", "bamboo_valley", "autumn_valley"], "rarity": "珍稀", "bonusMat": "copper_wire", "desc": "传说只在夜色降临、岸边亮起暖灯时才会靠近浅滩"},
 	{"id": "relic_drift_bottle", "name": "旧日漂流瓶", "biomes": ["coastal_lighthouse", "lakeside", "rainy_rooftop"], "rarity": "奇物", "bonusMat": "salvaged_glass", "desc": "塞着一张字迹模糊的明信片：「愿你也有一扇遮风挡雨的窗。」"},
-	{"id": "relic_sea_glass", "name": "磨砂海玻璃", "biomes": ["coastal_lighthouse", "snowy_mountain"], "rarity": "奇物", "bonusMat": "salvaged_glass", "desc": "被水流打磨得温润剔透的淡蓝玻璃块，握在掌心凉丝丝的。"},
-	{"id": "relic_brass_watch", "name": "老城古铜怀表", "biomes": ["rainy_rooftop", "autumn_valley"], "rarity": "珍稀", "bonusMat": "copper_wire", "desc": "指针停在黄昏六点半，表壳内侧刻着一栋小小屋檐的简笔画。"},
-	{"id": "fish_starlight_jelly", "name": "微光星月鱼", "biomes": ["snowy_mountain", "coastal_lighthouse", "bamboo_valley", "rainy_rooftop"], "rarity": "传说", "bonusMat": "copper_wire", "desc": "半透明尾鳍像揉碎的星光，在水面跃起时会留下一瞬暖金色涟漪。"},
-	{"id": "fish_rain_loach", "name": "雨幕银针鱼", "biomes": ["lakeside", "autumn_valley", "bamboo_valley", "rainy_rooftop"], "rarity": "珍稀", "bonusMat": "salvaged_glass", "weathers": ["rain", "heavy_rain"], "desc": "只在细雨敲打水面时浮上浅层，细长银鳞像一道道斜落的雨丝。"},
-	{"id": "fish_rain_eel", "name": "骤雨玻璃鳗", "biomes": ["lakeside", "coastal_lighthouse", "bamboo_valley", "rainy_rooftop"], "rarity": "传说", "bonusMat": "copper_wire", "weathers": ["rain", "heavy_rain"], "desc": "大雨把整片水域搅活时才会现身，通体半透如玻璃，游过之处泛起一圈圈微光。"},
+	{"id": "relic_sea_glass", "name": "磨砂海玻璃", "biomes": ["coastal_lighthouse", "snowy_mountain"], "rarity": "奇物", "bonusMat": "salvaged_glass", "desc": "被水流打磨得温润剔透的淡蓝玻璃块，握在掌心凉丝丝的"},
+	{"id": "relic_brass_watch", "name": "老城古铜怀表", "biomes": ["rainy_rooftop", "autumn_valley"], "rarity": "珍稀", "bonusMat": "copper_wire", "desc": "指针停在黄昏六点半，表壳内侧刻着一栋小小屋檐的简笔画"},
+	{"id": "fish_starlight_jelly", "name": "微光星月鱼", "biomes": ["snowy_mountain", "coastal_lighthouse", "bamboo_valley", "rainy_rooftop"], "rarity": "传说", "bonusMat": "copper_wire", "desc": "半透明尾鳍像揉碎的星光，在水面跃起时会留下一瞬暖金色涟漪"},
+	{"id": "fish_rain_loach", "name": "雨幕银针鱼", "biomes": ["lakeside", "autumn_valley", "bamboo_valley", "rainy_rooftop"], "rarity": "珍稀", "bonusMat": "salvaged_glass", "weathers": ["rain", "heavy_rain"], "desc": "只在细雨敲打水面时浮上浅层，细长银鳞像一道道斜落的雨丝"},
+	{"id": "fish_rain_eel", "name": "骤雨玻璃鳗", "biomes": ["lakeside", "coastal_lighthouse", "bamboo_valley", "rainy_rooftop"], "rarity": "传说", "bonusMat": "copper_wire", "weathers": ["rain", "heavy_rain"], "desc": "大雨把整片水域搅活时才会现身，通体半透如玻璃，游过之处泛起一圈圈微光"},
 ]
 
 const MILESTONES: Array[Dictionary] = [
@@ -61,7 +61,7 @@ const MILESTONES: Array[Dictionary] = [
 
 const COZY_CHALLENGES: Array[Dictionary] = [
 	{"id": "ch_reading_nook", "title": "布置读书角", "desc": "摆放 1 件书架/书桌类与 1 盏落地灯/台灯", "hint": "在图鉴「居家器物」与「暖光灯饰」中挑选", "type": "tags_pair", "a": ["bookshelf", "desk"], "b": ["lamp", "lantern", "candle"]},
-	{"id": "ch_tea_zen", "title": "布置茶室", "desc": "摆一件茶室家具", "hint": "茶席、屏风、竹灯或竹制水景都可以。", "type": "any_id", "ids": ["cat_tatami_tea_set", "cat_bamboo_screen", "cat_bamboo_lantern", "cat_bamboo_fountain"]},
+	{"id": "ch_tea_zen", "title": "布置茶室", "desc": "摆一件茶室家具", "hint": "茶席、屏风、竹灯或竹制水景都可以", "type": "any_id", "ids": ["cat_tatami_tea_set", "cat_bamboo_screen", "cat_bamboo_lantern", "cat_bamboo_fountain"]},
 	{"id": "ch_rooftop_garden", "title": "种出第一朵花", "desc": "摆放花箱或香草木箱，并按 [E] 浇水直至开花", "hint": "推荐：天台红砖种植花箱 / 窗台可种植香草木箱", "type": "stat_gte", "stat": "bloomsGrown", "target": 1},
 	{"id": "ch_music_night", "title": "雨夜黑胶与民谣", "desc": "摆放唱片机、收音机或木吉他并奏响音乐", "hint": "在图鉴「雅趣生活」分类中挑选乐器或音响", "type": "stat_gte", "stat": "musicPlayed", "target": 1},
 	{"id": "ch_angler", "title": "钓鱼三次", "desc": "前往湖岸、溪畔或江边垂钓，累计收获 3 次", "hint": "走到水边面向水面，按 [E] 即可抛竿", "type": "stat_gte", "stat": "totalCatches", "target": 3},

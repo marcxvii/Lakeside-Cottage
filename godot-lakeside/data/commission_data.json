@@ -10,7 +10,7 @@
       "map": "lakeside",
       "building_id": "laogu_shed",
       "horizon_light_id": "lakeside_laogu_shed",
-      "brief": "棚屋漏风，晚上还没电。把单子上这几样弄好，我就能搬进去了。",
+      "brief": "棚屋漏风，电也断了。照单子修好我就搬",
       "prepaid_materials": {"fuel": 1, "cloth": 2},
       "quirk_bonus": [
         {"id": "wall_warm_gray", "label": "墙刷成暖灰色", "check": "wall_color", "value": "warm_gray"},

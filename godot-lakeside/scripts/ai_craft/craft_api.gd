@@ -159,7 +159,7 @@ static func sanitize_blueprint(obj: Dictionary, fallback_name: String) -> Dictio
 		],
 		"quest": {
 			"title": str(raw_quest.get("title", "制作「%s」" % fallback_name)).strip_edges(),
-			"flavorText": str(raw_quest.get("flavorText", "在湖畔收集旧物，把心中的构想一点点安放进木屋。")).strip_edges(),
+			"flavorText": str(raw_quest.get("flavorText", "收集材料后回工作台制作")).strip_edges(),
 			"requirements": reqs,
 		},
 		"parts": parts,

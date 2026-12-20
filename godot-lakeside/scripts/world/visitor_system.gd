@@ -40,7 +40,7 @@ const CAT_HIDDEN_FINDS: Array[Dictionary] = [
 		"pos": Vector3(8.05, 0.0, -48.95),
 		"stand_offset": Vector3(-0.68, 0.0, 0.58),
 		"prompt": "顺着橘子的视线翻看角落（老顾遗落的旧纸条）",
-		"toast": "老顾的纸条：水平尺掉湖里了。拿筷子比着砌，歪了半堵墙。",
+		"toast": "老顾的纸条：水平尺掉湖里了。拿筷子比着砌，歪了半堵墙",
 		"radio_id": "laogu_secret_note",
 		"prop_kind": "note",
 	},
@@ -51,7 +51,7 @@ const CAT_HIDDEN_FINDS: Array[Dictionary] = [
 		"pos": Vector3(5.65, 0.0, 3.35),
 		"stand_offset": Vector3(-0.65, 0.0, 0.55),
 		"prompt": "顺着橘子的视线翻看角落（埋在草根下的旧铁盒）",
-		"toast": "薄荷糖盒里夹着半张避暑指南，背面画了只胖橘猫。",
+		"toast": "薄荷糖盒里夹着半张避暑指南，背面画了只胖橘猫",
 		"radio_id": "",
 		"prop_kind": "tin",
 	},
@@ -64,7 +64,7 @@ const TRAVELER_OFFERS: Array[Dictionary] = [
 		"blueprintId": "cat_brass_lantern",
 		"bonusMat": "copper_wire",
 		"bonusCount": 1,
-		"line": "缺点柴火。两块干浮木，换这张黄铜灯图纸？",
+		"line": "这灯的图纸换你两块浮木，我今晚缺柴",
 	},
 	{
 		"wantMat": "rough_fabric",
@@ -72,7 +72,7 @@ const TRAVELER_OFFERS: Array[Dictionary] = [
 		"blueprintId": "cat_garden_bench",
 		"bonusMat": "driftwood",
 		"bonusCount": 1,
-		"line": "借我两块粗麻布补帐篷吧。这张长椅图纸归你。",
+		"line": "我帐篷裂了道口子。两块粗麻布换张长椅图纸，成吗？",
 	},
 	{
 		"wantMat": "salvaged_glass",
@@ -80,7 +80,7 @@ const TRAVELER_OFFERS: Array[Dictionary] = [
 		"blueprintId": "cat_bamboo_lantern",
 		"bonusMat": "rough_fabric",
 		"bonusCount": 1,
-		"line": "我得修挡风窗。一块旧玻璃，换张竹灯图纸？",
+		"line": "挡风窗碎了。一块旧玻璃换我这张竹灯图纸？",
 	},
 	{
 		"wantMat": "weathered_stone",
@@ -88,7 +88,7 @@ const TRAVELER_OFFERS: Array[Dictionary] = [
 		"blueprintId": "cat_picnic_table",
 		"bonusMat": "rough_fabric",
 		"bonusCount": 1,
-		"line": "风太大，帐篷压不住。两块风化石换张野餐桌图纸，成吗？",
+		"line": "风一吹，帐篷都快跑了。给我两块风化石压压，野餐桌图纸归你",
 	},
 	{
 		"wantMat": "copper_wire",
@@ -96,7 +96,7 @@ const TRAVELER_OFFERS: Array[Dictionary] = [
 		"blueprintId": "cat_wall_painting",
 		"bonusMat": "driftwood",
 		"bonusCount": 1,
-		"line": "提灯的线断了。两段铜线换这幅画的图纸？",
+		"line": "提灯断了线，拿两段铜线来换这张画的图纸",
 	},
 	{
 		"wantMat": "scrap_metal",
@@ -104,7 +104,7 @@ const TRAVELER_OFFERS: Array[Dictionary] = [
 		"blueprintId": "cat_wooden_dock_lamp",
 		"bonusMat": "salvaged_glass",
 		"bonusCount": 1,
-		"line": "两块废金属换张木桩灯图纸。我再搭块旧玻璃。",
+		"line": "两块废金属换木桩灯图纸，我再搭块旧玻璃",
 	},
 	{
 		"wantMat": "driftwood",
@@ -112,7 +112,7 @@ const TRAVELER_OFFERS: Array[Dictionary] = [
 		"blueprintId": "cat_tea_table",
 		"bonusMat": "copper_wire",
 		"bonusCount": 1,
-		"line": "两块浮木就行。给，矮茶几的图纸。",
+		"line": "矮茶几的图纸，两块浮木就行",
 	},
 	{
 		"wantMat": "rough_fabric",
@@ -120,7 +120,7 @@ const TRAVELER_OFFERS: Array[Dictionary] = [
 		"blueprintId": "cat_rocking_chair",
 		"bonusMat": "weathered_stone",
 		"bonusCount": 1,
-		"line": "我得缝个新坐垫。两块粗麻布换这张摇椅图纸？",
+		"line": "我得换个坐垫，两块粗麻布换这张摇椅图纸？",
 	},
 ]
 

@@ -254,7 +254,7 @@ static func _format_seconds(seconds: int) -> String:
 
 static func _format_settlement_text(electric_seconds: int, oil_seconds: int, porch_saved_seconds: int = 0) -> String:
 	if electric_seconds <= 0 and oil_seconds <= 0:
-		return "清晨结算：昨夜没点灯。"
+		return "清晨结算：昨夜没点灯"
 	var text := "清晨结算：昨夜耗电 %s，耗油 %s" % [_format_seconds(electric_seconds), _format_seconds(oil_seconds)]
 	if porch_saved_seconds > 0:
 		text += "（门廊省油减耗 %s）" % _format_seconds(porch_saved_seconds)

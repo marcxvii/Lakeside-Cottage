@@ -18,7 +18,7 @@
           "trigger": "door_open",
           "conditions": {"door_bolted": false},
           "result": {
-            "text": "门外空无一人，地上一个旧布袋。",
+            "text": "门外没人，地上留了个布袋",
             "items": {"fuel": 1},
             "flags": ["knock_01_done", "found_bag"],
             "cost": {}
@@ -28,7 +28,7 @@
           "trigger": "door_bolt",
           "conditions": {},
           "result": {
-            "text": "你把门闩拉上了。门底塞进一张湿纸条。",
+            "text": "刚插上门闩，门缝里就塞进来一张湿纸条",
             "flags": ["knock_01_done", "note_under_door"],
             "cost": {}
           }
@@ -37,7 +37,7 @@
           "trigger": "lights_off_stand_still",
           "conditions": {},
           "result": {
-            "text": "灯一灭，敲门声停了。",
+            "text": "灯一灭，敲门声停了",
             "flags": ["knock_01_done", "played_dead"],
             "cost": {}
           }
@@ -46,7 +46,7 @@
           "trigger": "timeout",
           "conditions": {},
           "result": {
-            "text": "敲门声持续了一会儿，自己停了。",
+            "text": "敲门声持续了一会儿就停了",
             "flags": ["knock_01_done_ignored"],
             "cost": {"fuel": 1}
           }
@@ -68,7 +68,7 @@
           "trigger": "curtain_draw",
           "conditions": {"has_shield_furniture": true},
           "result": {
-            "text": "窗帘一拉，玻璃上的霜退了。",
+            "text": "窗帘一拉，玻璃上的霜退了",
             "flags": ["stare_blocked"],
             "cost": {}
           }
@@ -77,7 +77,7 @@
           "trigger": "flashlight_window",
           "conditions": {},
           "result": {
-            "text": "手电照过去，人影退了一步，散了。",
+            "text": "手电照过去，人影退了一步，散了",
             "flags": ["stare_scared"],
             "cost": {"noise_pollution": 1}
           }
@@ -86,7 +86,7 @@
           "trigger": "peek_window",
           "conditions": {},
           "result": {
-            "text": "它在数你屋里的灯。",
+            "text": "它在数你屋里的灯",
             "flags": ["stare_noticed"],
             "cost": {}
           }
@@ -95,7 +95,7 @@
           "trigger": "timeout",
           "conditions": {},
           "result": {
-            "text": "天快亮时，它自己走了。",
+            "text": "天快亮时，它自己走了",
             "flags": ["stare_timeout"],
             "cost": {}
           }
@@ -117,7 +117,7 @@
           "trigger": "keep_warm_light",
           "conditions": {},
           "result": {
-            "text": "灯亮着，屋顶的刮擦声渐渐停了。",
+            "text": "灯亮着，屋顶的刮擦声渐渐停了",
             "flags": ["roof_scratch_calmed"],
             "cost": {}
           }
@@ -126,7 +126,7 @@
           "trigger": "lights_off_stand_still",
           "conditions": {},
           "result": {
-            "text": "灯一灭，瓦片就不响了。",
+            "text": "灯一灭，瓦片就不响了",
             "flags": ["roof_scratch_quieted"],
             "cost": {}
           }
@@ -135,7 +135,7 @@
           "trigger": "timeout",
           "conditions": {},
           "result": {
-            "text": "屋顶瓦片响了半夜，天亮后檐口多了一处漏点。",
+            "text": "屋顶瓦片响了半夜，天亮后檐口多了一处漏点",
             "flags": ["roof_scratch_leak"],
             "cost": {"roof_leak": 1}
           }
@@ -157,7 +157,7 @@
           "trigger": "radio_off",
           "conditions": {},
           "result": {
-            "text": "关掉收音机，屋里安静了。",
+            "text": "关掉收音机，屋里安静了",
             "flags": ["radio_static_muted"],
             "cost": {}
           }
@@ -166,7 +166,7 @@
           "trigger": "radio_listen",
           "conditions": {},
           "result": {
-            "text": "电流声里漏出一句被截断的呼号——「……灯塔北岸，三号栈桥回话……」。",
+            "text": "收音机里有人喊「灯塔北岸，三号栈桥回话」",
             "flags": ["radio_static_clue", "clue_night_callsign"],
             "cost": {}
           }
@@ -175,7 +175,7 @@
           "trigger": "timeout",
           "conditions": {},
           "result": {
-            "text": "收音机响了一夜。外面的脚步声越来越近。",
+            "text": "收音机响了一夜，脚步声越走越近",
             "flags": ["radio_static_attracted"],
             "cost": {"noise_pollution": 1}
           }

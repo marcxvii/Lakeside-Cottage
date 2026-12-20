@@ -90,11 +90,11 @@ func pull() -> bool:
 
 func hint() -> String:
 	if not fuse_installed:
-		return "缺保险丝，用修补锤修好旁边的电箱。"
+		return "缺保险丝，拿修补锤修好电箱"
 	if not breaker_on:
 		return "拉闸通电"
 	if remaining > 0 or grime < CleaningDecal.CHAIN_RATIO:
-		return "已通电。还剩 %d 件垃圾，已擦洗 %d%%/90%%" % [remaining, int(grime * 100)]
+		return "已通电，垃圾还剩 %d 件，擦洗进度 %d%%/90%%" % [remaining, int(grime * 100)]
 	if not missing.is_empty():
 		return "已通电，还需" + missing
 	return "拍下修好的木屋（已刷 %d 面墙）" % painted_walls

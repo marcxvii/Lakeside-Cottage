@@ -35,7 +35,7 @@ class SliceTrial extends "res://scripts/main.gd":
 			times.first_sandbox_request_ms = _elapsed_ms()
 			record()
 		_on_story_keep_playing()
-		hud.show_toast("试玩期间只能玩主线。")
+		hud.show_toast("试玩期间只能玩主线")
 
 	func _refresh_condition() -> void:
 		super()

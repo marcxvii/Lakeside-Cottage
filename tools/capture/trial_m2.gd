@@ -29,7 +29,7 @@ class NightTrial extends "res://scripts/main.gd":
 			times.first_sandbox_request_ms = _elapsed_ms()
 			record()
 		_on_story_keep_playing()
-		hud.show_toast("请留在屋里过夜，天亮后试玩结束。")
+		hud.show_toast("请留在屋里过夜，天亮后试玩结束")
 
 	func _process(delta: float) -> void:
 		super(delta)
