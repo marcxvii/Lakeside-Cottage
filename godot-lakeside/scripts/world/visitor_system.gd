@@ -25,8 +25,12 @@ const CAT_SNIFF_CAT_RANGE := 8.5
 const CAT_SNIFF_RELEASE_RANGE := 12.0
 const CAT_WARN_DOOR_LOCAL := Vector3(-0.95, 0.35, 1.05)
 const CAT_WARN_WINDOW_LOCAL := Vector3(0.55, 0.35, -1.05)
+const CAT_WARN_ROOF_LOCAL := Vector3(-0.35, 0.35, 0.35)
+const CAT_WARN_RADIO_LOCAL := Vector3(1.15, 0.35, 0.85)
 const CAT_DOOR_TARGET_LOCAL := Vector3(0.0, 0.35, 2.6)
 const CAT_WINDOW_TARGET_LOCAL := Vector3(1.6, 0.35, -2.6)
+const CAT_ROOF_TARGET_LOCAL := Vector3(-1.05, 0.35, 0.25)
+const CAT_RADIO_TARGET_LOCAL := Vector3(2.42, 0.35, 1.25)
 
 const CAT_HIDDEN_FINDS: Array[Dictionary] = [
 	{
@@ -471,10 +475,24 @@ func get_interactable_hidden_find(player_pos: Vector3) -> Dictionary:
 	return {}
 
 
+static func _warning_local_pair(direction: String) -> Array[Vector3]:
+	match direction:
+		"door":
+			return [CAT_WARN_DOOR_LOCAL, CAT_DOOR_TARGET_LOCAL]
+		"window":
+			return [CAT_WARN_WINDOW_LOCAL, CAT_WINDOW_TARGET_LOCAL]
+		"roof":
+			return [CAT_WARN_ROOF_LOCAL, CAT_ROOF_TARGET_LOCAL]
+		"radio":
+			return [CAT_WARN_RADIO_LOCAL, CAT_RADIO_TARGET_LOCAL]
+	return []
+
+
 func trigger_night_warning(event_id: String, direction: String) -> bool:
 	if not _cat_adopted or not _cabin_visible or _in_penthouse or not _story_mode:
 		return false
-	if direction != "door" and direction != "window":
+	var pair := _warning_local_pair(direction)
+	if pair.is_empty():
 		return false
 	_clear_sniff()
 	_hearth_start = Vector3.INF
@@ -488,10 +506,8 @@ func trigger_night_warning(event_id: String, direction: String) -> bool:
 	_night_hiss_stage = 0
 	_cat_indoor_calm = true
 	if _cat_root != null:
-		var spot_local := CAT_WARN_DOOR_LOCAL if direction == "door" else CAT_WARN_WINDOW_LOCAL
-		var target_local := CAT_DOOR_TARGET_LOCAL if direction == "door" else CAT_WINDOW_TARGET_LOCAL
-		var spot_w := _local_to_cabin_world(spot_local)
-		var target_w := _local_to_cabin_world(target_local)
+		var spot_w := _local_to_cabin_world(pair[0])
+		var target_w := _local_to_cabin_world(pair[1])
 		_cat_root.position = spot_w
 		_cat_yaw = atan2(target_w.x - spot_w.x, target_w.z - spot_w.z)
 		_cat_root.rotation.y = _cat_yaw
@@ -674,8 +690,12 @@ func _cat_pose(elapsed: float, dt: float, resting: bool, moving: bool, petting: 
 		root_y = 0.042 + sin(elapsed * 9.0) * 0.004
 		off["Spine"] = Vector3(-0.36, 0.0, tremor * 0.25)
 		off["Chest"] = Vector3(0.22, 0.0, 0.0)
-		off["Neck"] = Vector3(0.22, 0.0, 0.0)
-		off["Head"] = Vector3(-0.18 + sin(elapsed * 14.0) * 0.015, tremor * 0.22, 0.0)
+		if _night_warning_dir == "roof":
+			off["Neck"] = Vector3(-0.22, 0.0, 0.0)
+			off["Head"] = Vector3(-0.56 + sin(elapsed * 12.0) * 0.02, tremor * 0.22, 0.0)
+		else:
+			off["Neck"] = Vector3(0.22, 0.0, 0.0)
+			off["Head"] = Vector3(-0.18 + sin(elapsed * 14.0) * 0.015, tremor * 0.22, 0.0)
 		off["Ear.L"] = Vector3(-0.32, 0.0, -0.68)
 		off["Ear.R"] = Vector3(-0.32, 0.0, 0.68)
 		off["UpperF.L"] = Vector3(-0.14, 0.0, 0.04)
@@ -867,8 +887,9 @@ func _update_cat(dt: float, elapsed: float, night_factor: float, player_pos: Vec
 			_night_hiss_stage = 1
 			if _audio != null and _audio.has_method("play_cat_hiss"):
 				_audio.call("play_cat_hiss", 0.65)
-		var spot_local := CAT_WARN_DOOR_LOCAL if _night_warning_dir == "door" else CAT_WARN_WINDOW_LOCAL
-		var target_local := CAT_DOOR_TARGET_LOCAL if _night_warning_dir == "door" else CAT_WINDOW_TARGET_LOCAL
+		var pair := _warning_local_pair(_night_warning_dir)
+		var spot_local := pair[0] if pair.size() >= 2 else CAT_WARN_DOOR_LOCAL
+		var target_local := pair[1] if pair.size() >= 2 else CAT_DOOR_TARGET_LOCAL
 		var spot_w := _local_to_cabin_world(spot_local)
 		var target_w := _local_to_cabin_world(target_local)
 		_cat_root.position = spot_w

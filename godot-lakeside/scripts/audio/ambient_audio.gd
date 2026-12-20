@@ -526,6 +526,66 @@ func play_frost_creep() -> void:
 	_play_pcm_wav(data)
 
 
+func play_roof_scratch(volume: float = 1.0) -> void:
+	# Muffled overhead wood-shingle scraping and dry ceiling dust patters (scratch_roof).
+	var gain := clampf(volume, 0.1, 1.0)
+	var duration := 1.85
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var lp := 0.0
+	var bp := 0.0
+	var strokes: Array[float] = [0.06, 0.54, 1.12]
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var white := _rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * 0.09
+		bp += (lp - bp) * 0.16
+		var grain := lp - bp
+		var val := 0.0
+		for idx in range(strokes.size()):
+			var st := t - strokes[idx]
+			if st >= 0.0 and st < 0.36:
+				var u := st / 0.36
+				var env := sin(u * PI) * (0.75 + 0.25 * sin(st * TAU * 19.0))
+				var thud := sin(st * TAU * lerpf(135.0, 74.0, u)) * exp(-st * 11.0) * 0.14
+				val += (grain * 0.32 * env + thud)
+		if _rng.randf() < 0.0012:
+			val += _rng.randf_range(-1.0, 1.0) * 0.05
+		val *= gain
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	_play_pcm_wav(data)
+
+
+func play_radio_static_burst(volume: float = 1.0) -> void:
+	# Shortwave white-noise hiss with a slowly drifting heterodyne carrier (radio_static).
+	var gain := clampf(volume, 0.1, 1.0)
+	var duration := 2.4
+	var samples := int(_mix_rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var lp := 0.0
+	var phase := 0.0
+	for i in range(samples):
+		var t := float(i) / _mix_rate
+		var u := t / duration
+		var env := minf(1.0, t / 0.12) * minf(1.0, (duration - t) / 0.28)
+		var white := _rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * 0.24
+		var carrier_f := 760.0 + sin(t * 2.7) * 140.0 + sin(t * 7.3) * 28.0
+		phase += TAU * carrier_f / _mix_rate
+		var hiss := lp * 0.19
+		var whistle := sin(phase) * 0.045 * (0.55 + 0.45 * sin(t * 4.2))
+		var crackle := _rng.randf_range(-1.0, 1.0) * 0.11 if _rng.randf() < 0.0025 else 0.0
+		var val := (hiss + whistle + crackle) * env * gain * (0.85 + 0.15 * sin(u * PI))
+		var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	_play_pcm_wav(data)
+
+
 func play_pickup() -> void:
 	var duration := 0.30
 	var samples := int(_mix_rate * duration)

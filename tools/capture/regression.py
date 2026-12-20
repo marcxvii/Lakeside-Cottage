@@ -22,7 +22,7 @@ def main():
         args.output.mkdir(parents=True)
     folder = args.output or Path(tempfile.mkdtemp(prefix="Lakeside-tests-"))
     print("Logs:", folder.resolve(), flush=True)
-    for name, expected in [("save", 18), ("story", 2)]:
+    for name, expected in [("save", 19), ("story", 2)]:
         if args.case not in (name, "all"):
             continue
         cmd = [
@@ -39,10 +39,10 @@ def main():
             if sys.platform == "win32":
                 import desktop
 
-                code = desktop.run(cmd + ["--", "--isolated-regression"], stream, 120)
+                code = desktop.run(cmd + ["--", "--isolated-regression"], stream, 240)
             else:
                 code = subprocess.run(
-                    cmd, stdout=stream, stderr=subprocess.STDOUT, timeout=120
+                    cmd, stdout=stream, stderr=subprocess.STDOUT, timeout=240
                 ).returncode
         text = log.read_text(encoding="utf8", errors="replace")
         review.check_log(text)

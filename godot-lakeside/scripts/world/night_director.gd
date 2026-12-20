@@ -25,8 +25,16 @@ const RebootData := preload("res://scripts/core/reboot_data.gd")
 
 const ID_KNOCK := "knock_01"
 const ID_WINDOW := "window_stare"
-const FALLBACK_DURATIONS: Dictionary = {"knock_01": 35.0, "window_stare": 40.0}
+const ID_SCRATCH_ROOF := "scratch_roof"
+const ID_RADIO_STATIC := "radio_static"
+const FALLBACK_DURATIONS: Dictionary = {
+	"knock_01": 35.0,
+	"window_stare": 40.0,
+	"scratch_roof": 35.0,
+	"radio_static": 35.0,
+}
 
+const MAX_EVENTS_PER_NIGHT := 2
 const INSIDE_NIGHT_GRACE_SEC := 8.0
 const WARNING_LEAD_SEC := 10.0
 const SECOND_EVENT_GAP_SEC := 6.0
@@ -35,11 +43,18 @@ const STAND_STILL_MAX_SPEED := 0.35
 const PEEK_HOLD_SEC := 0.8
 const FLASHLIGHT_HOLD_SEC := 0.5
 const FLASHLIGHT_MAX_DIST := 9.0
+const RADIO_LISTEN_SEC := 5.0
+const RADIO_LISTEN_MAX_DIST := 2.45
+const RADIO_INTERACT_MAX_DIST := 3.1
 const FADE_SEC := 1.2
 const FROST_GROW_SEC := 9.0
 const FROST_MAX_ALPHA := 0.5
 const WINDOW_ROLL_CHANCE := 0.7
+const SCRATCH_ROOF_ROLL_CHANCE := 0.65
+const RADIO_STATIC_ROLL_CHANCE := 0.65
 const FIGURE_X := 1.6
+const ROOF_DUST_LOCAL := Vector3(-1.05, Cabin.FLOOR_Y + Cabin.WALL_H - 0.16, 0.25)
+const CABIN_RADIO_LOCAL := Vector3(2.42, Cabin.FLOOR_Y + 0.90, 1.25)
 
 var _cabin: Cabin
 var _audio: Node
@@ -55,6 +70,7 @@ var _elapsed: float = 0.0
 var _duration: float = 0.0
 var _tracked_night_day: int = -999
 var _drawn_this_night: Dictionary = {}
+var _events_triggered_this_night: int = 0
 var _inside_night_time: float = 0.0
 var _gap_time: float = 0.0
 var _resolving: bool = false
@@ -64,11 +80,16 @@ var _fade_from_frost: float = 0.0
 var _last_ctx: Dictionary = {}
 
 var _knock_replay_stage: int = 0
+var _scratch_replay_stage: int = 0
+var _radio_replay_stage: int = 0
 var _wiggle_t: float = 0.0
 var _still_armed: bool = false
 var _still_time: float = 0.0
 var _peek_time: float = 0.0
 var _flash_time: float = 0.0
+var _radio_listen_time: float = 0.0
+var _pending_light_boosted: bool = false
+var _pending_radio_silenced: bool = false
 
 var _paper_strip: MeshInstance3D
 var _cloth_bag: Node3D
@@ -77,6 +98,15 @@ var _figure_mats: Array[StandardMaterial3D] = []
 var _frost_strips: Array[MeshInstance3D] = []
 var _frost_mat: StandardMaterial3D
 var _figure_base_z: float = 0.0
+var _roof_dust_root: Node3D
+var _roof_dust_chips: Array[MeshInstance3D] = []
+var _roof_dust_phases: Array[float] = []
+var _roof_dust_offsets: Array[Vector2] = []
+var _roof_dust_pile: MeshInstance3D
+var _roof_dust_pile_mat: StandardMaterial3D
+var _cabin_radio: Node3D
+var _radio_dial_mat: StandardMaterial3D
+var _radio_glow: OmniLight3D
 
 var _rng := RandomNumberGenerator.new()
 
@@ -96,6 +126,7 @@ func sync_flags(flags: Dictionary) -> void:
 	event_warning_cleared.emit()
 	_tracked_night_day = -999
 	_drawn_this_night.clear()
+	_events_triggered_this_night = 0
 	_inside_night_time = 0.0
 	_gap_time = 0.0
 	_resolving = false
@@ -104,6 +135,11 @@ func sync_flags(flags: Dictionary) -> void:
 		_paper_strip.visible = not props_cleared and bool(_flags.get("note_under_door", false))
 	if _cloth_bag != null:
 		_cloth_bag.visible = not props_cleared and bool(_flags.get("found_bag", false))
+	if _roof_dust_pile != null:
+		_roof_dust_pile.visible = not props_cleared and bool(_flags.get("roof_scratch_leak", false))
+		_set_dust_pile_alpha(0.75 if _roof_dust_pile.visible else 0.0)
+	_hide_roof_dust_falling()
+	_hide_radio_static()
 	_hide_window_presence()
 
 
@@ -132,7 +168,41 @@ static func event_direction(event_id: String) -> String:
 		return "door"
 	if event_id == ID_WINDOW:
 		return "window"
+	if event_id == ID_SCRATCH_ROOF:
+		return "roof"
+	if event_id == ID_RADIO_STATIC:
+		return "radio"
 	return ""
+
+
+func is_radio_static_active() -> bool:
+	return _active_id == ID_RADIO_STATIC
+
+
+func get_radio_static_world_pos(placed_radio_pos: Vector3 = Vector3.INF) -> Vector3:
+	if placed_radio_pos.is_finite():
+		return placed_radio_pos
+	if _cabin_radio != null and is_instance_valid(_cabin_radio):
+		return _cabin_radio.global_position
+	if _cabin != null and is_instance_valid(_cabin):
+		return _cabin.to_global(CABIN_RADIO_LOCAL)
+	return Vector3.ZERO
+
+
+func is_aiming_cabin_radio(cam_pos: Vector3, cam_fwd: Vector3, player_pos: Vector3) -> bool:
+	if _active_id != ID_RADIO_STATIC or _cabin_radio == null or not _cabin_radio.visible:
+		return false
+	var rpos := _cabin_radio.global_position
+	var dist := player_pos.distance_to(rpos)
+	if dist > RADIO_INTERACT_MAX_DIST:
+		return false
+	if dist < 1.55:
+		return true
+	var to_radio := rpos - cam_pos
+	var d := to_radio.length()
+	if d < 0.01:
+		return true
+	return cam_fwd.normalized().dot(to_radio / d) > 0.72
 
 
 func get_settlement_lines(night_day: int) -> Array[String]:
@@ -156,6 +226,10 @@ func finalize_at_settlement(night_day: int) -> Array[String]:
 		_paper_strip.visible = false
 	if _cloth_bag != null:
 		_cloth_bag.visible = false
+	if _roof_dust_pile != null:
+		_roof_dust_pile.visible = false
+	_hide_roof_dust_falling()
+	_hide_radio_static()
 	_flags["night_props_cleared"] = true
 	return get_settlement_lines(night_day)
 
@@ -179,6 +253,10 @@ func debug_start_warning(event_id: String, night_day: int = 0) -> bool:
 
 
 func on_physical_action(action_id: String) -> void:
+	if _pending_id == ID_SCRATCH_ROOF and action_id == "lights_on":
+		_pending_light_boosted = true
+	elif _pending_id == ID_RADIO_STATIC and action_id == "radio_off":
+		_pending_radio_silenced = true
 	if _active_id == ID_KNOCK:
 		match action_id:
 			"door_bolt":
@@ -199,6 +277,16 @@ func on_physical_action(action_id: String) -> void:
 	elif _active_id == ID_WINDOW:
 		if action_id == "curtain_draw" and bool(_last_ctx.get("has_shield_furniture", false)):
 			_resolve("curtain_draw", _last_ctx)
+	elif _active_id == ID_SCRATCH_ROOF:
+		match action_id:
+			"lights_on":
+				_resolve("keep_warm_light", _last_ctx)
+			"lights_off":
+				_still_armed = true
+				_still_time = 0.0
+	elif _active_id == ID_RADIO_STATIC:
+		if action_id == "radio_off":
+			_resolve("radio_off", _last_ctx)
 
 
 func update_tick(dt: float, ctx: Dictionary) -> void:
@@ -217,6 +305,7 @@ func update_tick(dt: float, ctx: Dictionary) -> void:
 	if night_day != _tracked_night_day:
 		_tracked_night_day = night_day
 		_drawn_this_night.clear()
+		_events_triggered_this_night = 0
 		_gap_time = 0.0
 	if eligible_context:
 		_inside_night_time += dt
@@ -235,21 +324,42 @@ func update_tick(dt: float, ctx: Dictionary) -> void:
 		if _pending_timer <= 0.0:
 			var next_id := _pending_id
 			var next_day := _pending_night_day
+			var pre_light := _pending_light_boosted
+			var pre_radio := _pending_radio_silenced
 			_clear_pending(false)
 			if next_id == ID_WINDOW and bool(ctx.get("curtains_shielded", false)):
 				# Player drew curtains during the 10s warning: resolve cleanly without spawning behind curtains.
 				_active_id = ID_WINDOW
 				_active_night_day = next_day
 				_drawn_this_night[ID_WINDOW] = true
+				_events_triggered_this_night += 1
 				_resolve("curtain_draw", ctx)
 				_resolving = false
 				_hide_window_presence()
+				return
+			if next_id == ID_SCRATCH_ROOF and pre_light:
+				_active_id = ID_SCRATCH_ROOF
+				_active_night_day = next_day
+				_drawn_this_night[ID_SCRATCH_ROOF] = true
+				_events_triggered_this_night += 1
+				_resolve("keep_warm_light", ctx)
+				return
+			if next_id == ID_RADIO_STATIC and pre_radio:
+				_active_id = ID_RADIO_STATIC
+				_active_night_day = next_day
+				_drawn_this_night[ID_RADIO_STATIC] = true
+				_events_triggered_this_night += 1
+				_resolve("radio_off", ctx)
 				return
 			_start_event(next_id, next_day)
 			if next_id == ID_KNOCK:
 				if bool(ctx.get("door_bolted", false)):
 					_resolve("door_bolt", ctx)
 				elif bool(ctx.get("interior_lights_off", false)):
+					_still_armed = true
+					_still_time = 0.0
+			elif next_id == ID_SCRATCH_ROOF:
+				if bool(ctx.get("interior_lights_off", false)):
 					_still_armed = true
 					_still_time = 0.0
 		return
@@ -260,6 +370,10 @@ func update_tick(dt: float, ctx: Dictionary) -> void:
 			_update_knock(dt, ctx)
 		elif _active_id == ID_WINDOW:
 			_update_window(dt, ctx)
+		elif _active_id == ID_SCRATCH_ROOF:
+			_update_scratch_roof(dt, ctx)
+		elif _active_id == ID_RADIO_STATIC:
+			_update_radio_static(dt, ctx)
 		if not _active_id.is_empty() and _elapsed >= _duration:
 			_resolve("timeout", ctx)
 		return
@@ -284,11 +398,13 @@ func _load_events() -> void:
 
 
 func _try_draw(night_day: int, ctx: Dictionary) -> void:
+	if _events_triggered_this_night >= MAX_EVENTS_PER_NIGHT:
+		return
 	var chosen := ""
 	var knock_done := bool(_flags.get("knock_01_done", false)) or bool(_flags.get("knock_01_done_ignored", false))
 	if not knock_done and not _drawn_this_night.has(ID_KNOCK) and _events.has(ID_KNOCK):
 		chosen = ID_KNOCK
-	elif not _drawn_this_night.has(ID_WINDOW):
+	if chosen.is_empty() and not _drawn_this_night.has(ID_WINDOW):
 		var has_window := int(ctx.get("cabin_stage", 0)) >= 2 and not bool(ctx.get("is_penthouse", false))
 		if has_window and not bool(ctx.get("curtains_shielded", false)) and _events.has(ID_WINDOW):
 			_rng.seed = 7919 + night_day * 101
@@ -296,6 +412,28 @@ func _try_draw(night_day: int, ctx: Dictionary) -> void:
 				chosen = ID_WINDOW
 			else:
 				_drawn_this_night[ID_WINDOW] = true
+	if chosen.is_empty():
+		var secondary_order: Array[String] = [ID_SCRATCH_ROOF, ID_RADIO_STATIC]
+		if night_day % 2 != 0:
+			secondary_order = [ID_RADIO_STATIC, ID_SCRATCH_ROOF]
+		for cand: String in secondary_order:
+			if _drawn_this_night.has(cand) or not _events.has(cand):
+				continue
+			if cand == ID_SCRATCH_ROOF:
+				var roof_eligible := bool(ctx.get("roof_unrepaired", false)) or bool(ctx.get("is_precip_weather", false))
+				if roof_eligible:
+					_rng.seed = 104729 + night_day * 131
+					if _rng.randf() < SCRATCH_ROOF_ROLL_CHANCE:
+						chosen = ID_SCRATCH_ROOF
+						break
+					_drawn_this_night[ID_SCRATCH_ROOF] = true
+			elif cand == ID_RADIO_STATIC:
+				if bool(ctx.get("house_powered", false)):
+					_rng.seed = 1299709 + night_day * 173
+					if _rng.randf() < RADIO_STATIC_ROLL_CHANCE:
+						chosen = ID_RADIO_STATIC
+						break
+					_drawn_this_night[ID_RADIO_STATIC] = true
 	if chosen.is_empty():
 		return
 	if bool(ctx.get("cat_adopted", false)):
@@ -308,6 +446,8 @@ func _begin_pending(event_id: String, night_day: int) -> void:
 	_pending_id = event_id
 	_pending_night_day = night_day
 	_pending_timer = WARNING_LEAD_SEC
+	_pending_light_boosted = false
+	_pending_radio_silenced = false
 	event_warning.emit(event_id, event_direction(event_id))
 
 
@@ -316,6 +456,8 @@ func _clear_pending(emit_clear: bool) -> void:
 	_pending_id = ""
 	_pending_night_day = -1
 	_pending_timer = 0.0
+	_pending_light_boosted = false
+	_pending_radio_silenced = false
 	if emit_clear and had:
 		event_warning_cleared.emit()
 
@@ -333,11 +475,15 @@ func _start_event(event_id: String, night_day: int) -> void:
 		duration = float((presentation_v as Dictionary).get("duration_sec", duration))
 	_duration = maxf(duration, 1.0)
 	_drawn_this_night[event_id] = true
+	_events_triggered_this_night += 1
 	_still_armed = false
 	_still_time = 0.0
 	_peek_time = 0.0
 	_flash_time = 0.0
+	_radio_listen_time = 0.0
 	_knock_replay_stage = 0
+	_scratch_replay_stage = 0
+	_radio_replay_stage = 0
 	_wiggle_t = 0.0
 	if event_id == ID_KNOCK:
 		_play_knock(1.0)
@@ -345,6 +491,12 @@ func _start_event(event_id: String, night_day: int) -> void:
 		_show_window_presence()
 		if _audio != null and _audio.has_method("play_frost_creep"):
 			_audio.call("play_frost_creep")
+	elif event_id == ID_SCRATCH_ROOF:
+		_show_roof_dust()
+		_play_roof_scratch(1.0)
+	elif event_id == ID_RADIO_STATIC:
+		_show_radio_static(_last_ctx)
+		_play_radio_static(1.0)
 	event_started.emit(event_id)
 
 
@@ -395,6 +547,73 @@ func _update_window(dt: float, ctx: Dictionary) -> void:
 			_resolve("peek_window", ctx)
 	else:
 		_peek_time = 0.0
+
+
+func _update_scratch_roof(dt: float, ctx: Dictionary) -> void:
+	# Gently animate falling wood shavings/dust chips from ceiling to cabin floor.
+	var fall_span := Cabin.WALL_H - 0.24
+	for i in range(_roof_dust_chips.size()):
+		var chip := _roof_dust_chips[i]
+		if not is_instance_valid(chip):
+			continue
+		var phase := fmod(_elapsed * 0.42 + _roof_dust_phases[i], 1.0)
+		var off := _roof_dust_offsets[i]
+		var sway_x := sin(_elapsed * 1.9 + float(i) * 1.3) * 0.045
+		var sway_z := cos(_elapsed * 1.6 + float(i) * 0.9) * 0.045
+		chip.position = Vector3(off.x + sway_x, -phase * fall_span, off.y + sway_z)
+		chip.rotation.x = _elapsed * 1.4 + float(i)
+		chip.rotation.y = _elapsed * 1.1 + float(i) * 0.7
+	_set_dust_pile_alpha(clampf(_elapsed / 8.0, 0.2, 0.78))
+	var replay_times: Array[float] = [10.0, 21.0]
+	var replay_volumes: Array[float] = [0.72, 0.42]
+	while _scratch_replay_stage < replay_times.size() and _elapsed >= replay_times[_scratch_replay_stage]:
+		_play_roof_scratch(replay_volumes[_scratch_replay_stage])
+		_scratch_replay_stage += 1
+	if _still_armed:
+		var speed := Vector3.ZERO
+		var vel_v: Variant = ctx.get("player_velocity", Vector3.ZERO)
+		if vel_v is Vector3:
+			speed = vel_v as Vector3
+		var still := bool(ctx.get("interior_lights_off", false)) and Vector2(speed.x, speed.z).length() < STAND_STILL_MAX_SPEED
+		if still:
+			_still_time += dt
+			if _still_time >= STAND_STILL_SEC:
+				_resolve("lights_off_stand_still", ctx)
+		else:
+			_still_time = 0.0
+
+
+func _update_radio_static(dt: float, ctx: Dictionary) -> void:
+	# Pulse warm amber static glow on the active radio.
+	var placed_pos_v: Variant = ctx.get("placed_radio_pos", Vector3.INF)
+	var placed_pos: Vector3 = placed_pos_v if placed_pos_v is Vector3 else Vector3.INF
+	if _cabin_radio != null:
+		_cabin_radio.visible = not placed_pos.is_finite()
+	var radio_world := get_radio_static_world_pos(placed_pos)
+	if _radio_glow != null and _cabin != null:
+		_radio_glow.visible = true
+		_radio_glow.position = _cabin.to_local(radio_world) + Vector3(0.0, 0.14, 0.0)
+		var pulse := 0.28 + 0.16 * absf(sin(_elapsed * 11.5)) + 0.06 * sin(_elapsed * 29.0)
+		_radio_glow.light_energy = pulse
+	if _radio_dial_mat != null:
+		_radio_dial_mat.emission_energy_multiplier = 1.4 + 0.9 * absf(sin(_elapsed * 13.0))
+	var replay_times: Array[float] = [9.0, 18.0, 27.0]
+	var replay_volumes: Array[float] = [0.78, 0.62, 0.45]
+	while _radio_replay_stage < replay_times.size() and _elapsed >= replay_times[_radio_replay_stage]:
+		_play_radio_static(replay_volumes[_radio_replay_stage])
+		_radio_replay_stage += 1
+	# Listening near the buzzing radio for 5s reveals a truncated shortwave callsign.
+	if bool(ctx.get("inside_cabin", false)):
+		var ppos_v: Variant = ctx.get("player_position", Vector3.ZERO)
+		if ppos_v is Vector3 and (ppos_v as Vector3).distance_to(radio_world) <= RADIO_LISTEN_MAX_DIST:
+			_radio_listen_time += dt
+			if _radio_listen_time >= RADIO_LISTEN_SEC:
+				_resolve("radio_listen", ctx)
+				return
+		else:
+			_radio_listen_time = 0.0
+	else:
+		_radio_listen_time = 0.0
 
 
 func _aimed_at_figure(ctx: Dictionary) -> bool:
@@ -462,6 +681,8 @@ func _resolve(trigger: String, _ctx: Dictionary) -> void:
 			_flags["lamp_oil"] = maxi(0, int(_flags.get("lamp_oil", 0)) - int(cost["fuel"]))
 		if cost.has("noise_pollution"):
 			_flags["noise_pollution"] = int(_flags.get("noise_pollution", 0)) + int(cost["noise_pollution"])
+		if cost.has("roof_leak"):
+			_flags["roof_leak"] = int(_flags.get("roof_leak", 0)) + int(cost["roof_leak"])
 	var text := str(result.get("text", ""))
 	if not text.is_empty():
 		var store_v: Variant = _flags.get("night_result_lines", null)
@@ -474,13 +695,28 @@ func _resolve(trigger: String, _ctx: Dictionary) -> void:
 		_flags["night_result_lines"] = store
 
 	if event_id == ID_KNOCK and trigger == "door_bolt":
+		_flags["night_props_cleared"] = false
 		if _paper_strip != null:
 			_paper_strip.visible = true
 		if _audio != null and _audio.has_method("play_paper_rustle"):
 			_audio.call("play_paper_rustle")
 	elif event_id == ID_KNOCK and trigger == "door_open":
+		_flags["night_props_cleared"] = false
 		if _cloth_bag != null:
 			_cloth_bag.visible = true
+	elif event_id == ID_SCRATCH_ROOF:
+		_hide_roof_dust_falling()
+		if _roof_dust_pile != null:
+			_roof_dust_pile.visible = (trigger == "timeout")
+			if _roof_dust_pile.visible:
+				_flags["night_props_cleared"] = false
+				_set_dust_pile_alpha(0.78)
+	elif event_id == ID_RADIO_STATIC:
+		_hide_radio_static()
+		if trigger == "radio_off" and _audio != null and _audio.has_method("play_switch_click"):
+			_audio.call("play_switch_click", false)
+		elif trigger == "radio_listen" and _audio != null and _audio.has_method("play_radio_tune"):
+			_audio.call("play_radio_tune")
 
 	_cancel_active()
 	if event_id == ID_WINDOW:
@@ -502,13 +738,67 @@ func _cancel_active() -> void:
 	_still_time = 0.0
 	_peek_time = 0.0
 	_flash_time = 0.0
+	_radio_listen_time = 0.0
 	if _cabin != null and is_instance_valid(_cabin):
 		_cabin.door_wiggle_offset = 0.0
+	_hide_roof_dust_falling()
+	_hide_radio_static()
 
 
 func _play_knock(volume: float) -> void:
 	if _audio != null and _audio.has_method("play_door_knock"):
 		_audio.call("play_door_knock", 3, volume)
+
+
+func _play_roof_scratch(volume: float) -> void:
+	if _audio != null and _audio.has_method("play_roof_scratch"):
+		_audio.call("play_roof_scratch", volume)
+
+
+func _play_radio_static(volume: float) -> void:
+	if _audio != null and _audio.has_method("play_radio_static_burst"):
+		_audio.call("play_radio_static_burst", volume)
+
+
+func _set_dust_pile_alpha(alpha: float) -> void:
+	if _roof_dust_pile_mat == null:
+		return
+	var c := _roof_dust_pile_mat.albedo_color
+	c.a = clampf(alpha, 0.0, 1.0)
+	_roof_dust_pile_mat.albedo_color = c
+
+
+func _show_roof_dust() -> void:
+	if _roof_dust_root != null:
+		_roof_dust_root.visible = true
+	if _roof_dust_pile != null:
+		_roof_dust_pile.visible = true
+		_set_dust_pile_alpha(0.25)
+
+
+func _hide_roof_dust_falling() -> void:
+	if _roof_dust_root != null:
+		_roof_dust_root.visible = false
+
+
+func _show_radio_static(ctx: Dictionary) -> void:
+	var placed_pos_v: Variant = ctx.get("placed_radio_pos", Vector3.INF)
+	var placed_pos: Vector3 = placed_pos_v if placed_pos_v is Vector3 else Vector3.INF
+	if _cabin_radio != null:
+		_cabin_radio.visible = not placed_pos.is_finite()
+	if _radio_glow != null and _cabin != null:
+		var radio_world := get_radio_static_world_pos(placed_pos)
+		_radio_glow.position = _cabin.to_local(radio_world) + Vector3(0.0, 0.14, 0.0)
+		_radio_glow.light_energy = 0.35
+		_radio_glow.visible = true
+
+
+func _hide_radio_static() -> void:
+	if _cabin_radio != null:
+		_cabin_radio.visible = false
+	if _radio_glow != null:
+		_radio_glow.visible = false
+		_radio_glow.light_energy = 0.0
 
 
 func _figure_alpha() -> float:
@@ -667,3 +957,122 @@ func _ensure_props() -> void:
 		strip.visible = false
 		_cabin.add_child(strip)
 		_frost_strips.append(strip)
+
+	# Falling wood dust / shavings under the ceiling (scratch_roof presentation).
+	_roof_dust_root = Node3D.new()
+	_roof_dust_root.name = "NightRoofDust"
+	_roof_dust_root.position = ROOF_DUST_LOCAL
+	var chip_mat := StandardMaterial3D.new()
+	chip_mat.albedo_color = Color(0.76, 0.66, 0.50, 0.92)
+	chip_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	chip_mat.roughness = 0.95
+	var chip_mesh := BoxMesh.new()
+	chip_mesh.size = Vector3(0.042, 0.016, 0.028)
+	_roof_dust_chips.clear()
+	_roof_dust_phases.clear()
+	_roof_dust_offsets.clear()
+	for idx in range(14):
+		var angle := float(idx) * 2.39996
+		var radius := 0.12 + fmod(float(idx) * 0.17, 0.62)
+		var chip := MeshInstance3D.new()
+		chip.mesh = chip_mesh
+		chip.material_override = chip_mat
+		chip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_roof_dust_root.add_child(chip)
+		_roof_dust_chips.append(chip)
+		_roof_dust_phases.append(float(idx) / 14.0)
+		_roof_dust_offsets.append(Vector2(cos(angle) * radius, sin(angle) * radius))
+	_roof_dust_root.visible = false
+	_cabin.add_child(_roof_dust_root)
+
+	_roof_dust_pile_mat = StandardMaterial3D.new()
+	_roof_dust_pile_mat.albedo_color = Color(0.62, 0.52, 0.38, 0.0)
+	_roof_dust_pile_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_roof_dust_pile_mat.roughness = 1.0
+	_roof_dust_pile = MeshInstance3D.new()
+	_roof_dust_pile.name = "NightRoofDustPile"
+	var pile_mesh := CylinderMesh.new()
+	pile_mesh.top_radius = 0.34
+	pile_mesh.bottom_radius = 0.48
+	pile_mesh.height = 0.016
+	_roof_dust_pile.mesh = pile_mesh
+	_roof_dust_pile.material_override = _roof_dust_pile_mat
+	_roof_dust_pile.position = Vector3(ROOF_DUST_LOCAL.x, Cabin.FLOOR_Y + 0.01, ROOF_DUST_LOCAL.z)
+	_roof_dust_pile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_roof_dust_pile.visible = false
+	_cabin.add_child(_roof_dust_pile)
+
+	# Built-in cabin shortwave tabletop radio on workbench corner (radio_static fallback when no radio furniture is placed).
+	_cabin_radio = Node3D.new()
+	_cabin_radio.name = "NightCabinRadio"
+	_cabin_radio.position = CABIN_RADIO_LOCAL
+	_cabin_radio.rotation.y = -1.92
+	var radio_wood := StandardMaterial3D.new()
+	radio_wood.albedo_color = Color(0.28, 0.17, 0.10, 1.0)
+	radio_wood.roughness = 0.72
+	var radio_body := MeshInstance3D.new()
+	var body_mesh := BoxMesh.new()
+	body_mesh.size = Vector3(0.36, 0.22, 0.20)
+	radio_body.mesh = body_mesh
+	radio_body.material_override = radio_wood
+	radio_body.position = Vector3(0.0, 0.11, 0.0)
+	_cabin_radio.add_child(radio_body)
+	var grille_mat := StandardMaterial3D.new()
+	grille_mat.albedo_color = Color(0.18, 0.14, 0.11, 1.0)
+	grille_mat.roughness = 0.9
+	var grille := MeshInstance3D.new()
+	var grille_mesh := BoxMesh.new()
+	grille_mesh.size = Vector3(0.26, 0.075, 0.01)
+	grille.mesh = grille_mesh
+	grille.material_override = grille_mat
+	grille.position = Vector3(0.0, 0.068, 0.101)
+	_cabin_radio.add_child(grille)
+	_radio_dial_mat = StandardMaterial3D.new()
+	_radio_dial_mat.albedo_color = Color(1.0, 0.84, 0.45, 1.0)
+	_radio_dial_mat.emission_enabled = true
+	_radio_dial_mat.emission = Color(1.0, 0.72, 0.28, 1.0)
+	_radio_dial_mat.emission_energy_multiplier = 1.6
+	var dial := MeshInstance3D.new()
+	var dial_mesh := BoxMesh.new()
+	dial_mesh.size = Vector3(0.24, 0.055, 0.012)
+	dial.mesh = dial_mesh
+	dial.material_override = _radio_dial_mat
+	dial.position = Vector3(0.0, 0.152, 0.102)
+	dial.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_cabin_radio.add_child(dial)
+	var metal_mat := StandardMaterial3D.new()
+	metal_mat.albedo_color = Color(0.74, 0.66, 0.48, 1.0)
+	metal_mat.metallic = 0.65
+	metal_mat.roughness = 0.35
+	for kx: float in [-0.11, 0.11]:
+		var knob := MeshInstance3D.new()
+		var knob_mesh := CylinderMesh.new()
+		knob_mesh.top_radius = 0.018
+		knob_mesh.bottom_radius = 0.02
+		knob_mesh.height = 0.022
+		knob.mesh = knob_mesh
+		knob.material_override = metal_mat
+		knob.position = Vector3(kx, 0.058, 0.108)
+		knob.rotation.x = PI * 0.5
+		_cabin_radio.add_child(knob)
+	var antenna := MeshInstance3D.new()
+	var ant_mesh := CylinderMesh.new()
+	ant_mesh.top_radius = 0.005
+	ant_mesh.bottom_radius = 0.008
+	ant_mesh.height = 0.44
+	antenna.mesh = ant_mesh
+	antenna.material_override = metal_mat
+	antenna.position = Vector3(0.13, 0.39, -0.05)
+	antenna.rotation.z = -0.18
+	_cabin_radio.add_child(antenna)
+	_cabin_radio.visible = false
+	_cabin.add_child(_cabin_radio)
+
+	_radio_glow = OmniLight3D.new()
+	_radio_glow.name = "NightRadioStaticGlow"
+	_radio_glow.light_color = Color(1.0, 0.76, 0.34, 1.0)
+	_radio_glow.omni_range = 1.8
+	_radio_glow.light_energy = 0.0
+	_radio_glow.shadow_enabled = false
+	_radio_glow.visible = false
+	_cabin.add_child(_radio_glow)

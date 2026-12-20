@@ -156,6 +156,9 @@ func _run() -> void:
 	if not await _test_m4_card2(store):
 		quit(1)
 		return
+	if not await _test_m4_card3(store):
+		quit(1)
+		return
 	quit()
 
 
@@ -2450,6 +2453,234 @@ func _test_m4_card2(store: RefCounted) -> bool:
 	await process_frame
 	assert(store.reset() == OK)
 	print("PASS M4 card2 Juzi daytime sniff, persisted finds, 10s night door/window warning, calm recovery and mode/old-save compatibility")
+	return true
+
+
+func _test_m4_card3(store: RefCounted) -> bool:
+	# M4 card 3: scratch_roof & radio_static physical night events — JSON validation,
+	# natural/debug draw, physical outcomes & timeouts, real E input on tabletop/placed
+	# radio (zero popup), Juzi 10s roof/radio warnings, max 2 events/night cap,
+	# morning settlement, save reload & free_build isolation.
+	var night_raw: Dictionary = RebootData._read_json(RebootData.NIGHT_EVENTS_PATH)
+	assert(not night_raw.is_empty() and RebootData.validate_night_events(night_raw).is_empty(), "night_events.json validates cleanly")
+	assert(int(RebootData.get_night_event("scratch_roof").presentation.duration_sec) == 35)
+	assert(int(RebootData.get_night_event("radio_static").presentation.duration_sec) == 35)
+
+	assert(store.reset() == OK)
+	assert(store.save({
+		"version": 2,
+		"gameMode": "story",
+		"biomeId": "lakeside",
+		"cabinStage": 2,
+		"houseStyle": "classic_log",
+		"tutorialDone": true,
+		"timeOfDay": 0.92,
+		"weather": "rain",
+		"dayCount": 0,
+	}) == OK)
+	var game := Game.new()
+	game._save_store = store
+	root.add_child(game)
+	game.hud.set_start_overlay_visible(false)
+	game.player.set_physics_process(false)
+	game.player.is_pointer_locked = true
+	game.player.camera.current = true
+	await physics_frame
+	await physics_frame
+
+	var room := game.cabin.global_position
+	game.player.reset_pose(room + Vector3(0.0, Cabin.FLOOR_Y, 0.2), 0.0, 0.0)
+	await physics_frame
+
+	# 1) scratch_roof: keep_warm_light via lights_on, lights_off_stand_still, and timeout (roof_leak + dust pile).
+	game.night_flags = {"knock_01_done": true}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.92, 1)
+	assert(game.night_director.debug_start_event("scratch_roof", 1))
+	game.night_director.update_tick(1.0, game._build_night_director_ctx())
+	var dust_root: Node3D = game.cabin.get_node_or_null("NightRoofDust")
+	var dust_pile: Node3D = game.cabin.get_node_or_null("NightRoofDustPile")
+	assert(dust_root != null and dust_root.visible, "falling ceiling dust visible during scratch_roof")
+	game.night_physical_action.emit("lights_on")
+	assert(game.night_director.get_active_event_id().is_empty(), "lights_on resolves scratch_roof")
+	assert(bool(game.night_flags.get("roof_scratch_calmed", false)) and not dust_root.visible)
+
+	# scratch_roof lights_off_stand_still branch.
+	game.night_flags = {"knock_01_done": true}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.92, 2)
+	assert(game.night_director.debug_start_event("scratch_roof", 2))
+	game.night_director.update_tick(0.1, game._build_night_director_ctx())
+	game.night_physical_action.emit("lights_off")
+	var dark_ctx: Dictionary = game._build_night_director_ctx()
+	dark_ctx["interior_lights_off"] = true
+	dark_ctx["player_velocity"] = Vector3.ZERO
+	game.night_director.update_tick(4.2, dark_ctx)
+	assert(game.night_director.get_active_event_id().is_empty() and bool(game.night_flags.get("roof_scratch_quieted", false)), "dark still resolves scratch_roof")
+
+	# scratch_roof timeout branch: roof_leak cost + floor dust pile persists until morning settlement.
+	game.night_flags = {"knock_01_done": true}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.92, 3)
+	assert(game.night_director.debug_start_event("scratch_roof", 3))
+	game.night_director.update_tick(36.0, game._build_night_director_ctx())
+	assert(game.night_director.get_active_event_id().is_empty() and bool(game.night_flags.get("roof_scratch_leak", false)))
+	assert(int(game.night_flags.get("roof_leak", 0)) == 1, "scratch_roof timeout records roof_leak cost")
+	assert(dust_pile != null and dust_pile.visible, "dust pile remains on floor after timeout until morning")
+	game.night_director.finalize_at_settlement(3)
+	assert(not dust_pile.visible, "dust pile clears at morning settlement")
+
+	# 2) radio_static: real E on tabletop NightCabinRadio (zero popup), placed radio E (zero popup),
+	# 5s close listen -> callsign clue, and far timeout -> noise_pollution.
+	game.condition.breaker_on = true
+	game.cabin.breaker_on = true
+	game._update_light_network(0.0, false)
+	game.night_flags = {"knock_01_done": true}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.92, 4)
+	assert(game.night_director.debug_start_event("radio_static", 4))
+	game.night_director.update_tick(0.2, game._build_night_director_ctx())
+	var cabin_radio: Node3D = game.cabin.get_node_or_null("NightCabinRadio")
+	assert(cabin_radio != null and cabin_radio.visible, "tabletop cabin radio visible during radio_static")
+	_aim_from_floor(game, cabin_radio.global_position + Vector3(0.0, 0.1, 0.0))
+	await physics_frame
+	assert(game._get_current_interact_target().get("kind") == "night_radio_static", "aiming tabletop radio targets night_radio_static")
+	_key(KEY_E)
+	await process_frame
+	assert(game.night_director.get_active_event_id().is_empty() and bool(game.night_flags.get("radio_static_muted", false)), "E silences tabletop radio_static")
+	assert(not game.hud.is_radio_open and not cabin_radio.visible, "no popup opened and radio hides after silencing")
+
+	# radio_static listen 5s near radio -> truncated callsign clue.
+	game.night_flags = {"knock_01_done": true}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.92, 5)
+	assert(game.night_director.debug_start_event("radio_static", 5))
+	game.night_director.update_tick(5.2, game._build_night_director_ctx())
+	assert(game.night_director.get_active_event_id().is_empty() and bool(game.night_flags.get("radio_static_clue", false)), "listening 5s resolves radio_listen")
+	assert(bool(game.night_flags.get("clue_night_callsign", false)) and (game.journal_stats.get("clues", []) as Array).has("clue_night_callsign"), "callsign clue recorded")
+
+	# radio_static timeout from far side of cabin -> noise_pollution.
+	game.night_flags = {"knock_01_done": true}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.92, 6)
+	game.player.reset_pose(room + Vector3(-2.2, Cabin.FLOOR_Y, -1.6), 0.0, 0.0)
+	await physics_frame
+	assert(game.night_director.debug_start_event("radio_static", 6))
+	game.night_director.update_tick(36.0, game._build_night_director_ctx())
+	assert(game.night_director.get_active_event_id().is_empty() and bool(game.night_flags.get("radio_static_attracted", false)))
+	assert(int(game.night_flags.get("noise_pollution", 0)) == 1, "radio_static timeout adds noise_pollution")
+
+	# radio_static with placed cat_arcade_radio furniture: E silences without opening radio UI.
+	var placed_radio := {"instanceId": "m4_placed_radio", "blueprint": CraftCatalog.get_by_id("cat_arcade_radio"),
+		"position": [room.x + 1.4, room.y + Cabin.FLOOR_Y, room.z + 0.6], "rotationY": 0.0}
+	game.placed_items.append(placed_radio)
+	game.placement.spawn_placed_item(placed_radio)
+	await physics_frame
+	await physics_frame
+	game.night_flags = {"knock_01_done": true}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.92, 7)
+	assert(game.night_director.debug_start_event("radio_static", 7))
+	game.night_director.update_tick(0.2, game._build_night_director_ctx())
+	assert(not cabin_radio.visible, "tabletop fallback radio hides when placed radio exists")
+	var placed_radio_node: Node3D = game.placement.get_placed_node("m4_placed_radio")
+	_aim_from_floor(game, placed_radio_node.global_position + Vector3(0.0, 0.35, 0.0))
+	await physics_frame
+	_key(KEY_E)
+	await process_frame
+	assert(game.night_director.get_active_event_id().is_empty() and bool(game.night_flags.get("radio_static_muted", false)), "placed radio E silences radio_static")
+	assert(not game.hud.is_radio_open, "placed radio E during static never opens radio modal")
+
+	# 3) Natural draw for both scratch_roof & radio_static + max 2 events/night cap.
+	var curtain_item := {"instanceId": "m4_curtains_c3", "blueprint": CraftCatalog.get_by_id("cat_linen_curtains"),
+		"position": [room.x, room.y + Cabin.FLOOR_Y, room.z - 2.42], "rotationY": 0.0, "shieldClosed": true}
+	game.placed_items.append(curtain_item)
+	game.placement.spawn_placed_item(curtain_item)
+	game.placement.set_placed_shield("m4_curtains_c3", true)
+	await physics_frame
+	game.player.reset_pose(room + Vector3(-1.8, Cabin.FLOOR_Y, -1.2), 0.0, 0.0)
+	game.night_flags = {"knock_01_done": true}
+	game.night_director.sync_flags(game.night_flags)
+	var saw_roof := false
+	var saw_radio := false
+	for n in range(10, 30):
+		game.day_cycle.sync_state(0.92, n)
+		game.night_director.update_tick(9.0, game._build_night_director_ctx())
+		var ev: String = game.night_director.get_active_event_id()
+		if ev == "scratch_roof":
+			saw_roof = true
+			game.night_physical_action.emit("lights_on")
+		elif ev == "radio_static":
+			saw_radio = true
+			game.night_physical_action.emit("radio_off")
+		if saw_roof and saw_radio:
+			break
+	assert(saw_roof and saw_radio, "both scratch_roof and radio_static draw naturally when eligible")
+
+	# Verify <= 2 events per night cap even when all 4 events are eligible.
+	game.night_flags = {}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.92, 50)
+	var drawn_night_50: Array[String] = []
+	for _step in 6:
+		game.night_director.update_tick(9.0, game._build_night_director_ctx())
+		var active_ev: String = game.night_director.get_active_event_id()
+		if not active_ev.is_empty():
+			drawn_night_50.append(active_ev)
+			game.night_director.update_tick(45.0, game._build_night_director_ctx())
+			game.night_director.update_tick(2.0, game._build_night_director_ctx())
+	assert(drawn_night_50.size() <= 2 and drawn_night_50.size() >= 1, "max 2 events per night enforced: %s" % str(drawn_night_50))
+
+	# 4) Juzi 10s behavioral warning compatibility for roof & radio + preemptive lights_on.
+	game.visitor_system.set_cat_adopted(true)
+	game.journal_stats["catAdopted"] = true
+	game.night_flags = {"knock_01_done": true}
+	game.night_director.sync_flags(game.night_flags)
+	game.day_cycle.sync_state(0.92, 60)
+	assert(game.night_director.debug_start_warning("scratch_roof", 60))
+	assert(game.visitor_system.is_night_warning_active() and game.visitor_system.get_night_warning_direction() == "roof", "Juzi warns upward for scratch_roof")
+	game.night_physical_action.emit("lights_on")
+	game.night_director.update_tick(10.2, game._build_night_director_ctx())
+	assert(game.night_director.get_active_event_id().is_empty() and bool(game.night_flags.get("roof_scratch_calmed", false)), "preemptive lights_on resolves scratch_roof")
+	assert(not game.visitor_system.is_night_warning_active(), "Juzi calms after roof resolve")
+
+	assert(game.night_director.debug_start_warning("radio_static", 60))
+	assert(game.visitor_system.is_night_warning_active() and game.visitor_system.get_night_warning_direction() == "radio", "Juzi warns toward radio for radio_static")
+	game.night_director.update_tick(10.2, game._build_night_director_ctx())
+	assert(game.night_director.get_active_event_id() == "radio_static", "radio_static activates after 10s Juzi warning")
+	game.night_physical_action.emit("radio_off")
+	assert(not game.visitor_system.is_night_warning_active(), "Juzi calms after radio_static silenced")
+
+	# 5) Morning settlement & save reload restore of both settlement lines + free_build isolation.
+	game.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	game.queue_free()
+	await process_frame
+	var reloaded := Game.new()
+	reloaded._save_store = store
+	root.add_child(reloaded)
+	reloaded.hud.set_start_overlay_visible(false)
+	await physics_frame
+	await process_frame
+	var lines60: Array[String] = reloaded.night_director.get_settlement_lines(60)
+	var has_roof_line := false
+	var has_radio_line := false
+	for l: String in lines60:
+		has_roof_line = has_roof_line or l.contains("屋顶")
+		has_radio_line = has_radio_line or l.contains("收音机")
+	assert(has_roof_line and has_radio_line, "both scratch_roof and radio_static settlement lines survive reload: %s" % str(lines60))
+	reloaded._on_night_ended(60)
+	assert(reloaded.hud._night_note.text.contains("屋顶") and reloaded.hud._night_note.text.contains("收音机"), reloaded.hud._night_note.text)
+	# free_build must never draw new events.
+	reloaded.game_mode = "free_build"
+	reloaded.night_flags = {"knock_01_done": true}
+	reloaded.night_director.sync_flags(reloaded.night_flags)
+	reloaded.day_cycle.sync_state(0.92, 61)
+	reloaded.night_director.update_tick(12.0, reloaded._build_night_director_ctx())
+	assert(reloaded.night_director.get_active_event_id().is_empty(), "free_build isolates scratch_roof & radio_static")
+	reloaded.queue_free()
+	await process_frame
+	assert(store.reset() == OK)
+	print("PASS M4 card3 scratch_roof and radio_static physical events, real input, Juzi warning, cap, settlement and save restore")
 	return true
 
 

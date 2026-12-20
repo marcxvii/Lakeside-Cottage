@@ -8,13 +8,14 @@
 ## 一、下一条提示词（直接复制到新窗口）
 
 ```
-继续 Lakeside Cottage M4 卡 3（v0.37-c），补齐 M4 的 2 个物理夜晚事件（`scratch_roof` 屋顶轻抓声 + `radio_static` 收音机突响白噪）并接入 `data/night_events.json`、`night_director.gd` 与清晨小结。先读 CLAUDE.md、VISION.md、ROADMAP.md 与 docs/REBOOT_BLUEPRINT.md 的 §6（物理化夜晚事件库）与 M4 章节。
-1. 在 `data/night_events.json` 新增 `scratch_roof` 与 `radio_static` 两条物理夜晚事件定义（严格零弹窗、零文字选项、零 Jump Scare），校验 `RebootData.validate_night_events()` 仍全过。
-2. 在 `night_director.gd` 接入两事件的物理呈现与物理回应：
-   - `scratch_roof`：屋顶持续抓挠闷声 + 屋顶木屑微粒/天花板轻响；物理回应包含保持室内安全/点暖灯或关灯静立/按既有物理信号结算，超时平稳结算并写入 `night_flags` 与清晨小结。
-   - `radio_static`：收音机/屋内突响短波白噪电流声；物理回应包含靠近收音机按 `E` 关机/调台或无视超时，接入 `ambient_audio.gd` 程序化音效，结果写入 `night_flags` 与清晨小结。
-   - 保持与 `knock_01`、`window_stare` 的每夜上限（≤2 件）、橘子 10 秒预警（屋顶/屋内事件合理兼容）及旧档/自由沙盒隔离。
-3. 真实输入验证：两事件自然/调试抽取、物理回应与超时分支、清晨小结写入与读档恢复、既有 `knock_01`/`window_stare` 回归不破。
+继续 Lakeside Cottage M5 卡 1（v0.38-a）：30 分钟垂直切片整合 + 翻新 ASMR / 对讲机滤波电流声 / 入夜骤静反差（M5 垂直切片与 Go/No-Go 熔断评审前技术整合）。先读 CLAUDE.md、VISION.md、ROADMAP.md 与 docs/REBOOT_BLUEPRINT.md 的 §9（30 分钟垂直切片与体验节拍）、§10（音效与氛围反差）及 M5 章节。
+1. 音效与氛围升级（`ambient_audio.gd`）：
+   - 翻新六大动词（扫擦拖把、修补锤敲击、滚筒刷墙、垃圾抓取/投掷入筐、拉闸通电）补齐随机音高与轻微音色变体（ASMR 层次感，零刺耳峰值）。
+   - 对讲机通道播放叠加轻度带通滤波 + 开关麦电流“咔哒/沙沙”声，与普通电台/环境音拉开层次。
+   - 入夜骤静反差：黄昏转入夜晚（`day_cycle` 进入 `night`）时环境风鸟虫鸣平滑收敛至极低底噪，与关门低通隔音、门外敲门/屋顶抓挠/收音机白噪形成明确听觉反差。
+2. 30 分钟垂直切片整合与独立试玩入口（`Play-M5.cmd` / `trial_m5.py` / `trial_m5.gd`）：
+   - 按蓝图 §9 硬范围整合 M1–M4（仅湖畔 `lakeside`、自家破木屋翻新通电 → 第一夜物理事件 → 次日接老顾栈桥棚屋委托、抱蓄电池赶黄昏、翻新通电交房点亮对岸 Horizon Beacon → 第二夜含橘子预警与老顾搬入次日对讲机），隔离玩家主存档，记录关键里程碑计时与 Go/No-Go 四项熔断指标反馈表。
+3. 全流程回归：新增/扩展存档与交互回归覆盖 M1→M4 串联路径，确保 M1–M4 既有回归与旧档/自由沙盒不破。
 按 AGENTS.md 通过 capture.ps1 隔离桌面同机位基线与 -Before 复拍，检查原图，跑 -Regression all，跨系统跑全套，改工具另跑 test_review.py。同步交接与路线图，按门禁审查、提交推送并核对远端。
 ```
 
@@ -43,11 +44,21 @@
 | M3 卡 3 v0.36-c | **已完成（本轮推送）** | 棚屋电箱拉闸通电（未装电池明确提示）、吊灯点亮与 `power_on` 勾选；`horizon_beacon.gd` 远景暖灯代理（发光灯泡+光晕+水面反射条）按 `horizon_lights` 存读重建；进度存 `commissions.comm_01_laogu.shed.power_on`，与自家零串扰；存档回归第 15 项扩展 |
 | M3 卡 4 v0.36-d | **已完成（本轮推送）** | 棚屋清单摆放（`warm_lamp_01`/`bed_simple`/`chair_wood` 映射图鉴三件，支持棚屋清单箱与 Tab 图鉴双入口、限定棚屋室内范围且独立存 `commissions.comm_01_laogu.shed.placed`、支持 `F` 重摆/`X` 收起与往返自家隔离）；后墙工单验收点按 `E` 逐项核验 7 项必做与 3 项老顾讲究（`wall_warm_gray`/`porch_warm_yellow`/`no_cold_white`），未齐明确列缺项；齐全后发放 `commission_data.json` 报酬（灯油/废金属/粗布、二级拖把与电钻、区域 Buff、旧账本线索，无货币）、工单置已交付、1600×900 Before/After 对比照存 `user://screenshots/`、对讲机一次性通道播 `laogu_done`/`laogu_done_partial` 与入住台词（无新弹窗）；存档回归第 16 项 |
 | M4 卡 1 v0.37-a | **已完成并推送**（`3ec479c`） | 老顾搬入栈桥棚屋（`ShedInhabited`：老顾身影与提灯、檐角暖灯、两侧窗缝暖光影、茶凳保温瓶，支持按 `E` 打招呼且不重复发奖）、次日清晨对讲机自动播报 `laogu_living`（按夜/标志位双防重播，无弹窗）、`lakeside_porch_efficiency` 降低自家门廊灯及户外油灯夜间消耗 50% 并在状态栏「（门廊灯·省油）」与清晨结算「门廊省油减耗」可见、二级拖把（1.65x 扫擦速度 / 1.35x 范围 / +0.6m 触达）与二级修补锤（每次 2 步 / 冷却 0.55x）落地生效；`horizon_lights` 已交付读档自愈；存档回归第 17 项 |
-| M4 卡 2 v0.37-b | **已完成（本轮推送）** | 橘子高冷监工 AI：白天在栈桥棚屋墙角（`cat_find_laogu_note`，附对讲机彩蛋 `laogu_secret_note`）与湖畔木屋院东（`cat_find_lakeside_tin`）嗅探隐藏旧物，靠近停下竖耳盯角、按 `E` 翻看触发轻度幽默文本且持久化于 `journal_stats.catFinds` 防重复、零数值加成、保留领养与撸猫；夜晚 `night_director` 抽取 `knock_01`/`window_stare` 前约 10 秒发 `event_warning`，橘子在自家屋内炸毛/哈气（`play_cat_hiss`）/朝门或窗紧盯（零弹窗/零预警字幕），10 秒预警期内提前拉闩/拉帘/关灯即生效，事件结算后屋内原地平静休息不穿墙沉地；未领养/自由沙盒/非湖畔生态/旧档全兼容；存档回归第 18 项 |
-| M4 卡 3 | 下一项 | 补 2 个物理夜晚事件（`scratch_roof`、`radio_static`），见蓝图 §6 与 M4 |
-| M5 至 M8 | 排队 | M5 垂直切片整合 + Go/No-Go、M6–M8 量产与打包，见 ROADMAP.md 与蓝图 §13 |
+| M4 卡 2 v0.37-b | **已完成并推送**（`041493a`） | 橘子高冷监工 AI：白天在栈桥棚屋墙角（`cat_find_laogu_note`，附对讲机彩蛋 `laogu_secret_note`）与湖畔木屋院东（`cat_find_lakeside_tin`）嗅探隐藏旧物，靠近停下竖耳盯角、按 `E` 翻看触发轻度幽默文本且持久化于 `journal_stats.catFinds` 防重复、零数值加成、保留领养与撸猫；夜晚 `night_director` 抽取 `knock_01`/`window_stare` 前约 10 秒发 `event_warning`，橘子在自家屋内炸毛/哈气（`play_cat_hiss`）/朝门或窗紧盯（零弹窗/零预警字幕），10 秒预警期内提前拉闩/拉帘/关灯即生效，事件结算后屋内原地平静休息不穿墙沉地；未领养/自由沙盒/非湖畔生态/旧档全兼容；存档回归第 18 项 |
+| M4 卡 3 v0.37-c | **已完成（本轮推送）** | 补齐 M4 两个物理夜晚事件：`scratch_roof`（屋顶轻抓闷声 `play_roof_scratch` + 天花板落屑 `NightRoofDust` 与地面灰堆 `NightRoofDustPile`；开灯/点暖炉 `keep_warm_light`、关灯静立 4 秒 `lights_off_stand_still`、35 秒超时记 `roof_leak` 与灰堆留至清晨）与 `radio_static`（短波白噪 `play_radio_static_burst` + 工作台内置收音机 `NightCabinRadio`/已摆 `cat_arcade_radio` 脉冲暖光；按 `E` 关机 `radio_off` 零弹窗、贴近静听 5 秒 `radio_listen` 获截断呼号线索 `clue_night_callsign`、远离超时 `noise_pollution`）；接入 `night_events.json` 与 `RebootData` 校验、每夜 ≤2 事件硬上限、橘子 10 秒 `roof`（抬头盯顶）/`radio` 预警与提前回应免播开场音效、清晨小结与读档恢复及自由沙盒隔离；存档回归第 19 项 |
+| M5 卡 1 v0.38-a | 下一项 | 30 分钟垂直切片整合 + 翻新 ASMR / 对讲机电流声 / 入夜骤静 + `Play-M5.cmd` 试玩入口，见蓝图 §9、§10 与 M5 |
+| M6 至 M8 | 排队 | M6–M8 量产与打包，见 ROADMAP.md 与蓝图 §13 |
 
 ---
+
+### M4 卡 3 技术回归
+
+- 数据与校验：`data/night_events.json` 新增 `scratch_roof`（`kind: roof_scratch`，35 秒，触发分支 `keep_warm_light` / `lights_off_stand_still` / `timeout`）与 `radio_static`（`kind: radio_static`，35 秒，触发分支 `radio_off` / `radio_listen` / `timeout`），`reboot_data.gd` 的 `PHYSICAL_TRIGGERS` 同步补齐三项新物理触发器并通过 `validate_night_events()` 校验。
+- 物理呈现与交互：
+  - `scratch_roof`：未修屋顶或雨/雪夜可自然抽取；触发时播放 `ambient_audio.play_roof_scratch`（10s/21s 渐弱重播）并在天花板下方生成飘落木屑 `NightRoofDust` 与地面灰堆 `NightRoofDustPile`；玩家开灯/点炉触发 `lights_on` 立即以 `keep_warm_light` 退去，关灯静立 4 秒以 `lights_off_stand_still` 结算，35 秒超时记 `roof_leak` 且地面灰堆保留至清晨结算。
+  - `radio_static`：木屋通电后可自然抽取；触发时播放 `ambient_audio.play_radio_static_burst`（9s/18s/27s 渐弱重播），屋内未摆收音机时在工作台角亮起内置复古短波收音机 `NightCabinRadio`（发光琥珀刻度盘 + 双黄铜旋钮 + 呼吸光晕），若已摆 `cat_arcade_radio` 则隐藏兜底机直接作用于已摆家具；对准按 `E` 物理关机（零弹窗、不打开电台面板），贴近 2.45m 静听 5 秒触发 `radio_listen` 获 `clue_night_callsign` 线索，远离 35 秒超时记 `noise_pollution`。
+  - 兼容与隔离：`night_director.gd` 增加 `_events_triggered_this_night < 2` 硬上限；`visitor_system.gd` 扩展橘子 10 秒预警支持 `roof`（抬头仰视天花板）与 `radio` 方向；自由沙盒与旧档完全隔离。
+- 验证：新增 `scenarios/m4-night-events.json` 四机位（`01-scratch-roof` 落屑 → `02-radio-static` 工作台亮盘与 `[E]` 提示 → `03-radio-silenced` 关机无弹窗 → `04-morning-summary` 清晨小结两句合排），首轮目视发现收音机正面背对屋内，调整朝向并补格栅与黄铜旋钮后复拍 `m4c-night-events3` / `m4c-night-events-final` 四张均衡档 1280×720 原图全部核查通过；改前基线 `m4c-before-*` vs 改后对照中 `m2-night`（6 张）与 `m4-cat-monitor`（4 张）共 10 张 RMSE 全 0.00；`-Suite all -Fixed` 47 组全过（报告在 `tools/capture/output/m4c-suite-all/index.html`）；独立只读审查 0 Critical / 0 High，发现 3 处低成本 Medium（`main.gd` 可空三元显式类型与 `clues` 类型守卫、`night_director.gd` 生成持久夜道具时重置 `night_props_cleared`、橘子 10 秒预警期提前应对跳过开场音效），已一轮全部修复并补 `dust_pile` 清晨清除断言（同时因 save 回归扩至 19 组将 `regression.py` 单套超时由 120s 提至 240s），复跑 `test_review.py` 8 项、`-Regression all`（save 19 项 + story 2 项）与 `m4c-night-events-final` 全过。注：同一夜晚中途存档读档后的单夜计数持久化留待 M5/M6 按需扩展。M4 全部 3 张卡技术验收完成（待 M5 垂直切片合并真人盲测）。
 
 ### M4 卡 2 技术回归
 

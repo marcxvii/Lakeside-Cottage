@@ -1778,6 +1778,10 @@ func _get_current_interact_target() -> Dictionary:
 	if app_phase == "playing" and not photo_mode and not placement.is_active and _renovation_available() and cabin.is_inside(player.global_position) and condition.aimed(player.camera):
 		return {"kind": "breaker"}
 
+	if app_phase == "playing" and not photo_mode and not placement.is_active and night_director != null and night_director.is_radio_static_active() and cabin.visible and cabin.is_inside(player.global_position):
+		if night_director.is_aiming_cabin_radio(player.camera.global_position, -player.camera.global_basis.z, player.global_position):
+			return {"kind": "night_radio_static"}
+
 	# An explicit aim at usable furniture takes precedence over proximity triggers.
 	var aimed_id := placement.get_aimed_placed_item_id()
 	var aimed_item: Dictionary = _find_placed_item(aimed_id) if not aimed_id.is_empty() else {}
@@ -1888,6 +1892,10 @@ func _update_interaction_prompt() -> void:
 	if target.get("kind") == "breaker":
 		hud.set_clean_meter("", 0.0)
 		hud.set_prompt(Keybindings.label("interact"), condition.hint())
+		return
+	if target.get("kind") == "night_radio_static":
+		hud.set_clean_meter("", 0.0)
+		hud.set_prompt(Keybindings.label("interact"), "按掉收音机白噪开关")
 		return
 	if target.get("kind", "") in ["", "door", "workbench"] and equipped_tool not in ["hammer", "roller", "mop"] and _renovation_available() and cabin.is_inside(player.global_position):
 		var fault := repairs.aimed(player.camera.global_position, -player.camera.global_basis.z)
@@ -2004,8 +2012,11 @@ func _update_interaction_prompt() -> void:
 					else:
 						hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [act, f_name])
 				"radio":
-					var r_act := "正在收听短波" if not radio_channel_id.is_empty() else "调谐短波电台"
-					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [r_act, f_name])
+					if night_director != null and night_director.is_radio_static_active() and _placed_item_inside_cabin(f_item):
+						hud.set_prompt("E", "按掉收音机白噪开关「%s」" % f_name)
+					else:
+						var r_act := "正在收听短波" if not radio_channel_id.is_empty() else "调谐短波电台"
+						hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [r_act, f_name])
 				"vinyl":
 					var v_act := "暂停音乐" if audio.is_vinyl_playing else "播放音乐"
 					hud.set_prompt("E / F / X", "%s「%s」 · [F] 重摆 · [X] 拆解 · [C] 换色" % [v_act, f_name])
@@ -2148,6 +2159,10 @@ func _handle_interact() -> void:
 		"breaker":
 			_use_breaker()
 			return
+		"night_radio_static":
+			night_physical_action.emit("radio_off")
+			hud.show_toast("你按掉了收音机开关，屋里重新安静下来")
+			return
 		"trash_prop":
 			if equipped_tool in ["mop", "hammer", "roller"]:
 				_on_select_tool("none")
@@ -2285,7 +2300,11 @@ func _handle_interact() -> void:
 					else:
 						hud.show_toast("温热的水汽袅袅升起，洗去一整天的疲惫（背包有粗麻布时可加一包草药）")
 				"radio":
-					_open_radio_ui()
+					if night_director != null and night_director.is_radio_static_active() and _placed_item_inside_cabin(f_item):
+						night_physical_action.emit("radio_off")
+						hud.show_toast("你按掉了收音机开关，屋里重新安静下来")
+					else:
+						_open_radio_ui()
 				"vinyl":
 					var playing := audio.toggle_vinyl()
 					audio.play_switch_click(playing)
@@ -3432,8 +3451,28 @@ func get_night_physical_state() -> Dictionary:
 	}
 
 
+func _find_indoor_radio_world_pos() -> Vector3:
+	for item_v: Variant in placed_items:
+		if not (item_v is Dictionary):
+			continue
+		var item: Dictionary = item_v
+		if _get_furniture_action_kind(item) != "radio":
+			continue
+		if not _placed_item_inside_cabin(item):
+			continue
+		var node: Node3D = placement.get_placed_node(str(item.get("instanceId", ""))) if placement != null else null
+		if node != null:
+			return node.global_position
+		var pos_v: Variant = item.get("position", null)
+		if pos_v is Array and (pos_v as Array).size() >= 3:
+			return Vector3(float((pos_v as Array)[0]), float((pos_v as Array)[1]), float((pos_v as Array)[2]))
+	return Vector3.INF
+
+
 func _build_night_director_ctx() -> Dictionary:
 	var phys := get_night_physical_state()
+	var roof_unrepaired := repairs != null and repairs.visible and int(repairs.get_steps().get("fix_roof", 0)) < 3
+	var precip := time_weather != null and (time_weather.weather == "rain" or time_weather.weather == "heavy_rain" or time_weather.weather == "snow")
 	return {
 		"is_night": day_cycle.is_night(),
 		"night_day": day_cycle.get_night_day(),
@@ -3446,6 +3485,10 @@ func _build_night_director_ctx() -> Dictionary:
 		"has_shield_furniture": bool(phys.get("has_shield_furniture", false)),
 		"door_bolted": bool(phys.get("door_bolted", false)),
 		"interior_lights_off": bool(phys.get("interior_lights_off", false)),
+		"house_powered": bool(phys.get("house_powered", false)),
+		"roof_unrepaired": roof_unrepaired,
+		"is_precip_weather": precip,
+		"placed_radio_pos": _find_indoor_radio_world_pos(),
 		"player_position": player.global_position,
 		"player_velocity": player.velocity,
 		"player_forward": -player.camera.global_basis.z,
@@ -3466,9 +3509,17 @@ func _on_night_event_warning_cleared() -> void:
 
 
 func _on_night_event_resolved(event_id: String, trigger: String, _result: Dictionary) -> void:
+	if event_id == "radio_static" and trigger == "radio_listen":
+		var clues_v: Variant = journal_stats.get("clues", null)
+		var clues: Array = clues_v if clues_v is Array else []
+		if not clues.has("clue_night_callsign"):
+			clues.append("clue_night_callsign")
+			journal_stats["clues"] = clues
 	_persist_state()
 	if event_id == "knock_01" and trigger == "door_open":
 		hud.show_toast("门外空无一人 · 地上一个旧布袋，灯油已收下")
+	elif event_id == "radio_static" and trigger == "radio_listen":
+		hud.show_toast("电流声里漏出一句被截断的呼号……（已记入清晨手记）")
 
 
 func _get_furniture_rest_pose(item_name: String) -> String:

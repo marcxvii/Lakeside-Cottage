@@ -757,6 +757,39 @@ func _exercise(action: String) -> bool:
 			game.visitor_system.update_system(0.08, game._elapsed + 2.0, 1, 0.95, game.player.global_position, true, false, true)
 			await process_frame
 			return game.night_director.get_pending_event_id() == "window_stare" and game.visitor_system.is_night_warning_active() and game.visitor_system.get_night_warning_direction() == "window"
+		"m4_night_scratch_roof":
+			game.time_weather.time_of_day = 0.92
+			game.time_weather.day_count = 1
+			game.day_cycle.sync_state(0.92, 1)
+			game.condition.breaker_on = true
+			game.cabin.breaker_on = true
+			game.cabin.door_open = false
+			game.night_flags = {"knock_01_done": true}
+			game.night_director.sync_flags(game.night_flags)
+			game._update_light_network(0.0, false)
+			game.player.reset_pose(Vector3(0.85, Cabin.FLOOR_Y, 0.45), 1.45, 0.12)
+			game.night_director.debug_start_event("scratch_roof", 1)
+			game.night_director.update_tick(3.5, game._build_night_director_ctx())
+			await process_frame
+			var dust_node: Node3D = game.cabin.get_node_or_null("NightRoofDust")
+			return game.night_director.get_active_event_id() == "scratch_roof" and dust_node != null and dust_node.visible
+		"m4_night_radio_static":
+			game.night_physical_action.emit("lights_on")
+			game.player.reset_pose(Vector3(1.15, Cabin.FLOOR_Y, 0.85), -1.88, -0.48)
+			game.night_director.debug_start_event("radio_static", 1)
+			game.night_director.update_tick(0.4, game._build_night_director_ctx())
+			await process_frame
+			await process_frame
+			var rnode: Node3D = game.cabin.get_node_or_null("NightCabinRadio")
+			return game.night_director.get_active_event_id() == "radio_static" and rnode != null and rnode.visible and game._get_current_interact_target().get("kind") == "night_radio_static"
+		"m4_night_radio_off":
+			_key(KEY_E)
+			await process_frame
+			return game.night_director.get_active_event_id().is_empty() and bool(game.night_flags.get("radio_static_muted", false)) and not game.hud.is_radio_open
+		"m4_night_morning":
+			game._on_night_ended(1)
+			await process_frame
+			return game.hud._night_note.visible and game.hud._night_note.text.contains("屋顶") and game.hud._night_note.text.contains("收音机")
 		"door_open", "door_close":
 			var opening := action == "door_open"
 			if game.cabin.door_open == opening or game._get_current_interact_target().get("kind") != "door":

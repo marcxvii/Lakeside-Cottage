@@ -37,6 +37,9 @@ const PHYSICAL_TRIGGERS: Array[String] = [
 	"curtain_draw",
 	"flashlight_window",
 	"peek_window",
+	"keep_warm_light",
+	"radio_off",
+	"radio_listen",
 	"timeout",
 ]
 const MIN_EVENT_DURATION_SEC := 30

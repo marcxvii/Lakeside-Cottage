@@ -1,0 +1,16 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "cabinStage": 2,
+  "gameMode": "story",
+  "graphicsQuality": "balanced",
+  "weather": "rain",
+  "timeOfDay": 0.92,
+  "hud": true,
+  "shots": [
+    {"name": "01-scratch-roof", "action": "m4_night_scratch_roof", "time": 0.92, "pos": [0.85, 0.35, 0.45], "yaw": 1.45, "pitch": 0.12},
+    {"name": "02-radio-static", "action": "m4_night_radio_static", "time": 0.92, "pos": [1.15, 0.35, 0.85], "yaw": -1.88, "pitch": -0.48},
+    {"name": "03-radio-silenced", "action": "m4_night_radio_off", "time": 0.92, "pos": [1.15, 0.35, 0.85], "yaw": -1.88, "pitch": -0.48},
+    {"name": "04-morning-summary", "action": "m4_night_morning", "time": 0.28, "pos": [0.5, 0.35, 0.8], "yaw": 0.0, "pitch": -0.05}
+  ]
+}

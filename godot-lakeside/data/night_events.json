@@ -101,6 +101,86 @@
           }
         }
       ]
+    },
+    {
+      "id": "scratch_roof",
+      "weight": 7,
+      "requires": {"roof_or_storm": true},
+      "presentation": {
+        "kind": "roof_scratch",
+        "sound": "roof_scratch_soft",
+        "duration_sec": 35,
+        "cat_prewarn": false
+      },
+      "physical_outcomes": [
+        {
+          "trigger": "keep_warm_light",
+          "conditions": {},
+          "result": {
+            "text": "屋顶的刮擦声在暖光下慢慢退去了。",
+            "flags": ["roof_scratch_calmed"],
+            "cost": {}
+          }
+        },
+        {
+          "trigger": "lights_off_stand_still",
+          "conditions": {},
+          "result": {
+            "text": "灯灭后屋里静了下来，瓦片上的动静也停了。",
+            "flags": ["roof_scratch_quieted"],
+            "cost": {}
+          }
+        },
+        {
+          "trigger": "timeout",
+          "conditions": {},
+          "result": {
+            "text": "屋顶瓦片响了半夜，天亮后檐口多了一处漏点。",
+            "flags": ["roof_scratch_leak"],
+            "cost": {"roof_leak": 1}
+          }
+        }
+      ]
+    },
+    {
+      "id": "radio_static",
+      "weight": 6,
+      "requires": {"house_powered": true},
+      "presentation": {
+        "kind": "radio_static",
+        "sound": "radio_static_burst",
+        "duration_sec": 35,
+        "cat_prewarn": false
+      },
+      "physical_outcomes": [
+        {
+          "trigger": "radio_off",
+          "conditions": {},
+          "result": {
+            "text": "你按掉了收音机开关，屋里重新安静下来。",
+            "flags": ["radio_static_muted"],
+            "cost": {}
+          }
+        },
+        {
+          "trigger": "radio_listen",
+          "conditions": {},
+          "result": {
+            "text": "电流声里漏出一句被截断的呼号——「……灯塔北岸，三号栈桥回话……」。",
+            "flags": ["radio_static_clue", "clue_night_callsign"],
+            "cost": {}
+          }
+        },
+        {
+          "trigger": "timeout",
+          "conditions": {},
+          "result": {
+            "text": "收音机沙沙响了整夜，电流声把屋外的什么东西引近了些。",
+            "flags": ["radio_static_attracted"],
+            "cost": {"noise_pollution": 1}
+          }
+        }
+      ]
     }
   ]
 }
