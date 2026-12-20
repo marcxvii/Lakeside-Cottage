@@ -746,7 +746,9 @@ func set_weather(new_weather: String) -> void:
 		weather = new_weather
 
 
-func set_roof_collider_pos(cabin_world_pos: Vector3, cabin_yaw: float = 0.0) -> void:
+func set_roof_collider_pos(cabin_world_pos: Vector3, cabin_yaw: float = 0.0, size_override: Vector3 = Vector3.ZERO) -> void:
+	if _roof_collider != null:
+		_roof_collider.size = size_override if size_override != Vector3.ZERO else Vector3(7.5, 5.2, 6.3)
 	_rain_mask_dirty = true
 	_roof_base_pos = cabin_world_pos
 	_roof_yaw = cabin_yaw

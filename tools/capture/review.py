@@ -74,7 +74,7 @@ def validate(data):
             elif key == 'pos':
                 require(isinstance(value, list) and len(value) == 3 and all(map(number, value)), 'Invalid pos')
 
-    fields(data, 'shots biome houseStyle cabinStage weather timeOfDay gameMode graphicsQuality hud tutorial tutorialStep starterActive comfort renovating m5Slice')
+    fields(data, 'shots biome houseStyle cabinStage weather timeOfDay gameMode graphicsQuality hud tutorial tutorialStep starterActive comfort renovating m5Slice showcase')
     shots = data.get('shots')
     require(isinstance(shots, list) and shots, 'Expected nonempty shots array')
     names = []

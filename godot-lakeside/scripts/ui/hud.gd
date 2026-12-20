@@ -2,6 +2,7 @@ class_name Hud
 extends CanvasLayer
 
 signal start_clicked()
+signal showcase_clicked()
 signal quit_clicked()
 signal new_journey_clicked()
 signal biome_selected(biome_id: String)
@@ -1760,6 +1761,15 @@ func _build_start_overlay() -> void:
 	enter_btn.add_theme_color_override("font_color", Color(0.10, 0.07, 0.03))
 	enter_btn.pressed.connect(func() -> void: start_clicked.emit())
 	action_row.add_child(enter_btn)
+
+	var showcase_btn := Button.new()
+	showcase_btn.name = "ShowcaseBtn"
+	showcase_btn.text = "湖景样板间"
+	showcase_btn.custom_minimum_size = Vector2(126, 46)
+	showcase_btn.add_theme_font_size_override("font_size", 13)
+	_style_action_button(showcase_btn, Color(0.14, 0.30, 0.28, 0.94), Color(0.55, 0.90, 0.78, 0.58), TEXT_WHITE, 10, 12, 10)
+	showcase_btn.pressed.connect(func() -> void: showcase_clicked.emit())
+	action_row.add_child(showcase_btn)
 
 	var edit_house_btn := Button.new()
 	edit_house_btn.text = "编辑房屋 (H)"

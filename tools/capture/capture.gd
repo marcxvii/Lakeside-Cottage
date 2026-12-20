@@ -1619,6 +1619,9 @@ func run_capture() -> void:
 		"comfort": config.get("comfort", {}),
 	}
 	root.add_child(game)
+	if bool(config.get("showcase", false)):
+		game.enter_showcase_mode()
+		game.player.set_pointer_locked(false)
 	game.hud.visible = bool(config.get("hud", false))
 	game.player.set_physics_process(false)
 	# Desktop pointer motion can otherwise rotate the camera during fixed shots.

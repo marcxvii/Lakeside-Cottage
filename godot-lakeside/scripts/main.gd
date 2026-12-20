@@ -65,9 +65,12 @@ const HorizonBeaconScript := preload("res://scripts/world/horizon_beacon.gd")
 const HouseCondition := preload("res://scripts/world/house_condition.gd")
 const RepairSpots := preload("res://scripts/world/repair_spot.gd")
 const PaintStrips := preload("res://scripts/world/paint_strip.gd")
+const LakesideShowcaseScript := preload("res://scripts/world/lakeside_showcase.gd")
 var condition: HouseCondition
 var repairs: RepairSpots
 var paint: PaintStrips
+var lakeside_showcase: LakesideShowcaseScript
+var showcase_mode: bool = false
 var _scrub_button_down := false
 var _renovation_step := ""
 var _mop_swing_clock := 0.0
@@ -318,9 +321,12 @@ func _ready() -> void:
 	add_child(horizon_beacon)
 	horizon_beacon.build()
 	_apply_horizon_lights()
+	lakeside_showcase = LakesideShowcaseScript.new()
+	add_child(lakeside_showcase)
 	if commission.shed_props != null:
 		commission.shed_props.trash_binned.connect(_on_shed_trash_binned)
 	hud.start_clicked.connect(_on_start_clicked)
+	hud.showcase_clicked.connect(_on_showcase_clicked)
 	hud.new_journey_clicked.connect(_on_new_journey_clicked)
 	hud.quit_clicked.connect(func() -> void:
 		_persist_state()
@@ -606,6 +612,9 @@ func _ready() -> void:
 	elif _save_store.migrated_from > 0:
 		hud.show_toast("已迁移旧版存档进度至新版")
 
+	if OS.get_cmdline_user_args().has("--showcase"):
+		call_deferred("enter_showcase_mode")
+
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready() and app_phase == "playing":
@@ -704,7 +713,7 @@ func _process(delta: float) -> void:
 	var city := bool(current_biome.get("has_city_skyline", false))
 	var in_penthouse := cabin.visible and cabin.is_in_penthouse(player.global_position)
 	time_weather.set_harbor_sky(city or in_penthouse)
-	var has_roof := cabin.visible and cabin.stage >= 1
+	var has_roof := (cabin.visible and cabin.stage >= 1) or showcase_mode
 	var weather_focus_pos := _preview_camera.global_position if (app_phase == "onboarding" or app_phase == "site_aerial") else player.global_position
 	var clock_rate := 1.0
 	if m5_slice and app_phase == "playing":
@@ -715,12 +724,13 @@ func _process(delta: float) -> void:
 		if commission.delivered() and not _v3_seen_light:
 			_update_v3_window()
 	time_weather.update_weather(dt, weather_focus_pos, has_roof, clock_rate)
-	day_cycle.update(dt, time_weather.time_of_day, time_weather.day_count, app_phase == "playing")
+	if not showcase_mode:
+		day_cycle.update(dt, time_weather.time_of_day, time_weather.day_count, app_phase == "playing")
 	if time_weather.consume_thunder() and audio != null:
-		var inside_thunder := cabin.visible and cabin.is_inside(player.global_position) and cabin.stage == 2
+		var inside_thunder := (lakeside_showcase != null and lakeside_showcase.is_player_inside(player.global_position)) if showcase_mode else (cabin.visible and cabin.is_inside(player.global_position) and cabin.stage == 2)
 		audio.play_thunder(0.55 if inside_thunder else 1.0)
 	var day_now := time_weather.get_day_count()
-	if day_now != _last_day_seen:
+	if not showcase_mode and day_now != _last_day_seen:
 		var wrapped := day_now > _last_day_seen
 		_last_day_seen = day_now
 		if scavenge:
@@ -731,18 +741,23 @@ func _process(delta: float) -> void:
 			hud.show_toast("野外有新物资" + ("，门口有信" if clue_today else ""))
 			_refresh_quest_and_inventory()
 
-	var inside := cabin.visible and cabin.is_inside(player.global_position)
+	var inside := (lakeside_showcase != null and lakeside_showcase.is_player_inside(player.global_position)) if showcase_mode else (cabin.visible and cabin.is_inside(player.global_position))
 	_update_harbor(city, in_penthouse)
 	if terrain:
 		terrain.visible = not in_penthouse
 	if scavenge:
-		scavenge.visible = not in_penthouse
-	var is_sheltered := inside and cabin.stage == 2 and (not cabin.door_open or in_penthouse)
-	var is_partially_sheltered := inside and cabin.stage >= 1 and not is_sheltered
+		scavenge.visible = (not in_penthouse) and (not showcase_mode)
+	var is_sheltered := (inside and lakeside_showcase != null and not lakeside_showcase.terrace_door_open) if showcase_mode else (inside and cabin.stage == 2 and (not cabin.door_open or in_penthouse))
+	var is_partially_sheltered := (inside and not is_sheltered) if showcase_mode else (inside and cabin.stage >= 1 and not is_sheltered)
 
 	var night_factor := time_weather.get_night_factor()
+	if showcase_mode and lakeside_showcase != null:
+		var tod := time_weather.time_of_day
+		var dusk_f := clampf(1.0 - minf(absf(tod - 0.78), absf(tod - 0.24)) / 0.09, 0.0, 1.0)
+		lakeside_showcase.update_showcase(dt, night_factor, time_weather.get_rain_intensity(), dusk_f)
 	var breaker_power := condition != null and condition.breaker_on
-	_update_light_network(dt, true)
+	if not showcase_mode:
+		_update_light_network(dt, true)
 	if horizon_beacon != null:
 		horizon_beacon.sync_frame(current_biome_id == "lakeside" and terrain.visible, time_weather.get_night_factor(), player.camera.global_position)
 	if _door_just_unbolted and _elapsed - _door_unbolt_elapsed > 5.0:
@@ -750,32 +765,35 @@ func _process(delta: float) -> void:
 	cabin.breaker_controls_lamp = _renovation_available()
 	cabin.breaker_on = breaker_power
 	cabin.update_cabin(dt, _elapsed, night_factor, is_sheltered, time_weather.weather, time_weather.time_of_day)
-	if night_director != null and not v3_lifestyle:
+	if night_director != null and not v3_lifestyle and not showcase_mode:
 		night_director.update_tick(dt, _build_night_director_ctx())
 	placement.update_light_bounce(cabin, night_factor, time_weather.get_sun_direction())
 	var holding_trash := (props_carry != null and props_carry.is_carrying()) or (commission.shed_props != null and commission.shed_props.is_carrying())
-	var active_tool := equipped_tool if (game_mode == "story" and app_phase == "playing" and not photo_mode and not placement.is_active and not holding_trash) else "none"
+	var active_tool := equipped_tool if (not showcase_mode and game_mode == "story" and app_phase == "playing" and not photo_mode and not placement.is_active and not holding_trash) else "none"
 	player.set_equipped_tool(active_tool)
-	scavenge.update_points(
-		dt,
-		_elapsed,
-		time_weather.weather,
-		night_factor,
-		player.global_position,
-		-player.camera.global_basis.z,
-		player.is_flashlight_active()
-	)
+	if not showcase_mode:
+		scavenge.update_points(
+			dt,
+			_elapsed,
+			time_weather.weather,
+			night_factor,
+			player.global_position,
+			-player.camera.global_basis.z,
+			player.is_flashlight_active()
+		)
 	_guide_timer -= dt
 	if _guide_timer <= 0.0:
 		_guide_timer = 0.35
-		_update_guide_hint()
-		_update_tutorial_tick()
-	if mailbox:
+		if not showcase_mode:
+			_update_guide_hint()
+			_update_tutorial_tick()
+	if mailbox and not showcase_mode:
 		mailbox.update_mailbox(dt, _elapsed, journal_stats, not _morning_clue_text().is_empty())
 	if story_relics:
-		story_relics.visible = not in_penthouse
-		story_relics.update_relics(dt, _elapsed)
-	if visitor_system:
+		story_relics.visible = (not in_penthouse) and (not showcase_mode)
+		if not showcase_mode:
+			story_relics.update_relics(dt, _elapsed)
+	if visitor_system and not showcase_mode:
 		var cozy_night := is_sheltered and not in_penthouse and night_factor >= 0.55
 		if not cozy_night or not is_instance_valid(_rocker):
 			_hearth_checked = false
@@ -1474,11 +1492,67 @@ func _input(event: InputEvent) -> void:
 			hud.show_toast("已开启窗口置顶（Always on Top）" if win.always_on_top else "已取消窗口置顶")
 			return
 
-		# Shift + Backspace: reset save
+		# Shift + Backspace: reset save (blocked in isolated showcase mode)
 		if key.shift_pressed and key.keycode == KEY_BACKSPACE:
 			get_viewport().set_input_as_handled()
-			_reset_save()
+			if not showcase_mode:
+				_reset_save()
 			return
+
+		# Showcase mode: isolate inputs to safe viewing/strolling/atmosphere controls only
+		if showcase_mode:
+			if key.keycode == KEY_ESCAPE:
+				get_viewport().set_input_as_handled()
+				if photo_mode:
+					_set_photo_mode(false)
+				elif player.is_resting:
+					player.exit_rest(true)
+				elif player.is_pointer_locked:
+					player.set_pointer_locked(false)
+					player.movement_enabled = false
+					hud.set_start_overlay_visible(true)
+				else:
+					hud.set_start_overlay_visible(false)
+					player.movement_enabled = true
+					player.set_pointer_locked(true)
+				return
+			if not player.is_pointer_locked and not player.is_resting:
+				return
+			if _is_action_key(key, "interact"):
+				get_viewport().set_input_as_handled()
+				if player.is_resting:
+					player.exit_rest(true)
+				else:
+					_handle_interact()
+				return
+			if _is_action_key(key, "toggle_time"):
+				get_viewport().set_input_as_handled()
+				# Cycle Day -> Dusk -> Night cleanly in showcase mode
+				var cur_t := time_weather.time_of_day
+				if cur_t < 0.65:
+					time_weather.time_of_day = 0.77
+					hud.show_toast("黄昏暮色")
+				elif cur_t < 0.85:
+					time_weather.time_of_day = 0.94
+					hud.show_toast("静谧夜晚")
+				else:
+					time_weather.time_of_day = 0.44
+					hud.show_toast("晴朗白天")
+				return
+			if _is_action_key(key, "cycle_weather"):
+				get_viewport().set_input_as_handled()
+				var next_w := time_weather.cycle_weather()
+				hud.highlight_weather(next_w)
+				_show_weather_switched_toast(next_w)
+				return
+			if _is_action_key(key, "photo_mode"):
+				get_viewport().set_input_as_handled()
+				_set_photo_mode(not photo_mode)
+				return
+			# Block all main-game build/tool/inventory/relocate shortcuts while in showcase
+			if key.keycode in [KEY_TAB, KEY_B, KEY_M, KEY_H, KEY_F, KEY_X, KEY_C, KEY_G, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5]:
+				get_viewport().set_input_as_handled()
+				return
 
 		if hud.is_mailbox_open and (_is_action_key(key, "interact") or key.keycode in [KEY_ENTER, KEY_KP_ENTER]):
 			get_viewport().set_input_as_handled()
@@ -1928,6 +2002,17 @@ func _furniture_prompt(action: String, can_recolor := true, can_stoke := false) 
 
 
 func _update_interaction_prompt() -> void:
+	if showcase_mode and lakeside_showcase != null:
+		hud.set_clean_meter("", 0.0)
+		if player.is_resting:
+			hud.set_prompt("WASD / E", "起身继续漫步")
+			return
+		var sc_hit := lakeside_showcase.get_interaction_prompt(player.global_position, -player.camera.global_basis.z)
+		if not sc_hit.is_empty():
+			hud.set_prompt(Keybindings.label("interact"), str(sc_hit["prompt"]).trim_prefix("[E] "))
+		else:
+			hud.set_prompt("", "")
+		return
 	if commission.shed_props != null and commission.shed_props.is_carrying():
 		hud.set_prompt("左键", "扔进棚屋入口右边的筐    [右键] 放下")
 		hud.set_clean_meter("手中拿着棚屋垃圾", 1.0)
@@ -2163,6 +2248,29 @@ func _update_interaction_prompt() -> void:
 
 
 func _handle_interact() -> void:
+	if showcase_mode and lakeside_showcase != null:
+		var sc_hit := lakeside_showcase.get_interaction_prompt(player.global_position, -player.camera.global_basis.z)
+		if sc_hit.is_empty():
+			return
+		var kind := str(sc_hit.get("kind", ""))
+		if kind == "terrace_door":
+			var opened := lakeside_showcase.toggle_terrace_door()
+			audio.play_door(opened)
+			hud.show_toast("已推开露台玻璃移门" if opened else "已关上露台玻璃移门")
+		elif kind == "fireplace":
+			var lit := lakeside_showcase.toggle_fireplace()
+			audio.play_click()
+			hud.show_toast("壁炉炉火已点燃" if lit else "壁炉炉火已熄灭")
+		elif kind == "lamps":
+			var on := lakeside_showcase.toggle_lamps()
+			audio.play_click()
+			hud.show_toast("已打开室内氛围灯" if on else "已关闭室内氛围灯")
+		elif kind == "seat":
+			var seat: Dictionary = sc_hit.get("seat", {})
+			var wpos := lakeside_showcase.to_global(seat["local_pos"])
+			player.enter_rest(wpos, float(seat.get("look_yaw", 0.0)), "sit", str(seat.get("prompt", "休憩观景")), float(seat.get("pitch", -0.02)))
+			audio.play_click()
+		return
 	var target := _get_current_interact_target()
 	if target.get("kind") == "commission":
 		var message := commission.interact(inventory, night_flags)
@@ -3032,6 +3140,170 @@ func _on_start_clicked() -> void:
 	player.set_pointer_locked(true)
 
 
+func _on_showcase_clicked() -> void:
+	if showcase_mode:
+		exit_showcase_mode()
+	else:
+		enter_showcase_mode()
+
+
+var _showcase_snapshot: Dictionary = {}
+var _showcase_disabled_colliders: Array[CollisionShape3D] = []
+
+
+func _toggle_world_colliders_for_showcase(disable: bool) -> void:
+	if disable:
+		_showcase_disabled_colliders.clear()
+		for root_node: Node in [cabin, placement.placed_group if placement else null, mailbox]:
+			if root_node == null:
+				continue
+			var stack: Array[Node] = [root_node]
+			while not stack.is_empty():
+				var cur: Node = stack.pop_back()
+				if cur is CollisionShape3D:
+					var cs := cur as CollisionShape3D
+					if not cs.disabled:
+						cs.disabled = true
+						_showcase_disabled_colliders.append(cs)
+				for child in cur.get_children():
+					stack.append(child)
+	else:
+		for cs: CollisionShape3D in _showcase_disabled_colliders:
+			if is_instance_valid(cs):
+				cs.disabled = false
+		_showcase_disabled_colliders.clear()
+
+
+func enter_showcase_mode() -> void:
+	if showcase_mode:
+		return
+	# Snapshot all main-game state BEFORE mutating anything so exit restores 100% cleanly
+	_showcase_snapshot = {
+		"biome_id": current_biome_id,
+		"time_of_day": time_weather.time_of_day,
+		"weather": time_weather.weather,
+		"app_phase": app_phase,
+		"player_pos": player.global_position,
+		"player_yaw": player.rotation.y,
+	}
+	showcase_mode = true
+	if player.is_resting:
+		player.exit_rest(false)
+	if placement.is_active:
+		placement.cancel(false)
+	if current_biome_id != "lakeside":
+		_apply_biome("lakeside", false)
+	var showcase_origin := Vector2(-1.8, 0.0)
+	var ground_y := terrain.get_height_at(showcase_origin.x, showcase_origin.y)
+	_toggle_world_colliders_for_showcase(true)
+	cabin.visible = false
+	if scavenge:
+		scavenge.visible = false
+	if mailbox:
+		mailbox.visible = false
+	if visitor_system:
+		visitor_system.visible = false
+	if story_relics:
+		story_relics.visible = false
+	if commission:
+		commission.visible = false
+	if placement and placement.placed_group:
+		placement.placed_group.visible = false
+	lakeside_showcase.global_position = Vector3(showcase_origin.x, ground_y, showcase_origin.y)
+	lakeside_showcase.rotation.y = 0.0
+	lakeside_showcase.activate()
+	_set_showcase_reed_clearance(lakeside_showcase.global_position, true)
+	time_weather.set_roof_collider_pos(lakeside_showcase.global_position, 0.0, Vector3(13.2, 6.8, 9.6))
+	time_weather.time_of_day = 0.44
+	time_weather.set_weather("clear")
+	var pose := lakeside_showcase.get_spawn_pose()
+	player.reset_pose(pose["pos"], float(pose["yaw"]), float(pose["pitch"]))
+	player.camera.current = true
+	app_phase = "playing"
+	hud.set_start_overlay_visible(false)
+	hud.update_funds(0, false)
+	hud.highlight_weather("clear")
+	var btn := hud.find_child("ShowcaseBtn", true, false) as Button
+	if btn:
+		btn.text = "退出样板间"
+	player.movement_enabled = true
+	player.set_pointer_locked(true)
+	hud.show_toast("湖景样板间（独立试玩，不影响存档）：E 坐下/开移门/壁炉 · T 切昼夜 · R 切天气 · P 拍照")
+
+
+func exit_showcase_mode() -> void:
+	if not showcase_mode:
+		return
+	if player.is_resting:
+		player.exit_rest(false)
+	if photo_mode:
+		_set_photo_mode(false)
+	_set_showcase_reed_clearance(lakeside_showcase.global_position, false)
+	lakeside_showcase.deactivate()
+	_toggle_world_colliders_for_showcase(false)
+	showcase_mode = false
+	var prev_biome := str(_showcase_snapshot.get("biome_id", current_biome_id))
+	if prev_biome != current_biome_id:
+		_apply_biome(prev_biome, false)
+	time_weather.time_of_day = float(_showcase_snapshot.get("time_of_day", time_weather.time_of_day))
+	var prev_weather := str(_showcase_snapshot.get("weather", time_weather.weather))
+	if BiomeConfig.is_valid_weather(prev_weather):
+		time_weather.set_weather(prev_weather)
+		hud.highlight_weather(prev_weather)
+	app_phase = str(_showcase_snapshot.get("app_phase", "playing"))
+	cabin.visible = true
+	if scavenge:
+		scavenge.visible = true
+	if mailbox:
+		mailbox.visible = true
+	if visitor_system:
+		visitor_system.visible = true
+	if story_relics:
+		story_relics.visible = true
+	if placement and placement.placed_group:
+		placement.placed_group.visible = true
+	_sync_commission()
+	hud.update_funds(funds, v3_lifestyle or funds > 0)
+	var btn := hud.find_child("ShowcaseBtn", true, false) as Button
+	if btn:
+		btn.text = "湖景样板间"
+	time_weather.set_roof_collider_pos(cabin.global_position, cabin_yaw)
+	var prev_pos: Vector3 = _showcase_snapshot.get("player_pos", cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35))
+	var prev_yaw: float = float(_showcase_snapshot.get("player_yaw", 0.0))
+	player.reset_pose(prev_pos, prev_yaw, -0.05)
+	player.movement_enabled = false
+	player.set_pointer_locked(false)
+	_showcase_snapshot.clear()
+	hud.set_start_overlay_visible(true)
+	hud.show_toast("已退出湖景样板间，主线存档未受影响")
+
+
+var _saved_reed_transforms: Dictionary = {}
+
+
+func _set_showcase_reed_clearance(center: Vector3, active: bool) -> void:
+	if terrain == null:
+		return
+	var reeds := terrain.find_child("WaterfrontReeds", true, false) as MultiMeshInstance3D
+	if reeds == null or reeds.multimesh == null:
+		return
+	var mm := reeds.multimesh
+	if active:
+		_saved_reed_transforms.clear()
+		for i in range(mm.instance_count):
+			var xf := mm.get_instance_transform(i)
+			var p := xf.origin
+			if absf(p.x - center.x) < 6.5 and p.z >= center.z - 7.4 and p.z <= center.z + 4.4:
+				_saved_reed_transforms[i] = xf
+				mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3(0.0, -50.0, 0.0)))
+	else:
+		for i_key in _saved_reed_transforms.keys():
+			var idx := int(i_key)
+			if idx >= 0 and idx < mm.instance_count:
+				mm.set_instance_transform(idx, _saved_reed_transforms[i_key])
+		_saved_reed_transforms.clear()
+
+
 func _on_select_biome(biome_id: String) -> void:
 	if _hands_busy():
 		hud.highlight_biome(current_biome_id)
@@ -3431,6 +3703,8 @@ func _is_sleepable_rest(f_item: Dictionary) -> bool:
 
 
 func _is_water_blocked_for_player(x: float, z: float) -> bool:
+	if showcase_mode and lakeside_showcase != null and lakeside_showcase.is_on_deck_or_interior(Vector3(x, LakesideShowcaseScript.FLOOR_Y, z)):
+		return false
 	if commission.on_pier(x, z):
 		return false
 	if cabin.is_in_penthouse(player.global_position):
@@ -4144,7 +4418,7 @@ func _capture_photo() -> void:
 
 
 func _persist_state() -> void:
-	if app_phase == "onboarding" or _save_store.write_blocked:
+	if app_phase == "onboarding" or _save_store.write_blocked or showcase_mode:
 		return
 	# Moving a piece is a preview until confirmed. Keep its last committed pose.
 	var furniture := placed_items

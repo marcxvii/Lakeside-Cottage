@@ -1,0 +1,15 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "cabinStage": 2,
+  "weather": "clear",
+  "timeOfDay": 0.44,
+  "gameMode": "free_build",
+  "graphicsQuality": "high",
+  "hud": false,
+  "showcase": true,
+  "shots": [
+    {"name": "perf-day-living", "pos": [0.4, 0.82, 2.75], "yaw": 0.52, "pitch": -0.05, "time": 0.44, "weather": "clear"},
+    {"name": "perf-dusk-living", "pos": [0.4, 0.82, 2.75], "yaw": 0.52, "pitch": -0.05, "time": 0.77, "weather": "clear"}
+  ]
+}

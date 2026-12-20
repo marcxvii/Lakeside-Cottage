@@ -1,0 +1,21 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "cabinStage": 2,
+  "weather": "clear",
+  "timeOfDay": 0.44,
+  "gameMode": "free_build",
+  "graphicsQuality": "high",
+  "hud": false,
+  "showcase": true,
+  "shots": [
+    {"name": "01-day-living", "pos": [0.4, 0.82, 2.75], "yaw": 0.52, "pitch": -0.05, "time": 0.44, "weather": "clear"},
+    {"name": "02-day-sofa-view", "pos": [-3.15, 0.46, 1.02], "yaw": 0.0, "pitch": -0.02, "time": 0.44, "weather": "clear"},
+    {"name": "03-day-hearth-dining", "pos": [-5.4, 0.82, -2.55], "yaw": -2.32, "pitch": -0.04, "time": 0.44, "weather": "clear"},
+    {"name": "04-dusk-living", "pos": [0.4, 0.82, 2.75], "yaw": 0.52, "pitch": -0.05, "time": 0.77, "weather": "clear"},
+    {"name": "05-dusk-exterior", "pos": [6.4, 1.45, -12.4], "yaw": 2.52, "pitch": 0.02, "time": 0.79, "weather": "clear"},
+    {"name": "06-night-living", "pos": [0.4, 0.82, 2.75], "yaw": 0.52, "pitch": -0.05, "time": 0.94, "weather": "clear"},
+    {"name": "07-night-sofa-view", "pos": [-3.15, 0.46, 1.02], "yaw": 0.0, "pitch": -0.02, "time": 0.94, "weather": "clear"},
+    {"name": "08-rain-living", "pos": [0.4, 0.82, 2.75], "yaw": 0.52, "pitch": -0.05, "time": 0.54, "weather": "rain", "rainIntensity": 0.85}
+  ]
+}
