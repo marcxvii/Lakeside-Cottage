@@ -162,6 +162,7 @@ class SliceTrial extends "res://scripts/main.gd":
 
 static func start_trial(parent: Window, folder: String) -> SliceTrial:
 	var game := SliceTrial.new()
+	game.m5_slice = true
 	game._save_store = game.SaveStore.new(folder.path_join("trial.json"))
 	game.timing_path = folder.path_join("timing.json")
 	parent.add_child(game)

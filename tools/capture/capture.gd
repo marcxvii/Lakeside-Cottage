@@ -1594,6 +1594,7 @@ func run_capture() -> void:
 	if fixed:
 		seed(93284)
 	game = CaptureGame.new()
+	game.m5_slice = bool(config.get("m5Slice", false))
 	game.save_override = {
 		"journeyProfile": {"biome": config.get("biome", "rainy_rooftop"),
 			"renovating": bool(config.get("renovating", not shots.is_empty() and shots[0].get("action", "") in ["breaker_missing", "repair_ready", "mop_last_five"])),

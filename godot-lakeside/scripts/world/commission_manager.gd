@@ -27,6 +27,7 @@ var battery := Node3D.new()
 var hands := Node3D.new()
 var sheet := Label.new()
 var board: Vector3
+var board_locked := false
 var player: PlayerController
 var terrain: TerrainLake
 var wood := StandardMaterial3D.new()
@@ -787,7 +788,7 @@ func sync(enabled: bool, playing: bool) -> void:
 		visible = enabled
 		process_mode = PROCESS_MODE_INHERIT if enabled else PROCESS_MODE_DISABLED
 	player.heavy_load = carrying()
-	sheet.visible = enabled and playing and not carrying() and player.is_pointer_locked and (_aim(board, 3.1) or _aim(shed_board, 3.2))
+	sheet.visible = enabled and playing and not board_locked and not carrying() and player.is_pointer_locked and (_aim(board, 3.1) or _aim(shed_board, 3.2))
 	battery.visible = enabled and accepted()
 	if shed_supply_node != null:
 		shed_supply_node.visible = enabled and active()
@@ -838,7 +839,7 @@ func prompt_kind() -> String:
 		return "commission_deliver" if active() else "commission"
 	if delivered() and _aim(LAOGU_POS + Vector3.UP * 1.35, 2.8):
 		return "commission"
-	if _aim(board, 3.1):
+	if not board_locked and _aim(board, 3.1):
 		return "commission"
 	return ""
 
@@ -873,7 +874,7 @@ func prompt() -> String:
 		return "交房验收（还缺 %d 项：%s）" % [missing.size(), missing[0]]
 	if delivered() and _aim(LAOGU_POS + Vector3.UP * 1.35, 2.8):
 		return "和老顾打声招呼"
-	if _aim(board, 3.1):
+	if not board_locked and _aim(board, 3.1):
 		if delivered():
 			return "查看老顾交付工单"
 		return "查看老顾工单" if active() else "接下老顾的委托"

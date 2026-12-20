@@ -104,6 +104,9 @@ var comfort_invert_y: bool = false
 var comfort_show_hands: bool = true
 var journey_profile: Dictionary = {}
 var story_chapter: int = 0
+# Opt-in only for the isolated Play-M5 run and its capture fixture.
+var m5_slice := false
+var _slice_dawn := false
 var camp_center: Vector2 = Vector2(0.0, 0.5)
 var camp_placed: bool = true
 var cabin_yaw: float = 0.0
@@ -416,12 +419,7 @@ func _ready() -> void:
 		else:
 			player.set_pointer_locked(true)
 	)
-	touch_controls.time_pressed.connect(func() -> void:
-		var now_night := time_weather.toggle_day_night()
-		day_cycle.sync_state(time_weather.time_of_day, time_weather.day_count)
-		_persist_state()
-		hud.show_toast("星夜降临，门廊与室内暖灯亮起" if now_night else "阳光洒满山谷与水岸")
-	)
+	touch_controls.time_pressed.connect(_toggle_manual_time)
 	touch_controls.weather_pressed.connect(func() -> void:
 		var next_w := time_weather.cycle_weather()
 		hud.highlight_weather(next_w)
@@ -654,7 +652,18 @@ func _hands_busy() -> bool:
 	return true
 
 
+func _toggle_manual_time() -> void:
+	if m5_slice and not _slice_dawn:
+		hud.show_toast("第一夜会自然过去，清晨后可切换昼夜")
+		return
+	var now_night := time_weather.toggle_day_night()
+	day_cycle.sync_state(time_weather.time_of_day, time_weather.day_count)
+	_persist_state()
+	hud.show_toast("星夜降临，门廊与室内暖灯亮起" if now_night else "阳光洒满山谷与水岸")
+
+
 func _sync_commission() -> void:
+	commission.board_locked = m5_slice and (not _slice_dawn or _guiding_renovation())
 	commission.sync(_is_reboot_cabin_context() and cabin.stage >= 0 and cabin.visible, app_phase == "playing" and not photo_mode)
 	if commission.carrying() and equipped_tool != "none":
 		_on_select_tool("none")
@@ -1633,10 +1642,7 @@ func _input(event: InputEvent) -> void:
 
 		# T: toggle day/night
 		if _is_action_key(key, "toggle_time"):
-			var now_night := time_weather.toggle_day_night()
-			day_cycle.sync_state(time_weather.time_of_day, time_weather.day_count)
-			_persist_state()
-			hud.show_toast("星夜降临，门廊与室内暖灯亮起" if now_night else "阳光洒满山谷与水岸")
+			_toggle_manual_time()
 			return
 
 		# R: cycle weather (clear -> rain -> snow -> mist)
@@ -3261,6 +3267,8 @@ func _on_day_phase_changed(phase: int, previous: int) -> void:
 	if phase == DayCycle.Phase.DAY and previous == DayCycle.Phase.MORNING:
 		hud.show_toast("天色大亮，适合动手翻修和出门拾荒")
 	elif phase == DayCycle.Phase.NIGHT:
+		if m5_slice:
+			_refresh_quest_and_inventory()
 		hud.show_toast("夜幕降临，冷雾漫过湖面 · 留神门窗，或在床边按 [E] 睡到天亮")
 
 
@@ -3272,6 +3280,9 @@ func _on_dusk_warning() -> void:
 
 
 func _on_night_ended(night_day: int) -> void:
+	if m5_slice:
+		_slice_dawn = true
+		_refresh_quest_and_inventory()
 	var summary := light_network.settle_night(night_day)
 	var night_lines: Array[String] = night_director.finalize_at_settlement(night_day) if night_director != null else []
 	var note := str(summary.get("text", "")).trim_prefix("清晨结算 · ").trim_prefix("昨夜")
@@ -3753,7 +3764,14 @@ func _refresh_quest_and_inventory() -> void:
 	var chapters := JourneyProfile.get_story_chapters(journey_profile, current_biome)
 	hud.pressed_flower_available = game_mode == "free_build" or journal_stats.get("pressedFlower", false)
 	hud.tracked_flower_id = flower_wish.get("catalogId", "")
-	hud.update_story_journal(chapters, story_chapter)
+	if m5_slice:
+		chapters.clear()
+		if _guiding_renovation():
+			hud.update_story_journal([{"title": "点亮木屋", "flavor": "修好木屋，在电闸旁拍下翻新前后。"}], 0)
+		else:
+			hud.update_story_journal([_slice_card()], 0)
+	else:
+		hud.update_story_journal(chapters, story_chapter)
 
 	if scavenge.wildflowers:
 		scavenge.wildflowers.visible = not flower_wish.is_empty() and _flower_sample().is_empty() and int(journal_stats.get("flowerDay", -1)) != time_weather.day_count
@@ -3927,6 +3945,9 @@ func _refresh_quest_and_inventory() -> void:
 	if _guiding_renovation():
 		_active_requirements = []
 		_update_renovation_card(true)
+	elif m5_slice and active_wish.is_empty() and flower_wish.is_empty() and active_house_style_wish.is_empty() and active_expansion_id.is_empty():
+		_active_requirements = []
+		hud.update_quest(_slice_card())
 	else:
 		hud.update_quest(view)
 	hud.update_expansions_ui(cabin.expansions, cabin.stage)
@@ -4207,13 +4228,41 @@ func _use_breaker() -> void:
 		var ok := await condition.deliver()
 		if ok and _guiding_renovation():
 			journey_profile.erase("renovating")
+			if m5_slice and not _slice_dawn and not day_cycle.is_night():
+				# Fast renovators still see dusk. Never rewind a late finish.
+				time_weather.time_of_day = maxf(time_weather.time_of_day, DayCycle.NIGHT_START - 15.0 / TimeWeather.DAY_DURATION_SECONDS)
 			_restore_story_target()
 			_refresh_quest_and_inventory()
 			_persist_state()
-		hud.show_toast("翻新前后照片已存入 " + ProjectSettings.globalize_path(condition.folder) if ok else "照片保存失败，请检查截图目录")
+		if ok and m5_slice:
+			hud.show_toast("木屋翻新完成 · 照片已保存")
+		else:
+			hud.show_toast("翻新前后照片已存入 " + ProjectSettings.globalize_path(condition.folder) if ok else "照片保存失败，请检查截图目录")
 
 func _guiding_renovation() -> bool:
 	return bool(journey_profile.get("renovating", false)) and _renovation_available() and story_chapter == 2
+
+func _slice_card() -> Dictionary:
+	var title := "黄昏 · 留在木屋"
+	var hint := "天快黑了。关上门，听听湖边的动静。"
+	var note := "天亮后，去屋旁看看有没有来信。"
+	if _slice_dawn:
+		title = "老顾来信 · 栈桥棚屋"
+		hint = "出门左转，沿木屋外墙走到湖边。对准老顾的木牌按 [%s] 接单。" % Keybindings.label("interact")
+		note = "老顾：昨晚看见你家亮灯了，手艺借我使使？"
+		if commission.delivered():
+			title = "回家看看对岸"
+			hint = "回到木屋窗前，找找老顾家的灯。"
+			note = "栈桥棚屋已交房"
+		elif commission.accepted():
+			title = "翻新栈桥棚屋"
+			hint = "从桥头抱起蓄电池，沿栈桥送到棚屋。装好后按工单翻新、通电并交房。"
+			note = "到棚屋门口查看工单进度"
+	elif day_cycle.is_night():
+		title = "第一夜 · 守着木屋"
+		hint = "留心门窗外的声音。天亮前，可以给墙面刷上喜欢的颜色。"
+	return {"label": "湖畔手记", "title": title, "flavor": hint, "footerNote": note}
+
 
 func _update_renovation_card(force := false) -> void:
 	if not _guiding_renovation() or condition == null:
@@ -5099,7 +5148,7 @@ func _confirm_camp_site(world_pos: Vector3) -> void:
 
 
 func _restore_story_target(recover_placed: bool = false) -> void:
-	if _guiding_renovation():
+	if m5_slice or _guiding_renovation():
 		return
 	if game_mode != "story" or not active_house_style_wish.is_empty() or not active_expansion_id.is_empty():
 		return
@@ -5123,7 +5172,7 @@ func _restore_story_target(recover_placed: bool = false) -> void:
 
 
 func _advance_story_if_matching(completed_kind: String, target_id: String = "") -> bool:
-	if game_mode != "story":
+	if m5_slice or game_mode != "story":
 		return false
 	var chapters := JourneyProfile.get_story_chapters(journey_profile, current_biome)
 	if story_chapter >= chapters.size():

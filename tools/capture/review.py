@@ -58,7 +58,7 @@ def validate(data):
                 require(number(value) and 0 <= value <= 1, f'Invalid {key}')
             elif key in ('yaw', 'pitch'):
                 require(number(value), f'Invalid {key}')
-            elif key in ('ground', 'hud', 'tutorial', 'starterActive', 'invertY', 'renovating'):
+            elif key in ('ground', 'hud', 'tutorial', 'starterActive', 'invertY', 'renovating', 'm5Slice'):
                 require(type(value) is bool, f'Invalid {key}')
             elif key == 'tutorialStep':
                 require(type(value) is int and value in range(5), 'Invalid tutorialStep')
@@ -74,7 +74,7 @@ def validate(data):
             elif key == 'pos':
                 require(isinstance(value, list) and len(value) == 3 and all(map(number, value)), 'Invalid pos')
 
-    fields(data, 'shots biome houseStyle cabinStage weather timeOfDay gameMode graphicsQuality hud tutorial tutorialStep starterActive comfort renovating')
+    fields(data, 'shots biome houseStyle cabinStage weather timeOfDay gameMode graphicsQuality hud tutorial tutorialStep starterActive comfort renovating m5Slice')
     shots = data.get('shots')
     require(isinstance(shots, list) and shots, 'Expected nonempty shots array')
     names = []

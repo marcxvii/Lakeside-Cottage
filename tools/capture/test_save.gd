@@ -2784,14 +2784,47 @@ func _test_m5_card1(store: RefCounted) -> bool:
 	timing = JSON.parse_string(FileAccess.get_file_as_string(timing_path))
 	assert(timing.first_sandbox_request_ms != null, "sandbox request recorded")
 
+	# Fast finish through the real breaker and photo inputs.
+	game.player.is_pointer_locked = true
+	game.player.camera.current = true
+	game.player.reset_pose(Vector3(6, 0, 0), 0, -0.35)
+	game._sync_commission()
+	_key(KEY_E)
+	assert(not game.commission.accepted())
+	for i in range(game.props_carry.items.size()):
+		game.props_carry._finish_binned(i)
+	game.cleaning_decal.debug_mark_progress(1.0)
+	var steps := game.repairs.get_steps()
+	for id in steps:
+		steps[id] = 3
+	game.repairs.apply_saved_steps(steps)
+	game.player.reset_pose(Vector3(2.08, Cabin.FLOOR_Y, 1.25), PI, -0.18)
+	await process_frame
+	_key(KEY_E)
+	assert(game.condition.breaker_on)
+	_key(KEY_E)
+	await RenderingServer.frame_post_draw
+	await process_frame
+	assert(not game._guiding_renovation() and game.active_wish.is_empty())
+	assert(game.hud._quest_title.text.contains("黄昏"))
+	assert(game.time_weather.time_of_day >= DayCycle.NIGHT_START - 16.0 / TimeWeather.DAY_DURATION_SECONDS)
+	var chapter: Dictionary = JourneyProfile.get_story_chapters(game.journey_profile, game.current_biome)[2]
+	assert(not game._advance_story_if_matching(chapter.kind, chapter.itemId))
+	assert(game.story_chapter == 2)
+
 	# --- Slice smoke: first-night knock -> bolt -> morning recorded. ---
 	game.cabin.set_stage(2)
 	game.cabin.set_door_open(false)
-	game.day_cycle.sync_state(0.92, 0)
+	game.day_cycle.update(0.01, 0.92, 0)
+	assert(game.hud._quest_title.text.contains("第一夜"))
+	game.time_weather.time_of_day = 0.92
+	_key(KEY_T)
+	assert(game.day_cycle.is_night() and game.time_weather.time_of_day == 0.92)
 	game.night_director.update_tick(8.5, game._build_night_director_ctx())
 	assert(game.night_director.get_active_event_id() == "knock_01")
 	game.night_physical_action.emit("door_bolt")
-	game.day_cycle.night_ended.emit(0)
+	game.day_cycle.update(0.01, DayCycle.MORNING_START, 1)
+	assert(game.hud._quest_title.text.contains("老顾来信"))
 	assert(bool(game.night_flags.get("night_props_cleared", false)), "base _on_night_ended ran finalize")
 	timing = JSON.parse_string(FileAccess.get_file_as_string(timing_path))
 	assert(timing.morning_ms != null and timing.mornings.size() == 1, "morning recorded once")

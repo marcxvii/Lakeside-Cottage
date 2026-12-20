@@ -8,7 +8,7 @@
 ## 一、下一条提示词（直接复制到新窗口）
 
 ```
-继续 Lakeside Cottage M5 卡 2（v0.38-b）：M5 垂直切片真人盲测与 Go/No-Go 熔断评审（不新增量产内容）。先读 docs/HANDOFF.md「M5 卡 1 技术回归」与试玩记录说明、ROADMAP.md M5 行、docs/REBOOT_BLUEPRINT.md §9 与 M5 章节（含四项熔断标准）。
+继续 Lakeside Cottage M5 卡 2（v0.38-b 修后复测）。先读下方「M5 卡 2 首轮回炉」、ROADMAP.md M5 行和 docs/REBOOT_BLUEPRINT.md §9 与 M5 章节。先检查是否有 20261220-194317 之后的新记录，旧样本保留作对照，不能重复计数。若没有新反馈，告知仍待真人复测，不新增量产内容。
 1. 真人盲测执行：由真人双击根目录 Play-M5.cmd（30 分钟切片：破屋翻新通电 → 第一夜 → 次日接老顾单、抱蓄电池赶黄昏、棚屋交房点亮对岸 → 第二夜远眺灯火），Agent 禁止代开前台窗口、禁止场外提示。目标 3–5 名从未玩过者的反馈（timing.json 里程碑计时 + feedback.txt 四问原文），结果存 tools/capture/output/trials/*m5slice-*（不入库）。
 2. Go/No-Go 判定：按蓝图四项标准逐人核对（≥3/5 主动想续玩下一单、能复述昨晚事件与自己的应对、交付瞬间对岸亮灯愿意拍照/感叹、无人卡关超 1 分钟或「廉价感」评价）。达标 → 记录 Go 结论并把 M6 首单写成下一条提示词；不达标 → 在 HANDOFF 列回炉清单（只回炉被点名项，严禁顺势量产新客户/新地图/新事件）。
 3. 仅当盲测指向具体可修问题（卡点、听不见的事件、亮灯时刻无感等）时做最小修复 + 对应回归复跑 + 复拍；无指向性问题则只更文档结论。
@@ -55,6 +55,14 @@
   - `radio_static`：木屋通电后可自然抽取；触发时播放 `ambient_audio.play_radio_static_burst`（9s/18s/27s 渐弱重播），屋内未摆收音机时在工作台角亮起内置复古短波收音机 `NightCabinRadio`（发光琥珀刻度盘 + 双黄铜旋钮 + 呼吸光晕），若已摆 `cat_arcade_radio` 则隐藏兜底机直接作用于已摆家具；对准按 `E` 物理关机（零弹窗、不打开电台面板），贴近 2.45m 静听 5 秒触发 `radio_listen` 获 `clue_night_callsign` 线索，远离 35 秒超时记 `noise_pollution`。
   - 兼容与隔离：`night_director.gd` 增加 `_events_triggered_this_night < 2` 硬上限；`visitor_system.gd` 扩展橘子 10 秒预警支持 `roof`（抬头仰视天花板）与 `radio` 方向；自由沙盒与旧档完全隔离。
 - 验证：新增 `scenarios/m4-night-events.json` 四机位（`01-scratch-roof` 落屑 → `02-radio-static` 工作台亮盘与 `[E]` 提示 → `03-radio-silenced` 关机无弹窗 → `04-morning-summary` 清晨小结两句合排），首轮目视发现收音机正面背对屋内，调整朝向并补格栅与黄铜旋钮后复拍 `m4c-night-events3` / `m4c-night-events-final` 四张均衡档 1280×720 原图全部核查通过；改前基线 `m4c-before-*` vs 改后对照中 `m2-night`（6 张）与 `m4-cat-monitor`（4 张）共 10 张 RMSE 全 0.00；`-Suite all -Fixed` 47 组全过（报告在 `tools/capture/output/m4c-suite-all/index.html`）；独立只读审查 0 Critical / 0 High，发现 3 处低成本 Medium（`main.gd` 可空三元显式类型与 `clues` 类型守卫、`night_director.gd` 生成持久夜道具时重置 `night_props_cleared`、橘子 10 秒预警期提前应对跳过开场音效），已一轮全部修复并补 `dust_pile` 清晨清除断言（同时因 save 回归扩至 19 组将 `regression.py` 单套超时由 120s 提至 240s），复跑 `test_review.py` 8 项、`-Regression all`（save 19 项 + story 2 项）与 `m4c-night-events-final` 全过。注：同一夜晚中途存档读档后的单夜计数持久化留待 M5/M6 按需扩展。M4 全部 3 张卡技术验收完成（待 M5 垂直切片合并真人盲测）。
+
+### M5 卡 2 首轮回炉
+
+- 20261220-194317 有 1 份自报无提示反馈，是否初玩未知。101.9 秒通电，愿意续玩，喜欢装修和采集。但旧家具章节收尾后没有接单方向，玩家明确评价剧情廉价。退出前未触发夜晚、清晨、接单或远景灯，夜晚复述和亮灯反应均缺少实际体验，不能据此判定音效或灯光效果。样本不足，暂缓 Go，M6 继续冻结。
+- v0.38-b 仅在 M5 入口启用。木屋拍照完成后不派旧家具章节，任务卡和 Tab 手记转入黄昏、第一夜、清晨来信和栈桥委托。提前完工时将白天推进至入夜前 15 秒以内，已入夜或已有清晨结算时保留时间。木屋拍照和首次清晨结算均完成才允许接单。
+- 复测重点是无提示能否自然经历第一夜、找到工单并接单，再看交房反应。保留原始记录于本机，按上方四项标准评审。自动回归不计入人数。
+- 技术验证在隔离桌面完成。均衡档 1280×720 电闸和室内机位见 `tools/capture/output/m5b-final-comparison.html`，四张中仅拍照后的 HUD 变化。工具测试 8 项、`m5b-reviewed` 存档 20 项和剧情 2 项通过。第 20 项预置清扫与修补进度，按 E 拉闸和拍照，推进昼夜阶段，核对敲门、回应、清晨任务卡及木牌 E 接单。未按真实时长走完两夜。
+- 只读审查 0 Critical / 0 High / 1 Medium / 1 Low。已修复手动切换昼夜绕过清晨结算的问题，首次清晨前拦截 T 和触屏时间按钮，补 T 键测试后重新通过回归。Low 为缺少拍照后至清晨前单独尝试接单的断言。
 
 ### M5 卡 1 技术回归
 
