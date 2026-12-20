@@ -624,6 +624,7 @@ func _update_light_network(dt: float, allow_accounting: bool = true) -> void:
 	# Recompute the light tiers immediately (dt = 0 after a switch toggle so
 	# the HUD status and toasts reflect the new state in the same frame).
 	var breaker_power := condition != null and condition.breaker_on
+	var porch_buff := active_buffs.has("lakeside_porch_efficiency") and str(current_biome.get("id", "lakeside")) == "lakeside"
 	light_network.update(
 		dt,
 		placed_items,
@@ -633,7 +634,8 @@ func _update_light_network(dt: float, allow_accounting: bool = true) -> void:
 		breaker_power,
 		day_cycle.is_night(),
 		day_cycle.is_dark(),
-		allow_accounting and app_phase == "playing"
+		allow_accounting and app_phase == "playing",
+		porch_buff
 	)
 	if light_network.porch_lamp_lit:
 		cabin.ignite_porch_lamp()
@@ -2080,9 +2082,11 @@ func _handle_interact() -> void:
 			_start_shed_placement(next_key)
 		return
 	if target.get("kind") == "commission_deliver":
-		var res := await commission.deliver_shed(inventory, night_flags, tool_tiers, active_buffs, journal_stats)
+		var res := await commission.deliver_shed(inventory, night_flags, tool_tiers, active_buffs, journal_stats, time_weather.get_day_count())
 		_sync_commission()
 		if bool(res.get("ok", false)):
+			_sync_tool_tiers()
+			_update_light_network(0.0, false)
 			audio.play_build()
 			audio.play_wind_chime(true)
 			_play_walkie_talkie(str(res.get("radio_channel", "laogu_done")))
@@ -3196,6 +3200,24 @@ func _on_night_ended(night_day: int) -> void:
 	if player != null and player.is_resting:
 		player.exit_rest(true)
 	hud.set_night_note("昨夜 · " + note, true)
+	_maybe_play_laogu_move_in_radio(night_day)
+
+
+func _maybe_play_laogu_move_in_radio(night_day: int) -> void:
+	if app_phase != "playing" or game_mode != "story":
+		return
+	if commission == null or not commission.delivered():
+		return
+	if bool(night_flags.get("laogu_living_played", false)):
+		return
+	if int(night_flags.get("laogu_living_night", -1)) == night_day:
+		return
+	if night_day < commission.delivered_day():
+		return
+	night_flags["laogu_living_played"] = true
+	night_flags["laogu_living_night"] = night_day
+	_play_walkie_talkie("laogu_living")
+	_persist_state()
 
 
 func _on_settlement_finished() -> void:
@@ -4171,7 +4193,8 @@ func _renovation_hint() -> bool:
 			return false
 		if equipped_tool == "hammer":
 			var shed_done: bool = shed_target.step == shed_target.fixed.size()
-			hud.set_prompt("修补锤", shed_target.label + (" · 已修好" if shed_done else " · 逐次点击左键"))
+			var hammer_lbl := "修补锤 Lv.2" if _tool_tier("drill") >= 2 else "修补锤"
+			hud.set_prompt(hammer_lbl, shed_target.label + (" · 已修好" if shed_done else " · 逐次点击左键"))
 			hud.set_clean_meter("%d / %d" % [shed_target.step, shed_target.fixed.size()], float(shed_target.step) / float(shed_target.fixed.size()))
 		else:
 			var shed_paint = commission.shed_paint
@@ -4184,7 +4207,8 @@ func _renovation_hint() -> bool:
 		return false
 	if equipped_tool == "hammer":
 		var done: bool = target.step == target.fixed.size()
-		hud.set_prompt("修补锤", target.label + (" · 已修好" if done else " · 逐次点击左键"))
+		var hammer_lbl := "修补锤 Lv.2" if _tool_tier("drill") >= 2 else "修补锤"
+		hud.set_prompt(hammer_lbl, target.label + (" · 已修好" if done else " · 逐次点击左键"))
 		hud.set_clean_meter("%d / %d" % [target.step, target.fixed.size()], float(target.step) / target.fixed.size())
 	else:
 		var done: bool = target.color == paint.shade
@@ -4261,6 +4285,7 @@ func _update_shed_renovation(dt: float, can_work: bool) -> void:
 func _update_reboot_cleaning(dt: float) -> void:
 	if cleaning_decal == null or props_carry == null:
 		return
+	_sync_tool_tiers()
 	var at_shed := _at_shed()
 	var can_clean := not commission.carrying() and app_phase == "playing" and not photo_mode and not placement.is_active and not player.is_resting and player.is_pointer_locked and not hud.is_wish_open and not hud.is_backpack_open and _is_reboot_cabin_context() and cabin.stage >= 0
 	cleaning_decal.set_active(cabin.visible and cabin.stage >= 0 and _is_reboot_cabin_context() and not at_shed)
@@ -4393,15 +4418,34 @@ func _load_reboot_state(saved: Dictionary) -> void:
 		if not hid.is_empty() and hid not in cleaned_horizon:
 			cleaned_horizon.append(hid)
 	horizon_lights = cleaned_horizon
-	if commission.powered():
+	if commission.powered() or commission.delivered():
 		var order_hid := str(commission.order.get("horizon_light_id", ""))
 		if not order_hid.is_empty() and order_hid not in horizon_lights:
 			horizon_lights.append(order_hid)
 	_apply_horizon_lights()
 	night_flags = normalized.night_flags
 	tool_tiers = normalized.tool_tiers
+	_sync_tool_tiers()
 	if night_director != null:
 		night_director.sync_flags(night_flags)
+
+
+func _tool_tier(tool_id: String) -> int:
+	return maxi(1, int(tool_tiers.get(tool_id, 1)))
+
+
+func _sync_tool_tiers() -> void:
+	var mop_tier := _tool_tier("mop")
+	var drill_tier := _tool_tier("drill")
+	if cleaning_decal != null:
+		cleaning_decal.set_tool_tier(mop_tier)
+	if repairs != null:
+		repairs.set_tool_tier(drill_tier)
+	if commission != null:
+		if commission.shed_cleaning != null:
+			commission.shed_cleaning.set_tool_tier(mop_tier)
+		if commission.shed_repairs != null:
+			commission.shed_repairs.set_tool_tier(drill_tier)
 
 
 func save_store_normalized(saved: Dictionary) -> Dictionary:

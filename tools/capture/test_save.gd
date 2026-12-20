@@ -150,6 +150,9 @@ func _run() -> void:
 	if not await _test_m3_delivery(store):
 		quit(1)
 		return
+	if not await _test_m4_card1(store):
+		quit(1)
+		return
 	quit()
 
 
@@ -2068,6 +2071,189 @@ func _test_m3_delivery(store: RefCounted) -> bool:
 	await process_frame
 	assert(store.reset() == OK)
 	print("PASS M3 shed checklist placement, inspection, partial/full quirk delivery, rewards, before/after photos, walkie-talkie and save/reload isolation")
+	return true
+
+
+func _test_m4_card1(store: RefCounted) -> bool:
+	# M4 card 1: Laogu move-in visuals & reload, next-morning laogu_living radio
+	# with anti-replay, lakeside_porch_efficiency night fuel reduction, and
+	# tier-2 mop / drill efficiency without breaking undelivered old saves.
+	# 1) LightNetwork unit comparison: porch_efficiency cuts porch & outdoor oil burn by 50%.
+	var net := LightNetwork.new()
+	root.add_child(net)
+	var fake_cabin := Cabin.new()
+	root.add_child(fake_cabin)
+	fake_cabin.set_stage(2)
+	var outdoor_oil := [
+		{"instanceId": "yard_lantern", "blueprint": CraftCatalog.get_by_id("cat_brass_lantern"), "position": [0.0, Cabin.FLOOR_Y, 4.5]},
+	]
+	net.reset_state()
+	net.update(10.0, outdoor_oil, null, fake_cabin, true, true, true, true, true, false)
+	net.update(10.0, outdoor_oil, null, fake_cabin, true, true, true, true, true, false)
+	var status_plain := net.get_status_text()
+	assert(status_plain.contains("（门廊灯）") and not status_plain.contains("省油"), status_plain)
+	var s_plain := net.settle_night(1)
+	assert(int(s_plain.porchBurnSeconds) == 20 and int(s_plain.porchSavedSeconds) == 0, str(s_plain))
+	assert(int(s_plain.electricSeconds) == 40 and int(s_plain.oilSeconds) == 20, str(s_plain))
+	assert(not str(s_plain.text).contains("门廊省油减耗"), str(s_plain.text))
+	net.reset_state()
+	net.update(10.0, outdoor_oil, null, fake_cabin, true, true, true, true, true, true)
+	net.update(10.0, outdoor_oil, null, fake_cabin, true, true, true, true, true, true)
+	var status_buff := net.get_status_text()
+	assert(status_buff.contains("（门廊灯·省油）"), status_buff)
+	var s_buff := net.settle_night(1)
+	assert(bool(s_buff.porchEfficiency) and int(s_buff.porchBurnSeconds) == 10 and int(s_buff.porchSavedSeconds) == 20, str(s_buff))
+	assert(int(s_buff.electricSeconds) == 30 and int(s_buff.oilSeconds) == 10, str(s_buff))
+	assert(str(s_buff.text).contains("门廊省油减耗"), str(s_buff.text))
+	net.queue_free()
+	fake_cabin.queue_free()
+	await process_frame
+
+	# 2) Undelivered old save: not inhabited, tier-1 tools, no move-in radio on night end.
+	assert(store.reset() == OK)
+	assert(store.save({"version": 2, "gameMode": "story", "biomeId": "lakeside", "cabinStage": 2,
+		"houseStyle": "classic_log", "tutorialDone": true, "timeOfDay": 0.5, "weather": "clear"}) == OK)
+	var game := Game.new()
+	game._save_store = store
+	root.add_child(game)
+	game.hud.set_start_overlay_visible(false)
+	game.player.set_physics_process(false)
+	game.player.is_pointer_locked = true
+	game.player.camera.current = true
+	await physics_frame
+	var comm = game.commission
+	assert(not comm.inhabited() and not comm.shed_inhabited_group.visible, "undelivered shed is not inhabited")
+	assert(game.cleaning_decal.tool_tier == 1 and game.repairs.tool_tier == 1, "old save starts at tier 1")
+	game._on_night_ended(0)
+	assert(game.radio_channel_id == "" and not bool(game.night_flags.get("laogu_living_played", false)), "undelivered save does not trigger laogu_living")
+
+	# 3) Deliver comm_01_laogu on day 1: inhabited visuals appear, greeting works, tier-2 tools activate.
+	var photo_dir := OS.get_cache_dir().path_join("lakeside-m4-card1-%d" % Time.get_ticks_msec())
+	comm.folder = photo_dir
+	game.time_weather.day_count = 1
+	game.player.reset_pose(Vector3(6, 0, 0), 0, -0.35)
+	game._sync_commission()
+	_key(KEY_E)
+	await process_frame
+	await comm.capture_before()
+	for i in range(comm.shed_props.items.size()):
+		comm.shed_props._finish_binned(i)
+	var all_grime: Array = []
+	for i in range(comm.shed_cleaning.spots.size()):
+		all_grime.append(i)
+	comm.shed_cleaning.apply_saved_cleaned(all_grime)
+	game.commissions_state["comm_01_laogu"]["shed"]["grime"] = all_grime
+	for spot_v: Variant in comm.shed_repairs.spots:
+		var sp: Dictionary = spot_v
+		sp.step = sp.fixed.size()
+		comm.record_repair(str(sp.id), int(sp.step))
+	comm.shed_repairs.apply_saved_steps(comm.shed_repairs.get_steps())
+	var warm_colors: Array = []
+	for i in range(comm.shed_paint.strips.size()):
+		warm_colors.append("warm_gray")
+	game.commissions_state["comm_01_laogu"]["shed"]["paint"] = warm_colors
+	game.commissions_state["comm_01_laogu"]["shed"]["wall_color"] = "warm_gray"
+	game.commissions_state["comm_01_laogu"]["phase"] = "installed"
+	game.commissions_state["comm_01_laogu"]["install_battery"] = true
+	game.commissions_state["comm_01_laogu"]["shed"]["power_on"] = true
+	game.commissions_state["comm_01_laogu"]["shed"]["placed"] = {
+		"warm_lamp_01": {"instanceId": "shed_warm_lamp_01", "commissionItem": "warm_lamp_01", "catalogId": "cat_floor_lamp", "position": [4.5, 0.0, -48.2], "rotationY": 0.0, "dyeId": "", "lightTag": "warm_yellow"},
+		"bed_simple": {"instanceId": "shed_bed_simple", "commissionItem": "bed_simple", "catalogId": "cat_pine_bed", "position": [7.2, 0.0, -47.2], "rotationY": 0.0, "dyeId": "", "lightTag": ""},
+		"chair_wood": {"instanceId": "shed_chair_wood", "commissionItem": "chair_wood", "catalogId": "cat_rocking_chair", "position": [4.8, 0.0, -46.8], "rotationY": 0.0, "dyeId": "", "lightTag": ""},
+	}
+	comm.bind(game.commissions_state)
+	game._on_shed_powered_on()
+	_aim_shed_point(game, comm.shed_board, Vector3(6.2, 0, -47.2))
+	game._sync_commission()
+	_key(KEY_E)
+	for i in range(6):
+		await process_frame
+	assert(comm.delivered() and comm.inhabited() and comm.shed_inhabited_group.visible, "Laogu moved in after delivery")
+	assert(comm.delivered_day() == 1, "delivered_day recorded")
+	assert(game.cleaning_decal.tool_tier == 2 and game.repairs.tool_tier == 2, "tier-2 tools active on home cabin")
+	assert(comm.shed_cleaning.tool_tier == 2 and comm.shed_repairs.tool_tier == 2, "tier-2 tools active on shed")
+	# Greet Laogu directly via E.
+	_aim_shed_point(game, comm.LAOGU_POS + Vector3.UP * 1.35, Vector3(5.95, 0, -45.6))
+	game._sync_commission()
+	assert(comm.prompt() == "和老顾打声招呼", "Laogu greeting prompt: " + comm.prompt())
+	var metal_snap := int(game.inventory.get("scrap_metal", 0))
+	_key(KEY_E)
+	await process_frame
+	assert(int(game.inventory.get("scrap_metal", 0)) == metal_snap, "greeting Laogu does not double-grant rewards")
+
+	# 4) Tier-2 mop speed/reach & tier-2 drill repair efficiency verification.
+	game.cleaning_decal.debug_leave_only([0])
+	var spot0: Dictionary = game.cleaning_decal.spots[0]
+	var c0: Vector3 = game.cleaning_decal.to_global(spot0["local_pos"])
+	var far_origin := c0 + Vector3(0.0, 0.3, 3.55)
+	var far_dir := (c0 - far_origin).normalized()
+	game.cleaning_decal.set_tool_tier(1)
+	assert(game.cleaning_decal.find_aimed_spot(far_origin, far_dir) == -1, "tier-1 mop cannot reach 3.56m")
+	game.cleaning_decal.set_tool_tier(2)
+	assert(game.cleaning_decal.find_aimed_spot(far_origin, far_dir) == 0, "tier-2 mop reaches 3.56m")
+	var close_origin := c0 + Vector3(0.0, 0.4, 1.2)
+	var close_dir := (c0 - close_origin).normalized()
+	spot0["scrub"] = 0.0
+	spot0["state"] = "dirty"
+	var scrub_t2 := game.cleaning_decal.scrub_ray(close_origin, close_dir, 0.22, true)
+	assert(bool(scrub_t2["hit"]) and bool(scrub_t2["cleaned_now"]), "tier-2 mop cleans spot in 0.22s")
+	# Tier-2 repair hammer completes 2 steps in 1 strike with shorter cooldown.
+	var rspot: Dictionary = game.repairs.spots[0]
+	assert(rspot.fixed.size() == 3 and int(rspot.step) == 0)
+	game.repairs.cooldown = 0.0
+	assert(game.repairs.strike(rspot), "tier-2 repair strike succeeds")
+	assert(int(rspot.step) == 2 and rspot.fixed[0].visible and rspot.fixed[1].visible and not rspot.loose[0].visible and not rspot.loose[1].visible, "tier-2 advances 2 steps in 1 hit")
+	assert(game.repairs.cooldown < 0.25, "tier-2 cooldown shorter than tier-1")
+	game.repairs.cooldown = 0.0
+	assert(game.repairs.strike(rspot) and int(rspot.step) == 3, "second strike finishes 3-step spot")
+
+	# 5) Next morning after delivery: laogu_living plays once, porch buff reduces night burn, anti-replay holds across reload.
+	game._stop_radio()
+	game.condition.breaker_on = true
+	game.time_weather.time_of_day = 0.92
+	game.time_weather.day_count = 1
+	game.day_cycle.sync_state(0.92, 1)
+	game._update_light_network(20.0, true)
+	assert(game.light_network.porch_efficiency_active and game.light_network.porch_lamp_lit, "porch buff active at lakeside night")
+	assert(game.light_network.get_status_text().contains("（门廊灯·省油）"), game.light_network.get_status_text())
+	assert(game.day_cycle.sleep_until_morning(game.time_weather), "sleep to next morning")
+	assert(game.radio_channel_id == "laogu_living", "next morning auto-plays laogu_living: " + game.radio_channel_id)
+	assert(bool(game.night_flags.get("laogu_living_played", false)) and int(game.night_flags.get("laogu_living_night", -1)) == 1, "move-in radio flag persisted")
+	var last_settle: Dictionary = game.light_network.get_last_settlement()
+	assert(bool(last_settle.get("porchEfficiency", false)) and int(last_settle.get("porchSavedSeconds", 0)) == 10, str(last_settle))
+	assert(str(last_settle.get("text", "")).contains("门廊省油减耗"), str(last_settle.get("text", "")))
+	game._update_radio_captions(7.0)
+	assert(game.radio_channel_id == "", "laogu_living one-shot stops cleanly")
+	# Same night & next night must not replay.
+	game._on_night_ended(1)
+	assert(game.radio_channel_id == "", "same night does not replay laogu_living")
+	game._on_night_ended(2)
+	assert(game.radio_channel_id == "", "subsequent night does not replay laogu_living")
+	game._persist_state()
+	game.queue_free()
+	await process_frame
+
+	# 6) Reload into fresh scene (also verify horizon_lights self-heal when delivered).
+	var raw_saved: Dictionary = store.load_state()
+	raw_saved["horizon_lights"] = []
+	assert(store.save(raw_saved) == OK)
+	var game2 := Game.new()
+	game2._save_store = store
+	root.add_child(game2)
+	game2.hud.set_start_overlay_visible(false)
+	game2.player.set_physics_process(false)
+	game2.player.is_pointer_locked = true
+	game2.player.camera.current = true
+	await physics_frame
+	assert(game2.commission.inhabited() and game2.commission.shed_inhabited_group.visible, "Laogu inhabited restored on reload")
+	assert(game2.horizon_lights.has("lakeside_laogu_shed") and game2.horizon_beacon.is_lit("lakeside_laogu_shed"), "horizon beacon self-healed and lit on reload")
+	assert(game2.cleaning_decal.tool_tier == 2 and game2.repairs.tool_tier == 2, "tier-2 tools restored on reload")
+	game2._on_night_ended(3)
+	assert(game2.radio_channel_id == "", "laogu_living does not replay after reload")
+	game2.queue_free()
+	await process_frame
+	assert(store.reset() == OK)
+	print("PASS M4 card1 Laogu move-in, morning laogu_living radio anti-replay, porch efficiency buff, tier-2 tools and reload compatibility")
 	return true
 
 

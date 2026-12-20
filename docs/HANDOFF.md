@@ -8,10 +8,10 @@
 ## 一、下一条提示词（直接复制到新窗口）
 
 ```
-继续 Lakeside Cottage M4 卡 1（v0.37-a），实现老顾搬入棚屋、区域 Buff（lakeside_porch_efficiency 降低自家门廊灯耗油）与工具二级升级生效。先读 CLAUDE.md、VISION.md、ROADMAP.md 与 docs/REBOOT_BLUEPRINT.md 的 M4、客户搬入与奖励章节。
-1. 老顾搬入表现：comm_01_laogu 已交付后，栈桥棚屋进入「已入住」状态（室内可见老顾身影/生活暖光与窗边灯影，夜间从自家远眺对岸 Horizon Beacon 持续常亮、读档不丢）；次日清晨对讲机自动播报老顾入住嘴硬评论（复用 StoryRelics 的 laogu_living 一次性电台通道，按夜防重播，无新弹窗）。
-2. 奖励落地生效：active_buffs 含 lakeside_porch_efficiency 时，light_network 自家门廊灯夜间耗油显著降低并在清晨结算/状态栏可感知；tool_tiers.mop >= 2 提升拖把扫擦速度/范围，tool_tiers.drill >= 2 提升修补锤修补效率（不破坏既有 M1/M3 数值回归断言）。
-3. 真实输入验证：已交付棚屋入住表现、跨夜次日对讲机播报与防重播、lakeside_porch_efficiency 耗油对比、二级工具效率提升、存档读档恢复与未交付旧档兼容。
+继续 Lakeside Cottage M4 卡 2（v0.37-b），实现橘猫「橘子」高冷监工 AI（白天废墟/湖畔嗅探隐藏旧物与客户隐私信件 + 夜晚物理事件前约 10 秒纯行为预警）。先读 CLAUDE.md、VISION.md、ROADMAP.md 与 docs/REBOOT_BLUEPRINT.md 的 §4.6（橘猫「橘子」：高冷监工）与 M4 章节。
+1. 白天嗅探隐藏旧物：在湖畔/栈桥棚屋附近踱步时，橘子能嗅出隐藏旧物或客户隐私信件（如老顾遗落的旧便签/陈年糗事）；靠近时会停下、竖耳、盯向角落，玩家靠近交互可发现隐藏交互点并触发轻度幽默文本或对讲机彩蛋（持久化防重复，无数值加成、不破坏现有撸猫/领养逻辑）。
+2. 夜晚 10 秒物理预警：`night_director` 抽取门/窗夜晚事件前约 10 秒通知 `visitor_system`，橘子在自家屋内提前炸毛、哈气、朝向对应门/窗方向紧盯（纯动作/音效表现，严禁弹窗或预警字幕），事件结算后恢复平静。
+3. 真实输入验证：白天嗅探停驻与隐藏物发现（含读档防重复）、夜晚事件前约 10 秒预警姿态与朝向（门/窗分别核验）、事件结束后恢复平静、未领养/自由沙盒与旧档兼容。
 按 AGENTS.md 通过 capture.ps1 隔离桌面同机位基线与 -Before 复拍，检查原图，跑 -Regression all，跨系统跑全套，改工具另跑 test_review.py。同步交接与路线图，按门禁审查、提交推送并核对远端。
 ```
 
@@ -39,10 +39,20 @@
 | M3 卡 2 v0.36-b | **已完成（本轮推送）** | 棚屋独立翻新：6 件垃圾入筐、19 处污渍扫擦连锁、3 处修补、12 条滚涂（三面墙全刷才勾 `paint_wall`，默认莫兰迪暖灰，`wall_color` 仅全同色时记录）；进度存 `commissions.comm_01_laogu.shed`，与自家零串扰；存档回归第 15 项 |
 | M3 卡 3 v0.36-c | **已完成（本轮推送）** | 棚屋电箱拉闸通电（未装电池明确提示）、吊灯点亮与 `power_on` 勾选；`horizon_beacon.gd` 远景暖灯代理（发光灯泡+光晕+水面反射条）按 `horizon_lights` 存读重建；进度存 `commissions.comm_01_laogu.shed.power_on`，与自家零串扰；存档回归第 15 项扩展 |
 | M3 卡 4 v0.36-d | **已完成（本轮推送）** | 棚屋清单摆放（`warm_lamp_01`/`bed_simple`/`chair_wood` 映射图鉴三件，支持棚屋清单箱与 Tab 图鉴双入口、限定棚屋室内范围且独立存 `commissions.comm_01_laogu.shed.placed`、支持 `F` 重摆/`X` 收起与往返自家隔离）；后墙工单验收点按 `E` 逐项核验 7 项必做与 3 项老顾讲究（`wall_warm_gray`/`porch_warm_yellow`/`no_cold_white`），未齐明确列缺项；齐全后发放 `commission_data.json` 报酬（灯油/废金属/粗布、二级拖把与电钻、区域 Buff、旧账本线索，无货币）、工单置已交付、1600×900 Before/After 对比照存 `user://screenshots/`、对讲机一次性通道播 `laogu_done`/`laogu_done_partial` 与入住台词（无新弹窗）；存档回归第 16 项 |
-| M4 卡 1 | 下一项 | 老顾搬入棚屋、区域 Buff（门廊灯降耗）与二级工具生效 |
-| M4 后续至 M8 | 排队 | 橘子嗅物与夜晚预警、补 2 个物理夜晚事件、M5 垂直切片与 Go/No-Go，见 ROADMAP.md 与蓝图 §13 |
+| M4 卡 1 v0.37-a | **已完成（本轮推送）** | 老顾搬入栈桥棚屋（`ShedInhabited`：老顾身影与提灯、檐角暖灯、两侧窗缝暖光影、茶凳保温瓶，支持按 `E` 打招呼且不重复发奖）、次日清晨对讲机自动播报 `laogu_living`（按夜/标志位双防重播，无弹窗）、`lakeside_porch_efficiency` 降低自家门廊灯及户外油灯夜间消耗 50% 并在状态栏「（门廊灯·省油）」与清晨结算「门廊省油减耗」可见、二级拖把（1.65x 扫擦速度 / 1.35x 范围 / +0.6m 触达）与二级修补锤（每次 2 步 / 冷却 0.55x）落地生效；`horizon_lights` 已交付读档自愈；存档回归第 17 项 |
+| M4 卡 2 | 下一项 | 橘子高冷监工 AI（白天嗅探隐藏旧物 + 夜晚事件前约 10 秒纯行为预警） |
+| M4 卡 3 至 M8 | 排队 | 补 2 个物理夜晚事件、M5 垂直切片与 Go/No-Go，见 ROADMAP.md 与蓝图 §13 |
 
 ---
+
+### M4 卡 1 技术回归
+
+- 老顾搬入表现：`comm_01_laogu` 交房后，`commission_manager.gd` 启用 `ShedInhabited` 节点组（复用 `traveler.glb` + `CharacterMaterials`，站在棚屋室内 `(5.95, 0, -47.55)` 手提暖灯、檐角挂暖灯、两侧墙窗缝透暖光、前右角添茶凳与保温瓶），对准按 `E` 可「和老顾打声招呼」且不重复发奖；交房拍照仍在置位 `delivered` 前完成，保证交付前后对比照干净；`_load_reboot_state` 在 `powered() or delivered()` 时自愈 `horizon_lights`，确保夜间从自家望向对岸 Horizon Beacon 持续常亮、读档不丢。
+- 次日清晨对讲机：`deliver_shed` 记录 `delivered_day`，跨夜进入清晨 `_on_night_ended(night_day)` 时自动触发 `StoryRelics` 既有一次性通道 `laogu_living`（无弹窗、播完自动停止），并写入 `night_flags.laogu_living_played` 与 `night_flags.laogu_living_night` 持久化，同夜/后续夜/读档均不重播；未交付旧档不触发，已交付但缺 `delivered_day` 的旧档默认 `0` 可在次日补播一次。
+- 奖励落地生效：
+  - `light_network.gd` 新增 `porch_efficiency`（由 `main.gd` 在湖畔生态且 `active_buffs` 含 `lakeside_porch_efficiency` 时传入）：门廊灯与户外油灯夜间消耗降至 50%，状态栏显示「（门廊灯·省油）」，清晨结算追加「（门廊省油减耗 …）」。
+  - `cleaning_decal.gd` 支持 `tool_tier >= 2`（`mop` 二级）：扫擦速度 ×1.65、瞄准半径 ×1.35、最大距离 +0.6m；`repair_spot.gd` 支持 `tool_tier >= 2`（`drill` 二级）：单次修补推进 2 步、冷却缩短至 0.55x（提示栏显示「修补锤 Lv.2」）。默认 tier 1 与既有 M1/M3 数值回归完全一致。
+- 验证：新增 `scenarios/m4-laogu-movein.json` 三个真实输入动作（夜间已入住棚屋 → 读档回湖岸看远景暖灯与省油状态栏 → 睡至次日清晨播 `laogu_living` 与门廊省油结算），三张均衡档 1280×720 原图及 `m4a-after-deliver/delivered.png` 逐张目视核查无穿插、无文字重叠；改前基线 `m4a-before-*` vs 改后对照中 `m3-power`（3 张）与 `m2-daynight`（7 张）RMSE 全 0.00，`m3-deliver` 的 `incomplete`/`furnished` RMSE 0.00、仅 `delivered` 因老顾入住变化（RMSE 15.43）；`-Suite all -Fixed` 45 组全过（报告在 `tools/capture/output/m4a-suite-all/index.html`）；独立只读审查（无 Critical/High）发现 1 处 Medium（`light_network.gd` 同时开户外油灯与门廊灯时 `elif` 漏计户外油灯减耗），已修复并复跑 `test_review.py` 8 项、`-Regression all`（save 17 项含新增第 17 项 M4 卡 1 回归、story 2 项）与 `m4-laogu-movein` 全过。
 
 ### M3 卡 1 技术回归
 

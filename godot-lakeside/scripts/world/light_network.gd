@@ -10,6 +10,7 @@ const TIER_RANK: Dictionary = {"none": 0, "low": 1, "mid": 2, "high": 3}
 const TIER_LABELS: Dictionary = {"none": "无", "low": "低", "mid": "中", "high": "高"}
 const MAIN_LAMP_TIER := "mid"
 const PORCH_LAMP_TIER := "mid"
+const PORCH_EFFICIENCY_RATE := 0.5
 const OIL_KEYWORDS: Array[String] = ["煤油", "烛", "壁炉", "炉火", "篝火", "火炉", "candle", "fireplace", "kerosene", "oil_lamp"]
 
 var indoor_tier: String = "none"
@@ -20,6 +21,7 @@ var total_lit_count: int = 0
 var house_powered: bool = false
 var main_lamp_lit: bool = false
 var porch_lamp_lit: bool = false
+var porch_efficiency_active: bool = false
 
 var _electric_seconds: float = 0.0
 var _oil_seconds: float = 0.0
@@ -27,6 +29,9 @@ var _electric_lamps_peak: int = 0
 var _oil_lamps_peak: int = 0
 var _peak_lit_count: int = 0
 var _porch_seconds: float = 0.0
+var _porch_burn_seconds: float = 0.0
+var _porch_saved_seconds: float = 0.0
+var _porch_efficiency_used: bool = false
 var _peak_indoor_tier: String = "none"
 var _peak_outdoor_tier: String = "none"
 var _last_settlement: Dictionary = {}
@@ -70,6 +75,7 @@ func reset_state() -> void:
 	house_powered = false
 	main_lamp_lit = false
 	porch_lamp_lit = false
+	porch_efficiency_active = false
 	_reset_night_accounting()
 	_last_settlement = {}
 	_settled_nights.clear()
@@ -82,6 +88,9 @@ func _reset_night_accounting() -> void:
 	_oil_lamps_peak = 0
 	_peak_lit_count = 0
 	_porch_seconds = 0.0
+	_porch_burn_seconds = 0.0
+	_porch_saved_seconds = 0.0
+	_porch_efficiency_used = false
 	_peak_indoor_tier = "none"
 	_peak_outdoor_tier = "none"
 
@@ -95,8 +104,10 @@ func update(
 	breaker_power: bool,
 	in_night: bool,
 	dark: bool,
-	allow_accounting: bool = true
+	allow_accounting: bool = true,
+	porch_efficiency: bool = false
 ) -> void:
+	porch_efficiency_active = porch_efficiency
 	var inside_tier := "none"
 	var outside_tier := "none"
 	var inside_count := 0
@@ -151,6 +162,7 @@ func update(
 		inside_count += 1
 		inside_electric += 1
 
+	var outside_electric_non_porch := outside_electric
 	porch_lamp_lit = house_powered and dark and cabin != null and int(cabin.stage) >= 1
 	if porch_lamp_lit:
 		outside_tier = _max_tier(outside_tier, PORCH_LAMP_TIER)
@@ -164,8 +176,10 @@ func update(
 	total_lit_count = inside_count + outside_count
 
 	if in_night and allow_accounting and dt > 0.0:
-		_electric_seconds += dt * float(inside_electric + outside_electric)
-		_oil_seconds += dt * float(inside_oil + outside_oil)
+		var porch_rate := PORCH_EFFICIENCY_RATE if porch_efficiency_active else 1.0
+		var porch_elec_contrib := porch_rate if porch_lamp_lit else 0.0
+		_electric_seconds += dt * (float(inside_electric + outside_electric_non_porch) + porch_elec_contrib)
+		_oil_seconds += dt * (float(inside_oil) + float(outside_oil) * porch_rate)
 		_electric_lamps_peak = maxi(_electric_lamps_peak, inside_electric + outside_electric)
 		_oil_lamps_peak = maxi(_oil_lamps_peak, inside_oil + outside_oil)
 		_peak_lit_count = maxi(_peak_lit_count, total_lit_count)
@@ -173,6 +187,13 @@ func update(
 		_peak_outdoor_tier = _max_tier(_peak_outdoor_tier, outdoor_tier)
 		if porch_lamp_lit:
 			_porch_seconds += dt
+			_porch_burn_seconds += dt * porch_rate
+			if porch_efficiency_active:
+				_porch_efficiency_used = true
+				_porch_saved_seconds += dt * (1.0 - porch_rate)
+		if outside_oil > 0 and porch_efficiency_active:
+			_porch_efficiency_used = true
+			_porch_saved_seconds += dt * float(outside_oil) * (1.0 - porch_rate)
 
 
 func _is_item_inside(item: Dictionary, placement, cabin) -> bool:
@@ -194,6 +215,8 @@ func settle_night(night_day: int) -> Dictionary:
 		return _last_settlement
 	var electric := int(round(_electric_seconds))
 	var oil := int(round(_oil_seconds))
+	var porch_burn := int(round(_porch_burn_seconds))
+	var porch_saved := int(round(_porch_saved_seconds))
 	var summary := {
 		"nightDay": night_day,
 		"electricSeconds": electric,
@@ -203,9 +226,12 @@ func settle_night(night_day: int) -> Dictionary:
 		"peakLitCount": _peak_lit_count,
 		"porchLit": _porch_seconds > 0.5,
 		"porchSeconds": int(round(_porch_seconds)),
+		"porchBurnSeconds": porch_burn,
+		"porchSavedSeconds": porch_saved,
+		"porchEfficiency": _porch_efficiency_used,
 		"indoorTier": _peak_indoor_tier,
 		"outdoorTier": _peak_outdoor_tier,
-		"text": _format_settlement_text(electric, oil),
+		"text": _format_settlement_text(electric, oil, porch_saved),
 	}
 	_settled_nights[night_day] = true
 	_last_settlement = summary
@@ -226,10 +252,13 @@ static func _format_seconds(seconds: int) -> String:
 	return "%d 分 %d 秒" % [mins, rem]
 
 
-static func _format_settlement_text(electric_seconds: int, oil_seconds: int) -> String:
+static func _format_settlement_text(electric_seconds: int, oil_seconds: int, porch_saved_seconds: int = 0) -> String:
 	if electric_seconds <= 0 and oil_seconds <= 0:
 		return "清晨结算 · 昨夜没有点灯，屋里屋外安安静静"
-	return "清晨结算 · 昨夜耗电 %s · 耗油 %s" % [_format_seconds(electric_seconds), _format_seconds(oil_seconds)]
+	var text := "清晨结算 · 昨夜耗电 %s · 耗油 %s" % [_format_seconds(electric_seconds), _format_seconds(oil_seconds)]
+	if porch_saved_seconds > 0:
+		text += "（门廊省油减耗 %s）" % _format_seconds(porch_saved_seconds)
+	return text
 
 
 func get_last_settlement() -> Dictionary:
@@ -243,7 +272,7 @@ func get_status_text() -> String:
 		total_lit_count,
 	]
 	if porch_lamp_lit:
-		text += "（门廊灯）"
+		text += "（门廊灯·省油）" if porch_efficiency_active else "（门廊灯）"
 	return text
 
 
@@ -253,4 +282,7 @@ func get_night_accounting() -> Dictionary:
 		"oilSeconds": _oil_seconds,
 		"peakLitCount": _peak_lit_count,
 		"porchSeconds": _porch_seconds,
+		"porchBurnSeconds": _porch_burn_seconds,
+		"porchSavedSeconds": _porch_saved_seconds,
+		"porchEfficiency": porch_efficiency_active,
 	}

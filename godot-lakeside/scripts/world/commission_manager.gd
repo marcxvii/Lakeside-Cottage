@@ -13,6 +13,8 @@ const SLOT := Vector3(6, 0.74, -48.6)
 const PICKUP := Vector3(6.85, 0, -3.6)
 const POWER_BOX := Vector3(4.75, 1.45, -49.38)
 const SUPPLY_BOX := Vector3(4.15, 0.34, -45.45)
+const LAOGU_POS := Vector3(5.95, 0.0, -47.55)
+const LAOGU_MODEL := "res://assets/models/characters/traveler.glb"
 const REQUIRED_ITEM_ORDER: Array[String] = ["warm_lamp_01", "bed_simple", "chair_wood"]
 const ITEM_MAP := {
 	"warm_lamp_01": {"catalog_id": "cat_floor_lamp", "label": "暖黄落地灯", "light_tag": "warm_yellow"},
@@ -34,6 +36,12 @@ var shed_repairs: RepairScript
 var shed_paint: PaintScript
 var shed_furniture_group: Node3D
 var shed_supply_node: Node3D
+var shed_inhabited_group: Node3D
+var _laogu_root: Node3D
+var _laogu_lantern_light: OmniLight3D
+var _laogu_eave_light: OmniLight3D
+var _laogu_window_mats: Array[StandardMaterial3D] = []
+var _laogu_anim_t: float = 0.0
 var hud_ref
 var shed_board := Vector3(7.25, 2.05, -49.38)
 var shed_lamp_light: OmniLight3D
@@ -165,6 +173,7 @@ func _apply_shed_state() -> void:
 	shed_paint.apply_saved_colors(s.get("paint", []))
 	rebuild_shed_furniture()
 	_apply_power_visuals()
+	_apply_inhabited_visuals()
 
 
 func _compute_task_done() -> Dictionary:
@@ -314,6 +323,22 @@ func delivered() -> bool:
 		return true
 	var item: Variant = state.get(ID)
 	return item is Dictionary and bool((item as Dictionary).get("delivered", false))
+
+
+func inhabited() -> bool:
+	return visible and delivered() and shed_inhabited_group != null and shed_inhabited_group.visible
+
+
+func delivered_day() -> int:
+	if not delivered():
+		return -1
+	var item: Variant = state.get(ID)
+	if item is Dictionary and (item as Dictionary).has("delivered_day"):
+		return int((item as Dictionary).get("delivered_day", 0))
+	var results: Variant = state.get("results", {})
+	if results is Dictionary and (results as Dictionary).get(ID) is Dictionary:
+		return int(((results as Dictionary)[ID] as Dictionary).get("delivered_day", 0))
+	return 0
 
 
 func active() -> bool:
@@ -649,7 +674,7 @@ func capture_before() -> void:
 		shed_before = img
 
 
-func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictionary, active_buffs: Array, journal_stats: Dictionary) -> Dictionary:
+func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictionary, active_buffs: Array, journal_stats: Dictionary, current_day: int = 0) -> Dictionary:
 	if delivered():
 		return {"ok": false, "reason": "already_delivered", "message": "老顾的棚屋已经交房了"}
 	if not active():
@@ -719,6 +744,7 @@ func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictiona
 	var entry: Dictionary = (state[ID] as Dictionary).duplicate(true)
 	entry["delivered"] = true
 	entry["phase"] = "installed"
+	entry["delivered_day"] = current_day
 	state[ID] = entry
 	state["active"] = ""
 	var completed: Array = state.get("completed", []) if state.get("completed") is Array else []
@@ -728,6 +754,7 @@ func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictiona
 	var results: Dictionary = state.get("results", {}) if state.get("results") is Dictionary else {}
 	results[ID] = {
 		"delivered": true,
+		"delivered_day": current_day,
 		"quirks_met": quirks.met,
 		"quirks_missed": quirks.missed,
 		"quirks_all_met": bool(quirks.all_met),
@@ -738,6 +765,7 @@ func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictiona
 		"region_buff": buff_id,
 	}
 	state["results"] = results
+	_apply_inhabited_visuals()
 	_task_done = _compute_task_done()
 	_refresh_sheet()
 	var radio_ch := "laogu_done" if bool(quirks.all_met) else "laogu_done_partial"
@@ -763,6 +791,16 @@ func sync(enabled: bool, playing: bool) -> void:
 	battery.visible = enabled and accepted()
 	if shed_supply_node != null:
 		shed_supply_node.visible = enabled and active()
+	if shed_inhabited_group != null:
+		shed_inhabited_group.visible = enabled and delivered()
+		if shed_inhabited_group.visible:
+			_laogu_anim_t += get_process_delta_time()
+			if _laogu_root != null:
+				_laogu_root.rotation.y = -0.18 + sin(_laogu_anim_t * 0.7) * 0.04
+			if _laogu_lantern_light != null:
+				_laogu_lantern_light.light_energy = 1.05 + 0.14 * sin(_laogu_anim_t * 5.2)
+			if _laogu_eave_light != null:
+				_laogu_eave_light.light_energy = 1.2 + 0.1 * sin(_laogu_anim_t * 4.1 + 1.1)
 	hands.visible = carrying()
 	if not enabled:
 		return
@@ -798,6 +836,8 @@ func prompt_kind() -> String:
 		return "commission"
 	if accepted() and _aim(shed_board, 3.2):
 		return "commission_deliver" if active() else "commission"
+	if delivered() and _aim(LAOGU_POS + Vector3.UP * 1.35, 2.8):
+		return "commission"
 	if _aim(board, 3.1):
 		return "commission"
 	return ""
@@ -831,6 +871,8 @@ func prompt() -> String:
 		if missing.is_empty():
 			return "交房验收 · 全部必做已齐"
 		return "交房验收（还缺 %d 项：%s）" % [missing.size(), missing[0]]
+	if delivered() and _aim(LAOGU_POS + Vector3.UP * 1.35, 2.8):
+		return "和老顾打声招呼"
 	if _aim(board, 3.1):
 		if delivered():
 			return "查看老顾交付工单"
@@ -840,6 +882,8 @@ func prompt() -> String:
 
 func interact(inventory: Dictionary, flags: Dictionary) -> String:
 	if delivered():
+		if _aim(LAOGU_POS + Vector3.UP * 1.35, 2.8):
+			return "老顾：「屋里暖和着呢。你家门廊灯省油的线我也顺手接好了。」"
 		_refresh_sheet()
 		return "老顾棚屋已交房 · 对岸的暖灯正亮着"
 	if not active():
@@ -1064,6 +1108,124 @@ func _build_pier() -> void:
 	_build_supply_box()
 	_build_power_box()
 	_build_shed_lamp()
+	_build_inhabited_visuals()
+
+
+func _apply_inhabited_visuals() -> void:
+	if shed_inhabited_group != null:
+		shed_inhabited_group.visible = visible and delivered()
+
+
+func _build_inhabited_visuals() -> void:
+	shed_inhabited_group = Node3D.new()
+	shed_inhabited_group.name = "ShedInhabited"
+	shed_inhabited_group.visible = false
+	add_child(shed_inhabited_group)
+
+	# Laogu figure standing inside the renovated shed, facing out toward the lake.
+	_laogu_root = Node3D.new()
+	_laogu_root.name = "LaoguFigure"
+	_laogu_root.position = LAOGU_POS
+	_laogu_root.rotation.y = -0.18
+	shed_inhabited_group.add_child(_laogu_root)
+	var scene := load(LAOGU_MODEL) as PackedScene
+	if scene != null:
+		var inst := scene.instantiate()
+		if inst is Node3D:
+			_laogu_root.add_child(inst)
+			CharacterMaterials.apply(inst)
+	else:
+		_box(_laogu_root, Vector3(0.0, 0.9, 0.0), Vector3(0.45, 1.7, 0.32), Color("5b4d3e"))
+	_laogu_lantern_light = OmniLight3D.new()
+	_laogu_lantern_light.name = "LaoguLanternLight"
+	_laogu_lantern_light.position = Vector3(0.306, 1.50, 0.292)
+	_laogu_lantern_light.light_color = Color(1.0, 0.76, 0.42)
+	_laogu_lantern_light.light_energy = 1.05
+	_laogu_lantern_light.omni_range = 5.5
+	_laogu_lantern_light.omni_attenuation = 1.5
+	_laogu_lantern_light.shadow_enabled = false
+	_laogu_root.add_child(_laogu_lantern_light)
+
+	# Warm eave lantern at front-right corner for lived-in porch glow.
+	var eave_pos := Vector3(7.55, 2.38, -44.62)
+	_box(shed_inhabited_group, eave_pos + Vector3(0, 0.16, 0), Vector3(0.03, 0.24, 0.03), Color("2c2c2c"))
+	_box(shed_inhabited_group, eave_pos + Vector3(0, 0.05, 0), Vector3(0.18, 0.04, 0.18), Color("3b3630"))
+	var eave_glass := MeshInstance3D.new()
+	var glass_mesh := CylinderMesh.new()
+	glass_mesh.top_radius = 0.065
+	glass_mesh.bottom_radius = 0.055
+	glass_mesh.height = 0.14
+	glass_mesh.radial_segments = 10
+	eave_glass.mesh = glass_mesh
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.albedo_color = Color(1.0, 0.84, 0.52)
+	glass_mat.emission_enabled = true
+	glass_mat.emission = Color(1.0, 0.72, 0.36)
+	glass_mat.emission_energy_multiplier = 2.6
+	eave_glass.material_override = glass_mat
+	eave_glass.position = eave_pos - Vector3(0, 0.04, 0)
+	eave_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shed_inhabited_group.add_child(eave_glass)
+	_laogu_eave_light = OmniLight3D.new()
+	_laogu_eave_light.name = "LaoguEaveLight"
+	_laogu_eave_light.position = eave_pos - Vector3(0, 0.12, 0.08)
+	_laogu_eave_light.light_color = Color(1.0, 0.74, 0.38)
+	_laogu_eave_light.light_energy = 1.2
+	_laogu_eave_light.omni_range = 7.5
+	_laogu_eave_light.omni_attenuation = 1.35
+	_laogu_eave_light.shadow_enabled = false
+	shed_inhabited_group.add_child(_laogu_eave_light)
+
+	# Warm window-slit glow panes along west and east wall openings (i == 6, y = 1.82).
+	_laogu_window_mats.clear()
+	for wx: float in [3.60, 8.40]:
+		var pane := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.03, 0.24, 4.75)
+		pane.mesh = box
+		var wmat := StandardMaterial3D.new()
+		wmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		wmat.albedo_color = Color(1.0, 0.82, 0.52, 0.38)
+		wmat.emission_enabled = true
+		wmat.emission = Color(1.0, 0.72, 0.36)
+		wmat.emission_energy_multiplier = 1.45
+		wmat.roughness = 0.35
+		pane.material_override = wmat
+		pane.position = Vector3(wx, 1.82, -47.0)
+		pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		shed_inhabited_group.add_child(pane)
+		_laogu_window_mats.append(wmat)
+
+	# Small lived-in tea stool & thermos tucked at the front-right corner.
+	var stool_pos := Vector3(7.85, 0.0, -45.35)
+	_box(shed_inhabited_group, stool_pos + Vector3(0, 0.22, 0), Vector3(0.42, 0.44, 0.42), Color("7d5c3b"))
+	var thermos := MeshInstance3D.new()
+	var tmesh := CylinderMesh.new()
+	tmesh.top_radius = 0.048
+	tmesh.bottom_radius = 0.052
+	tmesh.height = 0.26
+	tmesh.radial_segments = 10
+	thermos.mesh = tmesh
+	var tmat := StandardMaterial3D.new()
+	tmat.albedo_color = Color("8f2d24")
+	tmat.roughness = 0.42
+	tmat.metallic = 0.25
+	thermos.material_override = tmat
+	thermos.position = stool_pos + Vector3(-0.07, 0.57, 0.0)
+	shed_inhabited_group.add_child(thermos)
+	var mug := MeshInstance3D.new()
+	var mmesh := CylinderMesh.new()
+	mmesh.top_radius = 0.042
+	mmesh.bottom_radius = 0.038
+	mmesh.height = 0.095
+	mmesh.radial_segments = 10
+	mug.mesh = mmesh
+	var mmat := StandardMaterial3D.new()
+	mmat.albedo_color = Color("ebe4d4")
+	mmat.roughness = 0.35
+	mug.material_override = mmat
+	mug.position = stool_pos + Vector3(0.08, 0.49, 0.05)
+	shed_inhabited_group.add_child(mug)
 
 
 func _build_supply_box() -> void:

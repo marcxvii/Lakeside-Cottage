@@ -644,6 +644,72 @@ func _exercise(action: String) -> bool:
 			game._play_walkie_talkie("laogu_done")
 			game.player.reset_pose(Vector3(6, 0, -44.9), 0, -0.14)
 			return true
+		"m4_laogu_inhabited":
+			game.commission.folder = output.path_join("photos")
+			game.time_weather.day_count = 1
+			game.player.reset_pose(Vector3(6, 0, 0), 0, -0.35)
+			await physics_frame
+			_key(KEY_E)
+			await process_frame
+			if not game.commission.active():
+				return false
+			await game.commission.capture_before()
+			for i in range(game.commission.shed_props.items.size()):
+				game.commission.shed_props._finish_binned(i)
+			var grime_m4: Array = []
+			for i in range(game.commission.shed_cleaning.spots.size()):
+				grime_m4.append(i)
+			game.commission.shed_cleaning.apply_saved_cleaned(grime_m4)
+			game.commissions_state["comm_01_laogu"]["shed"]["grime"] = grime_m4
+			for spot_v: Variant in game.commission.shed_repairs.spots:
+				var sp: Dictionary = spot_v
+				sp.step = sp.fixed.size()
+				game.commission.record_repair(str(sp.id), int(sp.step))
+			game.commission.shed_repairs.apply_saved_steps(game.commission.shed_repairs.get_steps())
+			var warm_m4: Array = []
+			for i in range(game.commission.shed_paint.strips.size()):
+				warm_m4.append("warm_gray")
+			game.commissions_state["comm_01_laogu"]["shed"]["paint"] = warm_m4
+			game.commissions_state["comm_01_laogu"]["shed"]["wall_color"] = "warm_gray"
+			game.commissions_state["comm_01_laogu"]["phase"] = "installed"
+			game.commissions_state["comm_01_laogu"]["install_battery"] = true
+			game.commissions_state["comm_01_laogu"]["shed"]["power_on"] = true
+			game.commissions_state["comm_01_laogu"]["shed"]["placed"] = {
+				"warm_lamp_01": {"instanceId": "shed_warm_lamp_01", "commissionItem": "warm_lamp_01", "catalogId": "cat_floor_lamp", "position": [4.5, 0.0, -48.2], "rotationY": 0.0, "dyeId": "", "lightTag": "warm_yellow"},
+				"bed_simple": {"instanceId": "shed_bed_simple", "commissionItem": "bed_simple", "catalogId": "cat_pine_bed", "position": [7.2, 0.0, -47.2], "rotationY": 0.0, "dyeId": "", "lightTag": ""},
+				"chair_wood": {"instanceId": "shed_chair_wood", "commissionItem": "chair_wood", "catalogId": "cat_rocking_chair", "position": [4.8, 0.0, -46.8], "rotationY": 0.0, "dyeId": "", "lightTag": ""},
+			}
+			game.commission.bind(game.commissions_state)
+			game._on_shed_powered_on()
+			_face_world_point(game.player, game.commission.shed_board, Vector3(6.2, 0, -47.2))
+			await physics_frame
+			await process_frame
+			_key(KEY_E)
+			for i in range(6):
+				await process_frame
+			if not game.commission.inhabited() or not game.commission.shed_inhabited_group.visible:
+				return false
+			game._stop_radio()
+			game.player.reset_pose(Vector3(6.0, 0.0, -44.75), 0.0, -0.10)
+			return true
+		"m4_home_beacon_buff":
+			if not game.round_trip(output.path_join("m4_inhabited.json")):
+				return false
+			game.condition.breaker_on = true
+			game.time_weather.time_of_day = 0.92
+			game.time_weather.day_count = 1
+			game.day_cycle.sync_state(0.92, 1)
+			game._update_light_network(20.0, true)
+			game.player.reset_pose(Vector3(3.2, game.terrain.get_height_at(3.2, -5.2), -5.2), 0.0, 0.0)
+			await process_frame
+			return game.commission.inhabited() and game.horizon_beacon.is_lit("lakeside_laogu_shed") and game.light_network.porch_efficiency_active and game.light_network.get_status_text().contains("门廊灯·省油")
+		"m4_morning_radio":
+			if not game.day_cycle.sleep_until_morning(game.time_weather):
+				return false
+			game.player.reset_pose(Vector3(0.0, Cabin.FLOOR_Y, 1.2), 0.0, -0.02)
+			await process_frame
+			var settled := game.light_network.get_last_settlement()
+			return game.radio_channel_id == "laogu_living" and bool(game.night_flags.get("laogu_living_played", false)) and bool(settled.get("porchEfficiency", false)) and str(settled.get("text", "")).contains("门廊省油减耗")
 		"door_open", "door_close":
 			var opening := action == "door_open"
 			if game.cabin.door_open == opening or game._get_current_interact_target().get("kind") != "door":

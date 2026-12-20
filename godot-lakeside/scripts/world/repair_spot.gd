@@ -1,10 +1,25 @@
 extends Node3D
 
 const INTERVAL := 0.35
+const TIER2_INTERVAL_MULT := 0.55
+const TIER2_STEPS_PER_STRIKE := 2
 var spots: Array[Dictionary] = []
 var cooldown := 0.0
+var tool_tier: int = 1
 var wood: Material
 var steel: Material
+
+
+func set_tool_tier(tier: int) -> void:
+	tool_tier = maxi(1, tier)
+
+
+func effective_interval() -> float:
+	return INTERVAL * TIER2_INTERVAL_MULT if tool_tier >= 2 else INTERVAL
+
+
+func steps_per_strike() -> int:
+	return TIER2_STEPS_PER_STRIKE if tool_tier >= 2 else 1
 
 func _ready() -> void:
 	_make_materials()
@@ -138,13 +153,19 @@ func aimed(origin: Vector3, direction: Vector3) -> Dictionary:
 func strike(spot: Dictionary) -> bool:
 	if cooldown > 0 or spot.is_empty() or spot.step >= spot.fixed.size():
 		return false
-	cooldown = INTERVAL
-	spot.loose[spot.step].hide()
-	var part: Node3D = spot.fixed[spot.step]
-	part.show()
-	part.position.z = 0.09
-	create_tween().tween_property(part, "position:z", 0.0, 0.11)
-	spot.step += 1
+	cooldown = effective_interval()
+	var gain := mini(steps_per_strike(), spot.fixed.size() - int(spot.step))
+	var last_part: Node3D = null
+	for _k in range(gain):
+		spot.loose[spot.step].hide()
+		var part: Node3D = spot.fixed[spot.step]
+		part.show()
+		part.position.z = 0.09
+		create_tween().tween_property(part, "position:z", 0.0, 0.11)
+		spot.step += 1
+		last_part = part
+	if last_part == null:
+		return false
 	var chips := CPUParticles3D.new()
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(0.012, 0.007, 0.032)
@@ -158,7 +179,7 @@ func strike(spot: Dictionary) -> bool:
 	chips.spread = 72
 	chips.initial_velocity_min = 0.8
 	chips.initial_velocity_max = 2.4
-	part.add_child(chips)
+	last_part.add_child(chips)
 	chips.position.z = 0.1
 	chips.finished.connect(chips.queue_free)
 	chips.restart()

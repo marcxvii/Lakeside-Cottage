@@ -20,6 +20,9 @@ const AIM_RADIUS_FLOOR := 0.46
 const AIM_RADIUS_WALL := 0.44
 const CHAIN_RATIO := 0.9
 const ASSIST_REMAINING := 5
+const TIER2_SPEED_MULT := 1.65
+const TIER2_RADIUS_MULT := 1.35
+const TIER2_REACH_BONUS := 0.6
 
 const GRIME_COLORS: Array[Color] = [
 	Color(0.24, 0.19, 0.14, 0.88),
@@ -40,6 +43,23 @@ var _foam: GPUParticles3D
 var _active_scrub: Dictionary = {}
 var _spot_nodes: Array[Node] = []
 var shed_mode := false
+var tool_tier: int = 1
+
+
+func set_tool_tier(tier: int) -> void:
+	tool_tier = maxi(1, tier)
+
+
+func scrub_speed_mult() -> float:
+	return TIER2_SPEED_MULT if tool_tier >= 2 else 1.0
+
+
+func aim_radius_mult() -> float:
+	return TIER2_RADIUS_MULT if tool_tier >= 2 else 1.0
+
+
+func reach_distance() -> float:
+	return MAX_REACH + (TIER2_REACH_BONUS if tool_tier >= 2 else 0.0)
 
 
 func _ready() -> void:
@@ -505,14 +525,14 @@ func find_aimed_spot(origin: Vector3, forward: Vector3) -> int:
 		var c := _world_center(spot)
 		var to := c - origin
 		var dist := to.length()
-		if dist <= 0.05 or dist > MAX_REACH:
+		if dist <= 0.05 or dist > reach_distance():
 			continue
 		var dir := to / dist
 		var d := dir.dot(forward)
 		if d <= 0.0:
 			continue
 		# Angular radius scaled by the spot's physical aim radius at its distance.
-		var radius: float = float(spot["aim_radius"])
+		var radius: float = float(spot["aim_radius"]) * aim_radius_mult()
 		var max_angle := atan2(radius, dist) + 0.05
 		var ang := acos(clampf(d, -1.0, 1.0))
 		var margin := ang - max_angle
@@ -537,7 +557,7 @@ func scrub_ray(origin: Vector3, forward: Vector3, dt: float, moved: bool) -> Dic
 	var spot: Dictionary = spots[idx]
 	# Sweeping the crosshair onto a dirty spot is itself movement; holding the button on it scrubs it down.
 	spot["state"] = "scrubbing"
-	spot["scrub"] = float(spot["scrub"]) + dt
+	spot["scrub"] = float(spot["scrub"]) + dt * scrub_speed_mult()
 	_active_scrub = {"index": idx}
 	if float(spot["scrub"]) >= float(spot["need"]):
 		_begin_dissolve(idx, false)
