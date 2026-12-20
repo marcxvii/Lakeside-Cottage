@@ -2,6 +2,7 @@ extends Node3D
 
 signal progress_changed
 signal shed_powered_on
+signal commission_delivered(result: Dictionary)
 
 const ID := "comm_01_laogu"
 const PropsCarryScript := preload("res://scripts/world/props_carry.gd")
@@ -11,6 +12,13 @@ const PaintScript := preload("res://scripts/world/paint_strip.gd")
 const SLOT := Vector3(6, 0.74, -48.6)
 const PICKUP := Vector3(6.85, 0, -3.6)
 const POWER_BOX := Vector3(4.75, 1.45, -49.38)
+const SUPPLY_BOX := Vector3(4.15, 0.34, -45.45)
+const REQUIRED_ITEM_ORDER: Array[String] = ["warm_lamp_01", "bed_simple", "chair_wood"]
+const ITEM_MAP := {
+	"warm_lamp_01": {"catalog_id": "cat_floor_lamp", "label": "暖黄落地灯", "light_tag": "warm_yellow"},
+	"bed_simple": {"catalog_id": "cat_pine_bed", "label": "松木单人床", "light_tag": ""},
+	"chair_wood": {"catalog_id": "cat_rocking_chair", "label": "木椅", "light_tag": ""},
+}
 var order: Dictionary
 var state: Dictionary
 var battery := Node3D.new()
@@ -24,12 +32,18 @@ var shed_props: PropsCarry
 var shed_cleaning: CleaningDecal
 var shed_repairs: RepairScript
 var shed_paint: PaintScript
+var shed_furniture_group: Node3D
+var shed_supply_node: Node3D
 var hud_ref
 var shed_board := Vector3(7.25, 2.05, -49.38)
 var shed_lamp_light: OmniLight3D
 var shed_bulb_mat := StandardMaterial3D.new()
 var shed_indicator_mat := StandardMaterial3D.new()
 var shed_lever: Node3D
+var shed_before: Image
+var photo_busy := false
+var folder := "user://screenshots"
+var last_pair := ""
 var _task_done := {}
 
 
@@ -51,12 +65,12 @@ func setup(actor: PlayerController, land: TerrainLake, hud: CanvasLayer) -> void
 	_build_battery()
 	_build_shed_systems()
 	hud.add_child(sheet)
-	sheet.position = Vector2(24, 104)
-	sheet.add_theme_font_size_override("font_size", 17)
+	sheet.position = Vector2(24, 92)
+	sheet.add_theme_font_size_override("font_size", 15)
 	sheet.add_theme_color_override("font_color", Color("ffedc8"))
 	var paper := StyleBoxFlat.new()
 	paper.bg_color = Color("142626f5")
-	paper.set_content_margin_all(16)
+	paper.set_content_margin_all(12)
 	paper.border_width_left = 4
 	paper.border_color = Color("d69948")
 	sheet.add_theme_stylebox_override("normal", paper)
@@ -92,18 +106,32 @@ func _build_shed_systems() -> void:
 	add_child(shed_paint)
 	shed_paint.build_for_shed()
 	shed_paint.strip_finished.connect(_on_shed_paint_strip)
+	shed_furniture_group = Node3D.new()
+	shed_furniture_group.name = "ShedPlacedFurniture"
+	add_child(shed_furniture_group)
 	_apply_shed_state()
 	_task_done = _compute_task_done()
 	_refresh_sheet()
 
 
 func _default_shed() -> Dictionary:
-	return {"trash": [], "grime": [], "repairs": {}, "paint": [], "wall_color": "", "power_on": false}
+	return {
+		"trash": [],
+		"grime": [],
+		"repairs": {},
+		"paint": [],
+		"wall_color": "",
+		"power_on": false,
+		"lamp_tone": "warm_yellow",
+		"placed": {},
+	}
 
 
 func _shed() -> Dictionary:
-	if not active():
+	if not accepted():
 		return _default_shed()
+	if not state.get(ID) is Dictionary:
+		state[ID] = {"phase": "installed" if delivered() else "waiting", "shed": _default_shed()}
 	var entry: Dictionary = state[ID]
 	if not entry.get("shed") is Dictionary:
 		entry["shed"] = _default_shed()
@@ -120,6 +148,10 @@ func _shed() -> Dictionary:
 		s["wall_color"] = ""
 	if not s.get("power_on") is bool:
 		s["power_on"] = false
+	if not s.get("lamp_tone") is String or str(s.get("lamp_tone", "")).is_empty():
+		s["lamp_tone"] = "warm_yellow"
+	if not s.get("placed") is Dictionary:
+		s["placed"] = {}
 	return s
 
 
@@ -131,6 +163,7 @@ func _apply_shed_state() -> void:
 	shed_cleaning.apply_saved_cleaned(s.get("grime", []))
 	shed_repairs.apply_saved_steps(s.get("repairs", {}))
 	shed_paint.apply_saved_colors(s.get("paint", []))
+	rebuild_shed_furniture()
 	_apply_power_visuals()
 
 
@@ -142,13 +175,15 @@ func _compute_task_done() -> Dictionary:
 		"paint_wall": false,
 		"install_battery": phase() == "installed",
 		"power_on": false,
+		"place_required": false,
 	}
-	if active() and shed_props != null and shed_cleaning != null and shed_repairs != null and shed_paint != null:
+	if accepted() and shed_props != null and shed_cleaning != null and shed_repairs != null and shed_paint != null:
 		done.clear_all = shed_props.get_remaining_count() == 0
 		done.clean_floor = shed_cleaning.get_ratio() >= CleaningDecal.CHAIN_RATIO
 		done.seal_all = shed_repairs.all_done()
 		done.paint_wall = shed_paint.all_painted()
 		done.power_on = bool(_shed().get("power_on", false))
+		done.place_required = missing_required_items().is_empty()
 	return done
 
 
@@ -165,6 +200,8 @@ func shed_snapshot() -> Dictionary:
 		"paint": shed_paint.get_saved_colors() if shed_paint != null else [],
 		"wall_color": str(s.get("wall_color", "")),
 		"power_on": bool(s.get("power_on", false)),
+		"lamp_tone": str(s.get("lamp_tone", "warm_yellow")),
+		"placed": (s.get("placed", {}) as Dictionary).duplicate(true),
 	}
 
 
@@ -187,6 +224,7 @@ func _check_task_toasts() -> void:
 		"seal_all": "封补完成 · 棚屋已封好",
 		"paint_wall": "室内墙面翻新完成",
 		"power_on": "通电亮灯 · 棚屋的灯亮起来了",
+		"place_required": "清单家具已摆齐 · 可前往后墙工单交房验收",
 	}
 	for task_id: String in labels.keys():
 		if bool(done.get(task_id, false)) and not bool(_task_done.get(task_id, false)) and hud_ref != null:
@@ -246,15 +284,23 @@ func _on_shed_paint_strip(index: int, color: String) -> void:
 
 func bind(progress: Dictionary) -> void:
 	state = progress
-	if active():
+	if accepted():
 		var item: Variant = state.get(ID)
 		var shed_data: Variant = item.get("shed") if item is Dictionary else null
-		if not item is Dictionary or item.get("phase") not in ["waiting", "held", "installed", "dropped"]:
-			state[ID] = {"phase":"waiting"}
+		if delivered():
+			if not item is Dictionary:
+				state[ID] = {"phase": "installed", "delivered": true}
+				if shed_data is Dictionary:
+					state[ID].shed = shed_data
+			else:
+				state[ID]["delivered"] = true
+				state[ID]["phase"] = "installed"
+		elif not item is Dictionary or item.get("phase") not in ["waiting", "held", "installed", "dropped"]:
+			state[ID] = {"phase": "waiting"}
 			if shed_data is Dictionary:
 				state[ID].shed = shed_data
 		elif item.phase == "dropped" and (not item.get("position") is Array or item.position.size() != 3):
-			state[ID] = {"phase":"waiting"}
+			state[ID] = {"phase": "waiting"}
 			if shed_data is Dictionary:
 				state[ID].shed = shed_data
 	_apply_shed_state()
@@ -262,33 +308,63 @@ func bind(progress: Dictionary) -> void:
 	_refresh_sheet()
 
 
+func delivered() -> bool:
+	var completed: Variant = state.get("completed", [])
+	if completed is Array and (completed as Array).has(ID):
+		return true
+	var item: Variant = state.get(ID)
+	return item is Dictionary and bool((item as Dictionary).get("delivered", false))
+
+
 func active() -> bool:
-	return state.get("active", "") == ID
+	return state.get("active", "") == ID and not delivered()
+
+
+func accepted() -> bool:
+	return active() or delivered()
 
 
 func phase() -> String:
-	return state[ID].phase if active() else ""
+	if not accepted():
+		return ""
+	var item: Variant = state.get(ID)
+	if item is Dictionary:
+		return str((item as Dictionary).get("phase", "installed" if delivered() else "waiting"))
+	return "installed" if delivered() else ""
 
 
 func carrying() -> bool:
-	return visible and phase() == "held"
+	return visible and active() and phase() == "held"
 
 
 func _refresh_sheet() -> void:
 	var done := _compute_task_done()
 	var done_count := 0
-	for task_id: String in ["clear_all", "clean_floor", "seal_all", "paint_wall", "install_battery", "power_on"]:
+	for task_id: String in ["clear_all", "clean_floor", "seal_all", "paint_wall", "install_battery", "power_on", "place_required"]:
 		if bool(done.get(task_id, false)):
 			done_count += 1
-	var lines := PackedStringArray(["老顾   /   " + str(order.title), "", "必做  ·  棚屋翻新进行中（已勾 %d 项）" % done_count])
+	var header := "已交房验收 ✓" if delivered() else ("全部必做已齐 · 按 E 交房验收" if done_count >= 7 else "棚屋翻新进行中（已勾 %d / 7 项）" % done_count)
+	var lines := PackedStringArray(["老顾   /   " + str(order.title), "", "必做  ·  " + header])
 	for task: Dictionary in order.required_tasks:
-		lines.append(("✓  " if bool(done.get(str(task.id), false)) else "□  ") + str(task.label))
-	var wall_color := str(_shed().get("wall_color", ""))
+		var tid := str(task.id)
+		var label := str(task.label)
+		if tid == "place_required":
+			var placed_parts := PackedStringArray()
+			for item_key: String in REQUIRED_ITEM_ORDER:
+				var item_label := str(ITEM_MAP[item_key].label)
+				placed_parts.append(("✓" if is_item_placed(item_key) else "□") + item_label)
+			label += "（" + " / ".join(placed_parts) + "）"
+		lines.append(("✓  " if bool(done.get(tid, false)) else "□  ") + label)
+	var wall_color := _recompute_wall_color()
 	if wall_color != "" and shed_paint != null and shed_paint.COLORS.has(wall_color):
 		lines.append("墙色  ·  " + str(shed_paint.COLORS[wall_color][0]))
 	lines.append("\n加分  ·  老顾的讲究")
+	var quirks := evaluate_quirks()
+	var met_ids: Array = quirks.get("met", [])
 	for bonus: Dictionary in order.quirk_bonus:
-		lines.append("·  " + str(bonus.label))
+		var qid := str(bonus.id)
+		var mark := "✓  " if qid in met_ids else "·  "
+		lines.append(mark + str(bonus.label))
 	lines.append("\n预付灯油 ×%d   粗布 ×%d" % [order.prepaid_materials.fuel, order.prepaid_materials.cloth])
 	sheet.text = "\n".join(lines)
 
@@ -301,13 +377,392 @@ func on_shed_platform(x: float, z: float) -> bool:
 	return visible and x >= 3.0 and x <= 9.0 and z >= -50.0 and z <= -44.0
 
 
+func inside_shed(pos: Vector3) -> bool:
+	return visible and pos.x >= 3.7 and pos.x <= 8.3 and pos.z >= -49.3 and pos.z <= -44.6 and pos.y >= -0.25 and pos.y <= 2.6
+
+
+func item_key_for_catalog_id(cat_id: String) -> String:
+	for key: String in REQUIRED_ITEM_ORDER:
+		if str(ITEM_MAP[key].catalog_id) == cat_id:
+			return key
+	return ""
+
+
+func is_item_placed(item_key: String) -> bool:
+	if not accepted():
+		return false
+	var placed: Dictionary = _shed().get("placed", {})
+	var rec_v: Variant = placed.get(item_key)
+	if not rec_v is Dictionary:
+		return false
+	var pos_arr: Variant = (rec_v as Dictionary).get("position")
+	return pos_arr is Array and (pos_arr as Array).size() >= 3
+
+
+func missing_required_items() -> Array[String]:
+	var missing: Array[String] = []
+	for key: String in REQUIRED_ITEM_ORDER:
+		if not is_item_placed(key):
+			missing.append(key)
+	return missing
+
+
+func next_unplaced_item_key() -> String:
+	for key: String in REQUIRED_ITEM_ORDER:
+		if not is_item_placed(key):
+			return key
+	return ""
+
+
+func make_blueprint_for_item(item_key: String) -> Dictionary:
+	if not ITEM_MAP.has(item_key):
+		return {}
+	var info: Dictionary = ITEM_MAP[item_key]
+	var bp := CraftCatalog.get_by_id(str(info.catalog_id))
+	if bp.is_empty():
+		return {}
+	bp["commissionItem"] = item_key
+	bp["name"] = str(info.label)
+	bp["lightTag"] = str(info.light_tag)
+	return bp
+
+
+func place_shed_item(item_key: String, saved_item: Dictionary) -> bool:
+	if not active() or delivered() or not ITEM_MAP.has(item_key):
+		return false
+	var pos_arr: Variant = saved_item.get("position", [])
+	if not pos_arr is Array or (pos_arr as Array).size() < 3:
+		return false
+	var pos := Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
+	if not inside_shed(pos):
+		return false
+	var info: Dictionary = ITEM_MAP[item_key]
+	var record := {
+		"instanceId": "shed_" + item_key,
+		"commissionItem": item_key,
+		"catalogId": str(info.catalog_id),
+		"position": [snappedf(pos.x, 0.001), snappedf(pos.y, 0.001), snappedf(pos.z, 0.001)],
+		"rotationY": snappedf(float(saved_item.get("rotationY", 0.0)), 0.001),
+		"dyeId": str(saved_item.get("dyeId", "")),
+		"lightTag": str(saved_item.get("lightTag", info.light_tag)),
+	}
+	var s := _shed()
+	var placed: Dictionary = s.get("placed", {})
+	placed[item_key] = record
+	s["placed"] = placed
+	rebuild_shed_furniture()
+	_check_task_toasts()
+	progress_changed.emit()
+	return true
+
+
+func remove_shed_item(instance_id: String, emit_change: bool = true) -> Dictionary:
+	if not active() or delivered():
+		return {}
+	var s := _shed()
+	var placed: Dictionary = s.get("placed", {})
+	for key_v: Variant in placed.keys():
+		var rec_v: Variant = placed[key_v]
+		if rec_v is Dictionary and str((rec_v as Dictionary).get("instanceId", "")) == instance_id:
+			var removed: Dictionary = (rec_v as Dictionary).duplicate(true)
+			placed.erase(key_v)
+			s["placed"] = placed
+			rebuild_shed_furniture()
+			_task_done = _compute_task_done()
+			_refresh_sheet()
+			if emit_change:
+				progress_changed.emit()
+			return removed
+	return {}
+
+
+func restore_shed_item(record: Dictionary) -> void:
+	if not active() or delivered() or record.is_empty():
+		return
+	var key := str(record.get("commissionItem", ""))
+	if not ITEM_MAP.has(key):
+		return
+	var s := _shed()
+	var placed: Dictionary = s.get("placed", {})
+	placed[key] = record.duplicate(true)
+	s["placed"] = placed
+	rebuild_shed_furniture()
+	_task_done = _compute_task_done()
+	_refresh_sheet()
+
+
+func rebuild_shed_furniture() -> void:
+	if shed_furniture_group == null:
+		return
+	for child in shed_furniture_group.get_children():
+		shed_furniture_group.remove_child(child)
+		child.queue_free()
+	if not accepted():
+		return
+	var placed: Dictionary = _shed().get("placed", {})
+	for key: String in REQUIRED_ITEM_ORDER:
+		var rec_v: Variant = placed.get(key)
+		if not rec_v is Dictionary:
+			continue
+		var rec: Dictionary = rec_v
+		var pos_arr: Variant = rec.get("position", [])
+		if not pos_arr is Array or (pos_arr as Array).size() < 3:
+			continue
+		var pos := Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
+		var info: Dictionary = ITEM_MAP[key]
+		var bp := CraftCatalog.get_by_id(str(rec.get("catalogId", info.catalog_id)))
+		if bp.is_empty():
+			continue
+		var dye_id := str(rec.get("dyeId", ""))
+		if not dye_id.is_empty() and dye_id != "natural":
+			bp["dyeId"] = dye_id
+		var node := MeshBuilder.build_blueprint(bp, false)
+		node.position = pos
+		node.rotation.y = float(rec.get("rotationY", 0.0))
+		node.set_meta("instance_id", str(rec.get("instanceId", "shed_" + key)))
+		node.set_meta("shed_item_key", key)
+		node.set_meta("blueprint_id", str(info.catalog_id))
+		shed_furniture_group.add_child(node)
+
+
+func _recompute_wall_color() -> String:
+	if shed_paint == null:
+		return str(_shed().get("wall_color", ""))
+	var colors: Array = shed_paint.get_saved_colors()
+	if colors.is_empty() or not shed_paint.all_painted():
+		return ""
+	var only := ""
+	for c_v: Variant in colors:
+		var c := str(c_v)
+		if c.is_empty():
+			return ""
+		if only.is_empty():
+			only = c
+		elif only != c:
+			return ""
+	return only
+
+
+func evaluate_quirks() -> Dictionary:
+	var wall_color := _recompute_wall_color()
+	var light_tags: Array[String] = []
+	if powered():
+		var tone := str(_shed().get("lamp_tone", "warm_yellow"))
+		if not tone.is_empty() and tone not in light_tags:
+			light_tags.append(tone)
+	if accepted():
+		var placed: Dictionary = _shed().get("placed", {})
+		for rec_v: Variant in placed.values():
+			if rec_v is Dictionary:
+				var lt := str((rec_v as Dictionary).get("lightTag", ""))
+				if not lt.is_empty() and lt not in light_tags:
+					light_tags.append(lt)
+	var met: Array[String] = []
+	var missed: Array[String] = []
+	var met_labels: Array[String] = []
+	var missed_labels: Array[String] = []
+	for bonus_v: Variant in order.get("quirk_bonus", []):
+		if not bonus_v is Dictionary:
+			continue
+		var bonus: Dictionary = bonus_v
+		var qid := str(bonus.get("id", ""))
+		var qlabel := str(bonus.get("label", qid))
+		var check := str(bonus.get("check", ""))
+		var val := str(bonus.get("value", ""))
+		var ok := false
+		match check:
+			"wall_color":
+				ok = wall_color == val
+			"light_tag":
+				ok = val in light_tags
+			"forbidden_light_tag":
+				ok = not (val in light_tags)
+		if ok:
+			met.append(qid)
+			met_labels.append(qlabel)
+		else:
+			missed.append(qid)
+			missed_labels.append(qlabel)
+	return {
+		"met": met,
+		"missed": missed,
+		"met_labels": met_labels,
+		"missed_labels": missed_labels,
+		"all_met": missed.is_empty(),
+		"wall_color": wall_color,
+		"light_tags": light_tags,
+	}
+
+
+func missing_required_tasks() -> Array[String]:
+	var done := _compute_task_done()
+	var missing: Array[String] = []
+	for task_v: Variant in order.get("required_tasks", []):
+		if not task_v is Dictionary:
+			continue
+		var task: Dictionary = task_v
+		var tid := str(task.get("id", ""))
+		if bool(done.get(tid, false)):
+			continue
+		if tid == "place_required":
+			var miss_items := PackedStringArray()
+			for key: String in missing_required_items():
+				miss_items.append(str(ITEM_MAP[key].label))
+			missing.append("按清单摆放家具（缺：" + "、".join(miss_items) + "）")
+		else:
+			missing.append(str(task.get("label", tid)))
+	return missing
+
+
+func can_deliver() -> bool:
+	return active() and not delivered() and missing_required_tasks().is_empty()
+
+
+func snapshot_shed() -> Image:
+	photo_busy = true
+	var view := SubViewport.new()
+	view.size = Vector2i(1600, 900)
+	view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	view.msaa_3d = get_viewport().msaa_3d
+	add_child(view)
+	var camera := Camera3D.new()
+	view.add_child(camera)
+	camera.fov = 72
+	var settings := CameraAttributesPractical.new()
+	settings.exposure_multiplier = 1.6
+	camera.attributes = settings
+	var cam_pos := Vector3(6.0, 1.85, -44.65)
+	camera.global_transform = Transform3D(Basis.looking_at((Vector3(6.0, 1.15, -48.6) - cam_pos).normalized(), Vector3.UP), cam_pos)
+	camera.set_cull_mask_value(19, false)
+	await RenderingServer.frame_post_draw
+	var result := view.get_texture().get_image()
+	view.queue_free()
+	photo_busy = false
+	return result
+
+
+func capture_before() -> void:
+	if shed_before != null or photo_busy or delivered():
+		return
+	var img := await snapshot_shed()
+	if img != null and shed_before == null:
+		shed_before = img
+
+
+func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictionary, active_buffs: Array, journal_stats: Dictionary) -> Dictionary:
+	if delivered():
+		return {"ok": false, "reason": "already_delivered", "message": "老顾的棚屋已经交房了"}
+	if not active():
+		return {"ok": false, "reason": "not_active", "message": "还没接下老顾的委托"}
+	var missing := missing_required_tasks()
+	if not missing.is_empty():
+		return {
+			"ok": false,
+			"reason": "missing_tasks",
+			"missing": missing,
+			"message": "还不能交房 · 缺少：" + "、".join(missing),
+		}
+	if photo_busy:
+		return {"ok": false, "reason": "busy", "message": "正在拍照，请稍等"}
+	var quirks := evaluate_quirks()
+	var pair_path := ""
+	var out_dir := ProjectSettings.globalize_path(folder)
+	if DirAccess.make_dir_recursive_absolute(out_dir) == OK:
+		var prefix := out_dir.path_join("laogu_shed_%s_%s" % [Time.get_datetime_string_from_system().replace(":", "-"), ResourceUID.create_id()])
+		var after_img := await snapshot_shed()
+		if not active() or delivered() or not (state.get(ID) is Dictionary):
+			return {"ok": false, "reason": "aborted", "message": ""}
+		var before_img := shed_before if shed_before != null else after_img
+		if after_img != null and before_img != null:
+			if before_img.save_png(prefix + "_before.png") == OK and after_img.save_png(prefix + "_after.png") == OK:
+				pair_path = prefix
+				last_pair = prefix
+	# Grant commission_data.json rewards (no currency).
+	var reward: Dictionary = order.get("reward", {})
+	var mats: Dictionary = reward.get("materials", {})
+	for mat_key_v: Variant in mats.keys():
+		var mat_key := str(mat_key_v)
+		var amount := int(mats[mat_key_v])
+		if amount <= 0:
+			continue
+		match mat_key:
+			"fuel":
+				flags["lamp_oil"] = int(flags.get("lamp_oil", 0)) + amount
+			"metal_parts":
+				inventory["scrap_metal"] = int(inventory.get("scrap_metal", 0)) + amount
+			"cloth":
+				inventory["rough_fabric"] = int(inventory.get("rough_fabric", 0)) + amount
+			_:
+				if CraftApi.MATERIAL_IDS.has(mat_key):
+					inventory[mat_key] = int(inventory.get(mat_key, 0)) + amount
+	for up_v: Variant in reward.get("tool_upgrades", []):
+		var up_id := str(up_v)
+		if up_id.is_empty():
+			continue
+		var parts := up_id.split("_tier")
+		if parts.size() == 2 and parts[1].is_valid_int():
+			var tool_name := parts[0]
+			var tier_val := int(parts[1])
+			tool_tiers[tool_name] = maxi(int(tool_tiers.get(tool_name, 1)), tier_val)
+		else:
+			tool_tiers[up_id] = maxi(int(tool_tiers.get(up_id, 0)), 1)
+	var buff_id := str(reward.get("region_buff", ""))
+	if not buff_id.is_empty() and not active_buffs.has(buff_id):
+		active_buffs.append(buff_id)
+	var clue_id := str(reward.get("story_clue", ""))
+	if not clue_id.is_empty():
+		var clues: Array = journal_stats.get("clues", []) if journal_stats.get("clues") is Array else []
+		if not clues.has(clue_id):
+			clues.append(clue_id)
+		journal_stats["clues"] = clues
+	# Mark commission delivered in save v3 structure.
+	var entry: Dictionary = (state[ID] as Dictionary).duplicate(true)
+	entry["delivered"] = true
+	entry["phase"] = "installed"
+	state[ID] = entry
+	state["active"] = ""
+	var completed: Array = state.get("completed", []) if state.get("completed") is Array else []
+	if not completed.has(ID):
+		completed.append(ID)
+	state["completed"] = completed
+	var results: Dictionary = state.get("results", {}) if state.get("results") is Dictionary else {}
+	results[ID] = {
+		"delivered": true,
+		"quirks_met": quirks.met,
+		"quirks_missed": quirks.missed,
+		"quirks_all_met": bool(quirks.all_met),
+		"wall_color": str(quirks.wall_color),
+		"photo_pair": pair_path,
+		"reward_granted": true,
+		"story_clue": clue_id,
+		"region_buff": buff_id,
+	}
+	state["results"] = results
+	_task_done = _compute_task_done()
+	_refresh_sheet()
+	var radio_ch := "laogu_done" if bool(quirks.all_met) else "laogu_done_partial"
+	var quirk_note := "全部讲究达成 ✓" if bool(quirks.all_met) else ("未满讲究：" + "、".join(quirks.missed_labels))
+	var res := {
+		"ok": true,
+		"quirks": quirks,
+		"photo_pair": pair_path,
+		"radio_channel": radio_ch,
+		"message": "老顾棚屋交房验收通过 · %s · 报酬已入账" % quirk_note,
+	}
+	commission_delivered.emit(res)
+	progress_changed.emit()
+	return res
+
+
 func sync(enabled: bool, playing: bool) -> void:
 	if visible != enabled:
 		visible = enabled
 		process_mode = PROCESS_MODE_INHERIT if enabled else PROCESS_MODE_DISABLED
 	player.heavy_load = carrying()
 	sheet.visible = enabled and playing and not carrying() and player.is_pointer_locked and (_aim(board, 3.1) or _aim(shed_board, 3.2))
-	battery.visible = enabled and active()
+	battery.visible = enabled and accepted()
+	if shed_supply_node != null:
+		shed_supply_node.visible = enabled and active()
 	hands.visible = carrying()
 	if not enabled:
 		return
@@ -328,6 +783,26 @@ func _aim(point: Vector3, reach: float) -> bool:
 	return delta.length() <= reach and delta.normalized().dot(-player.camera.global_basis.z) > 0.85
 
 
+func prompt_kind() -> String:
+	if not visible:
+		return ""
+	if carrying():
+		return "commission"
+	if active() and phase() != "installed" and _aim(battery.position + Vector3.UP * 0.16, 2.65):
+		return "commission"
+	if accepted() and _aim(POWER_BOX, 2.6):
+		return "commission"
+	if active() and _aim(SUPPLY_BOX, 2.8):
+		return "commission_supply"
+	if phase() == "installed" and _aim(SLOT, 2.45):
+		return "commission"
+	if accepted() and _aim(shed_board, 3.2):
+		return "commission_deliver" if active() else "commission"
+	if _aim(board, 3.1):
+		return "commission"
+	return ""
+
+
 func prompt() -> String:
 	if not visible:
 		return ""
@@ -335,25 +810,41 @@ func prompt() -> String:
 		return "装入电池座" if _aim(SLOT, 2.45) else "放下蓄电池 · 双手占用 · 沿栈桥到棚屋"
 	if active() and phase() != "installed" and _aim(battery.position + Vector3.UP * 0.16, 2.65):
 		return "双手抱起旧蓄电池"
-	if active() and _aim(POWER_BOX, 2.6):
+	if accepted() and _aim(POWER_BOX, 2.6):
 		if powered():
 			return "棚屋已通电 · 灯正亮着"
 		if phase() == "installed":
 			return "拉闸通电 · 棚屋电箱"
 		return "电箱没电 · 先把蓄电池装进来"
+	if active() and _aim(SUPPLY_BOX, 2.8):
+		var next_key := next_unplaced_item_key()
+		var placed_cnt := REQUIRED_ITEM_ORDER.size() - missing_required_items().size()
+		if next_key.is_empty():
+			return "清单家具已摆齐 (%d/3) · 对准家具按 F 重摆" % placed_cnt
+		return "摆放清单家具 · %s (%d/3)" % [str(ITEM_MAP[next_key].label), placed_cnt]
 	if phase() == "installed" and _aim(SLOT, 2.45):
 		return "蓄电池已安装"
-	if active() and _aim(shed_board, 3.2):
-		return "查看老顾工单"
+	if accepted() and _aim(shed_board, 3.2):
+		if delivered():
+			return "老顾棚屋已交房 · 查看交付记录"
+		var missing := missing_required_tasks()
+		if missing.is_empty():
+			return "交房验收 · 全部必做已齐"
+		return "交房验收（还缺 %d 项：%s）" % [missing.size(), missing[0]]
 	if _aim(board, 3.1):
+		if delivered():
+			return "查看老顾交付工单"
 		return "查看老顾工单" if active() else "接下老顾的委托"
 	return ""
 
 
 func interact(inventory: Dictionary, flags: Dictionary) -> String:
+	if delivered():
+		_refresh_sheet()
+		return "老顾棚屋已交房 · 对岸的暖灯正亮着"
 	if not active():
 		state.active = ID
-		state[ID] = {"phase":"waiting", "shed": _default_shed()}
+		state[ID] = {"phase": "waiting", "shed": _default_shed()}
 		flags.lamp_oil = int(flags.get("lamp_oil", 0)) + int(order.prepaid_materials.fuel)
 		inventory.rough_fabric = int(inventory.get("rough_fabric", 0)) + int(order.prepaid_materials.cloth)
 		_apply_shed_state()
@@ -401,7 +892,7 @@ func interact(inventory: Dictionary, flags: Dictionary) -> String:
 
 
 func powered() -> bool:
-	return active() and bool(_shed().get("power_on", false))
+	return accepted() and bool(_shed().get("power_on", false))
 
 
 func _apply_power_visuals(animate := false) -> void:
@@ -570,8 +1061,26 @@ func _build_pier() -> void:
 	_sign(SLOT + Vector3(0,0.81,-0.8), "蓄电池  ↓")
 	_box(self, shed_board, Vector3(0.42, 0.55, 0.03), Color("e8dcc0"))
 	_box(self, shed_board + Vector3(0, 0.24, 0.03), Vector3(0.1, 0.05, 0.05), Color("a63322"))
+	_build_supply_box()
 	_build_power_box()
 	_build_shed_lamp()
+
+
+func _build_supply_box() -> void:
+	shed_supply_node = Node3D.new()
+	shed_supply_node.name = "shed_supply_box"
+	shed_supply_node.position = SUPPLY_BOX
+	add_child(shed_supply_node)
+	_box(shed_supply_node, Vector3.ZERO, Vector3(0.68, 0.52, 0.52), Color("7d5c3b"))
+	_box(shed_supply_node, Vector3(0, 0.27, 0), Vector3(0.72, 0.05, 0.56), Color("96724c"))
+	var tag := Label3D.new()
+	tag.text = "清单家具"
+	tag.font_size = 38
+	tag.pixel_size = 0.0028
+	tag.modulate = Color("ffedc8")
+	tag.position = Vector3(0, 0.04, 0.275)
+	shed_supply_node.add_child(tag)
+	shed_supply_node.visible = false
 
 
 func _build_battery() -> void:

@@ -8,10 +8,10 @@
 ## 一、下一条提示词（直接复制到新窗口）
 
 ```
-继续 Lakeside Cottage M3 卡 4（v0.36-d），实现棚屋按清单摆放、交房验收与对讲机吐槽。先读 CLAUDE.md、VISION.md、ROADMAP.md 与 docs/REBOOT_BLUEPRINT.md 的委托、怪癖与 M3 章节。
-1. 沿用 commission_manager 与 comm_01_laogu 全部进度（翻新/装电池/通电/远景灯均已完成）。required_tasks.place_required＝warm_lamp_01、bed_simple、chair_wood：在棚屋内按清单摆放（复用现有摆放/图鉴能力，仅限清单三件与棚屋范围），摆放进度逐件勾选并独立存 commissions.comm_01_laogu.shed，携物/切图/重摆均不串自家。
-2. 棚屋验收点按 E 交房：逐项核 required_tasks（清/擦/封/涂/装/通电/摆放）与 quirk_bonus（暖灰墙、暖黄灯、禁冷白），未齐明确指出缺项；齐全后发放 commission_data.json 的 reward（材料/工具升级/区域 Buff/剧情线索，无货币）、工单置已交付、Before/After 对照照存 user://screenshots/（复用 house_condition 拍照范式）、对讲机播 laogu_done/move_in（复用现有电台通道，无新弹窗）。
-3. 真实输入验证缺件摆放、未达验收提示、怪癖未满与齐全交房、奖励落盘、往返自家隔离、读档恢复。
+继续 Lakeside Cottage M4 卡 1（v0.37-a），实现老顾搬入棚屋、区域 Buff（lakeside_porch_efficiency 降低自家门廊灯耗油）与工具二级升级生效。先读 CLAUDE.md、VISION.md、ROADMAP.md 与 docs/REBOOT_BLUEPRINT.md 的 M4、客户搬入与奖励章节。
+1. 老顾搬入表现：comm_01_laogu 已交付后，栈桥棚屋进入「已入住」状态（室内可见老顾身影/生活暖光与窗边灯影，夜间从自家远眺对岸 Horizon Beacon 持续常亮、读档不丢）；次日清晨对讲机自动播报老顾入住嘴硬评论（复用 StoryRelics 的 laogu_living 一次性电台通道，按夜防重播，无新弹窗）。
+2. 奖励落地生效：active_buffs 含 lakeside_porch_efficiency 时，light_network 自家门廊灯夜间耗油显著降低并在清晨结算/状态栏可感知；tool_tiers.mop >= 2 提升拖把扫擦速度/范围，tool_tiers.drill >= 2 提升修补锤修补效率（不破坏既有 M1/M3 数值回归断言）。
+3. 真实输入验证：已交付棚屋入住表现、跨夜次日对讲机播报与防重播、lakeside_porch_efficiency 耗油对比、二级工具效率提升、存档读档恢复与未交付旧档兼容。
 按 AGENTS.md 通过 capture.ps1 隔离桌面同机位基线与 -Before 复拍，检查原图，跑 -Regression all，跨系统跑全套，改工具另跑 test_review.py。同步交接与路线图，按门禁审查、提交推送并核对远端。
 ```
 
@@ -38,8 +38,9 @@
 | M3 卡 1 v0.36-a | 已完成并推送（`ef03570`） | 桥头老顾工单、栈桥棚屋、双手搬运与安装 |
 | M3 卡 2 v0.36-b | **已完成（本轮推送）** | 棚屋独立翻新：6 件垃圾入筐、19 处污渍扫擦连锁、3 处修补、12 条滚涂（三面墙全刷才勾 `paint_wall`，默认莫兰迪暖灰，`wall_color` 仅全同色时记录）；进度存 `commissions.comm_01_laogu.shed`，与自家零串扰；存档回归第 15 项 |
 | M3 卡 3 v0.36-c | **已完成（本轮推送）** | 棚屋电箱拉闸通电（未装电池明确提示）、吊灯点亮与 `power_on` 勾选；`horizon_beacon.gd` 远景暖灯代理（发光灯泡+光晕+水面反射条）按 `horizon_lights` 存读重建；进度存 `commissions.comm_01_laogu.shed.power_on`，与自家零串扰；存档回归第 15 项扩展 |
-| M3 卡 4 | 下一项 | 按清单摆放、交房验收与对讲机吐槽 |
-| M3 后续至 M8 | 排队 | 卡 4 摆放/交房/对讲机，见 ROADMAP.md 与蓝图 §13 |
+| M3 卡 4 v0.36-d | **已完成（本轮推送）** | 棚屋清单摆放（`warm_lamp_01`/`bed_simple`/`chair_wood` 映射图鉴三件，支持棚屋清单箱与 Tab 图鉴双入口、限定棚屋室内范围且独立存 `commissions.comm_01_laogu.shed.placed`、支持 `F` 重摆/`X` 收起与往返自家隔离）；后墙工单验收点按 `E` 逐项核验 7 项必做与 3 项老顾讲究（`wall_warm_gray`/`porch_warm_yellow`/`no_cold_white`），未齐明确列缺项；齐全后发放 `commission_data.json` 报酬（灯油/废金属/粗布、二级拖把与电钻、区域 Buff、旧账本线索，无货币）、工单置已交付、1600×900 Before/After 对比照存 `user://screenshots/`、对讲机一次性通道播 `laogu_done`/`laogu_done_partial` 与入住台词（无新弹窗）；存档回归第 16 项 |
+| M4 卡 1 | 下一项 | 老顾搬入棚屋、区域 Buff（门廊灯降耗）与二级工具生效 |
+| M4 后续至 M8 | 排队 | 橘子嗅物与夜晚预警、补 2 个物理夜晚事件、M5 垂直切片与 Go/No-Go，见 ROADMAP.md 与蓝图 §13 |
 
 ---
 
@@ -61,6 +62,12 @@
 - 装电池后在棚屋后墙电箱（4.75, 1.45, -49.38）按 E 拉闸：未装电池时提示「先把蓄电池装进来/拉下没动静」且不通电；通电后吊灯 OmniLight 暖光点亮、灯泡发光、手柄翻转、工单「通电亮灯」即时勾选；`shed.power_on` 独立落盘，翻新在先/装电池在先两种顺序均成立，自家 breaker 与第一夜状态零影响（回归断言）。
 - `horizon_beacon.gd`：通电即把 `lakeside_laogu_shed` 记入 save v3 `horizon_lights`（读档清洗去重、缺失时按 `shed.power_on` 自愈补记）；湖畔自家视野预设灯位亮起发光灯泡 + billboard 光晕 + 栈桥两侧水面反射条，夜间增强、走近棚屋时代理淡出，读档重建不闪烁；非 lakeside 或顶层公寓视角隐藏。
 - 验证：新增 `m3-power` 三个真实输入动作（缺电提示→装电池→拉闸通电+落盘往返；夜里回湖岸看远景灯+落盘直查 horizon），三张逐张看图（电箱缺电提示、棚屋暖灯、远景光晕与水面反射均成立；窗玻璃橙色雾痕经 m2-night 对照确认为既有现象，非本轮引入）；`m3`/`m3-input`/`m3-shed-input` 改前基线 `m3c-before-*` vs 改后对照（差异仅新增电箱/灯罩，无视觉回归）；`-Regression all` save 15 项（第 15 项扩展通电/缺电/两顺序/瞄准重叠优先抱电池/二次拉闸幂等/自愈去重）、story 2 项；`test_review.py` 8 项；`-Suite all -Fixed` 43 组通过（含新增 `m3-power`，报告在 `tools/capture/output/m3c-suite-all/index.html`）。提交前审查（无 Critical/High）修复提示/执行优先级、beacon 缓存滞留、重复落盘与纹理重复生成，修复后复跑 `-Regression all`、`m3-power`、`m3-input` 全过。未做 M3 真人盲测（留卡 4 交房后整体试玩）。
+
+### M3 卡 4 技术回归
+
+- 清单摆放：`required_tasks.place_required`（`warm_lamp_01` → `cat_floor_lamp`、`bed_simple` → `cat_pine_bed`、`chair_wood` → `cat_rocking_chair`）支持棚屋入口左侧「清单家具」木箱按 `E` 顺序取摆，也支持在棚屋内按 `Tab` 图鉴直选三件（非清单件在棚屋内拒绝）；`PlacementSystem` 新增 `spawn_on_confirm`、`allow_fallback`、`position_validator` 及排除玩家胶囊体防俯视自撞，限定棚屋室内地面且写入独立 `commissions.comm_01_laogu.shed.placed` 与独立 `ShedPlacedFurniture` 节点，`F` 重摆 / `X` 收起 / 取消 / 切图均不串自家 `placed_items` 与 `active_wish`。
+- 交房验收、奖励、拍照与对讲机：棚屋后墙工单板作为验收点，按 `E` 逐项核验 7 项 `required_tasks` 与 3 项 `quirk_bonus`（`wall_warm_gray` 按条带色重算、`porch_warm_yellow`、`no_cold_white`）；缺项时明确提示缺失清单项并阻断交房；齐全后发放 `commission_data.json` 报酬（灯油 +2、废金属 +3、粗布 +2、`tool_tiers` 拖把/电钻二级、`active_buffs` 加入 `lakeside_porch_efficiency`、`journal_stats.clues` 加入 `clue_laogu_ledger`，无货币）、工单置已交付并记入 `commissions.completed`/`results`、通过独立 `SubViewport` 生成 1600×900 无 HUD Before/After 对比照存 `user://screenshots/`、通过现有电台通道一次性播放 `laogu_done`/`laogu_done_partial`（含入住台词，无弹窗，播完自动停止）。
+- 验证：新增 `scenarios/m3-deliver.json` 三个真实输入动作（缺件交房阻断 → 补齐三件含图鉴直选 → 按 `E` 交房+拍照+对讲机+落盘往返），三张均衡档 1280×720 及 1600×900 Before/After 原图均已逐张核查（首轮发现工单面板底部轻微压住 `[E]` 提示栏，调小字号与边距复拍 `m3d-deliver6/incomplete.png` 确认零重叠）；`m3-power`/`m3-shed-input` 同机位改前基线 `m3d-before-*` vs 改后 `m3d-after-*` 对照 RMSE 0.33–1.68（无视觉回归）；`-Suite all -Fixed` 44 组全过（报告在 `tools/capture/output/m3d-suite-all/index.html`）；独立只读审查发现 1 High（摆放中切换物品时 `start_placement` 内 `cancel(false)` 重置约束并漏还重摆件）与 3 Medium（重摆中存档丢件、`deliver_shed` 在 `await` 后缺状态重检、拆回键位提示写错）及 3 Low，已一轮全部修复并补齐对应回归断言，复跑 `test_review.py` 8 项、`-Regression all`（save 16 项含新增第 16 项 M3 交房与隔离回归、story 2 项）、`m3-deliver-postreview` 全过。M3 全部 4 张卡技术验收完成（未做 M3 真人盲测）。
 
 ### 试玩记录说明
 

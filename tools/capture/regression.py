@@ -22,7 +22,7 @@ def main():
         args.output.mkdir(parents=True)
     folder = args.output or Path(tempfile.mkdtemp(prefix="Lakeside-tests-"))
     print("Logs:", folder.resolve(), flush=True)
-    for name, expected in [("save", 15), ("story", 2)]:
+    for name, expected in [("save", 16), ("story", 2)]:
         if args.case not in (name, "all"):
             continue
         cmd = [

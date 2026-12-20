@@ -15,6 +15,9 @@ const CURTAIN_ID := "cat_linen_curtains"
 
 var is_active: bool = false
 var placed_group: Node3D
+var spawn_on_confirm: bool = true
+var allow_fallback: bool = true
+var position_validator: Callable = Callable()
 
 var _camera: Camera3D
 var _current_blueprint: Dictionary = {}
@@ -104,7 +107,8 @@ func confirm() -> bool:
 	if not _original_item.is_empty():
 		saved["instanceId"] = _original_item.get("instanceId", saved["instanceId"])
 		saved.merge(_original_item, false)
-	spawn_placed_item(saved)
+	if spawn_on_confirm:
+		spawn_placed_item(saved)
 	_cleanup_preview()
 	item_confirmed.emit(saved)
 	return true
@@ -630,6 +634,8 @@ func update_preview() -> void:
 	var query := PhysicsRayQueryParameters3D.create(origin, to_pos, mask)
 	query.collide_with_areas = false
 	query.collide_with_bodies = true
+	if _camera.get_parent() != null and _camera.get_parent().get_parent() is CollisionObject3D:
+		query.exclude = [(_camera.get_parent().get_parent() as CollisionObject3D).get_rid()]
 	var hit := space_state.intersect_ray(query)
 	var is_print: bool = _current_blueprint.get("catalogId") == CraftCatalog.PRESSED_FLOWER
 	if (is_print or CraftCatalog.catalog_id(_current_blueprint) == "cat_linen_curtains") and (hit.is_empty() or absf(hit.normal.y) >= 0.35):
@@ -672,9 +678,20 @@ func update_preview() -> void:
 			_preview_node.visible = true
 			_has_valid_position = true
 		else:
+			if not allow_fallback:
+				_preview_node.visible = false
+				_has_valid_position = false
+				return
 			_place_fallback(origin, forward)
 	else:
+		if not allow_fallback:
+			_preview_node.visible = false
+			_has_valid_position = false
+			return
 		_place_fallback(origin, forward)
+	if _has_valid_position and position_validator.is_valid() and not bool(position_validator.call(_preview_pos)):
+		_has_valid_position = false
+		_preview_node.visible = false
 
 
 func _place_fallback(origin: Vector3, forward: Vector3) -> void:
@@ -708,3 +725,6 @@ func _cleanup_preview() -> void:
 	_original_item = {}
 	is_active = false
 	_has_valid_position = false
+	spawn_on_confirm = true
+	allow_fallback = true
+	position_validator = Callable()

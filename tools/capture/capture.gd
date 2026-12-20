@@ -25,10 +25,13 @@ class CaptureGame extends "res://scripts/main.gd":
 		var saved := _save_store.load_state()
 		_load_reboot_state(saved)
 		_sync_commission()
-		return saved.get("version") == 3 and commission.phase() == expected \
+		var ok: bool = saved.get("version") == 3 and commission.phase() == expected \
 			and commission.battery.global_position.is_equal_approx(original) \
 			and commission.shed_snapshot() == shed_before \
 			and not saved.inventory.has("old_battery")
+		if not ok:
+			print("round_trip failed: ver=", saved.get("version"), " phase=", commission.phase(), "/", expected, " bat=", commission.battery.global_position, "/", original, " snap_eq=", commission.shed_snapshot() == shed_before)
+		return ok
 
 	func _persist_state() -> void:
 		pass
@@ -525,6 +528,122 @@ func _exercise(action: String) -> bool:
 			var saved_home: Variant = JSON.parse_string(FileAccess.get_file_as_string(output.path_join("home_beacon.json")))
 			return saved_home is Dictionary and (saved_home as Dictionary).get("horizon_lights", []).has("lakeside_laogu_shed") \
 				and game.horizon_beacon.is_lit("lakeside_laogu_shed")
+		"m3_deliver_incomplete":
+			game.commission.folder = output.path_join("photos")
+			game.player.reset_pose(Vector3(6, 0, 0), 0, -0.35)
+			await physics_frame
+			_key(KEY_E)
+			await process_frame
+			if not game.commission.active():
+				return false
+			# Capture ruined before photo, then complete renovation + battery + power.
+			await game.commission.capture_before()
+			for i in range(game.commission.shed_props.items.size()):
+				game.commission.shed_props._finish_binned(i)
+			var all_grime: Array = []
+			for i in range(game.commission.shed_cleaning.spots.size()):
+				all_grime.append(i)
+			game.commission.shed_cleaning.apply_saved_cleaned(all_grime)
+			game.commissions_state["comm_01_laogu"]["shed"]["grime"] = all_grime
+			for spot_v: Variant in game.commission.shed_repairs.spots:
+				var sp: Dictionary = spot_v
+				sp.step = sp.fixed.size()
+				game.commission.record_repair(str(sp.id), int(sp.step))
+			game.commission.shed_repairs.apply_saved_steps(game.commission.shed_repairs.get_steps())
+			var warm_colors: Array = []
+			for i in range(game.commission.shed_paint.strips.size()):
+				warm_colors.append("warm_gray")
+			game.commission.shed_paint.apply_saved_colors(warm_colors)
+			game.commissions_state["comm_01_laogu"]["shed"]["paint"] = warm_colors
+			game.commissions_state["comm_01_laogu"]["shed"]["wall_color"] = "warm_gray"
+			game.commissions_state["comm_01_laogu"]["phase"] = "installed"
+			game.commissions_state["comm_01_laogu"]["install_battery"] = true
+			game.commissions_state["comm_01_laogu"]["shed"]["power_on"] = true
+			game.commission.bind(game.commissions_state)
+			game._on_shed_powered_on()
+			# Place 1 of 3 checklist items via real input on supply box.
+			_face_world_point(game.player, game.commission.SUPPLY_BOX, Vector3(5.3, 0, -45.6))
+			await physics_frame
+			await process_frame
+			if game._get_current_interact_target().get("kind") != "commission_supply":
+				print("supply box not prompted: ", game._get_current_interact_target())
+				return false
+			_key(KEY_E)
+			await process_frame
+			if not game.placement.is_active:
+				return false
+			_face_world_point(game.player, Vector3(4.5, 0.0, -48.2), Vector3(5.8, 0, -46.2))
+			await physics_frame
+			game.placement.update_preview()
+			_mouse_button(true)
+			_mouse_button(false)
+			await process_frame
+			if not game.commission.is_item_placed("warm_lamp_01") or game.commission.task_done("place_required"):
+				return false
+			# Aim at shed_board and press E with 2 items still missing.
+			_face_world_point(game.player, game.commission.shed_board, Vector3(6.2, 0, -47.2))
+			await physics_frame
+			await process_frame
+			if game._get_current_interact_target().get("kind") != "commission_deliver":
+				return false
+			_key(KEY_E)
+			await process_frame
+			if game.commission.delivered():
+				return false
+			_face_world_point(game.player, game.commission.shed_board, Vector3(6.2, 0, -47.2))
+			return true
+		"m3_deliver_furnished":
+			# Place bed_simple via supply box, chair_wood via Tab catalog selection.
+			_face_world_point(game.player, game.commission.SUPPLY_BOX, Vector3(5.3, 0, -45.6))
+			await physics_frame
+			await process_frame
+			_key(KEY_E)
+			await process_frame
+			_face_world_point(game.player, Vector3(7.2, 0.0, -47.2), Vector3(5.4, 0, -45.8))
+			await physics_frame
+			game.placement.update_preview()
+			_mouse_button(true)
+			_mouse_button(false)
+			await process_frame
+			if not game.commission.is_item_placed("bed_simple"):
+				return false
+			game._on_catalog_item_selected("cat_rocking_chair")
+			await process_frame
+			_face_world_point(game.player, Vector3(4.8, 0.0, -46.8), Vector3(6.2, 0, -45.2))
+			await physics_frame
+			game.placement.update_preview()
+			_mouse_button(true)
+			_mouse_button(false)
+			await process_frame
+			if not game.commission.task_done("place_required") or not game.placed_items.is_empty():
+				return false
+			game.player.reset_pose(Vector3(6, 0, -44.9), 0, -0.18)
+			return true
+		"m3_deliver_done":
+			_face_world_point(game.player, game.commission.shed_board, Vector3(6.2, 0, -47.2))
+			await physics_frame
+			await process_frame
+			_key(KEY_E)
+			for i in range(6):
+				await process_frame
+			if not game.commission.delivered():
+				print("commission did not deliver")
+				return false
+			if game.radio_channel_id != "laogu_done":
+				print("walkie talkie did not start: ", game.radio_channel_id)
+				return false
+			if game.commission.last_pair.is_empty() or not FileAccess.file_exists(game.commission.last_pair + "_before.png") or not FileAccess.file_exists(game.commission.last_pair + "_after.png"):
+				print("before/after photos missing: ", game.commission.last_pair)
+				return false
+			if int(game.tool_tiers.get("mop", 0)) < 2 or not game.active_buffs.has("lakeside_porch_efficiency"):
+				return false
+			if not game.round_trip(output.path_join("shed_delivered.json")):
+				return false
+			if not game.commission.delivered() or not game.placed_items.is_empty():
+				return false
+			game._play_walkie_talkie("laogu_done")
+			game.player.reset_pose(Vector3(6, 0, -44.9), 0, -0.14)
+			return true
 		"door_open", "door_close":
 			var opening := action == "door_open"
 			if game.cabin.door_open == opening or game._get_current_interact_target().get("kind") != "door":

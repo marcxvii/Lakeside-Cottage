@@ -1,0 +1,8 @@
+{
+ "biome":"lakeside","houseStyle":"classic_log","cabinStage":2,"gameMode":"story","graphicsQuality":"balanced","weather":"clear","timeOfDay":0.52,"hud":true,
+ "shots":[
+ {"name":"incomplete","action":"m3_deliver_incomplete","pos":[6.2,0,-47.2],"yaw":-0.45,"pitch":0.06},
+ {"name":"furnished","action":"m3_deliver_furnished","pos":[6,0,-44.9],"yaw":0,"pitch":-0.18},
+ {"name":"delivered","action":"m3_deliver_done","pos":[6,0,-44.9],"yaw":0,"pitch":-0.14}
+ ]
+}

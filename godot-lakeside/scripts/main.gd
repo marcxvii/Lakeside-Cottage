@@ -130,6 +130,8 @@ var _save_timer: float = 0.0
 var _chime_timer: float = 11.0
 var _pending_placement_bp: Dictionary = {}
 var _relocating_item: Dictionary = {}
+var _shed_placement_key: String = ""
+var _relocating_shed_item: Dictionary = {}
 var _evening_summary_shown_day: int = -2
 var _today_placed_names: Array[String] = []
 var _today_catches: int = 0
@@ -650,6 +652,10 @@ func _sync_commission() -> void:
 	commission.sync(_is_reboot_cabin_context() and cabin.stage >= 0 and cabin.visible, app_phase == "playing" and not photo_mode)
 	if commission.carrying() and equipped_tool != "none":
 		_on_select_tool("none")
+	if not _shed_placement_key.is_empty() and (not commission.visible or not commission.active() or not commission.on_shed_platform(player.global_position.x, player.global_position.z)):
+		placement.cancel(true)
+	if commission.visible and app_phase == "playing" and not commission.delivered() and commission.shed_before == null and not commission.photo_busy:
+		commission.capture_before()
 
 
 func _process(delta: float) -> void:
@@ -856,10 +862,26 @@ func _update_radio_captions(dt: float) -> void:
 		return
 	_radio_caption_timer -= dt
 	if _radio_caption_timer <= 0.0:
+		if bool(ch.get("oneShot", false)) and _radio_line_idx >= lines.size():
+			_stop_radio()
+			return
 		_radio_caption_timer = 6.4
 		var line := str(lines[_radio_line_idx % lines.size()])
 		_radio_line_idx += 1
 		hud.set_radio_caption("正在播放 %s  ▸  %s" % [str(ch.get("title", "短波电台")), line])
+
+
+func _play_walkie_talkie(channel_id: String) -> void:
+	var ch := StoryRelics.get_channel(channel_id)
+	if ch.is_empty():
+		return
+	radio_channel_id = channel_id
+	_radio_line_idx = 0
+	_radio_caption_timer = 0.0
+	if audio != null:
+		audio.set_radio_channel(channel_id)
+		audio.play_radio_tune()
+	_update_radio_captions(0.0)
 
 
 func _stop_radio() -> void:
@@ -1692,7 +1714,7 @@ func _get_current_interact_target() -> Dictionary:
 	if app_phase == "playing" and not photo_mode and not placement.is_active and not props_carry.is_carrying() and not (commission.shed_props != null and commission.shed_props.is_carrying()) and not fishing.is_fishing:
 		var hint := commission.prompt()
 		if not hint.is_empty():
-			return {"kind":"commission", "hint":hint}
+			return {"kind": commission.prompt_kind(), "hint": hint}
 	if fishing and fishing.is_fishing:
 		return {"kind": "fishing_active"}
 
@@ -1813,7 +1835,7 @@ func _update_interaction_prompt() -> void:
 		hud.set_clean_meter("手中拿着垃圾", 1.0)
 		return
 	var target := _get_current_interact_target()
-	if target.get("kind") == "commission":
+	if target.get("kind") in ["commission", "commission_supply", "commission_deliver"]:
 		hud.set_clean_meter("", 0.0)
 		hud.set_prompt(Keybindings.label("interact"), target.hint)
 		return
@@ -2049,6 +2071,24 @@ func _handle_interact() -> void:
 		_refresh_quest_and_inventory()
 		_persist_state()
 		hud.show_toast(message)
+		return
+	if target.get("kind") == "commission_supply":
+		var next_key := commission.next_unplaced_item_key()
+		if next_key.is_empty():
+			hud.show_toast("清单家具已摆齐 · 对准家具按 %s 重摆 / %s 收起" % [Keybindings.label("relocate"), Keybindings.label("dismantle")])
+		else:
+			_start_shed_placement(next_key)
+		return
+	if target.get("kind") == "commission_deliver":
+		var res := await commission.deliver_shed(inventory, night_flags, tool_tiers, active_buffs, journal_stats)
+		_sync_commission()
+		if bool(res.get("ok", false)):
+			audio.play_build()
+			audio.play_wind_chime(true)
+			_play_walkie_talkie(str(res.get("radio_channel", "laogu_done")))
+			_refresh_quest_and_inventory()
+			_persist_state()
+		hud.show_toast(str(res.get("message", "")))
 		return
 	if target.is_empty():
 		return
@@ -2513,6 +2553,24 @@ func _handle_workbench_interact() -> void:
 
 
 func _on_placement_confirmed(saved_item: Dictionary) -> void:
+	if not _shed_placement_key.is_empty():
+		var item_key := _shed_placement_key
+		var was_relocate := not _relocating_shed_item.is_empty()
+		var ok := commission.place_shed_item(item_key, saved_item)
+		if not ok and was_relocate:
+			commission.restore_shed_item(_relocating_shed_item)
+		_shed_placement_key = ""
+		_relocating_shed_item = {}
+		_pending_placement_bp = {}
+		hud.set_placement_mode(false)
+		if ok:
+			audio.play_build()
+			_persist_state()
+			var label := str(commission.ITEM_MAP.get(item_key, {}).get("label", "清单家具"))
+			hud.show_toast("棚屋已%s「%s」" % ["重新摆放" if was_relocate else "摆好", label])
+		else:
+			hud.show_toast("请摆放在老顾棚屋室内")
+		return
 	if cabin:
 		cabin.request_probe_refresh()
 	if not _relocating_item.is_empty():
@@ -2568,6 +2626,16 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 
 
 func _on_placement_cancelled() -> void:
+	if not _shed_placement_key.is_empty():
+		var had_relocate := not _relocating_shed_item.is_empty()
+		if had_relocate:
+			commission.restore_shed_item(_relocating_shed_item)
+		_shed_placement_key = ""
+		_relocating_shed_item = {}
+		_pending_placement_bp = {}
+		hud.set_placement_mode(false)
+		hud.show_toast("已取消棚屋家具重摆" if had_relocate else "已取消棚屋清单摆放")
+		return
 	if not _relocating_item.is_empty():
 		# Restore original item untouched
 		placed_items.append(_relocating_item)
@@ -2598,9 +2666,36 @@ func _start_furniture_placement(bp: Dictionary, dye_id: String = "", free_starte
 	if _starter_active:
 		_starter_active = false
 		_sync_starter_guide()
+	if not _relocating_shed_item.is_empty():
+		commission.restore_shed_item(_relocating_shed_item)
+		_relocating_shed_item = {}
+	_shed_placement_key = ""
 	hud.hide_first_day_line(true)
 	hud.set_placement_mode(true, str(_pending_placement_bp.get("name", "家具")), CraftCatalog.get_dye_name(dye_id))
 	placement.start_placement(_pending_placement_bp, dye_id, _relocating_item)
+	placement.spawn_on_confirm = true
+	placement.allow_fallback = true
+	placement.position_validator = func(p: Vector3) -> bool: return not commission.on_shed_platform(p.x, p.z)
+
+
+func _start_shed_placement(item_key: String, relocating_record: Dictionary = {}) -> void:
+	if not commission.active() or commission.delivered():
+		return
+	var bp := commission.make_blueprint_for_item(item_key)
+	if bp.is_empty():
+		return
+	if not _relocating_shed_item.is_empty():
+		commission.restore_shed_item(_relocating_shed_item)
+	_shed_placement_key = item_key
+	_relocating_shed_item = relocating_record.duplicate(true)
+	_pending_placement_bp = bp.duplicate(true)
+	var dye_id := str(relocating_record.get("dyeId", ""))
+	audio.play_pickup()
+	hud.set_placement_mode(true, "棚屋清单 · " + str(bp.get("name", "家具")), CraftCatalog.get_dye_name(dye_id))
+	placement.start_placement(_pending_placement_bp, dye_id, _relocating_shed_item)
+	placement.spawn_on_confirm = false
+	placement.allow_fallback = false
+	placement.position_validator = func(p: Vector3) -> bool: return commission.inside_shed(p)
 
 
 func _remember_my_wish(bp: Dictionary) -> void:
@@ -2720,6 +2815,15 @@ func _handle_relocate_furniture() -> void:
 	var aimed_id := placement.get_aimed_placed_item_id()
 	if aimed_id.is_empty():
 		return
+	if aimed_id.begins_with("shed_"):
+		if commission.delivered():
+			hud.show_toast("已交房的棚屋家具不能再改动")
+			return
+		var removed_shed := commission.remove_shed_item(aimed_id, false)
+		if removed_shed.is_empty():
+			return
+		_start_shed_placement(str(removed_shed.get("commissionItem", "")), removed_shed)
+		return
 	var removed := _remove_placed_record(aimed_id)
 	if removed.is_empty():
 		return
@@ -2735,6 +2839,19 @@ func _handle_dismantle_furniture() -> void:
 		return
 	var aimed_id := placement.get_aimed_placed_item_id()
 	if aimed_id.is_empty():
+		return
+	if aimed_id.begins_with("shed_"):
+		if commission.delivered():
+			hud.show_toast("已交房的棚屋家具不能再拆回")
+			return
+		var removed_shed := commission.remove_shed_item(aimed_id)
+		if removed_shed.is_empty():
+			return
+		var key := str(removed_shed.get("commissionItem", ""))
+		var label := str(commission.ITEM_MAP.get(key, {}).get("label", "清单家具"))
+		audio.play_pickup()
+		_persist_state()
+		hud.show_toast("已收起棚屋家具「%s」" % label)
 		return
 	var removed := _remove_placed_record(aimed_id)
 	if removed.is_empty():
@@ -2771,6 +2888,8 @@ func _on_select_biome(biome_id: String) -> void:
 	if _hands_busy():
 		hud.highlight_biome(current_biome_id)
 		return
+	if not _shed_placement_key.is_empty():
+		placement.cancel(true)
 	var leaving_pier := biome_id != current_biome_id and commission.on_pier(player.global_position.x, player.global_position.z)
 	_apply_biome(biome_id, true)
 	if leaving_pier:
@@ -2950,6 +3069,18 @@ func _on_house_style_selected(style_id: String) -> void:
 
 
 func _on_catalog_item_selected(item_id: String) -> void:
+	if _at_shed() and not commission.delivered():
+		var shed_key := commission.item_key_for_catalog_id(item_id)
+		if shed_key.is_empty():
+			hud.show_toast("老顾棚屋仅限摆放清单三件（暖黄落地灯、松木单人床、木椅）")
+			return
+		hud.close_wish()
+		if commission.is_item_placed(shed_key):
+			var label := str(commission.ITEM_MAP[shed_key].label)
+			hud.show_toast("棚屋已摆好「%s」· 对准它按 F 可重摆" % label)
+			return
+		_start_shed_placement(shed_key)
+		return
 	var bp := CraftCatalog.get_by_id(item_id)
 	if bp.is_empty():
 		return
@@ -3751,10 +3882,18 @@ func _persist_state() -> void:
 	if not _relocating_item.is_empty():
 		furniture = placed_items.duplicate()
 		furniture.append(_relocating_item)
+	var commissions_payload := commissions_state
+	if not _relocating_shed_item.is_empty() and commissions_state.get(commission.ID) is Dictionary:
+		var rel_key := str(_relocating_shed_item.get("commissionItem", ""))
+		if not rel_key.is_empty():
+			commissions_payload = commissions_state.duplicate(true)
+			var cid_entry: Dictionary = commissions_payload[commission.ID]
+			if cid_entry.get("shed") is Dictionary and (cid_entry["shed"] as Dictionary).get("placed") is Dictionary:
+				(cid_entry["shed"]["placed"] as Dictionary)[rel_key] = _relocating_shed_item.duplicate(true)
 	var data := {
 		"version": SaveStore.CURRENT_VERSION,
 		"properties": properties,
-		"commissions": commissions_state,
+		"commissions": commissions_payload,
 		"active_buffs": active_buffs,
 		"horizon_lights": horizon_lights,
 		"night_flags": night_flags,
@@ -4332,6 +4471,10 @@ func _clear_world_progress() -> void:
 	hud.highlight_tool(equipped_tool)
 	hud.update_backpack_relics([])
 	_relocating_item = {}
+	_shed_placement_key = ""
+	_relocating_shed_item = {}
+	commission.shed_before = null
+	commission.last_pair = ""
 	story_chapter = 0
 	hud.set_night_note("")
 	_evening_summary_shown_day = -2

@@ -180,6 +180,41 @@ const RADIO_CHANNELS: Array[Dictionary] = [
 			"「城里的灯一盏盏暗下去，没关系，你留的那一盏还暖着。」",
 		],
 	},
+	{
+		"id": "laogu_done",
+		"title": "对讲机 · 老顾",
+		"subtitle": "栈桥棚屋交房",
+		"requiresRelic": "",
+		"hidden": true,
+		"oneShot": true,
+		"lines": [
+			"滋——「老顾呼叫。棚屋我过目了——暖灰墙没糊弄，暖黄灯也对味，三件家伙摆得像模像样。行，算你手艺过关。」",
+			"「别愣着了，报酬和旧账本放你那儿了。今晚我就搬进栈桥棚屋，对岸这盏灯以后我替你守着。」",
+		],
+	},
+	{
+		"id": "laogu_done_partial",
+		"title": "对讲机 · 老顾",
+		"subtitle": "栈桥棚屋交房",
+		"requiresRelic": "",
+		"hidden": true,
+		"oneShot": true,
+		"lines": [
+			"滋——「老顾呼叫。灯是亮了，家具也齐了，就是讲究差那么一口气……凑合吧，墙灰灯光以后再跟你算账。」",
+			"「报酬和旧账本给你留着了。我先搬进去避风，对岸这盏灯亮起来总比黑着强。」",
+		],
+	},
+	{
+		"id": "laogu_living",
+		"title": "对讲机 · 老顾",
+		"subtitle": "栈桥棚屋入住",
+		"requiresRelic": "",
+		"hidden": true,
+		"oneShot": true,
+		"lines": [
+			"滋——「凑合。墙灰差半度，算了。屋里暖和着呢，夜里望过来记得看我这盏灯。」",
+		],
+	},
 ]
 
 const NOTE_CANDIDATES: Array[Vector3] = [
@@ -495,6 +530,8 @@ static func get_cassette_def(biome_id: String) -> Dictionary:
 static func get_radio_channels(relics: Array) -> Array[Dictionary]:
 	var list: Array[Dictionary] = []
 	for ch: Dictionary in RADIO_CHANNELS:
+		if bool(ch.get("hidden", false)):
+			continue
 		var req := str(ch.get("requiresRelic", ""))
 		if not req.is_empty() and not relics.has(req):
 			continue

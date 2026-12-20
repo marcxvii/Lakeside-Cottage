@@ -147,6 +147,9 @@ func _run() -> void:
 	if not await _test_m3_shed(store):
 		quit(1)
 		return
+	if not await _test_m3_delivery(store):
+		quit(1)
+		return
 	quit()
 
 
@@ -1867,6 +1870,204 @@ func _test_m3_shed(store: RefCounted) -> bool:
 	await process_frame
 	assert(store.reset() == OK)
 	print("PASS M3 shed trash, scrub chain, repairs, warm-gray paint, wall color, save/reload, home isolation, battery install, shed power-on and horizon beacon")
+	return true
+
+
+func _test_m3_delivery(store: RefCounted) -> bool:
+	# M3 card 4: checklist placement (warm_lamp_01, bed_simple, chair_wood),
+	# shed-only bounds & home isolation, incomplete inspection warning,
+	# partial-quirk vs full-quirk delivery, rewards, before/after photos,
+	# walkie-talkie banter, and save/reload recovery.
+	assert(store.reset() == OK)
+	assert(store.save({"version": 2, "gameMode": "story", "biomeId": "lakeside", "cabinStage": 2,
+		"houseStyle": "classic_log", "tutorialDone": true, "timeOfDay": 0.5, "weather": "clear"}) == OK)
+	var photo_dir := OS.get_cache_dir().path_join("lakeside-m3-delivery-%d" % Time.get_ticks_msec())
+	var game := Game.new()
+	game._save_store = store
+	root.add_child(game)
+	game.hud.set_start_overlay_visible(false)
+	game.player.set_physics_process(false)
+	game.player.is_pointer_locked = true
+	game.player.camera.current = true
+	await physics_frame
+	var comm = game.commission
+	comm.folder = photo_dir
+	# Accept commission at bridge board.
+	game.player.reset_pose(Vector3(6, 0, 0), 0, -0.35)
+	game._sync_commission()
+	_key(KEY_E)
+	await process_frame
+	assert(comm.active(), "commission accepted")
+	await comm.capture_before()
+	assert(comm.shed_before != null, "before snapshot captured")
+	# Finish renovation + battery + power (ivory walls first to test partial quirk).
+	for i in range(comm.shed_props.items.size()):
+		comm.shed_props._finish_binned(i)
+	var all_grime: Array = []
+	for i in range(comm.shed_cleaning.spots.size()):
+		all_grime.append(i)
+	comm.shed_cleaning.apply_saved_cleaned(all_grime)
+	game.commissions_state["comm_01_laogu"]["shed"]["grime"] = all_grime
+	for spot_v: Variant in comm.shed_repairs.spots:
+		var sp: Dictionary = spot_v
+		sp.step = sp.fixed.size()
+		comm.record_repair(str(sp.id), int(sp.step))
+	comm.shed_repairs.apply_saved_steps(comm.shed_repairs.get_steps())
+	var ivory_colors: Array = []
+	for i in range(comm.shed_paint.strips.size()):
+		ivory_colors.append("ivory")
+	comm.shed_paint.apply_saved_colors(ivory_colors)
+	game.commissions_state["comm_01_laogu"]["shed"]["paint"] = ivory_colors
+	game.commissions_state["comm_01_laogu"]["shed"]["wall_color"] = "ivory"
+	game.commissions_state["comm_01_laogu"]["phase"] = "installed"
+	game.commissions_state["comm_01_laogu"]["install_battery"] = true
+	game.commissions_state["comm_01_laogu"]["shed"]["power_on"] = true
+	comm.bind(game.commissions_state)
+	game._on_shed_powered_on()
+	# Non-checklist catalog item rejected at shed (home active_wish untouched).
+	game.player.reset_pose(Vector3(6, 0, -46.5), 0, -0.1)
+	game._sync_commission()
+	var wish_before: Dictionary = game.active_wish.duplicate(true)
+	game._on_catalog_item_selected("cat_cozy_sofa")
+	assert(not game.placement.is_active and game.active_wish == wish_before, "non-checklist item rejected at shed")
+	# Place warm_lamp_01 via real input on supply box; verify outside-shed rejection first.
+	_aim_shed_point(game, comm.SUPPLY_BOX, Vector3(5.3, 0, -45.6))
+	game._sync_commission()
+	assert(game._get_current_interact_target().get("kind") == "commission_supply", "supply box prompt")
+	_key(KEY_E)
+	await process_frame
+	assert(game.placement.is_active and game._shed_placement_key == "warm_lamp_01", "started warm_lamp_01 placement")
+	assert(not comm.place_shed_item("warm_lamp_01", {"position": [0.0, 0.35, 0.0], "rotationY": 0.0}), "home coords rejected for shed item")
+	_aim_shed_point(game, Vector3(4.5, 0.0, -48.2), Vector3(5.8, 0, -46.2))
+	await physics_frame
+	game.placement.update_preview()
+	_mouse_button(MOUSE_BUTTON_LEFT, true)
+	_mouse_button(MOUSE_BUTTON_LEFT, false)
+	await process_frame
+	assert(comm.is_item_placed("warm_lamp_01") and not comm.task_done("place_required"), "warm_lamp_01 placed, 2 still missing")
+	assert(game.placed_items.is_empty() and game.placement.placed_group.get_child_count() == 0, "home placed_items untouched")
+	# Attempting to deliver with 2 missing items fails and names the missing items.
+	_aim_shed_point(game, comm.shed_board, Vector3(6.2, 0, -47.2))
+	game._sync_commission()
+	var deliver_target := game._get_current_interact_target()
+	assert(deliver_target.get("kind") == "commission_deliver", "shed_board is delivery point")
+	assert(str(deliver_target.get("hint", "")).contains("按清单摆放家具"), "prompt names missing furniture")
+	_key(KEY_E)
+	await process_frame
+	assert(not comm.delivered() and comm.active(), "incomplete shed cannot deliver")
+	# Place bed_simple via supply box and chair_wood via Tab catalog selection.
+	_aim_shed_point(game, comm.SUPPLY_BOX, Vector3(5.3, 0, -45.6))
+	game._sync_commission()
+	_key(KEY_E)
+	await process_frame
+	_aim_shed_point(game, Vector3(7.2, 0.0, -47.2), Vector3(5.4, 0, -45.8))
+	await physics_frame
+	game.placement.update_preview()
+	_mouse_button(MOUSE_BUTTON_LEFT, true)
+	_mouse_button(MOUSE_BUTTON_LEFT, false)
+	await process_frame
+	assert(comm.is_item_placed("bed_simple"), "bed_simple placed")
+	game._on_catalog_item_selected("cat_rocking_chair")
+	await process_frame
+	assert(game.placement.is_active and game._shed_placement_key == "chair_wood", "catalog starts chair_wood placement")
+	_aim_shed_point(game, Vector3(4.8, 0.0, -46.8), Vector3(6.2, 0, -45.2))
+	await physics_frame
+	game.placement.update_preview()
+	_mouse_button(MOUSE_BUTTON_LEFT, true)
+	_mouse_button(MOUSE_BUTTON_LEFT, false)
+	await process_frame
+	assert(comm.task_done("place_required") and comm.shed_furniture_group.get_child_count() == 3, "all 3 shed items placed")
+	assert(game.placed_items.is_empty(), "home still empty after placing 3 shed items")
+	# Relocate chair_wood: autosaving mid-relocate preserves it on disk,
+	# switching via catalog while active preserves shed bounds/spawn flags & restores it,
+	# and cancelling restores it to shed without leaking to home.
+	var removed_chair: Dictionary = comm.remove_shed_item("shed_chair_wood", false)
+	assert(not removed_chair.is_empty() and not comm.is_item_placed("chair_wood"), "chair removed for relocate")
+	game._start_shed_placement("chair_wood", removed_chair)
+	game._persist_state()
+	var mid_saved: Dictionary = store.load_state()
+	assert((mid_saved.commissions["comm_01_laogu"]["shed"]["placed"] as Dictionary).has("chair_wood"), "mid-relocate persist keeps shed chair")
+	game._start_shed_placement("warm_lamp_01")
+	assert(not game.placement.spawn_on_confirm and not game.placement.allow_fallback and game.placement.position_validator.is_valid(), "switching active shed placement keeps flags/validator")
+	assert(comm.is_item_placed("chair_wood"), "switching active shed placement restores previous relocating item")
+	game.placement.cancel(true)
+	assert(comm.is_item_placed("chair_wood") and game.placed_items.is_empty() and game.placement.placed_group.get_child_count() == 0, "cancelled placement leaves shed intact and home empty")
+	# Partial-quirk delivery (ivory wall + cold_white lamp): succeeds with quirks_all_met = false and partial banter.
+	game.commissions_state["comm_01_laogu"]["shed"]["lamp_tone"] = "cold_white"
+	var q_partial: Dictionary = comm.evaluate_quirks()
+	assert(not bool(q_partial.all_met) and "wall_warm_gray" in q_partial.missed and "no_cold_white" in q_partial.missed, "partial quirks detected")
+	var partial_res: Dictionary = await comm.deliver_shed(game.inventory, game.night_flags, game.tool_tiers, game.active_buffs, game.journal_stats)
+	assert(bool(partial_res.ok) and str(partial_res.radio_channel) == "laogu_done_partial", "partial delivery uses partial walkie-talkie")
+	assert(not bool(game.commissions_state.results["comm_01_laogu"].quirks_all_met), "partial quirk persisted in results")
+	assert(not comm.last_pair.is_empty() and FileAccess.file_exists(comm.last_pair + "_before.png") and FileAccess.file_exists(comm.last_pair + "_after.png"), "partial before/after saved")
+	# Reset to undelivered full-quirk state (warm_gray + warm_yellow + no cold_white) and deliver via E key.
+	game.commissions_state["active"] = "comm_01_laogu"
+	game.commissions_state["completed"] = []
+	game.commissions_state["results"] = {}
+	game.commissions_state["comm_01_laogu"]["delivered"] = false
+	var warm_colors: Array = []
+	for i in range(comm.shed_paint.strips.size()):
+		warm_colors.append("warm_gray")
+	game.commissions_state["comm_01_laogu"]["shed"]["paint"] = warm_colors
+	game.commissions_state["comm_01_laogu"]["shed"]["wall_color"] = "warm_gray"
+	game.commissions_state["comm_01_laogu"]["shed"]["lamp_tone"] = "warm_yellow"
+	game.tool_tiers.clear()
+	game.active_buffs.clear()
+	game.journal_stats["clues"] = []
+	comm.bind(game.commissions_state)
+	var oil_before := int(game.night_flags.get("lamp_oil", 0))
+	var metal_before := int(game.inventory.get("scrap_metal", 0))
+	var cloth_before := int(game.inventory.get("rough_fabric", 0))
+	var q_full: Dictionary = comm.evaluate_quirks()
+	assert(bool(q_full.all_met) and (q_full.met as Array).size() == 3, "all 3 quirks satisfied")
+	_aim_shed_point(game, comm.shed_board, Vector3(6.2, 0, -47.2))
+	game._sync_commission()
+	_key(KEY_E)
+	for i in range(6):
+		await process_frame
+	assert(comm.delivered() and not comm.active(), "full delivery succeeded via E")
+	assert(int(game.night_flags.get("lamp_oil", 0)) == oil_before + 2, "reward fuel granted")
+	assert(int(game.inventory.get("scrap_metal", 0)) == metal_before + 3, "reward metal_parts granted")
+	assert(int(game.inventory.get("rough_fabric", 0)) == cloth_before + 2, "reward cloth granted")
+	assert(int(game.tool_tiers.get("mop", 0)) == 2 and int(game.tool_tiers.get("drill", 0)) == 2, "tool upgrades granted")
+	assert(game.active_buffs.has("lakeside_porch_efficiency"), "region buff granted")
+	assert((game.journal_stats.get("clues", []) as Array).has("clue_laogu_ledger"), "story clue granted")
+	assert(bool(game.commissions_state.results["comm_01_laogu"].quirks_all_met), "full quirks recorded in results")
+	assert(FileAccess.file_exists(comm.last_pair + "_before.png") and FileAccess.file_exists(comm.last_pair + "_after.png"), "full delivery before/after saved")
+	assert(game.radio_channel_id == "laogu_done", "walkie-talkie plays laogu_done")
+	# Walkie-talkie one-shot advances through move-in line and stops cleanly.
+	game._update_radio_captions(7.0)
+	assert(game.radio_channel_id == "laogu_done", "second walkie-talkie line plays")
+	game._update_radio_captions(7.0)
+	assert(game.radio_channel_id == "", "one-shot walkie-talkie stops cleanly")
+	# Second E on shed_board does not double-grant rewards.
+	_key(KEY_E)
+	await process_frame
+	assert(int(game.inventory.get("scrap_metal", 0)) == metal_before + 3, "no double reward on second E")
+	# Save and reload into a fresh scene: delivered state, furniture, rewards, beacon all restored, home isolated.
+	game._persist_state()
+	game.queue_free()
+	await process_frame
+	var game2 := Game.new()
+	game2._save_store = store
+	root.add_child(game2)
+	game2.hud.set_start_overlay_visible(false)
+	game2.player.set_physics_process(false)
+	game2.player.is_pointer_locked = true
+	game2.player.camera.current = true
+	await physics_frame
+	var comm2 = game2.commission
+	assert(comm2.delivered() and comm2.powered() and comm2.task_done("place_required"), "delivered & powered restored")
+	assert(comm2.shed_furniture_group.get_child_count() == 3, "3 shed furniture nodes rebuilt after load")
+	assert(int(game2.tool_tiers.get("mop", 0)) == 2 and int(game2.tool_tiers.get("drill", 0)) == 2, "tool upgrades persisted")
+	assert(game2.active_buffs.has("lakeside_porch_efficiency"), "region buff persisted")
+	assert((game2.journal_stats.get("clues", []) as Array).has("clue_laogu_ledger"), "story clue persisted")
+	assert(game2.horizon_beacon.is_lit("lakeside_laogu_shed"), "horizon beacon still lit after delivery reload")
+	assert(game2.placed_items.is_empty() and game2.placement.placed_group.get_child_count() == 0, "home furniture completely isolated after reload")
+	game2.queue_free()
+	await process_frame
+	assert(store.reset() == OK)
+	print("PASS M3 shed checklist placement, inspection, partial/full quirk delivery, rewards, before/after photos, walkie-talkie and save/reload isolation")
 	return true
 
 
