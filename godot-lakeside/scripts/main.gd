@@ -81,6 +81,7 @@ var equipped_tool: String = "axe"
 
 # v2.0 (save v3) persistent skeleton: world progress moved from legacy sandbox into commissions.
 var properties: Dictionary = {}
+var commission := preload("res://scripts/world/commission_manager.gd").new()
 var commissions_state: Dictionary = {}
 var active_buffs: Array = []
 var horizon_lights: Array = []
@@ -291,6 +292,8 @@ func _ready() -> void:
 
 	hud = Hud.new()
 	add_child(hud)
+	add_child(commission)
+	commission.setup(player, terrain, hud)
 	hud.start_clicked.connect(_on_start_clicked)
 	hud.new_journey_clicked.connect(_on_new_journey_clicked)
 	hud.quit_clicked.connect(func() -> void:
@@ -374,6 +377,8 @@ func _ready() -> void:
 	)
 	touch_controls.jump_pressed.connect(func() -> void: player.request_jump())
 	touch_controls.catalog_pressed.connect(func() -> void:
+		if _hands_busy():
+			return
 		if app_phase == "playing" and not hud.is_wish_open:
 			if player.is_resting:
 				player.exit_rest(true)
@@ -408,6 +413,8 @@ func _ready() -> void:
 		_show_weather_switched_toast(next_w)
 	)
 	touch_controls.biome_pressed.connect(func() -> void:
+		if _hands_busy():
+			return
 		var idx := BiomeConfig.BIOME_ORDER.find(current_biome_id)
 		var next_id := BiomeConfig.BIOME_ORDER[(idx + 1) % BiomeConfig.BIOME_ORDER.size()]
 		_apply_biome(next_id, true)
@@ -622,7 +629,21 @@ func _update_light_network(dt: float, allow_accounting: bool = true) -> void:
 		cabin.reset_porch_lamp()
 
 
+func _hands_busy() -> bool:
+	if not commission.carrying():
+		return false
+	hud.show_toast("双手正抱着蓄电池 · 请先放下")
+	return true
+
+
+func _sync_commission() -> void:
+	commission.sync(_is_reboot_cabin_context() and cabin.stage >= 0 and cabin.visible, app_phase == "playing" and not photo_mode)
+	if commission.carrying() and equipped_tool != "none":
+		_on_select_tool("none")
+
+
 func _process(delta: float) -> void:
+	_sync_commission()
 	var dt := minf(delta, 0.05)
 	_elapsed += dt
 
@@ -1218,6 +1239,8 @@ func _toggle_backpack_from_input() -> void:
 
 
 func _toggle_wish_from_input() -> void:
+	if _hands_busy():
+		return
 	if hud.is_backpack_open:
 		hud.close_backpack()
 	if hud.is_mailbox_open:
@@ -1539,6 +1562,8 @@ func _input(event: InputEvent) -> void:
 
 		# M: cycle biome pack live (B is now Backpack!)
 		if _is_action_key(key, "cycle_biome"):
+			if _hands_busy():
+				return
 			var idx := BiomeConfig.BIOME_ORDER.find(current_biome_id)
 			var next_id := BiomeConfig.BIOME_ORDER[(idx + 1) % BiomeConfig.BIOME_ORDER.size()]
 			_apply_biome(next_id, true)
@@ -1648,6 +1673,10 @@ func _input(event: InputEvent) -> void:
 
 
 func _get_current_interact_target() -> Dictionary:
+	if app_phase == "playing" and not photo_mode and not placement.is_active and not props_carry.is_carrying() and not fishing.is_fishing:
+		var hint := commission.prompt()
+		if not hint.is_empty():
+			return {"kind":"commission", "hint":hint}
 	if fishing and fishing.is_fishing:
 		return {"kind": "fishing_active"}
 
@@ -1744,7 +1773,7 @@ func _get_current_interact_target() -> Dictionary:
 		if not wild.is_empty():
 			return {"kind": "wild_harvest", "entry": wild}
 
-	if fishing and not cabin.is_inside(p):
+	if fishing and not cabin.is_inside(p) and not commission.on_pier(p.x, p.z):
 		var cast_pos := fishing.find_cast_target(p, cam_forward, terrain)
 		if cast_pos != Vector3.INF:
 			return {"kind": "fishing_spot", "waterPos": cast_pos}
@@ -1758,6 +1787,10 @@ func _update_interaction_prompt() -> void:
 		hud.set_clean_meter("手中拿着垃圾", 1.0)
 		return
 	var target := _get_current_interact_target()
+	if target.get("kind") == "commission":
+		hud.set_clean_meter("", 0.0)
+		hud.set_prompt(Keybindings.label("interact"), target.hint)
+		return
 	if target.get("kind") == "breaker":
 		hud.set_clean_meter("", 0.0)
 		hud.set_prompt(Keybindings.label("interact"), condition.hint())
@@ -1974,6 +2007,13 @@ func _update_interaction_prompt() -> void:
 
 func _handle_interact() -> void:
 	var target := _get_current_interact_target()
+	if target.get("kind") == "commission":
+		var message := commission.interact(inventory, night_flags)
+		_sync_commission()
+		_refresh_quest_and_inventory()
+		_persist_state()
+		hud.show_toast(message)
+		return
 	if target.is_empty():
 		return
 
@@ -2629,6 +2669,8 @@ func _remove_placed_record(instance_id: String) -> Dictionary:
 
 
 func _handle_relocate_furniture() -> void:
+	if _hands_busy():
+		return
 	var aimed_id := placement.get_aimed_placed_item_id()
 	if aimed_id.is_empty():
 		return
@@ -2643,6 +2685,8 @@ func _handle_relocate_furniture() -> void:
 
 
 func _handle_dismantle_furniture() -> void:
+	if _hands_busy():
+		return
 	var aimed_id := placement.get_aimed_placed_item_id()
 	if aimed_id.is_empty():
 		return
@@ -2678,7 +2722,13 @@ func _on_start_clicked() -> void:
 
 
 func _on_select_biome(biome_id: String) -> void:
+	if _hands_busy():
+		hud.highlight_biome(current_biome_id)
+		return
+	var leaving_pier := biome_id != current_biome_id and commission.on_pier(player.global_position.x, player.global_position.z)
 	_apply_biome(biome_id, true)
+	if leaving_pier:
+		player.reset_pose(cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35), player.rotation.y)
 	hud.show_toast("已切换地形包：「%s」" % current_biome["name"])
 
 
@@ -3005,6 +3055,8 @@ func _is_sleepable_rest(f_item: Dictionary) -> bool:
 
 
 func _is_water_blocked_for_player(x: float, z: float) -> bool:
+	if commission.on_pier(x, z):
+		return false
 	if cabin.is_in_penthouse(player.global_position):
 		return false
 	if cabin.is_on_deck(Vector3(x, Cabin.FLOOR_Y, z)):
@@ -3206,6 +3258,7 @@ func _apply_biome(biome_id: String, reset_weather_to_default: bool = true) -> vo
 		festival.clear_gifts()
 		festival.stocking_gift_ready = false
 	time_weather.set_biome(current_biome, reset_weather_to_default)
+	_sync_commission()
 	hud.highlight_biome(biome_id)
 	hud.highlight_weather(time_weather.weather)
 	if app_phase == "playing":
@@ -3740,6 +3793,8 @@ func _is_reboot_cabin_context() -> bool:
 
 
 func _handle_primary_click() -> void:
+	if _hands_busy():
+		return
 	var view_forward := -player.camera.global_basis.z
 	var near_node := scavenge.get_nearest_interactable(player.global_position, view_forward, true)
 	if not near_node.is_empty():
@@ -3944,7 +3999,7 @@ func _update_renovation(dt: float, can_work: bool) -> void:
 func _update_reboot_cleaning(dt: float) -> void:
 	if cleaning_decal == null or props_carry == null:
 		return
-	var can_clean := app_phase == "playing" and not photo_mode and not placement.is_active and not player.is_resting and player.is_pointer_locked and not hud.is_wish_open and not hud.is_backpack_open and _is_reboot_cabin_context() and cabin.stage >= 0
+	var can_clean := not commission.carrying() and app_phase == "playing" and not photo_mode and not placement.is_active and not player.is_resting and player.is_pointer_locked and not hud.is_wish_open and not hud.is_backpack_open and _is_reboot_cabin_context() and cabin.stage >= 0
 	cleaning_decal.set_active(cabin.visible and cabin.stage >= 0 and _is_reboot_cabin_context())
 	props_carry.visible = cabin.visible and cabin.stage >= 0 and _is_reboot_cabin_context()
 	_update_renovation(dt, can_clean)
@@ -4029,6 +4084,7 @@ func _load_reboot_state(saved: Dictionary) -> void:
 	var normalized: Dictionary = save_store_normalized(saved)
 	properties = normalized.properties
 	commissions_state = normalized.commissions
+	commission.bind(commissions_state)
 	active_buffs = normalized.active_buffs
 	horizon_lights = normalized.horizon_lights
 	night_flags = normalized.night_flags
@@ -4718,6 +4774,8 @@ func _update_mobile_viewport_scale() -> void:
 
 
 func _enter_cabin_edit() -> void:
+	if _hands_busy():
+		return
 	if not cabin.visible or cabin.stage < 0:
 		hud.show_toast("请先完成选址或建造房屋后再编辑位置与朝向")
 		return
@@ -4950,6 +5008,8 @@ func _apply_graphics_quality(preset_id: String, show_feedback: bool = false) -> 
 
 
 func _on_select_tool(tool_id: String) -> void:
+	if tool_id != "none" and _hands_busy():
+		return
 	if tool_id != "none" and not BackpackData.TOOL_DEFS.has(tool_id):
 		return
 	equipped_tool = tool_id
@@ -4980,6 +5040,8 @@ func _cycle_tool(step: int) -> void:
 
 
 func _handle_scavenge_hit(node: Dictionary) -> void:
+	if _hands_busy():
+		return
 	var req_tool := str(node.get("required_tool", ""))
 	var verb := str(node.get("action_verb", "采集"))
 	var node_name := str(node.get("name", "此处旧物"))

@@ -16,6 +16,18 @@ class CaptureGame extends "res://scripts/main.gd":
 	func _load_save_data() -> Dictionary:
 		return save_override.duplicate(true)
 
+	func round_trip(path: String) -> bool:
+		_save_store = SaveStore.new(path)
+		var expected := commission.phase()
+		var original := commission.battery.global_position
+		super._persist_state()
+		var saved := _save_store.load_state()
+		_load_reboot_state(saved)
+		_sync_commission()
+		return saved.get("version") == 3 and commission.phase() == expected \
+			and commission.battery.global_position.is_equal_approx(original) \
+			and not saved.inventory.has("old_battery")
+
 	func _persist_state() -> void:
 		pass
 
@@ -189,6 +201,82 @@ func _exercise(action: String) -> bool:
 	hud.set_start_overlay_visible(false)
 	game.player.is_pointer_locked = true  # Simulate gameplay without capturing the desktop mouse.
 	match action:
+		"m3_order":
+			game._sync_commission()
+			return game.commission.sheet.visible
+		"m3_carry":
+			game.player.reset_pose(Vector3(6,0,0),0,-0.35)
+			var cloth := int(game.inventory.get("rough_fabric",0))
+			var oil := int(game.night_flags.get("lamp_oil",0))
+			_key(KEY_E)
+			_key(KEY_E)
+			if game.inventory.rough_fabric != cloth + 2 or game.night_flags.lamp_oil != oil + 1:
+				return false
+			game.player.reset_pose(Vector3(6,0.5,-2.1),-0.48,-0.65)
+			_key(KEY_4)
+			if not game.player.is_flashlight_active():
+				return false
+			_key(KEY_E)
+			_key(KEY_4)
+			_key(KEY_6)
+			_key(KEY_7)
+			if not game.player.heavy_load or game.player.is_flashlight_active() or game.equipped_tool != "none":
+				return false
+			hud._biome_buttons["coastal_lighthouse"].pressed.emit()
+			if game.current_biome_id != "lakeside" or not hud._biome_buttons["lakeside"].text.begins_with("✓"):
+				return false
+			if not game.round_trip(output.path_join("held.json")):
+				return false
+			game.player.reset_pose(Vector3(6,0.7,-2),0,-0.08)
+			game.player.set_physics_process(true)
+			for i in 48:
+				await physics_frame
+			_key(KEY_E)
+			if game.commission.phase() != "dropped" or not game.round_trip(output.path_join("dropped.json")):
+				return false
+			game.player.reset_pose(game.player.global_position,0,-1.38)
+			_key(KEY_E)
+			if not game.player.heavy_load:
+				return false
+			game.player.reset_pose(game.player.global_position,0,-0.08)
+			Input.action_press("move_forward")
+			for i in 100:
+				await physics_frame
+				if game.player.global_position.z <= -4:
+					break
+			Input.action_release("move_forward")
+			if game.player.global_position.z > -4:
+				return false
+			game.player.reset_pose(Vector3(6,0,-4),0,-0.08)
+			game.player.set_physics_process(false)
+			return true
+		"m3_walk":
+			game.player.reset_pose(Vector3(6,0,-4),0,-0.08)
+			game.player.set_physics_process(true)
+			Input.action_press("move_forward")
+			for i in 900:
+				await physics_frame
+				if game.player.global_position.z <= -47:
+					break
+			Input.action_release("move_forward")
+			print("Pier walk ", game.player.global_position, " speed ", game.player.velocity.z)
+			game.player.set_physics_process(false)
+			if game.player.global_position.z > -47 or not is_equal_approx(game.player.velocity.z, -3.12) or not game.player.is_on_floor():
+				return false
+			game.player.reset_pose(Vector3(6,0,-41),0,-0.12)
+			return true
+		"m3_mount":
+			_key(KEY_E)
+			_key(KEY_E)
+			if game.commission.phase() != "installed" or game.player.heavy_load or game.fishing.is_fishing:
+				return false
+			if not game.round_trip(output.path_join("installed.json")):
+				return false
+			_key(KEY_4)
+			if not game.player.is_flashlight_active():
+				return false
+			_key(KEY_4)
+			return true
 		"door_open", "door_close":
 			var opening := action == "door_open"
 			if game.cabin.door_open == opening or game._get_current_interact_target().get("kind") != "door":
@@ -1085,6 +1173,14 @@ func run_capture() -> void:
 		if failed:
 			quit(1)
 			return
+		if action == "m3_mount":
+			game.hud._biome_buttons["coastal_lighthouse"].pressed.emit()
+			await process_frame
+			if game.current_biome_id != "coastal_lighthouse" or game.commission.visible or not game.cabin.is_inside(game.player.global_position):
+				push_error("Leaving pier via biome menu did not return player home")
+				quit(1)
+				return
+			print("CHECK pier biome switch")
 		if action == "hearth_leave":
 			if not await _check_cold_hearth():
 				push_error("Cold fireplace or Space exit failed")

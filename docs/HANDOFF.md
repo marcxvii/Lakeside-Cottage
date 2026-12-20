@@ -8,12 +8,11 @@
 ## 一、下一条提示词（直接复制到新窗口）
 
 ```
-继续 Lakeside Cottage M3 卡 1（v0.36-a），实现老顾接单、栈桥棚屋与双手搬运蓄电池。先读 CLAUDE.md、VISION.md、ROADMAP.md 和 docs/REBOOT_BLUEPRINT.md 的委托、重物及 M3 章节。
-1. 在 godot-lakeside/ 接入 commission_manager，读取 data/commission_data.json 的 comm_01_laogu。能从游戏内接单、查看 required_tasks 与可选 quirk_bonus，重复交互不重复发预付材料。
-2. 湖畔对岸旧木栈桥接入可步行抵达的 laogu_shed 废墟与 battery_mount。自家翻新状态和委托状态分离。
-3. old_battery 不进背包。双手抱起后按蓝图重物规则移速降至正常的 65%，关闭并禁用手电，禁止翻找和清洁。可原地放下再抱起，正确安装才勾选 install_battery，放下或安装后恢复操作。检查中途存读档不丢失或复制重物。
-本卡验收到安装完成。交房、对岸远景灯与反光、对讲机留后续卡。禁止扩展其他客户、地图或货币，保持 save v3、M1 翻新与 M2 第一夜可玩。
-验收走真实输入接单→抱起→尝试手电→放下→再抱→安装，验证错误位置、重复操作及存读档。用 capture.ps1 隔离桌面同机位基线与 -Before 复拍，检查原图，跑 -Regression all，跨系统按 AGENTS.md 跑全套，改工具另跑 test_review.py。同步交接与路线图，按门禁审查、提交推送并核对远端。
+继续 Lakeside Cottage M3 卡 2（v0.36-b），实现老顾棚屋独立翻新。先读 CLAUDE.md、VISION.md、ROADMAP.md 与 docs/REBOOT_BLUEPRINT.md 的委托和 M3 章节。
+1. 沿用 commission_manager 与 comm_01_laogu。接单后在 laogu_shed 实现清垃圾、擦污渍、修补、刷墙，按 required_tasks 实时勾选，记录墙色供怪癖结算。让玩家在棚屋也能查工单。
+2. 复用 M1 操作，独立保存棚屋施工进度。兼容已接单、搬运中与已安装的 save v3，不改自家的翻新、通电、第一夜状态。禁止新增客户、地图或货币。
+3. 真实输入验证施工、往返自家、重进和安装顺序。后续卡再做通电、家具、交房、对岸灯光反射和对讲机。
+按 AGENTS.md 通过 capture.ps1 隔离桌面同机位基线与 -Before 复拍，检查原图，跑 -Regression all，跨系统跑全套，改工具另跑 test_review.py。同步交接与路线图，按门禁审查、提交推送并核对远端。
 ```
 
 ---
@@ -36,10 +35,17 @@
 | M2 卡 3 v0.35-c | **已完成并推送** | 新建 `scripts/world/night_director.gd`（preload 接入，不依赖全局类缓存）：仅夜晚+自家屋内（stage≥1、非 penthouse、story 模式）抽取，入屋夜内 8 秒宽限后 knock_01 第一夜必出（错过第一夜则在首个合格夜晚补出）、同夜可间隔 6 秒续抽 window_stare（按夜种子 70% 概率），每夜至多 2 个、响应窗口读 JSON 的 35/40 秒。knock_01：三下敲门声（`ambient_audio.play_door_knock`，11/22 秒渐弱重敲）+ 门轴微动（`cabin.door_wiggle_offset`）；拉门闩→门底湿纸条道具 `NightPaperStrip`，抽闩再开门→门外旧布袋 `NightClothBag` 且奖励**当场**发放（JSON `fuel` 不新增背包材料，映射 `night_flags.lamp_oil` 计数，超时扣 1 不为负），关灯后静立 4 秒（移动重置）→提前结束，超时结算。window_stare：窗外静立人影（雾玻璃后剪影）+ 玻璃四边霜带（`play_frost_creep`）；拉窗帘→霜退人影散，手电持续照向人影 0.5 秒→散（`noise_pollution` 计入 night_flags），距玻璃 0.55 米内朝窗持续 0.8 秒→偷看被注意，超时自散。全部结果写 `night_flags`（含 `night_result_lines` 按夜存文本）防重触发并随存档恢复，`main._on_night_ended` 拼接进清晨结算，睡眠/天亮时未决事件按 timeout 结算；`scenarios/m2-night.json` 6 张逐张看图（纸条、人影与霜、拉帘后、两句小结均成立；门轴微动在静帧上不明显，机制由 test_save 断言 `door_wiggle_offset` 覆盖）；`m2-manual`/`m2-daynight` 改前基线 vs 改后 14 张 RMSE 全 0；save 13 项、story 2 项、`test_review.py` 8 项通过 |
 | M2 卡 4 / 收尾 v0.35.0 | **技术验收完成（本轮推送）** | 合并前全量验证：`-Regression all` 全 PASS（save 14 项含 M2 卡 1–3 与试玩入口镜像测试、story 2 项；`regression.py` 期望计数同步 13→14）、`-Suite all -Fixed` 31 组 CHECK 全过（m2-night 六张逐张看图）、`test_review.py` 8 项通过；`version.json` 升至 0.35.0（build 59）、CLAUDE.md 补 v0.35.0 行。新增真人试玩入口：根目录 `Play-M2.cmd` → `tools/capture/trial_m2.py`/`trial_m2.gd`（隔离存档、黄昏 0.76 入场、stage 2 木屋+窗帘/落地灯预置、记录敲门/人影起止与 trigger、清晨结算与六问反馈，目录 `tools/capture/output/trials/*m2night*` 不入库）。人影呈现本轮不调（静帧头肩剪影可辨、霜带融于亮玻璃，按卡面条件留盲测反馈再定）。 |
 | M2 真人第一夜盲测 | **第四轮通过，M2 DoD 达成** | 无场外提示，察觉敲门、物理回应、清晨复述拉闩与纸条，ERROR 0。窗外事件未触发 |
-| M3 卡 1 | 下一项，尚未实现 | 老顾接单、栈桥棚屋、双手搬运与安装 |
+| M3 卡 1 v0.36-a | 已实现，自动化验收 | 桥头老顾工单、栈桥棚屋、双手搬运与安装 |
+| M3 卡 2 | 下一项 | 棚屋独立清理、修补、刷墙与清单进度 |
 | M3 后续至 M8 | 排队 | 见 ROADMAP.md 与蓝图 §13 |
 
 ---
+
+### M3 卡 1 技术回归
+
+- 湖畔主线经典木屋，朝湖右侧桥头看「老顾来信」按交互键接单。预付 1 灯油记入 night_flags.lamp_oil、2 粗布记入 rough_fabric。右侧木台抱起蓄电池，沿桥走到黄台安装。途中按交互键放下，低头再抱。工单其他项待后续卡。
+- save v3 的 commissions.comm_01_laogu.phase 记录 waiting / held / dropped / installed。放下保存世界坐标，抱持读档随玩家恢复，安装仅勾 install_battery。当前湖面没有可步行的对岸陆地，棚屋建在湖上长栈桥尽头，未加地形。
+- tools/capture/output/ 下 m3-final-comparison.html 对照四个均衡 1280×720 机位（桥头、桥面、棚屋、安装座），m3-input-verified/index.html 记录按键、落地再抱、步行、安装。角色实测 3.12 米/秒，三种状态写盘读回。m3-full 全套 41 组通过，工具单测 8 项通过。独立审查后修复暂停菜单桥上换图落水，复验抱持时保持原地图选中、安装后切海岸回屋，存档与剧情复跑见 m3-reg-final。未做 M3 真人盲测。
 
 ### 试玩记录说明
 

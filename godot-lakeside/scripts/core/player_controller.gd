@@ -25,6 +25,7 @@ var movement_enabled: bool = true
 var is_pointer_locked: bool = false
 var is_resting: bool = false
 var rest_label: String = ""
+var heavy_load := false
 var water_blocker_callable: Callable
 var touch_mode: bool = false
 var touch_move_input: Vector2 = Vector2.ZERO
@@ -340,6 +341,8 @@ func _physics_process(delta: float) -> void:
 			move_dir = (global_basis * local_dir).normalized()
 
 	var speed := SPRINT_SPEED if (Input.is_action_pressed("sprint") or touch_sprint) else WALK_SPEED
+	if heavy_load:
+		speed *= 0.65
 	var is_moving := move_dir.length_squared() > 0.001
 
 	if on_floor_now:
