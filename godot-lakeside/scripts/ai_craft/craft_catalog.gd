@@ -3131,23 +3131,23 @@ static func get_by_category(cat: String, festival_id: String = "none") -> Array[
 	return out
 
 
-## v3.0 minimal economy: deterministic furniture price (¥120–¥450) so the first
-## commission (¥1,200–¥1,500) lets the player buy 4–6 meaningful home upgrades.
+## v3.0 minimal economy: aspirational furniture price ladder (¥160–¥1,600) so players
+## can browse desirable pieces before the first job and sustain growth across commissions.
 static func get_item_price(bp: Dictionary) -> int:
 	if bp.has("price"):
 		return maxi(0, int(bp.get("price", 0)))
 	var cid := catalog_id(bp)
 	match cid:
-		"cat_floor_lamp":
-			return 180
-		"cat_rocking_chair":
-			return 240
-		"cat_stone_fireplace":
-			return 420
 		"cat_linen_curtains":
-			return 120
+			return 180
+		"cat_floor_lamp":
+			return 260
+		"cat_rocking_chair":
+			return 420
 		"cat_pine_bed":
-			return 360
+			return 880
+		"cat_stone_fireplace":
+			return 1280
 	var cat := str(bp.get("catalogCategory", ""))
 	var req_count := 0
 	var quest: Variant = bp.get("quest", {})
@@ -3155,25 +3155,25 @@ static func get_item_price(bp: Dictionary) -> int:
 		for r_v: Variant in (quest as Dictionary).get("requirements", []):
 			if r_v is Dictionary:
 				req_count += int((r_v as Dictionary).get("count", 1))
-	var base := 160
+	var base := 240
 	match cat:
-		"lighting":
-			base = 160
-		"seating":
-			base = 220
-		"beds", "bedroom":
-			base = 340
-		"tables", "dining", "kitchen":
-			base = 240
-		"storage", "study":
-			base = 220
-		"rugs", "textiles":
-			base = 140
 		"decor", "plants":
-			base = 120
-		"outdoor", "bath":
+			base = 160
+		"lighting":
+			base = 240
+		"rugs", "textiles":
 			base = 260
 		"festival":
-			base = 180
-	var step := clampi(req_count * 15, 0, 140)
-	return int(round(float(clampi(base + step, 120, 450)) / 10.0)) * 10
+			base = 300
+		"storage", "study":
+			base = 460
+		"tables", "dining", "kitchen":
+			base = 480
+		"seating":
+			base = 540
+		"outdoor", "bath":
+			base = 620
+		"beds", "bedroom":
+			base = 880
+	var step := clampi(req_count * 45, 0, 520)
+	return int(round(float(clampi(base + step, 160, 1600)) / 10.0)) * 10

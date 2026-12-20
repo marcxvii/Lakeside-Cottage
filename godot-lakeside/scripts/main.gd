@@ -91,6 +91,7 @@ var night_flags: Dictionary = {}
 var tool_tiers: Dictionary = {}
 var funds: int = 0
 var v3_lifestyle := false
+var legacy_m1_trial := false
 var _v3_home_bought := 0
 var _v3_seen_light := false
 var _pending_purchase_cost := 0
@@ -711,7 +712,7 @@ func _process(delta: float) -> void:
 			_update_slice_window()
 		clock_rate = _slice_clock_rate()
 	elif v3_lifestyle and app_phase == "playing":
-		if commission.delivered() and _v3_home_bought >= 1 and not _v3_seen_light:
+		if commission.delivered() and not _v3_seen_light:
 			_update_v3_window()
 	time_weather.update_weather(dt, weather_focus_pos, has_roof, clock_rate)
 	day_cycle.update(dt, time_weather.time_of_day, time_weather.day_count, app_phase == "playing")
@@ -4167,6 +4168,7 @@ func _persist_state() -> void:
 		"night_flags": night_flags,
 		"tool_tiers": tool_tiers,
 		"funds": funds + _pending_purchase_cost,
+		"v3Lifestyle": v3_lifestyle,
 		"gameMode": game_mode,
 		"journeyProfile": journey_profile,
 		"storyChapter": story_chapter,
@@ -4386,21 +4388,12 @@ func _update_v3_window() -> void:
 
 func _v3_card() -> Dictionary:
 	var title := "去接老顾的委托"
-	var hint := "出门左转，沿外墙走到湖边木牌前按 [%s] 接单" % Keybindings.label("interact")
+	var hint := "出门左转，沿外墙走到湖边木牌前按 [%s] 接单，也可先按 [Tab] 逛逛家具商店" % Keybindings.label("interact")
 	var note := "基础报酬 ¥1,200，满足暖灰墙与暖黄灯再加 ¥300，不限时"
 	if commission.delivered():
-		if _v3_home_bought < 1:
-			title = "装扮自己的湖畔小屋"
-			hint = "回自己家按 [Tab] 打开家具商店，用赚到的 ¥%d 买件喜欢的家具摆上" % funds
-			note = "推荐先买落地灯、摇椅、沙发或地毯，取消摆放全额退回"
-		elif not _v3_seen_light:
-			title = "欣赏湖畔夜景与对岸灯光"
-			hint = "按 [T] 切到夜色，走到朝湖窗前看向对岸亮灯的棚屋"
-			note = "你亲手翻新好的棚屋已经永久亮起暖光"
-		else:
-			title = "湖畔新生活已开启"
-			hint = "继续买家具装修、坐下观景或撸橘子，按 Esc 可退出试玩"
-			note = "下一站预告：雪山溪畔邮亭与秋日枫谷果园棚委托即将开放"
+		title = "湖畔生活继续中" if _v3_seen_light else "自由装扮你的湖畔小屋"
+		hint = "按 [Tab] 逛家具商店挑选心仪家具，也可随时望向对岸暖灯、坐下观景或撸橘子"
+		note = "下份委托预告：雪山原木别墅与秋日枫谷转角窗老宅正在整理中"
 	elif commission.accepted():
 		note = "没有时间限制，按自己的节奏翻新"
 		match commission.phase():
@@ -4820,6 +4813,8 @@ func _load_reboot_state(saved: Dictionary) -> void:
 	night_flags = normalized.night_flags
 	tool_tiers = normalized.tool_tiers
 	funds = maxi(0, int(normalized.get("funds", 0)))
+	if saved.has("v3Lifestyle"):
+		v3_lifestyle = bool(saved.get("v3Lifestyle", false))
 	_v3_home_bought = maxi(0, int(night_flags.get("v3_home_bought", 0)))
 	_v3_seen_light = bool(night_flags.get("v3_seen_light", false))
 	if hud != null:
@@ -5223,6 +5218,8 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 		var renovate := _is_reboot_cabin_context()
 		cabin.set_stage(2 if renovate else 0)
 		if renovate:
+			if not m5_slice and not legacy_m1_trial:
+				v3_lifestyle = true
 			journey_profile["renovating"] = true
 			story_chapter = 2
 			equipped_tool = "none"

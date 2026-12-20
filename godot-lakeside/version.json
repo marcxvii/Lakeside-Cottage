@@ -1,10 +1,10 @@
 {
-  "version": "0.39.0",
-  "buildNumber": 61,
+  "version": "0.39.1",
+  "buildNumber": 62,
   "commit": "local",
   "date": "2026-12-20",
   "engine": "4.8",
-  "notes": "v3.0 方向重启最小可玩闭环：冻结惊悚第一夜与限时压力，老顾委托接入现金报酬与游戏内 Before/After 交付对比面板，Tab 家具商店支持购买即摆（取消退款），归家窗前可赏对岸暖灯。真人试玩入口 Play-V3.cmd。",
+  "notes": "v3.0 入口与原则对齐：普通新开主线与 Play-V3.cmd 统一启用 v3.0 玩法；首单前可逛商店建立欲望并拉大价格梯度（¥160–¥1,600）；归家观景与看对岸亮灯改为完全自愿并展示下份大宅委托预告；收入 6 张室内外美学参考图并归档旧版历史文档。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"

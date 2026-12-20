@@ -16,19 +16,15 @@ Lakeside Cottage 是一款面向成年玩家的第一人称、写实风格、慢
   - 极简经济与成长：完成委托获得现金收入（基础报酬 + 讲究奖金）与工具升级；按 `Tab` 在家具商店选购家具直接摆放改善自家小屋；主菜单保留「自由沙盒」开关（免预算、全图鉴、独立存档）。
   - 核心特色 **Horizon Beacon**：每交付一单，客户真实入住并在自家湖畔远景永久亮起暖光与水面反光。
   - **冻结范围（保留代码、隔离退出主线，不删除）**：废土生存主线、夜晚异常事件（`night_director.gd`）与防御机制、黄昏施工限时、灯油/燃料消耗与耳鸣惩罚；在 P6 30 分钟垂直切片通过制作人试玩验收前，冻结新增生态地图、扩充家具数量与复杂金融/房产交易系统。
-  - 路线图 P0–P6 见 `ROADMAP.md` 与蓝图 §4。
+  - 路线图 P0–P6 与 P5 八条设计原则见 `ROADMAP.md` 与蓝图 §4；室内外空间与家装视觉基准见 `docs/references/interior_vision/README.md`。
 - **`AGENTS.md` / `godot-lakeside/AGENTS.md`** — 更详细的多人协作规范、资产来源与验证流程，改动前应先了解。
-
-- **v0.35.0 · M2** 物理第一夜：`day_cycle` 五时段 + `light_network` 光域/油电/门廊灯，手动门闩/窗帘/开关灯同帧同步，`night_director` 实现 `knock_01` 与 `window_stare` 无弹窗物理事件与清晨小结；真人盲测入口 `Play-M2.cmd`（技术验收完成，真人判定见 `docs/HANDOFF.md`）。
-- **v0.34.2 · M1** 剩余 5 处以内污渍叠加金色微光，任务卡常驻提示剩余数量、最近区域与方位；清洁进度改为四舍五入。
-- **v0.34.1 · M1** 第一人称仅显示工具，旧存档的 `showHands` 继续控制工具显隐。四种挥击按接触时刻重新核对目标，测试冻结物理时需推进工具动画。
-- **v0.34.0 · M1** 新开湖畔经典木屋主线直接进入翻新。旧档按原章节恢复。施工进度随场景重建重置，交付照片保存在 `user://screenshots/`。真人五分钟盲测另记在 `docs/HANDOFF.md`。
+- **`docs/HISTORY.md`** — 旧版 v2.0（M0–M5）历史归档，仅供追溯参考，**禁止**当作当前开发指令执行。
 
 ## 自动接力（每个新会话 / 新 Agent 先做）
 
-- **`docs/HANDOFF.md` 是当前任务的唯一入口**：新会话开场（用户说「接着做」「继续」等）先读 `docs/HANDOFF.md`，把其中的「下一条提示词」与任务卡当作本轮任务直接执行；再读 `docs/REBOOT_BLUEPRINT.md` v3.0 与 `ROADMAP.md` 对应阶段。
-- **收尾必须更新接力棒**：本轮完成并验收通过后，必须更新 `docs/HANDOFF.md`（已完成项移入状态表、写好下一条可复制提示词/任务卡）、同步 `ROADMAP.md` 状态，每张任务卡验收通过后自动执行 `git commit` 和 `git push`，核对远程分支，无需等待里程碑收尾。
-- 用户不需要每次口述「下一步做什么」——下一步与任务卡由上一个 Agent 在 `docs/HANDOFF.md` 里写好；若 `docs/HANDOFF.md` 缺失或过期，以 `ROADMAP.md` 中第一个「待开始」的里程碑 + 蓝图 §13 为准并补写。
+- **`docs/HANDOFF.md` 是当前任务的唯一入口**：新会话开场（用户说「接着做」「继续」等）先读 `docs/HANDOFF.md`，把其中的「下一条提示词」当作本轮任务直接执行；再读 `docs/REBOOT_BLUEPRINT.md` v3.0、`docs/references/interior_vision/README.md` 与 `ROADMAP.md`。
+- **收尾必须更新接力棒**：本轮完成并验收通过后，更新 `docs/HANDOFF.md` 与 `ROADMAP.md` 状态，按门禁审查后自动执行 `git add -A`、`git commit` 和 `git push` 并核对远程分支。
+- 若 `docs/HANDOFF.md` 缺失或过期，以 `ROADMAP.md` 中当前待推进的 P 阶段 + 蓝图 §4 为准并补写。
 
 ## 常用命令
 

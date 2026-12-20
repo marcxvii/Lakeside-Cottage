@@ -3039,10 +3039,10 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	var saved_v3: Dictionary = game._save_store.load_state()
 	assert(int(saved_v3.get("funds", 0)) == 1500, "funds must persist in save v3")
 
-	# 5. Open Tab furniture shop, buy cat_floor_lamp (¥180), cancel refunds ¥180, confirm keeps deduction.
+	# 5. Open Tab furniture shop, buy cat_floor_lamp (¥260), cancel refunds ¥260, confirm keeps deduction.
 	assert(game.hud.shop_mode)
 	var lamp_price := CraftCatalog.get_item_price(CraftCatalog.get_by_id("cat_floor_lamp"))
-	assert(lamp_price == 180)
+	assert(lamp_price == 260)
 	game.player.reset_pose(game.cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.3), 0.0, -0.35)
 	game._sync_commission()
 	game.hud.open_wish()
@@ -3051,6 +3051,7 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	# Auto-save during preview must preserve uncommitted funds.
 	game._persist_state()
 	assert(int(game._save_store.load_state().get("funds", 0)) == 1500, "mid-preview save must not burn funds")
+	assert(bool(game._save_store.load_state().get("v3Lifestyle", false)), "v3Lifestyle must persist in save")
 	game.placement.cancel(true)
 	assert(game.funds == 1500, "canceling furniture placement must refund full price")
 
@@ -3059,15 +3060,25 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	assert(game.funds == 1500 - lamp_price and game.placement.is_active)
 	game._on_placement_confirmed({"instanceId": 999, "blueprint": CraftCatalog.get_by_id("cat_floor_lamp"), "position": [0.0, 0.35, 0.0]})
 	assert(game.funds == 1500 - lamp_price and game._v3_home_bought == 1)
-	assert(game.hud._quest_title.text == "欣赏湖畔夜景与对岸灯光")
+	assert(game.hud._quest_title.text == "自由装扮你的湖畔小屋")
 
-	# 6. Look out the lake-facing window toward the lit shed -> triggers emotional climax & teaser.
+	# 6. Voluntary window view toward the lit shed triggers greeting and keeps open-ended anticipation.
 	var win_pos: Vector3 = game.cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, -1.6)
 	var look_dir: Vector3 = (game.commission.LAOGU_POS + Vector3.UP * 1.5 - (win_pos + Vector3.UP * PlayerController.EYE_HEIGHT)).normalized()
 	game.player.reset_pose(win_pos, atan2(-look_dir.x, -look_dir.z), asin(clampf(look_dir.y, -1.0, 1.0)))
 	game._update_v3_window()
-	assert(game._v3_seen_light, "looking at lit shed from home window should complete climax")
-	assert(game.hud._quest_title.text == "湖畔新生活已开启")
+	assert(game._v3_seen_light, "looking at lit shed from home window should trigger Laogu greeting")
+	assert(game.hud._quest_title.text == "湖畔生活继续中")
+
+	# 7. Normal onboarding entry enables the same v3_lifestyle loop as Play-V3.cmd.
+	var normal_game := Game.new()
+	normal_game._save_store = store
+	root.add_child(normal_game)
+	normal_game._on_onboarding_completed(JourneyProfile.create_default_profile())
+	assert(normal_game.v3_lifestyle, "normal lakeside story entry must run v3_lifestyle")
+	assert(normal_game.hud.shop_mode, "shop must be browsable before first commission")
+	normal_game.queue_free()
+	await process_frame
 
 	game.queue_free()
 	await process_frame
