@@ -1,0 +1,8 @@
+{
+ "biome":"lakeside","houseStyle":"classic_log","cabinStage":2,"gameMode":"story","graphicsQuality":"balanced","weather":"clear","timeOfDay":0.78,"hud":true,
+ "shots":[
+ {"name":"missing","action":"m3_power_missing","pos":[4.75,0,-47.75],"yaw":0,"pitch":-0.1},
+ {"name":"powered_shed","action":"m3_power_install","pos":[6,0,-45],"yaw":0.12,"pitch":-0.06},
+ {"name":"home_beacon","action":"m3_home_beacon","time":0.93,"pos":[3.2,0,-5.2],"ground":true,"yaw":0,"pitch":0}
+ ]
+}

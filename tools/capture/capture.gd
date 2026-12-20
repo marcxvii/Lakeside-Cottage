@@ -452,6 +452,79 @@ func _exercise(action: String) -> bool:
 				game.player._update_held_tool_anim(0.1)
 			game.player.reset_pose(Vector3(6, 0, -45.2), 0.3, -0.22)
 			return true
+		"m3_power_missing":
+			game.player.reset_pose(Vector3(6, 0, 0), 0, -0.35)
+			await physics_frame
+			_key(KEY_E)
+			await process_frame
+			if not game.commission.active():
+				return false
+			_face_world_point(game.player, game.commission.POWER_BOX, Vector3(4.75, 0, -47.75))
+			await physics_frame
+			await process_frame
+			if game.commission.powered() or game._get_current_interact_target().get("kind") != "commission":
+				print("power box not prompted before battery: ", game._get_current_interact_target())
+				return false
+			_key(KEY_E)
+			await process_frame
+			if game.commission.powered() or game.commission.task_done("power_on"):
+				return false
+			if game.horizon_lights.has("lakeside_laogu_shed"):
+				return false
+			_face_world_point(game.player, game.commission.POWER_BOX, Vector3(4.75, 0, -47.75))
+			return true
+		"m3_power_install":
+			game.player.reset_pose(Vector3(6, 0.5, -2.1), -0.48, -0.65)
+			await physics_frame
+			_key(KEY_E)
+			if game.commission.phase() != "held":
+				return false
+			game.player.reset_pose(Vector3(6, 0, -47), 0, -0.46)
+			await physics_frame
+			_key(KEY_E)
+			if game.commission.phase() != "installed":
+				return false
+			_face_world_point(game.player, game.commission.POWER_BOX, Vector3(5.4, 0, -47.8))
+			await physics_frame
+			await process_frame
+			if game._get_current_interact_target().get("kind") != "commission":
+				print("power box not prompted after install: ", game._get_current_interact_target())
+				return false
+			_key(KEY_E)
+			await process_frame
+			await process_frame
+			if not game.commission.powered() or not game.commission.task_done("power_on"):
+				return false
+			if not game.horizon_lights.has("lakeside_laogu_shed") or not game.horizon_beacon.is_lit("lakeside_laogu_shed"):
+				return false
+			if not game.commission.shed_lamp_light.visible or game.condition.breaker_on:
+				return false
+			if not game.round_trip(output.path_join("shed_power.json")):
+				return false
+			if not game.commission.powered() or not game.horizon_beacon.is_lit("lakeside_laogu_shed"):
+				return false
+			game.player.reset_pose(Vector3(6, 0, -45.0), 0.12, -0.06)
+			return true
+		"m3_home_beacon":
+			for i in range(45):
+				await physics_frame
+			if game.time_weather.get_night_factor() < 0.6:
+				print("night factor too low: ", game.time_weather.get_night_factor())
+				return false
+			var shore_feet := Vector3(3.2, game.terrain.get_height_at(3.2, -5.2), -5.2)
+			_face_world_point(game.player, Vector3(6, 1.75, -47), shore_feet)
+			await physics_frame
+			await process_frame
+			await process_frame
+			if not game.horizon_beacon.visible or not game.horizon_beacon.is_lit("lakeside_laogu_shed"):
+				return false
+			if not game.horizon_beacon.is_proxy_visible("lakeside_laogu_shed"):
+				return false
+			if not game.round_trip(output.path_join("home_beacon.json")):
+				return false
+			var saved_home: Variant = JSON.parse_string(FileAccess.get_file_as_string(output.path_join("home_beacon.json")))
+			return saved_home is Dictionary and (saved_home as Dictionary).get("horizon_lights", []).has("lakeside_laogu_shed") \
+				and game.horizon_beacon.is_lit("lakeside_laogu_shed")
 		"door_open", "door_close":
 			var opening := action == "door_open"
 			if game.cabin.door_open == opening or game._get_current_interact_target().get("kind") != "door":

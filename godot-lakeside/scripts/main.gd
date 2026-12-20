@@ -61,6 +61,7 @@ var my_wishes: Array = []
 var cleaning_decal: CleaningDecal
 var props_carry: PropsCarry
 const NightDirectorScript := preload("res://scripts/world/night_director.gd")
+const HorizonBeaconScript := preload("res://scripts/world/horizon_beacon.gd")
 const HouseCondition := preload("res://scripts/world/house_condition.gd")
 const RepairSpots := preload("res://scripts/world/repair_spot.gd")
 const PaintStrips := preload("res://scripts/world/paint_strip.gd")
@@ -85,6 +86,7 @@ var commission := preload("res://scripts/world/commission_manager.gd").new()
 var commissions_state: Dictionary = {}
 var active_buffs: Array = []
 var horizon_lights: Array = []
+var horizon_beacon
 var night_flags: Dictionary = {}
 var tool_tiers: Dictionary = {}
 
@@ -295,6 +297,11 @@ func _ready() -> void:
 	add_child(commission)
 	commission.setup(player, terrain, hud)
 	commission.progress_changed.connect(_persist_state)
+	commission.shed_powered_on.connect(_on_shed_powered_on)
+	horizon_beacon = HorizonBeaconScript.new()
+	add_child(horizon_beacon)
+	horizon_beacon.build()
+	_apply_horizon_lights()
 	if commission.shed_props != null:
 		commission.shed_props.trash_binned.connect(_on_shed_trash_binned)
 	hud.start_clicked.connect(_on_start_clicked)
@@ -697,6 +704,8 @@ func _process(delta: float) -> void:
 	var night_factor := time_weather.get_night_factor()
 	var breaker_power := condition != null and condition.breaker_on
 	_update_light_network(dt, true)
+	if horizon_beacon != null:
+		horizon_beacon.sync_frame(current_biome_id == "lakeside" and terrain.visible, time_weather.get_night_factor(), player.camera.global_position)
 	if _door_just_unbolted and _elapsed - _door_unbolt_elapsed > 5.0:
 		_door_just_unbolted = false
 	cabin.breaker_controls_lamp = _renovation_available()
@@ -4216,6 +4225,22 @@ func _on_trash_dropped() -> void:
 	pass
 
 
+func _apply_horizon_lights() -> void:
+	if horizon_beacon != null:
+		horizon_beacon.set_lit_ids(horizon_lights)
+
+
+func _on_shed_powered_on() -> void:
+	var hid := str(commission.order.get("horizon_light_id", ""))
+	if not hid.is_empty() and hid not in horizon_lights:
+		horizon_lights.append(hid)
+	_apply_horizon_lights()
+	if audio != null:
+		audio.play_switch_click(true)
+	# Persisted by the progress_changed emit right after this handler and
+	# by _handle_interact; avoid a third full save write of the same state.
+
+
 func _load_reboot_state(saved: Dictionary) -> void:
 	var normalized: Dictionary = save_store_normalized(saved)
 	properties = normalized.properties
@@ -4223,6 +4248,17 @@ func _load_reboot_state(saved: Dictionary) -> void:
 	commission.bind(commissions_state)
 	active_buffs = normalized.active_buffs
 	horizon_lights = normalized.horizon_lights
+	var cleaned_horizon: Array = []
+	for entry: Variant in horizon_lights:
+		var hid := str(entry)
+		if not hid.is_empty() and hid not in cleaned_horizon:
+			cleaned_horizon.append(hid)
+	horizon_lights = cleaned_horizon
+	if commission.powered():
+		var order_hid := str(commission.order.get("horizon_light_id", ""))
+		if not order_hid.is_empty() and order_hid not in horizon_lights:
+			horizon_lights.append(order_hid)
+	_apply_horizon_lights()
 	night_flags = normalized.night_flags
 	tool_tiers = normalized.tool_tiers
 	if night_director != null:

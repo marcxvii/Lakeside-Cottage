@@ -1,6 +1,7 @@
 extends Node3D
 
 signal progress_changed
+signal shed_powered_on
 
 const ID := "comm_01_laogu"
 const PropsCarryScript := preload("res://scripts/world/props_carry.gd")
@@ -9,6 +10,7 @@ const RepairScript := preload("res://scripts/world/repair_spot.gd")
 const PaintScript := preload("res://scripts/world/paint_strip.gd")
 const SLOT := Vector3(6, 0.74, -48.6)
 const PICKUP := Vector3(6.85, 0, -3.6)
+const POWER_BOX := Vector3(4.75, 1.45, -49.38)
 var order: Dictionary
 var state: Dictionary
 var battery := Node3D.new()
@@ -24,6 +26,10 @@ var shed_repairs: RepairScript
 var shed_paint: PaintScript
 var hud_ref
 var shed_board := Vector3(7.25, 2.05, -49.38)
+var shed_lamp_light: OmniLight3D
+var shed_bulb_mat := StandardMaterial3D.new()
+var shed_indicator_mat := StandardMaterial3D.new()
+var shed_lever: Node3D
 var _task_done := {}
 
 
@@ -92,7 +98,7 @@ func _build_shed_systems() -> void:
 
 
 func _default_shed() -> Dictionary:
-	return {"trash": [], "grime": [], "repairs": {}, "paint": [], "wall_color": ""}
+	return {"trash": [], "grime": [], "repairs": {}, "paint": [], "wall_color": "", "power_on": false}
 
 
 func _shed() -> Dictionary:
@@ -112,6 +118,8 @@ func _shed() -> Dictionary:
 		s["repairs"] = {}
 	if not s.get("wall_color") is String:
 		s["wall_color"] = ""
+	if not s.get("power_on") is bool:
+		s["power_on"] = false
 	return s
 
 
@@ -123,6 +131,7 @@ func _apply_shed_state() -> void:
 	shed_cleaning.apply_saved_cleaned(s.get("grime", []))
 	shed_repairs.apply_saved_steps(s.get("repairs", {}))
 	shed_paint.apply_saved_colors(s.get("paint", []))
+	_apply_power_visuals()
 
 
 func _compute_task_done() -> Dictionary:
@@ -132,12 +141,14 @@ func _compute_task_done() -> Dictionary:
 		"seal_all": false,
 		"paint_wall": false,
 		"install_battery": phase() == "installed",
+		"power_on": false,
 	}
 	if active() and shed_props != null and shed_cleaning != null and shed_repairs != null and shed_paint != null:
 		done.clear_all = shed_props.get_remaining_count() == 0
 		done.clean_floor = shed_cleaning.get_ratio() >= CleaningDecal.CHAIN_RATIO
 		done.seal_all = shed_repairs.all_done()
 		done.paint_wall = shed_paint.all_painted()
+		done.power_on = bool(_shed().get("power_on", false))
 	return done
 
 
@@ -153,6 +164,7 @@ func shed_snapshot() -> Dictionary:
 		"repairs": shed_repairs.get_steps() if shed_repairs != null else {},
 		"paint": shed_paint.get_saved_colors() if shed_paint != null else [],
 		"wall_color": str(s.get("wall_color", "")),
+		"power_on": bool(s.get("power_on", false)),
 	}
 
 
@@ -174,6 +186,7 @@ func _check_task_toasts() -> void:
 		"clear_all": "清空所有垃圾",
 		"seal_all": "封补完成 · 棚屋已封好",
 		"paint_wall": "室内墙面翻新完成",
+		"power_on": "通电亮灯 · 棚屋的灯亮起来了",
 	}
 	for task_id: String in labels.keys():
 		if bool(done.get(task_id, false)) and not bool(_task_done.get(task_id, false)) and hud_ref != null:
@@ -264,7 +277,7 @@ func carrying() -> bool:
 func _refresh_sheet() -> void:
 	var done := _compute_task_done()
 	var done_count := 0
-	for task_id: String in ["clear_all", "clean_floor", "seal_all", "paint_wall", "install_battery"]:
+	for task_id: String in ["clear_all", "clean_floor", "seal_all", "paint_wall", "install_battery", "power_on"]:
 		if bool(done.get(task_id, false)):
 			done_count += 1
 	var lines := PackedStringArray(["老顾   /   " + str(order.title), "", "必做  ·  棚屋翻新进行中（已勾 %d 项）" % done_count])
@@ -322,6 +335,12 @@ func prompt() -> String:
 		return "装入电池座" if _aim(SLOT, 2.45) else "放下蓄电池 · 双手占用 · 沿栈桥到棚屋"
 	if active() and phase() != "installed" and _aim(battery.position + Vector3.UP * 0.16, 2.65):
 		return "双手抱起旧蓄电池"
+	if active() and _aim(POWER_BOX, 2.6):
+		if powered():
+			return "棚屋已通电 · 灯正亮着"
+		if phase() == "installed":
+			return "拉闸通电 · 棚屋电箱"
+		return "电箱没电 · 先把蓄电池装进来"
 	if phase() == "installed" and _aim(SLOT, 2.45):
 		return "蓄电池已安装"
 	if active() and _aim(shed_board, 3.2):
@@ -357,16 +376,122 @@ func interact(inventory: Dictionary, flags: Dictionary) -> String:
 		dropped_entry.position = [p.x, p.y, p.z]
 		state[ID] = dropped_entry
 		return "已放在脚边 · 低头可再抱起"
-	if active() and _aim(shed_board, 3.2):
-		_refresh_sheet()
-		return "老顾工单 · 做到哪项勾哪项，墙色记在工单上"
 	if phase() != "installed" and _aim(battery.position + Vector3.UP * 0.16, 2.65):
 		var held_entry: Dictionary = (state[ID] as Dictionary).duplicate(true)
 		held_entry.phase = "held"
 		held_entry.erase("position")
 		state[ID] = held_entry
 		return "双手搬运中 · 手电已收起"
+	if active() and _aim(POWER_BOX, 2.6):
+		if powered():
+			return "棚屋已通电 · 灯正亮着"
+		if phase() != "installed":
+			return "拉下电闸没动静 · 蓄电池还没装上"
+		var ps := _shed()
+		ps["power_on"] = true
+		_apply_power_visuals(true)
+		_check_task_toasts()
+		shed_powered_on.emit()
+		progress_changed.emit()
+		return "棚屋通电了 · 暖灯亮起来，湖对岸也能看见"
+	if active() and _aim(shed_board, 3.2):
+		_refresh_sheet()
+		return "老顾工单 · 做到哪项勾哪项，墙色记在工单上"
 	return "蓄电池已安装" if phase() == "installed" else "沿木栈桥把蓄电池送到棚屋"
+
+
+func powered() -> bool:
+	return active() and bool(_shed().get("power_on", false))
+
+
+func _apply_power_visuals(animate := false) -> void:
+	var on := powered()
+	if shed_lamp_light != null:
+		shed_lamp_light.visible = on
+	shed_bulb_mat.emission_enabled = true
+	shed_bulb_mat.albedo_color = Color("ffd9a0") if on else Color("6b5a48")
+	shed_bulb_mat.emission = Color("ffb85c")
+	shed_bulb_mat.emission_energy_multiplier = 3.2 if on else 0.0
+	shed_indicator_mat.emission_enabled = true
+	shed_indicator_mat.emission = Color("5affad") if on else Color("ff4c19")
+	shed_indicator_mat.albedo_color = shed_indicator_mat.emission
+	shed_indicator_mat.emission_energy_multiplier = 2.0
+	if shed_lever != null:
+		var target_x: float = PI - 0.82 if on else 0.82
+		if animate and on:
+			create_tween().tween_property(shed_lever, "rotation:x", target_x, 0.16)
+		else:
+			shed_lever.rotation.x = target_x
+
+
+func _indicator_piece(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
+	var part := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	part.mesh = box
+	part.material_override = mat
+	parent.add_child(part)
+	part.position = pos
+	return part
+
+
+func _build_power_box() -> void:
+	var group := Node3D.new()
+	group.name = "shed_power_box"
+	group.position = POWER_BOX
+	add_child(group)
+	_box(group, Vector3.ZERO, Vector3(0.36, 0.52, 0.1), Color("334744"))
+	_box(group, Vector3(0, 0, 0.06), Vector3(0.2, 0.34, 0.04), Color("909697"))
+	for sx in [-0.13, 0.13]:
+		for sy in [-0.2, 0.2]:
+			_box(group, Vector3(sx, sy, 0.055), Vector3(0.02, 0.02, 0.012), Color("c8ccca"))
+	_indicator_piece(group, Vector3(0, 0.2, 0.085), Vector3(0.1, 0.03, 0.015), shed_indicator_mat)
+	shed_lever = Node3D.new()
+	group.add_child(shed_lever)
+	shed_lever.position = Vector3(0, 0, 0.1)
+	shed_lever.rotation.x = 0.82
+	for sx in [-0.064, 0.064]:
+		_box(shed_lever, Vector3(sx, 0.075, 0), Vector3(0.018, 0.15, 0.024), Color("909697"))
+	_box(shed_lever, Vector3(0, 0.15, 0), Vector3(0.235, 0.055, 0.055), Color("ed7731"))
+
+
+func _build_shed_lamp() -> void:
+	_box(self, Vector3(6, 2.72, -47.5), Vector3(0.03, 0.5, 0.03), Color("2c2c2c"))
+	var shade := MeshInstance3D.new()
+	var shade_mesh := CylinderMesh.new()
+	shade_mesh.top_radius = 0.05
+	shade_mesh.bottom_radius = 0.22
+	shade_mesh.height = 0.16
+	shade_mesh.radial_segments = 12
+	shade.mesh = shade_mesh
+	var shade_mat := StandardMaterial3D.new()
+	shade_mat.albedo_color = Color("334744")
+	shade_mat.roughness = 0.55
+	shade_mat.metallic = 0.2
+	shade.material_override = shade_mat
+	shade.position = Vector3(6, 2.44, -47.5)
+	shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(shade)
+	var bulb := MeshInstance3D.new()
+	var bulb_mesh := SphereMesh.new()
+	bulb_mesh.radius = 0.075
+	bulb_mesh.height = 0.15
+	bulb_mesh.radial_segments = 12
+	bulb_mesh.rings = 8
+	bulb.mesh = bulb_mesh
+	bulb.material_override = shed_bulb_mat
+	bulb.position = Vector3(6, 2.32, -47.5)
+	bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(bulb)
+	shed_lamp_light = OmniLight3D.new()
+	shed_lamp_light.name = "ShedLampLight"
+	shed_lamp_light.position = Vector3(6, 2.22, -47.5)
+	shed_lamp_light.light_color = Color(1.0, 0.74, 0.42)
+	shed_lamp_light.light_energy = 1.35
+	shed_lamp_light.omni_range = 8.0
+	shed_lamp_light.omni_attenuation = 1.15
+	shed_lamp_light.visible = false
+	add_child(shed_lamp_light)
 
 
 func _box(parent: Node3D, pos: Vector3, size: Vector3, tint := Color.WHITE) -> MeshInstance3D:
@@ -445,6 +570,8 @@ func _build_pier() -> void:
 	_sign(SLOT + Vector3(0,0.81,-0.8), "蓄电池  ↓")
 	_box(self, shed_board, Vector3(0.42, 0.55, 0.03), Color("e8dcc0"))
 	_box(self, shed_board + Vector3(0, 0.24, 0.03), Vector3(0.1, 0.05, 0.05), Color("a63322"))
+	_build_power_box()
+	_build_shed_lamp()
 
 
 func _build_battery() -> void:

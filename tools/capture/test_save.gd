@@ -1784,15 +1784,32 @@ func _test_m3_shed(store: RefCounted) -> bool:
 	_key(KEY_E)
 	assert(comm2.phase() == "installed" and comm2.task_done("install_battery"), "battery installed")
 	assert(comm2.shed_paint.all_painted() and str(comm2.shed_snapshot().wall_color) == "warm_gray", "install keeps shed paint")
+	# Pulling the shed breaker (renovate-first order): power_on ticks, the
+	# shed lamp lights, the horizon id is recorded and home stays untouched.
+	_aim_shed_point(game2, comm2.POWER_BOX, Vector3(5.4, 0, -47.8))
+	game2._sync_commission()
+	assert(game2._get_current_interact_target().get("kind") == "commission", "power box prompt")
+	_key(KEY_E)
+	assert(comm2.powered() and comm2.task_done("power_on"), "shed powered")
+	assert(comm2.shed_lamp_light.visible, "shed lamp lit")
+	assert(game2.horizon_lights.has("lakeside_laogu_shed"), "horizon id recorded")
+	assert(game2.horizon_beacon.is_lit("lakeside_laogu_shed"), "beacon proxy lit")
+	assert(not game2.condition.breaker_on, "home breaker untouched")
+	assert(comm2.shed_paint.all_painted(), "power keeps shed paint")
+	_key(KEY_E)
+	assert(comm2.powered() and game2.horizon_lights.count("lakeside_laogu_shed") == 1, "second pull keeps one horizon id")
 	game2._persist_state()
 	var saved2: Dictionary = store.load_state()
 	assert(str(saved2.commissions["comm_01_laogu"]["phase"]) == "installed", "installed phase persisted")
 	assert((saved2.commissions["comm_01_laogu"]["shed"]["paint"] as Array).size() == 12, "shed paint persisted with install")
+	assert(saved2.horizon_lights.has("lakeside_laogu_shed"), "horizon id persisted")
+	assert(bool(saved2.commissions["comm_01_laogu"]["shed"]["power_on"]), "power_on persisted")
 	# Legacy/partial shed saves: missing shed defaults are created on bind,
 	# an invalid dropped position falls back to waiting keeping shed progress,
 	# and a save taken mid-chain resumes the chain after load.
 	game2._load_reboot_state({"version": 3, "commissions": {"active": "comm_01_laogu", "comm_01_laogu": {"phase": "held"}}, "inventory": {}, "placedItems": []})
 	assert(comm2.phase() == "held" and comm2.shed_props.get_remaining_count() == 6, "held without shed defaults")
+	assert(not comm2.powered(), "legacy shed without power_on defaults to dark")
 	assert(game2.commissions_state["comm_01_laogu"].get("shed") is Dictionary, "shed defaults created on bind")
 	game2._load_reboot_state({"version": 3, "commissions": {"active": "comm_01_laogu", "comm_01_laogu": {"phase": "dropped", "shed": {"trash": [1], "grime": [], "repairs": {}, "paint": [], "wall_color": ""}}}, "inventory": {}, "placedItems": []})
 	assert(comm2.phase() == "waiting" and comm2.shed_props.get_remaining_count() == 5, "invalid dropped falls back keeping shed")
@@ -1806,10 +1823,50 @@ func _test_m3_shed(store: RefCounted) -> bool:
 	for tick in range(120):
 		comm2.shed_cleaning.update_cleaning(1.0 / 60.0)
 	assert(comm2.shed_cleaning.cleaned_count == comm2.shed_cleaning.total, "remaining spots chain-clear after load")
+	# Battery dropped beside the power box: aiming between the two must
+	# pick the battery up (prompt priority), not pull the dead breaker.
+	game2._load_reboot_state({"version": 3, "commissions": {"active": "comm_01_laogu", "comm_01_laogu": {"phase": "dropped", "position": [5.3, 0.2, -48.3], "shed": {"trash": [], "grime": [], "repairs": {}, "paint": [], "wall_color": ""}}}, "horizon_lights": [], "inventory": {}, "placedItems": []})
+	assert(comm2.phase() == "dropped", "battery dropped by the breaker")
+	game2._sync_commission()
+	_aim_shed_point(game2, Vector3(5.06, 0.82, -48.8), Vector3(4.9, 0, -47.2))
+	game2._sync_commission()
+	var overlap_target: Dictionary = game2._get_current_interact_target()
+	assert(overlap_target.get("kind") == "commission" and str(overlap_target.get("hint", "")).contains("抱起"), "overlap prompt prefers the battery")
+	_key(KEY_E)
+	assert(comm2.phase() == "held" and not comm2.powered(), "overlap E picks up the battery")
+	# Missing-battery order: the breaker does nothing until the battery is
+	# in; after installing (battery-first order) the same box powers up.
+	game2._load_reboot_state({"version": 3, "commissions": {"active": "comm_01_laogu", "comm_01_laogu": {"phase": "waiting", "shed": {"trash": [], "grime": [], "repairs": {}, "paint": [], "wall_color": ""}}}, "horizon_lights": [], "inventory": {}, "placedItems": []})
+	assert(not comm2.powered() and comm2.phase() == "waiting", "fresh shed unpowered")
+	_aim_shed_point(game2, comm2.POWER_BOX, Vector3(5.4, 0, -47.8))
+	game2._sync_commission()
+	assert(game2._get_current_interact_target().get("kind") == "commission", "unpowered box prompt")
+	_key(KEY_E)
+	assert(not comm2.powered() and not game2.horizon_lights.has("lakeside_laogu_shed"), "no battery, no power")
+	game2.player.reset_pose(Vector3(6, 0.5, -2.1), -0.48, -0.65)
+	game2._sync_commission()
+	_key(KEY_E)
+	assert(comm2.phase() == "held", "battery carried (power order)")
+	game2.player.reset_pose(Vector3(6, 0, -47), 0, -0.46)
+	game2._sync_commission()
+	_key(KEY_E)
+	assert(comm2.phase() == "installed", "battery installed (power order)")
+	_aim_shed_point(game2, comm2.POWER_BOX, Vector3(5.4, 0, -47.8))
+	game2._sync_commission()
+	_key(KEY_E)
+	assert(comm2.powered() and game2.horizon_beacon.is_lit("lakeside_laogu_shed"), "powered in battery-first order")
+	# A save whose horizon list lost the id self-heals from shed power_on,
+	# and the lamp + lever + beacon proxy all rebuild on load. Duplicate,
+	# blank and non-string entries are cleaned on the way in.
+	game2._load_reboot_state({"version": 3, "commissions": {"active": "comm_01_laogu", "comm_01_laogu": {"phase": "installed", "shed": {"trash": [], "grime": [], "repairs": {}, "paint": [], "wall_color": "", "power_on": true}}}, "horizon_lights": ["", "lakeside_laogu_shed", "lakeside_laogu_shed", 7], "inventory": {}, "placedItems": []})
+	assert(game2.horizon_lights.count("lakeside_laogu_shed") == 1, "horizon id self-heals and dedupes on load")
+	assert(comm2.powered() and comm2.shed_lamp_light.visible, "lamp relit after load")
+	assert(is_equal_approx(comm2.shed_lever.rotation.x, PI - 0.82), "lever up after load")
+	assert(game2.horizon_beacon.is_proxy_visible("lakeside_laogu_shed"), "beacon rebuilt after load")
 	game2.queue_free()
 	await process_frame
 	assert(store.reset() == OK)
-	print("PASS M3 shed trash, scrub chain, repairs, warm-gray paint, wall color, save/reload, home isolation and battery install")
+	print("PASS M3 shed trash, scrub chain, repairs, warm-gray paint, wall color, save/reload, home isolation, battery install, shed power-on and horizon beacon")
 	return true
 
 
