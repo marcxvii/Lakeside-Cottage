@@ -3051,7 +3051,19 @@ func close_mailbox() -> void:
 	mailbox_closed.emit()
 
 
-func set_night_note(note: String) -> void:
+func set_night_note(note: String, morning: bool = false) -> void:
+	# Keep the morning result above the task, and evening reminders in the footer.
+	var column := _night_note.get_parent()
+	column.move_child(_night_note, 0 if morning else column.get_child_count() - 1)
+	_night_note.add_theme_font_size_override("font_size", 17 if morning else 13)
+	_night_note.add_theme_color_override("font_color", Color(0.14, 0.09, 0.04) if morning else TEXT_GOLD)
+	if morning:
+		_night_note.add_theme_stylebox_override("normal", _make_glass_style(
+			Color(1.0, 0.84, 0.56, 0.96), TEXT_GOLD, 5, 10, 7))
+		_night_note.add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
+	else:
+		_night_note.remove_theme_stylebox_override("normal")
+		_night_note.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.38))
 	_night_note.text = note
 	_night_note.visible = not note.is_empty()
 	call_deferred("_fit_quest_panel_to_content")

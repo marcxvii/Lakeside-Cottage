@@ -1059,8 +1059,11 @@ func _test_m2_card1(store: RefCounted) -> bool:
 	reloaded.day_cycle.update(DayCycle.SETTLEMENT_SECONDS + 0.1, reloaded.time_weather.time_of_day, reloaded.time_weather.day_count, true)
 	assert(reloaded.day_cycle.get_phase() == DayCycle.Phase.MORNING)
 	assert(reloaded.hud._night_note.visible)
+	assert(reloaded.hud._night_note.get_index() == 0)
 	reloaded._on_dusk_warning()
 	assert(not reloaded.hud._night_note.visible)
+	assert(reloaded.hud._night_note.get_index() > 0)
+	assert(reloaded.hud._night_note.get_theme_color("font_shadow_color") == Color(0.0, 0.0, 0.0, 0.38))
 	reloaded.queue_free()
 	await process_frame
 	assert(store.reset() == OK)

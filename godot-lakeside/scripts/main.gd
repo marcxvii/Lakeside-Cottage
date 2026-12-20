@@ -2968,7 +2968,7 @@ func _on_night_ended(night_day: int) -> void:
 		note = "\n".join(PackedStringArray(night_lines))
 	if player != null and player.is_resting:
 		player.exit_rest(true)
-	hud.set_night_note("昨夜 · " + note)
+	hud.set_night_note("昨夜 · " + note, true)
 
 
 func _on_settlement_finished() -> void:
