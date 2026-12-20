@@ -8,22 +8,12 @@
 ## 一、下一条提示词（直接复制到新窗口）
 
 ```
-继续 Lakeside Cottage 的 M2 第一夜真人复测。20261220-150933-m2night-w5b1j2_h 清晨未复述，已判未通过。只判定之后新建且已填写 feedback.txt 的 *m2night* 目录。没有新记录时请用户双击 Play-M2.cmd，勿代玩。
-查看 first_sandbox_request_ms（首次请求切换装修模式的时间，null 表示未请求，试玩仍留在主线）。重点核对任务栏能否读懂昨夜结果、是否仍遮挡、室内雨滴与卡顿。结合 timing.json 的 performance（有焦点的游玩帧，按事件及正常退出累计，含分辨率、画质、慢帧数）判断，未触发窗外事件时不推断人影是否可见。
-先读 CLAUDE.md、ROADMAP.md、docs/HANDOFF.md，并读本轮试玩目录的 timing.json（knock/window 起止与 trigger、morning_ms、settlement_lines）、feedback.txt（玩家原话）与 game.log（ERROR 行数）。
-参考：scripts/world/night_director.gd（knock_01 第一夜必出、window_stare、手电/偷看判定）、docs/HANDOFF.md「M2 技术回归记录」v0.35.0 条（人影在亮玻璃后呈雾中剪影，静帧可辨头肩；霜带与玻璃同亮）。
-
-判定标准（蓝图 M2 DoD）：玩家无场外提示地从黄昏在自家木屋过完第一夜；能察觉敲门、并以拉门闩/开门/关灯静立/不理中的一种物理动作回应；能察觉窗外人影或霜（出现时）、并以拉帘/手电/偷看/不理回应；次日清晨结算能复述「昨晚发生了什么」；日志 0 报错。任一核心项未达成即为未通过。
-本轮范围（判定后收尾，不新增夜晚事件/家具/地形）：
-1. 把结论如实写入 HANDOFF 状态表与 M2 技术回归记录（通过/未通过、察觉与选择、复述、卡点原话、计时与日志错误数）。通过才可宣称 M2 DoD 达成并同步 ROADMAP M2 状态。
-2. 只修盲测暴露的卡点（提示可达性、判定距离、手电/偷看误触、结算文本、可达性），不改 night_events.json 触发器命名与卡 2 操作节奏；人影可见度若反馈看不见，只能调 figure/frost 呈现参数并用 -Before 复拍 m2-night 对照，不得大改玻璃 shader 基线。修后重跑 -Regression all 与受影响场景截图，必要时请用户复测一轮。
-3. 通过且无新卡点后：写 M3 卡 1 下一条提示词（commission_manager/老顾栈桥废墟/抱蓄电池降速禁手电），更新 ROADMAP，git add -A、commit（feat(v0.35.0): ... 或 fix(v0.35.1): ... 按改动性质）、push 并核对远端分支。
-禁止：进入 M3 实现、新增夜晚事件、正文弹窗选项、新货币/新家具；不破坏 save v3、M1 翻新主线与第一夜必出节奏；未修卡点复测前不得宣布 DoD。
-
-验收与提交纪律：
-- 真实 GPU 截图并逐张看图（m2-night、m2-manual、m2-daynight），隔离桌面运行，禁止直接用 Godot 执行测试脚本。
-- pwsh -NoProfile -File tools/capture/capture.ps1 -Regression all 全 PASS（改了 capture 工具时另跑 test_review.py）。
-- 更新 docs/HANDOFF.md 状态表与下一条提示词、ROADMAP.md M2/M3 状态，按约定提交推送并核对远端分支。
+继续 Lakeside Cottage M3 卡 1（v0.36-a），实现老顾接单、栈桥棚屋与双手搬运蓄电池。先读 CLAUDE.md、VISION.md、ROADMAP.md 和 docs/REBOOT_BLUEPRINT.md 的委托、重物及 M3 章节。
+1. 在 godot-lakeside/ 接入 commission_manager，读取 data/commission_data.json 的 comm_01_laogu。能从游戏内接单、查看 required_tasks 与可选 quirk_bonus，重复交互不重复发预付材料。
+2. 湖畔对岸旧木栈桥接入可步行抵达的 laogu_shed 废墟与 battery_mount。自家翻新状态和委托状态分离。
+3. old_battery 不进背包。双手抱起后按蓝图重物规则移速降至正常的 65%，关闭并禁用手电，禁止翻找和清洁。可原地放下再抱起，正确安装才勾选 install_battery，放下或安装后恢复操作。检查中途存读档不丢失或复制重物。
+本卡验收到安装完成。交房、对岸远景灯与反光、对讲机留后续卡。禁止扩展其他客户、地图或货币，保持 save v3、M1 翻新与 M2 第一夜可玩。
+验收走真实输入接单→抱起→尝试手电→放下→再抱→安装，验证错误位置、重复操作及存读档。用 capture.ps1 隔离桌面同机位基线与 -Before 复拍，检查原图，跑 -Regression all，跨系统按 AGENTS.md 跑全套，改工具另跑 test_review.py。同步交接与路线图，按门禁审查、提交推送并核对远端。
 ```
 
 ---
@@ -45,8 +35,9 @@
 | M2 卡 2 v0.35-b | **已完成并推送** | 手动门闩（`cabin.door_bolted` + 室内滑杆/门框承口动画 + 存档 `doorBolted`；夜间屋内关门后先拉门闩，抽开后 5 秒内再按 E 推门，白天/屋外维持原开门节奏）、窗帘遮蔽（Shield 家具新动作 `shield`，`cat_linen_curtains` 拉上时中心帘片覆盖中缝，`shieldClosed` 存入 `placedItems` 并随重摆/读档恢复；竹屏风等其余 Shield 家具仅切换逻辑状态，暂无形变）、开关灯同帧同步（`_update_light_network(0)` 后 toast 显示室内光域档位，灯/壁炉/圣诞树共用）、统一接口（`night_physical_action` 信号 + `get_night_physical_state()` 含 `door_bolted`/`curtains_shielded`/`interior_lights_off|low|at_most_low`，键名对齐 `night_events.json`）、状态栏后缀「门闩已拉 / 窗帘已拉」。`scenarios/m2-manual.json` 7 张（白天帘开/帘合纯对照、夜晚灯开/关、夜门未栓/已栓、白天已栓）逐张看图；`m2-daynight` 改前基线 vs 改后 RMSE≈0（5 号机位除外为动作时序差 3.57）；save 12 项、story 2 项、`test_review.py` 8 项通过 |
 | M2 卡 3 v0.35-c | **已完成并推送** | 新建 `scripts/world/night_director.gd`（preload 接入，不依赖全局类缓存）：仅夜晚+自家屋内（stage≥1、非 penthouse、story 模式）抽取，入屋夜内 8 秒宽限后 knock_01 第一夜必出（错过第一夜则在首个合格夜晚补出）、同夜可间隔 6 秒续抽 window_stare（按夜种子 70% 概率），每夜至多 2 个、响应窗口读 JSON 的 35/40 秒。knock_01：三下敲门声（`ambient_audio.play_door_knock`，11/22 秒渐弱重敲）+ 门轴微动（`cabin.door_wiggle_offset`）；拉门闩→门底湿纸条道具 `NightPaperStrip`，抽闩再开门→门外旧布袋 `NightClothBag` 且奖励**当场**发放（JSON `fuel` 不新增背包材料，映射 `night_flags.lamp_oil` 计数，超时扣 1 不为负），关灯后静立 4 秒（移动重置）→提前结束，超时结算。window_stare：窗外静立人影（雾玻璃后剪影）+ 玻璃四边霜带（`play_frost_creep`）；拉窗帘→霜退人影散，手电持续照向人影 0.5 秒→散（`noise_pollution` 计入 night_flags），距玻璃 0.55 米内朝窗持续 0.8 秒→偷看被注意，超时自散。全部结果写 `night_flags`（含 `night_result_lines` 按夜存文本）防重触发并随存档恢复，`main._on_night_ended` 拼接进清晨结算，睡眠/天亮时未决事件按 timeout 结算；`scenarios/m2-night.json` 6 张逐张看图（纸条、人影与霜、拉帘后、两句小结均成立；门轴微动在静帧上不明显，机制由 test_save 断言 `door_wiggle_offset` 覆盖）；`m2-manual`/`m2-daynight` 改前基线 vs 改后 14 张 RMSE 全 0；save 13 项、story 2 项、`test_review.py` 8 项通过 |
 | M2 卡 4 / 收尾 v0.35.0 | **技术验收完成（本轮推送）** | 合并前全量验证：`-Regression all` 全 PASS（save 14 项含 M2 卡 1–3 与试玩入口镜像测试、story 2 项；`regression.py` 期望计数同步 13→14）、`-Suite all -Fixed` 31 组 CHECK 全过（m2-night 六张逐张看图）、`test_review.py` 8 项通过；`version.json` 升至 0.35.0（build 59）、CLAUDE.md 补 v0.35.0 行。新增真人试玩入口：根目录 `Play-M2.cmd` → `tools/capture/trial_m2.py`/`trial_m2.gd`（隔离存档、黄昏 0.76 入场、stage 2 木屋+窗帘/落地灯预置、记录敲门/人影起止与 trigger、清晨结算与六问反馈，目录 `tools/capture/output/trials/*m2night*` 不入库）。人影呈现本轮不调（静帧头肩剪影可辨、霜带融于亮玻璃，按卡面条件留盲测反馈再定）。 |
-| M2 真人第一夜盲测 | **第三轮已到清晨，复述未通过，小结置顶后待复测** | 无场外提示过第一夜；判定见上方提示词（察觉敲门/人影、物理动作回应、清晨复述、0 报错）。通过前不宣称 M2 DoD 达成 |
-| M3–M8 | 排队 | 见 `ROADMAP.md` 与 `docs/REBOOT_BLUEPRINT.md` §13 |
+| M2 真人第一夜盲测 | **第四轮通过，M2 DoD 达成** | 无场外提示，察觉敲门、物理回应、清晨复述拉闩与纸条，ERROR 0。窗外事件未触发 |
+| M3 卡 1 | 下一项，尚未实现 | 老顾接单、栈桥棚屋、双手搬运与安装 |
+| M3 后续至 M8 | 排队 | 见 ROADMAP.md 与蓝图 §13 |
 
 ---
 
@@ -58,6 +49,9 @@
 - **M2 第一夜试玩（`Play-M2.cmd`）**：由真人双击根目录 `Play-M2.cmd` 启动（等同 M1 入口的隔离方式，禁止 Agent 代开前台窗口）。`trial_m2.gd` 用独立存档把玩家放在黄昏（timeOfDay 0.76，距入夜约 83 秒）的 stage 2 湖畔木屋内，窗帘与落地灯预置、门关未栓；口令只有「在屋里过一夜」。退出后 `trial_m2.py` 按 `timing.json` 记录敲门/窗外事件的出现时刻、结算 trigger、清晨结算时刻与结算原文、日志 ERROR 行数，再问六个问题（有无场外提示、是否察觉敲门及应对、是否察觉人影/霜及应对、清晨结算复述、卡点、最有感一下）。结果目录为 `tools/capture/output/trials/<时间戳>m2night-*`（含 `game.log`/`timing.json`/`feedback.txt`），不提交个人反馈。
 
 ### M2 技术回归记录
+- v0.35.1 第四轮（20261220-152258-m2night-42phyms3）**通过**。无场外提示。117.930 秒请求装修，仍在主线。118.420 秒敲门，玩家「察觉了，开门了」，133.801 秒实际以 door_bolt 结算，之后是否开门未知。264.810 秒清晨原文「你把门闩拉上了。门底塞进一张湿纸条。」玩家复述「我把门闸拉上了，门底下传进来一张纸条」，关键动作和结果一致。「没有卡住」，最有感「修补和采集」。game.log ERROR 0。
+- 玩家称「察觉玻璃起霜」，但 window 起止与 trigger 均为 null，未验证人影可见度。未明确评价遮挡、室内雨滴或卡顿。均衡 2560×1358，23609 个有焦点帧，均值 82.39 FPS，34 帧超过 33.33 ms，最慢 817.18 ms，原因未定位。复看已有 m2readfinal、retest-m2-manual、retest-m2-daynight 共 20 张截图，清晨小结位于任务栏顶部，未遮挡中央视野。
+
 
 - v0.35.1 第三轮真人复测（20261220-150933-m2night-w5b1j2_h，无场外提示，ERROR 0，first_sandbox_request_ms 为 null）**未通过**。91.212 秒敲门，115.614 秒以 door_bolt 结算。玩家「察觉了，一开始没理会，后面一直敲，我就开门了」，结算记录为拉闩，无法据此判断之后是否开门。窗外起止与 trigger 均为 null，虽反馈「察觉了玻璃起霜」，不能认定触发或判断人影可见度。263.343 秒清晨「你把门闩拉上了。门底塞进一张湿纸条。」玩家「没注意」「没卡住」，最有感「修补墙壁和野外采集」。未明确反馈遮挡或室内雨滴。均衡 2560×1358，有焦点 44896 帧，平均 104.60 FPS，40 帧超过 33.33 ms，最慢 780.47 ms，停顿原因未定位。
 - 清晨结果从任务栏底部移到顶部，深字暖底、字号 13→17，黄昏恢复原位置。未改物理选择与事件节奏。均衡 m2-night 六机位对照（m2readfinal-comparison.html）、存档与剧情全回归（m2readreg）、test_review.py 8 项通过。待新一轮真人复述。
