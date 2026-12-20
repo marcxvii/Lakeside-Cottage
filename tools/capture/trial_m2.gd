@@ -9,6 +9,7 @@ class NightTrial extends "res://scripts/main.gd":
 	var started := -1
 	var timing_path: String
 	var times := {
+		"first_sandbox_request_ms": null,
 		"knock_started_ms": null, "knock_resolved_ms": null, "knock_trigger": null,
 		"window_started_ms": null, "window_resolved_ms": null, "window_trigger": null,
 		"morning_ms": null, "morning_night_day": null, "settlement_lines": [],
@@ -20,6 +21,15 @@ class NightTrial extends "res://scripts/main.gd":
 	var total_us := 0
 	var worst_us := 0
 	var slow_frames := 0
+
+	# Both the pause menu and chapter completion can leave the story.
+	# Keep the real story rules for this isolated first-night session.
+	func _on_story_switch_to_decorate() -> void:
+		if started >= 0 and times.first_sandbox_request_ms == null:
+			times.first_sandbox_request_ms = _elapsed_ms()
+			record()
+		_on_story_keep_playing()
+		hud.show_toast("第一夜试玩仅开放主线模式 · 请在屋里待到清晨")
 
 	func _process(delta: float) -> void:
 		super(delta)

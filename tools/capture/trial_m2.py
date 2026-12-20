@@ -22,7 +22,7 @@ def main():
             prefix=datetime.now().strftime("%Y%m%d-%H%M%S-") + "m2night-", dir=base
         )
     )
-    print("在屋里过一夜", flush=True)
+    print("在屋里过一夜，等到清晨再退出并填写反馈。", flush=True)
     cmd = [
         engine,
         "--path",
