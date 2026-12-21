@@ -435,8 +435,8 @@ func normalize_slot_id(key: String) -> String:
 func slot_label(key_or_slot: String) -> String:
 	var slot_id := normalize_slot_id(key_or_slot)
 	if slot_id.is_empty():
-		return "清单家具"
-	return str((SLOT_DEFS[slot_id] as Dictionary).get("label", "清单家具"))
+		return "家具"
+	return str((SLOT_DEFS[slot_id] as Dictionary).get("label", "家具"))
 
 
 func _tags_include(entry: Dictionary, needle: String) -> bool:
@@ -829,7 +829,7 @@ func missing_required_tasks() -> Array[String]:
 			var miss_items := PackedStringArray()
 			for slot_id: String in missing_required_items():
 				miss_items.append(slot_label(slot_id))
-			missing.append("按清单摆放家具（缺：" + "、".join(miss_items) + "）")
+			missing.append("摆放家具（同类就行，缺：" + "、".join(miss_items) + "）")
 		else:
 			missing.append(str(task.get("label", tid)))
 	return missing
@@ -1083,7 +1083,7 @@ func prompt() -> String:
 		var placed_cnt := REQUIRED_SLOT_ORDER.size() - missing.size()
 		if next_key.is_empty():
 			return "家具已摆齐（%d/3），按 F 重摆" % placed_cnt
-		return "摆放%s（%d/3）" % [slot_label(next_key), placed_cnt]
+		return "摆放%s（%d/3），Tab 图鉴可自选同类" % [slot_label(next_key), placed_cnt]
 	if phase() == "installed" and _aim(SLOT, 2.45):
 		return "蓄电池已安装"
 	if accepted() and _aim(shed_board, 3.2):
@@ -1451,7 +1451,7 @@ func _build_supply_box() -> void:
 	_box(shed_supply_node, Vector3.ZERO, Vector3(0.68, 0.52, 0.52), Color("7d5c3b"))
 	_box(shed_supply_node, Vector3(0, 0.27, 0), Vector3(0.72, 0.05, 0.56), Color("96724c"))
 	var tag := Label3D.new()
-	tag.text = "清单家具"
+	tag.text = "供货箱"
 	tag.font_size = 38
 	tag.pixel_size = 0.0028
 	tag.modulate = Color("ffedc8")

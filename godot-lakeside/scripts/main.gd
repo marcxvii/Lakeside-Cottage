@@ -3122,7 +3122,7 @@ func _on_placement_cancelled() -> void:
 		_relocating_shed_item = {}
 		_pending_placement_bp = {}
 		hud.set_placement_mode(false)
-		hud.show_toast("已取消棚屋家具重摆" if had_relocate else "已取消棚屋清单摆放")
+		hud.show_toast("已取消棚屋家具重摆" if had_relocate else "已取消棚屋家具摆放")
 		return
 	if not _relocating_item.is_empty():
 		# Restore original item untouched
@@ -3199,7 +3199,7 @@ func _start_shed_placement(item_key: String, relocating_record: Dictionary = {},
 	_pending_placement_bp = bp.duplicate(true)
 	var dye_id := str(relocating_record.get("dyeId", ""))
 	audio.play_pickup()
-	hud.set_placement_mode(true, "棚屋清单：" + str(bp.get("name", "家具")), CraftCatalog.get_dye_name(dye_id))
+	hud.set_placement_mode(true, "棚屋家具：" + str(bp.get("name", "家具")), CraftCatalog.get_dye_name(dye_id))
 	placement.start_placement(_pending_placement_bp, dye_id, _relocating_shed_item)
 	placement.spawn_on_confirm = false
 	placement.allow_fallback = false

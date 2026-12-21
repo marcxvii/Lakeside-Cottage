@@ -24,7 +24,7 @@
         {"id": "paint_wall", "label": "刷完内墙（颜色不限）", "type": "paint", "value": "any"},
         {"id": "install_battery", "label": "搬运并安装蓄电池", "type": "heavy_install", "item": "old_battery", "slot": "battery_mount"},
         {"id": "power_on", "label": "拉闸通电", "type": "powered"},
-        {"id": "place_required", "label": "按清单摆放家具", "type": "place_items", "items": ["warm_lamp_01", "bed_simple", "chair_wood"]}
+        {"id": "place_required", "label": "摆放家具（同类就行）", "type": "place_items", "items": ["warm_lamp_01", "bed_simple", "chair_wood"]}
       ],
       "reward": {
         "money": 1200,

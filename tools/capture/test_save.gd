@@ -2004,6 +2004,14 @@ func _test_m3_delivery(store: RefCounted) -> bool:
 	_aim_shed_point(game, comm.SUPPLY_BOX, Vector3(5.3, 0, -45.6))
 	game._sync_commission()
 	assert(game._get_current_interact_target().get("kind") == "commission_supply", "supply box prompt")
+	var supply_hint_empty := str(game._get_current_interact_target().get("hint", ""))
+	assert(supply_hint_empty.contains("暖光灯具") and supply_hint_empty.contains("（0/3）") and supply_hint_empty.contains("自选同类"), "supply prompt guides Tab catalog self-select at 0/3")
+	var place_label := ""
+	for task_v: Variant in comm.order.get("required_tasks", []):
+		if str((task_v as Dictionary).get("id", "")) == "place_required":
+			place_label = str((task_v as Dictionary).get("label", ""))
+	assert(place_label == "摆放家具（同类就行）", "place_required label uses category tone")
+	assert(str(comm.sheet.text).contains("摆放家具（同类就行）"), "sheet shows category-tone label")
 	_key(KEY_E)
 	await process_frame
 	assert(game.placement.is_active and game._shed_placement_key == "warm_lamp_01", "started warm_lamp_01 placement")
@@ -2021,13 +2029,16 @@ func _test_m3_delivery(store: RefCounted) -> bool:
 	game._sync_commission()
 	var deliver_target := game._get_current_interact_target()
 	assert(deliver_target.get("kind") == "commission_deliver", "shed_board is delivery point")
-	assert(str(deliver_target.get("hint", "")).contains("按清单摆放家具"), "prompt names missing furniture")
+	var deliver_hint := str(deliver_target.get("hint", ""))
+	assert(deliver_hint.contains("摆放家具（同类就行，缺：") and deliver_hint.contains("能躺的床") and deliver_hint.contains("能坐的椅子"), "prompt names missing furniture in category tone")
 	_key(KEY_E)
 	await process_frame
 	assert(not comm.delivered() and comm.active(), "incomplete shed cannot deliver")
 	# Place bed_simple via supply box and chair_wood via Tab catalog selection.
 	_aim_shed_point(game, comm.SUPPLY_BOX, Vector3(5.3, 0, -45.6))
 	game._sync_commission()
+	var supply_hint_one := str(game._get_current_interact_target().get("hint", ""))
+	assert(supply_hint_one.contains("能躺的床") and supply_hint_one.contains("（1/3）") and supply_hint_one.contains("自选同类"), "supply prompt keeps count and self-select guidance at 1/3")
 	_key(KEY_E)
 	await process_frame
 	_aim_shed_point(game, Vector3(7.2, 0.0, -47.2), Vector3(5.4, 0, -45.8))
@@ -2048,6 +2059,10 @@ func _test_m3_delivery(store: RefCounted) -> bool:
 	await process_frame
 	assert(comm.task_done("place_required") and comm.shed_furniture_group.get_child_count() == 3, "all 3 shed items placed")
 	assert(game.placed_items.is_empty(), "home still empty after placing 3 shed items")
+	_aim_shed_point(game, comm.SUPPLY_BOX, Vector3(5.3, 0, -45.6))
+	game._sync_commission()
+	var supply_hint_full := str(game._get_current_interact_target().get("hint", ""))
+	assert(supply_hint_full.contains("家具已摆齐（3/3）"), "supply prompt keeps count when furniture complete")
 	# Relocate chair_wood: autosaving mid-relocate preserves it on disk,
 	# switching via catalog while active preserves shed bounds/spawn flags & restores it,
 	# and cancelling restores it to shed without leaking to home.
