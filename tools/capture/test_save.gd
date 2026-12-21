@@ -2059,6 +2059,61 @@ func _test_m3_delivery(store: RefCounted) -> bool:
 	await process_frame
 	assert(comm.task_done("place_required") and comm.shed_furniture_group.get_child_count() == 3, "all 3 shed items placed")
 	assert(game.placed_items.is_empty(), "home still empty after placing 3 shed items")
+	var shed_lamp_before: Dictionary = comm.placed_record_for_slot("warm_lamp_01")
+	var shed_lamp_old_dye := str(shed_lamp_before.get("dyeId", ""))
+	var shed_lamp_next_dye := CraftCatalog.get_next_dye_id(shed_lamp_old_dye)
+	assert(shed_lamp_next_dye != shed_lamp_old_dye, "next dye differs from old dye (get_next_dye_id is not identity)")
+	var shed_recolored: Dictionary = comm.recolor_shed_item("shed_warm_lamp_01")
+	assert(not shed_recolored.is_empty() and str(shed_recolored.get("dyeId", "")) == shed_lamp_next_dye, "shed lamp recolor returns next dye")
+	assert(str(comm.placed_record_for_slot("warm_lamp_01").get("dyeId", "")) == shed_lamp_next_dye, "shed lamp record dye updated after recolor")
+	assert(comm.recolor_shed_item("shed_unknown_xyz").is_empty() and comm.shed_furniture_group.get_child_count() == 3, "unknown shed recolor is no-op")
+	# Old save fallback: a lamp record without instanceId still recolors by its slot-derived id.
+	var fallback_before_dye := str(comm.placed_record_for_slot("warm_lamp_01").get("dyeId", ""))
+	var fallback_next_dye := CraftCatalog.get_next_dye_id(fallback_before_dye)
+	var lamp_placed: Dictionary = (game.commissions_state["comm_01_laogu"]["shed"]["placed"] as Dictionary)
+	var lamp_record: Dictionary = (lamp_placed.get("warm_lamp_01", {}) as Dictionary)
+	assert(not lamp_record.is_empty(), "shed lamp placed record exists for fallback recolor")
+	lamp_record.erase("instanceId")
+	lamp_placed["warm_lamp_01"] = lamp_record
+	game.commissions_state["comm_01_laogu"]["shed"]["placed"] = lamp_placed
+	var fallback_recolored: Dictionary = comm.recolor_shed_item("shed_warm_lamp_01")
+	assert(fallback_next_dye != fallback_before_dye and not fallback_recolored.is_empty() and str(fallback_recolored.get("dyeId", "")) == fallback_next_dye, "old save lamp without instanceId recolors via slot fallback")
+	assert(str(comm.placed_record_for_slot("warm_lamp_01").get("dyeId", "")) == fallback_next_dye, "fallback recolor updated lamp record dye")
+	# Real input path: aim at the shed lamp node and press C (recolor key).
+	var shed_lamp_node: Node3D = null
+	for child_v: Variant in comm.shed_furniture_group.get_children():
+		var child_node := child_v as Node3D
+		if child_node != null and str(child_node.get_meta("instance_id", "")) == "shed_warm_lamp_01":
+			shed_lamp_node = child_node
+			break
+	assert(shed_lamp_node != null, "shed lamp node exists for KEY_C routing")
+	var keyc_before_dye := str(comm.placed_record_for_slot("warm_lamp_01").get("dyeId", ""))
+	var keyc_next_dye := CraftCatalog.get_next_dye_id(keyc_before_dye)
+	var shed_lamp_final_dye := keyc_next_dye
+	var shed_lamp_pos: Vector3 = shed_lamp_node.global_position
+	var lamp_center_y := 0.9
+	if shed_lamp_node.has_meta("local_aabb"):
+		var lamp_aabb_v: Variant = shed_lamp_node.get_meta("local_aabb")
+		if lamp_aabb_v is AABB:
+			var lamp_aabb: AABB = lamp_aabb_v
+			lamp_center_y = clampf(lamp_aabb.get_center().y, 0.3, 1.4)
+	var to_shed_centre := Vector3(6.0, 0.0, -47.0) - Vector3(shed_lamp_pos.x, 0.0, shed_lamp_pos.z)
+	if to_shed_centre.length() < 0.3:
+		to_shed_centre = Vector3(1.0, 0.0, 1.0)
+	var lamp_xz := Vector3(shed_lamp_pos.x, 0.0, shed_lamp_pos.z)
+	var lamp_feet_candidates: Array[Vector3] = [lamp_xz + to_shed_centre.normalized() * 1.6, lamp_xz + Vector3(1.6, 0.0, 0.0), lamp_xz + Vector3(0.0, 0.0, 1.6)]
+	var aimed_lamp := false
+	for feet_v: Vector3 in lamp_feet_candidates:
+		_aim_shed_point(game, Vector3(shed_lamp_pos.x, shed_lamp_pos.y + lamp_center_y, shed_lamp_pos.z), feet_v)
+		await physics_frame
+		if game.placement.get_aimed_placed_item_id() == "shed_warm_lamp_01":
+			aimed_lamp = true
+			break
+	assert(aimed_lamp, "aimed shed lamp node for KEY_C routing")
+	game._sync_commission()
+	_key(KEY_C)
+	await process_frame
+	assert(keyc_next_dye != keyc_before_dye and str(comm.placed_record_for_slot("warm_lamp_01").get("dyeId", "")) == keyc_next_dye, "KEY_C routing recolors shed lamp")
 	_aim_shed_point(game, comm.SUPPLY_BOX, Vector3(5.3, 0, -45.6))
 	game._sync_commission()
 	var supply_hint_full := str(game._get_current_interact_target().get("hint", ""))
@@ -2111,6 +2166,9 @@ func _test_m3_delivery(store: RefCounted) -> bool:
 	for i in range(6):
 		await process_frame
 	assert(comm.delivered() and not comm.active(), "full delivery succeeded via E")
+	var delivered_lamp_dye := str(comm.placed_record_for_slot("warm_lamp_01").get("dyeId", ""))
+	assert(comm.recolor_shed_item("shed_warm_lamp_01").is_empty(), "delivered shed lamp cannot recolor")
+	assert(str(comm.placed_record_for_slot("warm_lamp_01").get("dyeId", "")) == delivered_lamp_dye and delivered_lamp_dye == shed_lamp_final_dye, "delivered shed lamp dye unchanged")
 	assert(int(game.night_flags.get("lamp_oil", 0)) == oil_before + 2, "reward fuel granted")
 	assert(int(game.inventory.get("scrap_metal", 0)) == metal_before + 3, "reward metal_parts granted")
 	assert(int(game.inventory.get("rough_fabric", 0)) == cloth_before + 2, "reward cloth granted")
@@ -2144,6 +2202,7 @@ func _test_m3_delivery(store: RefCounted) -> bool:
 	var comm2 = game2.commission
 	assert(comm2.delivered() and comm2.powered() and comm2.task_done("place_required"), "delivered & powered restored")
 	assert(comm2.shed_furniture_group.get_child_count() == 3, "3 shed furniture nodes rebuilt after load")
+	assert(str(comm2.placed_record_for_slot("warm_lamp_01").get("dyeId", "")) == shed_lamp_final_dye, "shed lamp dye persisted across save/reload")
 	assert(int(game2.tool_tiers.get("mop", 0)) == 2 and int(game2.tool_tiers.get("drill", 0)) == 2, "tool upgrades persisted")
 	assert(game2.active_buffs.has("lakeside_porch_efficiency"), "region buff persisted")
 	assert((game2.journal_stats.get("clues", []) as Array).has("clue_laogu_ledger"), "story clue persisted")

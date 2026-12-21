@@ -3285,11 +3285,23 @@ func _on_surface_style_selected(kind: String, style_id: String) -> void:
 
 
 func _handle_recolor_furniture() -> void:
+	if _hands_busy():
+		return
 	var aimed_id := placement.get_aimed_placed_item_id()
 	if aimed_id.is_empty():
 		return
 	var item := _find_placed_item(aimed_id)
 	if item.is_empty():
+		if aimed_id.begins_with("shed_"):
+			if commission.delivered():
+				hud.show_toast("已交房的棚屋家具不能再改动")
+				return
+			var shed_recolored: Dictionary = commission.recolor_shed_item(aimed_id)
+			if shed_recolored.is_empty():
+				return
+			audio.play_switch_click(true)
+			_persist_state()
+			hud.show_toast("%s已换上%s配色" % [str(shed_recolored.get("name", "家具")), CraftCatalog.get_dye_name(str(shed_recolored.get("dyeId", "")))])
 		return
 	var bp: Dictionary = item.get("blueprint", {})
 	var next_id := CraftCatalog.get_next_dye_id(str(item.get("dyeId", "")))

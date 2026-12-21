@@ -674,6 +674,48 @@ func remove_shed_item(instance_id: String, emit_change: bool = true) -> Dictiona
 	return {}
 
 
+func recolor_shed_item(instance_id: String) -> Dictionary:
+	if not active() or delivered() or instance_id.is_empty():
+		return {}
+	var s := _shed()
+	var placed: Dictionary = s.get("placed", {})
+	var seen_slots: Dictionary = {}
+	for key_v: Variant in placed.keys():
+		var rec_v: Variant = placed[key_v]
+		if not rec_v is Dictionary:
+			continue
+		var rec: Dictionary = rec_v
+		var pos_arr: Variant = rec.get("position", [])
+		if not pos_arr is Array or (pos_arr as Array).size() < 3:
+			continue
+		var rec_key := str(key_v)
+		var slot_id := resolve_record_slot(rec_key, rec)
+		if not slot_id.is_empty() and bool(seen_slots.get(slot_id, false)):
+			continue
+		var catalog_id := resolve_record_catalog_id(rec_key, rec)
+		var bp := CraftCatalog.get_by_id(catalog_id)
+		if catalog_id.is_empty() or bp.is_empty():
+			continue
+		if not slot_id.is_empty():
+			seen_slots[slot_id] = true
+		var inst_id := str(rec.get("instanceId", ""))
+		if inst_id.is_empty():
+			inst_id = "shed_" + (slot_id if not slot_id.is_empty() else rec_key)
+		if inst_id != instance_id:
+			continue
+		var next_dye_id := CraftCatalog.get_next_dye_id(str(rec.get("dyeId", "")))
+		rec["dyeId"] = next_dye_id
+		placed[key_v] = rec
+		s["placed"] = placed
+		var item_name: String = str(bp.get("name", "家具")) if not bp.is_empty() else "家具"
+		if item_name.is_empty():
+			item_name = "家具"
+		rebuild_shed_furniture()
+		progress_changed.emit()
+		return {"instanceId": inst_id, "catalogId": catalog_id, "dyeId": next_dye_id, "name": item_name}
+	return {}
+
+
 func restore_shed_item(record: Dictionary) -> void:
 	if not active() or delivered() or record.is_empty():
 		return
