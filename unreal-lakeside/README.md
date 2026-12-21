@@ -12,7 +12,7 @@
 
 ## 当前状态
 
-UE 5.9.0 已装机并完成第一版湖景场景（2026-12-21）：`Content/Maps/Lakeside_Main.umap` 可直接打开试玩，含 Mint CC0 湖屋住宅、CC0 地面湖面与自然散布、Fab 模块松林（Modular Rural Cabins 免费包，本地导入于 `Content/Modular_Rural_Cabin/`，不进 Git）、白天保存态光照（黄昏为 `Tools/apply_dusk.py` 临时脚本）与 4 个验证机位。白天/黄昏/阳台机位的 1920×1080 实机截图与 RTX 5060 性能数据见 `docs/VERIFICATION.md`，验收图在 `docs/verification/`。
+UE 5.9.0 已装机并完成第一版湖景场景（2026-12-21）：`Content/Maps/Lakeside_Main.umap` 可直接打开试玩，含 Fab 模块组装原木湖屋（可进入室内，本地导入于 `Content/Modular_Rural_Cabin/`，不进 Git）、CC0 地面湖面与自然散布、Fab 模块松林、白天保存态光照（黄昏为 `Tools/apply_dusk.py` 临时脚本）与 4 个验证机位。白天/黄昏/室内机位的 1920×1080 实机截图与 RTX 5060 性能数据见 `docs/VERIFICATION.md`，验收图在 `docs/verification/`。
 
 重建同一场景（编辑器须带工程文件启动，见 `docs/MCP_SETUP.md`）：
 
@@ -23,7 +23,7 @@ UE 5.9.0 已装机并完成第一版湖景场景（2026-12-21）：`Content/Maps
 2. MCP Python 通道依次执行 `Tools/import_cc0.py`、`Tools/build_lakeside_v1.py`。
 3. 截图：`python Tools/capture_shots.py docs/verification hero_day:Cam_HeroExterior ...`；黄昏状态先执行 `Tools/apply_dusk.py`（临时量，不落盘）。
 
-未达标项（第二版处理）：Fab 模块小屋自组装与真实室内镜头、湖面改 Water 插件或地形湖岸、编辑器前台 PIE 复测绝对帧率、与 Godot 样板间同机位双拍对比。
+未达标项（后续处理）：湖面改 Water 插件或地形湖岸、编辑器前台 PIE 复测绝对帧率、与 Godot 样板间同机位双拍对比、室内家具扩充。
 
 ## 制作人需要完成的一次性安装
 
@@ -78,6 +78,7 @@ python Tools/fetch_cc0_assets.py
 
 - `Config/` 渲染和输入配置，已经按 RTX 5060 Laptop 8GB 调好 Lumen、Nanite、TSR 和纹理池预算。
 - `Tools/build_lakeside_v1.py` 现行建景脚本（编辑器 Python，经 MCP 执行前先跑预检）；`Tools/import_cc0.py` CC0 导入脚本；`Tools/apply_dusk.py` 黄昏临时状态脚本；`Tools/capture_shots.py` 系统 Python 截图脚本（经 MCP 落盘验收图）。
+- `Tools/assemble_cabin_test.py` 历史组装迭代脚本（已合入上行正式构建，仅作模块网格量测 provenance，勿当正式入口）。
 - `Tools/build_scene.py` 历史建景脚本（保留备查，与上行写同一地图路径，勿误跑覆盖）。
 - `Tools/fetch_cc0_assets.py` 系统 Python 资产准备脚本。
 - `docs/SCENE_DESIGN.md` 愿景图拆解和场景设计目标。

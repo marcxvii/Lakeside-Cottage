@@ -3,11 +3,12 @@
 
     exec(open(r"D:/Lakeside-Cottage/unreal-lakeside/Tools/build_lakeside_v1.py", encoding="utf-8").read())
 
-House = imported Mint CC0 lake-house mesh (real mesh, never primitive boxes).
+House = Fab Modular Rural Cabins modules assembled in code (entered cabin,
+porch to the lake); primitive meshes only for terrace/ground/lake surfaces.
 Primitive meshes are used ONLY for terrace/steps/ground/lake planes (set
 dressing surfaces with CC0 PBR materials), never as the house itself.
 Prereq: Tools/import_cc0.py has run. Sets `result` with counts + camera data.
-Day state is saved; dusk/interior tweaks happen transiently at capture time.
+Day state is saved; dusk tweaks happen transiently at capture time.
 """
 
 import math
@@ -16,9 +17,7 @@ import random
 import unreal
 
 MAP_PATH = "/Game/Maps/Lakeside_Main"
-MINT = "/Game/CC0Import/models/mint_lake_house/StaticMeshes/mint_lake_house.mint_lake_house"
-MINT_SCALE = 8.0
-MINT_BASE_Z = -66.0  # bounds min z (cm) at scale 1
+# (Mint hero retired 2026-12-21; the Fab cabin assembled below replaces it.)
 TERRACE_TOP = 30.0
 
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -316,7 +315,6 @@ FAB_PINES = [
 def _missing_assets():
     missing = []
     names = (
-        "mint_lake_house",
         "boulder_rock_1",
         "boulder_rock_2",
         "bush_shrub",
@@ -326,11 +324,24 @@ def _missing_assets():
         "shrub_meadow",
         "dry_branches",
     )
-    required = [MINT]
+    required = []
     for n in names:
         mesh = MODEL_MESH_EARLY.get(n, n)
         required.append(f"/Game/CC0Import/models/{n}/StaticMeshes/{mesh}.{mesh}")
     required += FAB_PINES
+    for bp_name in (
+        "Wall_Door_Windows_8m",
+        "Wall_Window_4m",
+        "Wall_Pillar",
+        "Bottom_Extender_4m",
+        "Roof_End_Left_4m",
+        "Roof_End_Right_4m",
+        "Porch_4x4m",
+        "Porch_Roof_4x4m",
+    ):
+        p = f"/Game/Modular_Rural_Cabin/Meshes/Modular/Blueprints/{bp_name}.{bp_name}"
+        if not unreal.load_asset(p):
+            missing.append(p)
     for p in required:
         if not unreal.load_asset(p):
             missing.append(p)
@@ -432,16 +443,148 @@ mesh_actor(
     material=m_rock,
 )
 
-# ---------- house (Mint CC0 real mesh) ----------
-house_z = TERRACE_TOP - MINT_BASE_Z * MINT_SCALE
-mesh_actor(
-    MINT,
-    "House_MintCC0",
-    unreal.Vector(0, 0, house_z),
-    rot=unreal.Rotator(roll=0, pitch=0, yaw=180),
-    scale=unreal.Vector(MINT_SCALE, MINT_SCALE, MINT_SCALE),
-)
+# ---------- house: Fab modular cabin assembled in code (enterable) ----------
+# Grid measured 2026-12-21 (bounds + probe captures; see
+# Tools/assemble_cabin_test.py iteration history): 4m deep (X) x 8m long (Y),
+# ridge along Y, porch to the lake (-X), doors opened for walk-in playtest.
+F = 158.0
+# Lowered 110 vs bounds-centre math: rendered wall bottoms sat above the
+# slab in v12 captures (bounds min comes from trim components). Wall mesh
+# bottoms now embed into the foundation skirt zone; eave follows walls.
+WALL_Z = F + 17.0
+EAVE_Z = F + 316.0
+house_z = F
+BP = "/Game/Modular_Rural_Cabin/Meshes/Modular/Blueprints/"
 
+
+def bp_class(name):
+    bp = unreal.load_asset(BP + name + "." + name)
+    if not bp:
+        raise RuntimeError(f"BP not found: {name}")
+    gen = None
+    try:
+        gen = bp.generated_class()
+    except Exception:
+        pass
+    if gen is None:
+        try:
+            gen = bp.get_editor_property("generated_class")
+        except Exception:
+            gen = None
+    if gen is None:
+        raise RuntimeError(f"BP has no generated class: {name}")
+    return gen
+
+
+def spawn_bp(name, label, loc, yaw=0.0):
+    a = eas.spawn_actor_from_class(
+        bp_class(name), loc, unreal.Rotator(roll=0, pitch=0, yaw=yaw)
+    )
+    a.set_actor_label(label)
+    return a
+
+
+def hide_door_leaf(actor):
+    # Probed inventory: the leaf is exactly "Door_01"; the main wall
+    # component ("Wall_Door_Windows_8m") must stay visible. Hide BOTH
+    # rendering and collision (SetVisibility alone leaves an invisible
+    # blocker in PIE). Returns True if the leaf was found and disabled.
+    found = False
+    for comp in actor.get_components_by_class(unreal.StaticMeshComponent):
+        if comp.get_name() == "Door_01":
+            found = True
+            try:
+                comp.set_visibility(False)
+            except Exception:
+                pass
+            try:
+                comp.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+            except Exception as e:
+                unreal.log_warning(f"[LakesideV1] door collision off failed: {e}")
+    return found
+
+
+front = spawn_bp(
+    "Wall_Door_Windows_8m", "CABIN_FrontWall", unreal.Vector(-200, 0, WALL_Z), 0
+)
+back = spawn_bp(
+    "Wall_Door_Windows_8m", "CABIN_BackWall", unreal.Vector(200, 0, WALL_Z), 180
+)
+if not hide_door_leaf(front):
+    unreal.log_warning(
+        "[LakesideV1] front Door_01 leaf not found; doorway may stay closed"
+    )
+if not hide_door_leaf(back):
+    unreal.log_warning(
+        "[LakesideV1] back Door_01 leaf not found; doorway may stay closed"
+    )
+spawn_bp("Wall_Window_4m", "CABIN_EndS", unreal.Vector(0, -400, WALL_Z), 90)
+spawn_bp("Wall_Window_4m", "CABIN_EndN", unreal.Vector(0, 400, WALL_Z), -90)
+for i, (px, py) in enumerate(((-200, -400), (-200, 400), (200, -400), (200, 400))):
+    spawn_bp("Wall_Pillar", f"CABIN_Pillar_{i}", unreal.Vector(px, py, WALL_Z), 0)
+for i, py in enumerate((-200, 200)):
+    spawn_bp("Bottom_Extender_4m", f"CABIN_BaseF_{i}", unreal.Vector(-200, py, 30), 0)
+    spawn_bp("Bottom_Extender_4m", f"CABIN_BaseB_{i}", unreal.Vector(200, py, 30), 180)
+spawn_bp("Bottom_Extender_4m", "CABIN_BaseS", unreal.Vector(0, -400, 30), 90)
+spawn_bp("Bottom_Extender_4m", "CABIN_BaseN", unreal.Vector(0, 400, 30), 90)
+mesh_actor(
+    CUBE,
+    "CABIN_Floor",
+    unreal.Vector(0, 0, 94),
+    scale=unreal.Vector(6.6, 10.6, 1.28),
+    material=m_wood,
+)  # thick slab 30..158: solid foundation block, no floating rim
+# -90 seats eave tips into the wall top (measured hover gap in v12 capture).
+roof_z = EAVE_Z + 128.0 - 90.0
+spawn_bp("Roof_End_Left_4m", "CABIN_RoofS", unreal.Vector(0, -202, roof_z), 90)
+spawn_bp("Roof_End_Right_4m", "CABIN_RoofN", unreal.Vector(0, 202, roof_z), 90)
+spawn_bp("Porch_4x4m", "CABIN_Porch", unreal.Vector(-528, 0, 0), 0)
+spawn_bp("Porch_Roof_4x4m", "CABIN_PorchRoof", unreal.Vector(-560, 0, 300), 0)
+for i, (lx, ly, inten) in enumerate(((0, -250, 50), (0, 250, 50), (0, 0, 35))):
+    la = eas.spawn_actor_from_class(
+        unreal.PointLight, unreal.Vector(lx, ly, F + 250), unreal.Rotator(0, 0, 0)
+    )
+    la.set_actor_label(f"CABIN_Light_{i}")
+    lcomp = la.get_component_by_class(unreal.PointLightComponent)
+    lcomp.set_editor_property("intensity", float(inten))
+    lcomp.set_editor_property("attenuation_radius", 1000.0)
+    lcomp.set_editor_property("light_color", unreal.Color(255, 190, 120, 255))
+    try:
+        lcomp.set_editor_property("cast_shadows", False)
+    except Exception:
+        pass
+_ar = unreal.AssetRegistryHelpers.get_asset_registry()
+_prop_wanted = {
+    "table": (0, -260),
+    "chair": (-140, -120),
+    "sofa": (120, 180),
+    "bed": (0, 260),
+}
+for _asset in _ar.get_assets_by_path("/Game/Modular_Rural_Cabin/Meshes/Props", True):
+    if str(_asset.asset_class_path.asset_name) != "StaticMesh":
+        continue
+    _an = str(_asset.asset_name).lower()
+    for _key, (_px, _py) in list(_prop_wanted.items()):
+        if _key in _an:
+            _p = str(_asset.package_name) + "." + str(_asset.asset_name)
+            _m = unreal.load_asset(_p)
+            if _m:
+                _bb = _m.get_bounding_box()
+                _a = eas.spawn_actor_from_class(
+                    unreal.StaticMeshActor,
+                    unreal.Vector(_px, _py, F - _bb.min.z),
+                    unreal.Rotator(roll=0, pitch=0, yaw=0),
+                )
+                _a.set_actor_label(f"CABIN_Prop_{_key}")
+                _a.static_mesh_component.set_static_mesh(_m)
+                del _prop_wanted[_key]
+            break
+
+
+if _prop_wanted:
+    unreal.log_warning(
+        f"[LakesideV1] interior props not found (skipped): {sorted(_prop_wanted)}"
+    )
 
 # ---------- terrace dressing: real CC0 meshes only ----------
 MODEL_MESH = {
@@ -634,7 +777,7 @@ sun = spawn(
     "DirectionalLight",
     "Sun_Main",
     unreal.Vector(0, 0, 3000),
-    unreal.Rotator(roll=0, pitch=-42, yaw=-38),
+    unreal.Rotator(roll=0, pitch=-42, yaw=38),
 )
 sc = get_light_comp(sun)
 sc.set_editor_property("intensity", 5.0)
@@ -646,7 +789,7 @@ spawn("SkyAtmosphere", "Sky_Main", unreal.Vector(0, 0, 0))
 sky = spawn("SkyLight", "SkyLight_Main", unreal.Vector(0, 0, 500))
 skc = get_light_comp(sky)
 set_prop(skc, ["real_time_capture", "real_time_capture_enabled"], True)
-skc.set_editor_property("intensity", 1.4)
+skc.set_editor_property("intensity", 2.2)
 
 fog = spawn("ExponentialHeightFog", "Fog_Main", unreal.Vector(0, 0, 0))
 fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
@@ -673,17 +816,16 @@ set_prop(pc, ["cast_shadows"], False)
 spawn(
     "PlayerStart",
     "PlayerStart_Main",
-    unreal.Vector(-850, 0, TERRACE_TOP + 130),
-    look_at(unreal.Vector(-850, 0, TERRACE_TOP + 130), unreal.Vector(-9000, 0, 200)),
+    unreal.Vector(120, 0, F + 170),
+    look_at(unreal.Vector(120, 0, F + 170), unreal.Vector(-3000, 0, F + 100)),
 )
 
 CAMERAS = {
-    "Cam_HeroExterior": ((-4600, -3300, 1050), (0, 0, 480), 54),
-    "Cam_LakeDusk": ((-7200, 1050, 240), (0, 0, 520), 55),
+    "Cam_HeroExterior": ((-3000, -2200, 750), (0, 0, 350), 54),
+    "Cam_LakeDusk": ((-4800, 800, 220), (0, 0, 380), 55),
     "Cam_TerraceView": ((-1750, 900, 210), (-7500, -300, 40), 66),
-    # Mint mesh is a solid sculpt (no interior); interior acceptance uses the
-    # cabin balcony viewpoint looking out over the lake (see VERIFICATION.md).
-    "Cam_Interior": ((-760, -650, 600), (-7000, -900, 250), 70),
+    # Real interior: Fab cabin is enterable (doors opened in assembly).
+    "Cam_Interior": ((170, 0, F + 175), (-3000, 0, F + 100), 70),
 }
 actual_fov = {}
 for cname, (loc, tgt, hfov_deg) in CAMERAS.items():

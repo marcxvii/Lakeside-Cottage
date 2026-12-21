@@ -25,24 +25,24 @@
 - 活页核价（2026-12-21）：Fab 商品页 JSON-LD `price: 0.0`、页面显示 Free 与「FREE FOREVER」；FabToolset.GetFabListingDetails 返回 Personal、Professional 两档 license 均为 free；SearchFabListings 返回 `free: true`，评分 4.83（83 条）。结论：免费，符合下载条件。链接：https://www.fab.com/listings/508fe84a-4976-4cfe-9a40-c2b9533da601
 - EULA 门槛：直接 InstallFabListing 被拒（须在编辑器 Fab 页签接受 Fab EULA）。Agent 不能代用户接受许可，未自行点击。
 - 制作人将商品加入库后，SearchFabMyLibrary 返回 installable=true，InstallFabListing 返回 handed-to-editor（content）。下载经 %TEMP%\FabLibrary 分块落盘约 1.49GB，日志 `Fab workflow completed`，导入 `Content/Modular_Rural_Cabin/` 共 582 个资产约 1.58GB（含 Maps/Rural_Cabins 等 5 张示例关卡、SM_Pine_Tree_01~05 松树、模块化墙体/门廊蓝图）。
-- 该目录为 Fab 标准许可的第三方内容，只留在本地：`.gitignore` 已排除 `Content/Modular_Rural_Cabin/` 与可再生的 `Content/CC0Import/`，不进 Git。仓库只提交自有地图（413KB）、自建材质与脚本。
+- 该目录为 Fab 标准许可的第三方内容，只留在本地：`.gitignore` 已排除 `Content/Modular_Rural_Cabin/` 与可再生的 `Content/CC0Import/`，不进 Git。仓库只提交自有地图、自建材质与脚本。
 
-## 第一版场景交付（Lakeside_Main，389 Actor）
+## 场景交付（Lakeside_Main，413 Actor；Fab 小屋版）
 
 构建脚本 `Tools/build_lakeside_v1.py`（先跑 `Tools/import_cc0.py` 导入 CC0 模型与贴图）。组成：
 
-- 住宅：Mint CC0 湖屋真实网格（18876 三角面，非盒子模型）8 倍放大到住宅尺度，落在木基座上，正面朝湖（-X）。单材质贴图含木墙、深色窗、绿色金属屋顶与自带阳台/高架层，属风格化上限，非愿景图的现代大玻璃住宅。
+- 住宅：Fab Modular Rural Cabins 模块在代码内组装的原木小屋（真实网格，非盒子模型），4m 深 × 8m 长，双坡锈红金属屋顶，门廊朝湖（-X），门洞打开可进屋。模块网格由实测包围盒与探针截图确定（墙体沿 Y、屋顶整段双坡、Bottom_Extender 做地基裙边），组装脚本见 `Tools/build_lakeside_v1.py` 房屋段（迭代 provenance 见 `Tools/assemble_cabin_test.py`）。Mint 湖屋已退役为历史第一版（其截图保留在 git 历史中）。
 - 环境：CC0 PBR 草皮/木板/岩石平面（双轴 UV 材质）、自建湖面水材质（粗糙度 0.07 + 大尺度法线扰动）、石砌岸坡与台阶、CC0 散布的灌木/苔石/倒木/树桩（确定性种子，共 236 个散布与远景），以及 Fab 的 5 种松树网格散布 128 棵（屋后 30、南北侧 24、对岸 70、近岸画框 4）。
 - 光照：DirectionalLight（大气太阳）+ SkyAtmosphere + SkyLight 实时捕获 + ExponentialHeightFog + 未绑定 PostProcessVolume（手动曝光 bias 1.0）。黄昏为临时状态脚本 `Tools/apply_dusk.py`（太阳低角度暖光、门廊灯、蓝调曝光，拍完不落盘）。
 - 机位（CineCameraActor 与截图共用）：`Cam_HeroExterior`、`Cam_LakeDusk`、`Cam_TerraceView`、`Cam_Interior`。
 
 ### Fab 小屋的取舍
 
-载入示例关卡 `Rural_Cabins` 后用其预置 CineCamera 实拍评估（图 `docs/verification/fab_showcase_cabin.png`，该机位来自示例关卡 CineCameraActor1）：示例小屋是锈顶、杂物堆积的美式破败乡间小屋（恐怖氛围标签），与愿景图明亮原木 + 大玻璃的当代湖居定位不对位。模块蓝图（Wall_Pillar、Porch_4x4m、Bottom_Extender 等）组装干净小屋需要先逐个量测模块原点与尺寸，本轮工时内未做。第一版采用 Mint 住宅 + Fab 松林；Fab 模块自组装小屋（含可进入室内）列为第二版首要任务。
+示例关卡自带小屋是锈顶杂物堆积的美式破败乡间小屋（图 `docs/verification/fab_showcase_cabin.png`，机位来自示例关卡 CineCameraActor1），不直接搬用。正确路径是量测模块后自组装：Wall_Door_Windows_8m（下层门窗墙）+ Wall_Window_4m（端墙）+ Wall_Pillar + Bottom_Extender_4m（地基）+ Roof_End_Left/Right_4m（整段双坡屋顶，含山墙端）+ Porch_4x4m/Porch_Roof_4x4m。组装迭代中实测并修正的关键点：墙体沿本地 Y 轴、屋顶整段件跨度 491cm 决定 4m 深网格、Roof_End 的三角面需落在外端、门叶组件 `Door_01` 单独隐藏开门（不得误藏主墙组件）。第一版 Mint 住宅已由该组装小屋取代。
 
-### 室内验收的限制（如实记录）
+### 室内验收（已达成）
 
-Mint 网格为实心雕塑模型（无内腔）：相机置于屋内拍摄得到背面剔除后的模糊窗面，不可用。因此 `balcony_day.png` 取的是住宅阳台机位向外望湖（含对岸松林带），不是客厅内部。真正室内镜头要等第二版 Fab 可进入小屋组装后补拍。第一版不拿盒子或贴图冒充室内。
+组装小屋为真实可进入结构：`interior_day.png` 为屋内眼高位透过打开的前门望湖（蓝灰木板内墙、门洞、窗框与湖面松林带），PIE 出生点亦在屋内门口（`PlayerStart_Main` 于 (120,0,328) 朝湖）。门叶以隐藏 `Door_01` 组件实现开放（主墙组件保持可见，已用组件清单探针核对），且同步关闭其碰撞（`set_collision_enabled(NO_COLLISION)`；UE 5.9 无 `collision_enabled` 属性，须用方法）。复核：TraceWorld 自屋内向门外水平射线（z=250/300）无命中，门洞可直接走通（2026-12-21）。室内含 Fab 道具松木桌椅（Props 静态网格按包围盒底面贴地）与 3 盏暖色点光源。
 
 ## 实机截图（真实 GPU，SceneCaptureToolset 离屏 Lit 模式，1920×1080）
 
@@ -52,7 +52,7 @@ Mint 网格为实心雕塑模型（无内腔）：相机置于屋内拍摄得到
 | --- | --- | --- |
 | hero_day.png | 白天外景：住宅、木基座、身后与两侧 Fab 松林 | 已拍 |
 | terrace_day.png | 岸边望湖：水面、岩岸、对岸松林带 | 已拍 |
-| balcony_day.png | 阳台机位望湖（含室内限制说明，见上） | 已拍（替代口径，非室内证据） |
+| interior_day.png | 室内透过打开的前门望湖：蓝灰木板内墙、门框、湖面与对岸松林 | 已拍（真实室内） |
 | dusk_lake.png | 黄昏湖面回望住宅：蓝调天空、松林剪影、暖灯与灯笼、水面反光 | 已拍 |
 | dusk_hero.png | 黄昏近景外貌 | 已拍 |
 | fab_showcase_cabin.png | Fab 示例关卡 CineCameraActor1 实拍，用于小屋风格评估 | 评估留档 |
@@ -70,19 +70,19 @@ Mint 网格为实心雕塑模型（无内腔）：相机置于屋内拍摄得到
 | 内存占用 | 编辑器进程物理内存已用 5.41GB（峰值 6.0GB） | PerfToolset.MemoryToolset.GetProcessMemory |
 | 帧率估算（非实测） | 1080p 下 GPU 帧成本按像素比外推约 4–6ms，16.7ms 预算内余量充足，预期可达 60 FPS 上限；须以编辑器前台 PIE 复测为准 | 外推，仅作预算判断 |
 
-结论：渲染管线（Lumen + TSR；Fab 松树为卖家声明的 Nanite-ready，本轮未在资产级单独回读验证）在编辑器视口工作分辨率（1339×728）下 GPU 帧成本约 2.7ms；1080p 数字为像素比外推估算，待编辑器前台 PIE 复测确认后才能下 1080p 结论。当前短板是场景内容上限（Mint 风格化住宅、无真实室内、湖面为单平面水材质、远景为平面 + 散布而非真实地形起伏）。
+结论：渲染管线（Lumen + TSR；Fab 松树为卖家声明的 Nanite-ready，本轮未在资产级单独回读验证）在编辑器视口工作分辨率（1339×728）下 GPU 帧成本约 2.7ms；1080p 数字为像素比外推估算，待编辑器前台 PIE 复测确认后才能下 1080p 结论。当前短板是场景内容上限（湖面为单平面水材质、远景为平面 + 散布而非真实地形起伏、室内家具仍少）。注：帧成本在 Mint 版场景测得；Fab 小屋版为 413 个 Actor、同一材质族，成本量级相同，正式帧率仍以当前版前台 PIE 复测为准。
 
 ## 七项交付状态
 
 | 交付项 | 状态 | 说明 |
 | --- | --- | --- |
-| 可运行的湖景住宅试玩版本 | 已交付（第一版） | `Content/Maps/Lakeside_Main.umap`（389 Actor），PIE 可启停（IsPIERunning 实测 true 后正常停止）；第一人称完整玩法不在本轮范围 |
-| 多角度真实 GPU 截图 | 已交付 | 白天外景、岸边望湖、黄昏湖面、黄昏近景、阳台望湖共 5 张 1920×1080 离屏实拍 + Fab 评估留档 1 张 |
+| 可运行的湖景住宅试玩版本 | 已交付（Fab 小屋版） | `Content/Maps/Lakeside_Main.umap`（413 Actor），PIE 出生点在屋内门口，可第一人称走进房间、走出门洞到门廊、绕湖飞行；任务/经济等玩法系统不在本轮范围 |
+| 多角度真实 GPU 截图 | 已交付 | 白天外景、岸边望湖、黄昏湖面、黄昏近景、室内望湖共 5 张 1920×1080 离屏实拍 + Fab 评估留档 1 张 |
 | 与 Godot 样板间的同类对比 | 待补 | 本轮未在同机位复拍 Godot 画面（两边机位均已命名，待安排同机位双拍后对比） |
 | 帧率和显存数据 | 已交付（口径如上） | GPU 帧成本、显存、内存实测齐备；绝对 FPS 受后台节流限制，给出估算与复测方法 |
 | 耗时和成本记录 | 已更新 | 资产费用 0 元（CC0 + 免费 Fab）；人工介入共 2 次：引擎安装登录、Fab 加入库接受许可 |
 | 自动化工具可用性 | 已实测 | 原生 MCP（list/describe/call）全通；技能加载、Fab 搜索/详情/安装/下载导入、建景 Python、离屏截图、GPU Profiler、Stats 与 Memory 工具集均实测可用 |
-| 是否迁移引擎的建议 | 条件性建议 | UE 5.9 + Lumen 的写实湖景路径在本机成立（截图与帧成本为据），建议继续 UE 线并以第二版（Fab 模块小屋 + 真室内 + 前台 PIE 复测帧率）做最终定论 |
+| 是否迁移引擎的建议 | 条件性建议 | UE 5.9 + Lumen 的写实湖景路径在本机成立（截图与帧成本为据），建议继续 UE 线；Fab 模块小屋 + 真室内已在本版落地，最终定论还差编辑器前台 PIE 复测帧率 |
 
 ## 自动化工作流测试清单（本轮正式开发新增）
 
@@ -98,7 +98,7 @@ Mint 网格为实心雕塑模型（无内腔）：相机置于屋内拍摄得到
 
 - 资产费用：0 元。本轮只使用 CC0（Poly Haven、Mint 1.0）和免费 Fab 资产（Modular Rural Cabins，$0）。
 - 人工介入：2 次。制作人登录并安装 UE 5.9（此前）；制作人接受 Fab EULA 并将 Modular Rural Cabins 加入库（本轮）。
-- Git 边界：`Content/Modular_Rural_Cabin/`（Fab 标准许可，1.58GB）与 `Content/CC0Import/`（可再生导入缓存）已由 `.gitignore` 排除在版本库外；提交包含自有地图（413KB）、材质、脚本、文档与验收截图。`godot-lakeside/` 本轮零修改（git status 核对干净）。
+- Git 边界：`Content/Modular_Rural_Cabin/`（Fab 标准许可，1.58GB）与 `Content/CC0Import/`（可再生导入缓存）已由 `.gitignore` 排除在版本库外；提交包含自有地图、材质、脚本、文档与验收截图。`godot-lakeside/` 本轮零修改（git status 核对干净）。
 - Token 消耗：由会话平台统计，本文件不估算。
 
 ## 附录：性能原始采样（会话直录，2026-12-21）
