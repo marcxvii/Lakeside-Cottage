@@ -2286,22 +2286,22 @@ func _handle_interact() -> void:
 		var kind := str(sc_hit.get("kind", ""))
 		if kind == "terrace_door":
 			var opened := lakeside_showcase.toggle_terrace_door()
-			audio.play_door(opened)
+			audio.play_door_creak(opened)
 			hud.show_toast("已推开露台玻璃移门" if opened else "已关上露台玻璃移门")
 		elif kind == "fireplace":
 			var lit := lakeside_showcase.toggle_fireplace()
-			audio.play_click()
+			audio.play_switch_click(lit)
 			hud.show_toast("壁炉炉火已点燃" if lit else "壁炉炉火已熄灭")
 		elif kind == "lamps":
 			var on := lakeside_showcase.toggle_lamps()
-			audio.play_click()
+			audio.play_switch_click(on)
 			hud.show_toast("已打开室内氛围灯" if on else "已关闭室内氛围灯")
 		elif kind == "seat":
 			var seat: Dictionary = sc_hit.get("seat", {})
 			var wpos := lakeside_showcase.to_global(seat["local_pos"])
 			var pose_type := str(seat.get("pose_type", "sit"))
 			player.enter_rest(wpos, float(seat.get("look_yaw", 0.0)), pose_type, str(seat.get("prompt", "休憩观景")), float(seat.get("pitch", -0.02)))
-			audio.play_click()
+			audio.play_sit_down(true)
 		return
 	var target := _get_current_interact_target()
 	if target.get("kind") == "commission":

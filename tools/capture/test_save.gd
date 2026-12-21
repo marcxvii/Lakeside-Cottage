@@ -3354,6 +3354,22 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	showcase_game.enter_showcase_mode()
 	assert(showcase_game.showcase_mode, "showcase entered from onboarding")
 	assert(not showcase_game.hud.is_onboarding_open, "showcase entry closes the onboarding overlay")
+	var sc := showcase_game.lakeside_showcase
+	showcase_game.player.reset_pose(sc.to_global(Vector3(3.55, sc.FLOOR_Y + 1.2, -sc.HALF_D)), 0.0, 0.0)
+	showcase_game._handle_interact()
+	assert(sc.terrace_door_open and showcase_game.hud._toast_label.text.contains("已推开露台玻璃移门"), "showcase terrace door toggles with toast")
+	var lit_before: bool = sc.fireplace_lit
+	showcase_game.player.reset_pose(sc.to_global(Vector3(-4.85, sc.FLOOR_Y + 0.9, 0.0)), PI * 0.5, 0.0)
+	showcase_game._handle_interact()
+	assert(sc.fireplace_lit != lit_before and showcase_game.hud._toast_label.text.contains("壁炉炉火已"), "showcase fireplace toggles with toast")
+	var lamps_before: bool = sc.lamps_on
+	showcase_game.player.reset_pose(sc.to_global(Vector3(1.95, sc.FLOOR_Y + 1.25, sc.HALF_D - 0.15)), PI, 0.0)
+	showcase_game._handle_interact()
+	assert(sc.lamps_on != lamps_before and showcase_game.hud._toast_label.text.contains("室内氛围灯"), "showcase lamps toggle with toast")
+	showcase_game.player.reset_pose(sc.to_global(Vector3(1.36, sc.FLOOR_Y + 0.42, 0.28)), 0.0, 0.0)
+	showcase_game._handle_interact()
+	assert(showcase_game.player.is_resting, "showcase seat interaction rests the player")
+	showcase_game.player.exit_rest(false)
 	showcase_game.exit_showcase_mode()
 	assert(showcase_game.app_phase == "onboarding" and showcase_game.hud.is_onboarding_open, "showcase exit from onboarding reopens onboarding")
 	assert(not showcase_game.cabin.visible, "showcase exit restores pre-entry cabin visibility")
