@@ -15,6 +15,8 @@ var shade := "warm_gray"
 var strips: Array[Dictionary] = []
 var finished := {}
 var wall_mat: Material = null
+var _preview_clock := 0.0
+var _preview_mat: StandardMaterial3D = null
 
 func _clear_strips() -> void:
 	for child: Node in get_children():
@@ -131,7 +133,33 @@ func _add(wall: Node3D, x: float, width: float, parts: Array) -> void:
 	var wet := base.duplicate() as Node3D
 	wall.add_child(wet)
 	wet.position.z = 0.005
-	strips.append({"base": base, "wet": wet, "color": "", "pending": "", "progress": 0.0})
+	var preview := base.duplicate() as Node3D
+	wall.add_child(preview)
+	preview.position.z = 0.004
+	preview.hide()
+	strips.append({"base": base, "wet": wet, "preview": preview, "color": "", "pending": "", "progress": 0.0})
+
+
+func update_aim_preview(aimed_strip: Dictionary, dt: float) -> void:
+	_preview_clock += dt
+	if _preview_mat == null:
+		_preview_mat = StandardMaterial3D.new()
+		_preview_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_preview_mat.roughness = 0.55
+		_preview_mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+		_preview_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var col: Color = COLORS[shade][1]
+	var pulse := 0.22 + 0.05 * sin(_preview_clock * 5.0)
+	_preview_mat.albedo_color = Color(col.r, col.g, col.b, pulse)
+	for strip: Dictionary in strips:
+		var preview: Node3D = strip.get("preview", null)
+		if preview == null:
+			continue
+		var show_it: bool = (not aimed_strip.is_empty()) and is_same(strip, aimed_strip) and str(strip.color) != shade and float(strip.progress) <= 0.001
+		preview.visible = show_it
+		if show_it:
+			for face: MeshInstance3D in preview.get_children():
+				face.material_override = _preview_mat
 
 func aimed(origin: Vector3, direction: Vector3) -> Dictionary:
 	for strip in strips:

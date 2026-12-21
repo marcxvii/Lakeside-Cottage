@@ -4495,7 +4495,7 @@ func set_prompt(key_label: String, text: String = "") -> void:
 	_crosshair.color = Color(0.94, 0.77, 0.52, 0.98)
 
 
-func set_clean_meter(label_text: String, value: float) -> void:
+func set_clean_meter(label_text: String, value: float, accent: Color = Color(0.94, 0.77, 0.52, 0.96)) -> void:
 	if _clean_meter_panel == null:
 		return
 	if label_text.is_empty():
@@ -4503,6 +4503,7 @@ func set_clean_meter(label_text: String, value: float) -> void:
 		return
 	_clean_meter_panel.visible = true
 	_clean_meter_label.text = label_text
+	_clean_meter_fill.color = accent
 	_clean_meter_fill.size.x = 260.0 * clampf(value, 0.0, 1.0)
 
 

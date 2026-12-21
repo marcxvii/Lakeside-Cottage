@@ -83,7 +83,11 @@ var _stroke_time := -1.0
 var _contact_action: Callable
 var _struck := false
 var roller_lift := 0.0
+var roller_rolling := false
+var hammer_speed_mult := 1.0
 var impact := 0.0
+var _roller_head: MeshInstance3D = null
+var _roller_mat: StandardMaterial3D = null
 var _mop_scrubbing: bool = false
 var _mop_scrub: float = 0.0
 var _mop_phase: float = 0.0
@@ -408,6 +412,16 @@ func set_mop_scrubbing(active: bool) -> void:
 	_mop_scrubbing = active and equipped_tool == "mop"
 
 
+func set_roller_color(color: Color) -> void:
+	if _roller_mat == null:
+		return
+	_roller_mat.albedo_color = color.lerp(Color(0.96, 0.96, 0.94), 0.14)
+
+
+func is_tool_swinging() -> bool:
+	return _stroke_time >= 0.0
+
+
 func _refresh_tool_visibility() -> void:
 	if _tool_pivot:
 		_tool_pivot.visible = show_tools and not is_resting
@@ -444,7 +458,8 @@ func _advance_stroke(dt: float) -> void:
 		return
 	var stroke: Dictionary = STROKES[equipped_tool]
 	var previous := _stroke_time
-	_stroke_time += dt
+	var speed := hammer_speed_mult if equipped_tool == "hammer" else 1.0
+	_stroke_time += dt * speed
 	if previous < stroke.contact and _stroke_time >= stroke.contact:
 		_struck = _contact_action.is_valid() and _contact_action.call()
 		_contact_action = Callable()
@@ -641,10 +656,14 @@ func _build_held_tools() -> void:
 	_tool_models["hammer"] = hammer
 
 	var roller := Node3D.new()
+	_roller_mat = StandardMaterial3D.new()
+	_roller_mat.albedo_color = Color("#95877d").lerp(Color(0.96, 0.96, 0.94), 0.14)
+	_roller_mat.roughness = 0.62
 	roller.add_child(_make_tool_cyl(0.023, 0.026, 0.24, mop_wood, Vector3.ZERO, Vector3.ZERO))
 	roller.add_child(_make_tool_cyl(0.008, 0.008, 0.16, mop_clamp, Vector3(0.066, 0.16, 0), Vector3(0, 0, -1.0)))
 	roller.add_child(_make_tool_cyl(0.008, 0.008, 0.14, mop_clamp, Vector3(0.133, 0.27, 0), Vector3.ZERO))
-	roller.add_child(_make_tool_cyl(0.046, 0.046, 0.27, mop_cotton, Vector3(0, 0.335, 0), Vector3(0, 0, PI/2)))
+	_roller_head = _make_tool_cyl(0.046, 0.046, 0.27, _roller_mat, Vector3(0, 0.335, 0), Vector3(0, 0, PI/2))
+	roller.add_child(_roller_head)
 	roller.hide()
 	_grip.add_child(roller)
 	_tool_models["roller"] = roller
@@ -708,6 +727,10 @@ func _update_held_tool_anim(dt: float) -> void:
 			_tool_pivot.position.y -= 0.044
 		if equipped_tool == "roller":
 			_tool_pivot.position.y += roller_lift * 0.115
+			if roller_rolling:
+				_tool_pivot.position.z -= 0.032
+				if _roller_head != null:
+					_roller_head.rotation.x = wrapf(_roller_head.rotation.x + dt * 11.0, 0.0, TAU)
 			held_rot.x = -0.94
 		if equipped_tool == "hammer":
 			held_rot.x = -0.36

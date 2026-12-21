@@ -6,6 +6,7 @@ const TIER2_STEPS_PER_STRIKE := 2
 var spots: Array[Dictionary] = []
 var cooldown := 0.0
 var tool_tier: int = 1
+var _aim_clock := 0.0
 var wood: Material
 var steel: Material
 
@@ -83,6 +84,7 @@ func apply_saved_steps(saved: Dictionary) -> void:
 			(spot.loose[i] as Node3D).visible = not done_step
 			(spot.fixed[i] as Node3D).visible = done_step
 			(spot.fixed[i] as Node3D).position.z = 0.0
+			(spot.fixed[i] as Node3D).scale = Vector3.ONE
 		spot.step = target
 
 func _piece(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
@@ -136,7 +138,23 @@ func _build(id: String, label: String, pos: Vector3, angle: float) -> void:
 			var x: float = side * (width / 2 - 0.067)
 			_piece(fault, Vector3(x, 0, 0.089), Vector3(0.025, 0.037, 0.035), amber)
 			_piece(step, Vector3(x, 0, 0.078), Vector3(0.023, 0.023, 0.009), steel)
-	spots.append({"id": id, "label": label, "mount": mount, "step": 0, "fixed": fixed, "loose": loose})
+	spots.append({"id": id, "label": label, "mount": mount, "step": 0, "fixed": fixed, "loose": loose, "amber": amber})
+
+
+func update_aim_highlight(aimed_spot: Dictionary, dt: float) -> void:
+	_aim_clock += dt
+	var pulse := 0.5 + 0.5 * sin(_aim_clock * 7.5)
+	for spot: Dictionary in spots:
+		var mat: StandardMaterial3D = spot.get("amber", null)
+		if mat == null:
+			continue
+		var active: bool = (not aimed_spot.is_empty()) and is_same(spot, aimed_spot) and int(spot.step) < (spot.fixed as Array).size()
+		if active:
+			mat.emission = Color("#ff9836")
+			mat.emission_energy_multiplier = lerpf(1.45, 2.35, pulse)
+		else:
+			mat.emission = Color("#c55915")
+			mat.emission_energy_multiplier = move_toward(mat.emission_energy_multiplier, 1.0, dt * 6.0)
 
 func aimed(origin: Vector3, direction: Vector3) -> Dictionary:
 	for spot in spots:
@@ -160,27 +178,56 @@ func strike(spot: Dictionary) -> bool:
 		spot.loose[spot.step].hide()
 		var part: Node3D = spot.fixed[spot.step]
 		part.show()
-		part.position.z = 0.09
-		create_tween().tween_property(part, "position:z", 0.0, 0.11)
+		part.position.z = 0.11
+		part.scale = Vector3(1.04, 1.04, 1.0)
+		var tw := create_tween().set_parallel(true)
+		tw.tween_property(part, "position:z", 0.0, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(part, "scale", Vector3.ONE, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		spot.step += 1
 		last_part = part
 	if last_part == null:
 		return false
+	var completed: bool = int(spot.step) >= (spot.fixed as Array).size()
 	var chips := CPUParticles3D.new()
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(0.012, 0.007, 0.032)
 	mesh.material = spot.loose[0].get_child(0).material_override if spot.id == "install_fuse" else wood
 	chips.mesh = mesh
-	chips.amount = 14
+	chips.amount = 20 if completed else 14
 	chips.one_shot = true
 	chips.explosiveness = 0.95
-	chips.lifetime = 0.38
+	chips.lifetime = 0.44 if completed else 0.38
 	chips.direction = Vector3(0, 0.6, 1)
-	chips.spread = 72
-	chips.initial_velocity_min = 0.8
-	chips.initial_velocity_max = 2.4
+	chips.spread = 78 if completed else 72
+	chips.initial_velocity_min = 1.0 if completed else 0.8
+	chips.initial_velocity_max = 2.8 if completed else 2.4
 	last_part.add_child(chips)
 	chips.position.z = 0.1
 	chips.finished.connect(chips.queue_free)
 	chips.restart()
+	if completed:
+		var gleam := CPUParticles3D.new()
+		var gmesh := SphereMesh.new()
+		gmesh.radius = 0.014
+		gmesh.height = 0.028
+		var gmat := StandardMaterial3D.new()
+		gmat.albedo_color = Color(1.0, 0.94, 0.72)
+		gmat.emission_enabled = true
+		gmat.emission = Color(1.0, 0.88, 0.56)
+		gmat.emission_energy_multiplier = 1.8
+		gmesh.material = gmat
+		gleam.mesh = gmesh
+		gleam.amount = 10
+		gleam.one_shot = true
+		gleam.explosiveness = 0.92
+		gleam.lifetime = 0.34
+		gleam.gravity = Vector3(0.0, -0.4, 0.0)
+		gleam.direction = Vector3(0.0, 0.5, 1.0)
+		gleam.spread = 85.0
+		gleam.initial_velocity_min = 0.5
+		gleam.initial_velocity_max = 1.4
+		last_part.add_child(gleam)
+		gleam.position.z = 0.11
+		gleam.finished.connect(gleam.queue_free)
+		gleam.restart()
 	return true

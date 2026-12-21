@@ -72,6 +72,8 @@ var paint: PaintStrips
 var lakeside_showcase: LakesideShowcaseScript
 var showcase_mode: bool = false
 var _scrub_button_down := false
+var _hammer_button_down := false
+var _hammer_buffer := 0.0
 var _renovation_step := ""
 var _mop_swing_clock := 0.0
 var _mop_was_scrubbing := false
@@ -1723,6 +1725,7 @@ func _input(event: InputEvent) -> void:
 			var roller_paint = commission.shed_paint if _at_shed() else paint
 			var palette: Array = roller_paint.COLORS.keys()
 			roller_paint.shade = palette[(palette.find(roller_paint.shade) + 1) % palette.size()]
+			player.set_roller_color(roller_paint.COLORS[roller_paint.shade][1])
 			audio.play_switch_click(true)
 			hud.show_toast("滚筒颜色：" + str(roller_paint.COLORS[roller_paint.shade][0]))
 			return
@@ -1814,6 +1817,7 @@ func _input(event: InputEvent) -> void:
 		var rel := event as InputEventMouseButton
 		if rel.button_index == MOUSE_BUTTON_LEFT:
 			_scrub_button_down = false
+			_hammer_button_down = false
 		return
 
 	if app_phase == "cabin_edit":
@@ -1878,6 +1882,8 @@ func _input(event: InputEvent) -> void:
 					audio.play_prop_throw()
 					return
 				if equipped_tool == "hammer":
+					_hammer_button_down = true
+					_hammer_buffer = 0.14
 					_strike_repair()
 					return
 				if equipped_tool in ["mop", "roller"]:
@@ -2083,7 +2089,7 @@ func _update_interaction_prompt() -> void:
 	var mop_target := _mop_aim_hint()
 	if not mop_target.is_empty() and (bool(mop_target.get("priority", false)) or target.is_empty()):
 		hud.set_prompt("左键按住" if equipped_tool == "mop" else Keybindings.label("toggle_mop"), str(mop_target["text"]))
-		hud.set_clean_meter(str(mop_target["meter"]), float(mop_target["value"]))
+		hud.set_clean_meter(str(mop_target["meter"]), float(mop_target["value"]), Color(0.56, 0.88, 0.94, 0.96))
 		return
 	hud.set_clean_meter("", 0.0)
 	if target.is_empty():
@@ -5213,7 +5219,10 @@ func _aim_renovation() -> Dictionary:
 	return paint.aimed(cam.global_position, -cam.global_basis.z)
 
 func _strike_repair() -> void:
+	var was_swinging := player.is_tool_swinging()
 	player.trigger_tool_swing(_repair_contact.bind(_aim_renovation()))
+	if not was_swinging and player.is_tool_swinging():
+		_hammer_buffer = 0.0
 
 
 func _repair_contact(spot: Dictionary) -> bool:
@@ -5247,13 +5256,14 @@ func _renovation_hint() -> bool:
 		if equipped_tool == "hammer":
 			var shed_done: bool = shed_target.step == shed_target.fixed.size()
 			var hammer_lbl := "修补锤 Lv.2" if _tool_tier("drill") >= 2 else "修补锤"
-			hud.set_prompt(hammer_lbl, shed_target.label + ("已修好" if shed_done else "，点击左键敲击"))
-			hud.set_clean_meter("%d / %d" % [shed_target.step, shed_target.fixed.size()], float(shed_target.step) / float(shed_target.fixed.size()))
+			hud.set_prompt(hammer_lbl, shed_target.label + ("已修好" if shed_done else "，点击或按住左键敲击"))
+			hud.set_clean_meter("%d / %d" % [shed_target.step, shed_target.fixed.size()], float(shed_target.step) / float(shed_target.fixed.size()), Color(0.96, 0.76, 0.40, 0.96))
 		else:
 			var shed_paint = commission.shed_paint
 			var shed_paint_done: bool = shed_target.color == shed_paint.shade
-			hud.set_prompt("滚筒", "%s    %s 换色，按住左键横刷" % [shed_paint.COLORS[shed_paint.shade][0], Keybindings.label("recolor")])
-			hud.set_clean_meter("已上色" if shed_paint_done else "滚涂", 1.0 if shed_paint_done else shed_target.progress)
+			var shed_col: Color = (shed_paint.COLORS[shed_paint.shade][1] as Color).lerp(Color.WHITE, 0.22)
+			hud.set_prompt("滚筒", "%s    %s 换色，按住左键滚刷" % [shed_paint.COLORS[shed_paint.shade][0], Keybindings.label("recolor")])
+			hud.set_clean_meter("已上色" if shed_paint_done else "滚涂", 1.0 if shed_paint_done else shed_target.progress, shed_col)
 		return true
 	var target := _aim_renovation()
 	if target.is_empty():
@@ -5261,12 +5271,13 @@ func _renovation_hint() -> bool:
 	if equipped_tool == "hammer":
 		var done: bool = target.step == target.fixed.size()
 		var hammer_lbl := "修补锤 Lv.2" if _tool_tier("drill") >= 2 else "修补锤"
-		hud.set_prompt(hammer_lbl, target.label + ("已修好" if done else "，点击左键敲击"))
-		hud.set_clean_meter("%d / %d" % [target.step, target.fixed.size()], float(target.step) / target.fixed.size())
+		hud.set_prompt(hammer_lbl, target.label + ("已修好" if done else "，点击或按住左键敲击"))
+		hud.set_clean_meter("%d / %d" % [target.step, target.fixed.size()], float(target.step) / target.fixed.size(), Color(0.96, 0.76, 0.40, 0.96))
 	else:
 		var done: bool = target.color == paint.shade
-		hud.set_prompt("滚筒", "%s    %s 换色，按住左键横刷" % [paint.COLORS[paint.shade][0], Keybindings.label("recolor")])
-		hud.set_clean_meter("已上色" if done else "滚涂", 1.0 if done else target.progress)
+		var paint_col: Color = (paint.COLORS[paint.shade][1] as Color).lerp(Color.WHITE, 0.22)
+		hud.set_prompt("滚筒", "%s    %s 换色，按住左键滚刷" % [paint.COLORS[paint.shade][0], Keybindings.label("recolor")])
+		hud.set_clean_meter("已上色" if done else "滚涂", 1.0 if done else target.progress, paint_col)
 	return true
 
 func _update_renovation(dt: float, can_work: bool) -> void:
@@ -5280,18 +5291,37 @@ func _update_renovation(dt: float, can_work: bool) -> void:
 	if props_carry.visible and app_phase == "playing" and condition.before == null and not condition.busy:
 		_record_before()
 	repairs.cooldown = maxf(0, repairs.cooldown - dt)
+	_hammer_buffer = maxf(0.0, _hammer_buffer - dt)
 	player.roller_lift = move_toward(player.roller_lift, 0, dt * 5)
-	if not can_work or _at_shed() or not _scrub_button_down or equipped_tool != "roller" or props_carry.is_carrying():
+	player.roller_rolling = false
+	var active_paint = commission.shed_paint if _at_shed() else paint
+	if active_paint != null and active_paint.COLORS.has(active_paint.shade):
+		player.set_roller_color(active_paint.COLORS[active_paint.shade][1])
+	var cabin_active := can_work and not _at_shed() and not props_carry.is_carrying()
+	repairs.update_aim_highlight(_aim_renovation() if (cabin_active and equipped_tool == "hammer") else {}, dt)
+	paint.update_aim_preview(_aim_renovation() if (cabin_active and equipped_tool == "roller") else {}, dt)
+	var contact_lead := 0.17 / maxf(0.1, player.hammer_speed_mult)
+	if cabin_active and equipped_tool == "hammer" and not player.is_tool_swinging() and repairs.cooldown <= contact_lead and (_hammer_button_down or _hammer_buffer > 0.0):
+		var aim_spot := _aim_renovation()
+		if not aim_spot.is_empty() and int(aim_spot.step) < aim_spot.fixed.size():
+			_strike_repair()
+	if not cabin_active or not _scrub_button_down or equipped_tool != "roller":
 		return
 	var strip := _aim_renovation()
 	if strip.is_empty():
 		return
-	if strip.color != paint.shade and strip.pending != paint.shade:
+	var prev_color := str(strip.color)
+	if prev_color != paint.shade and strip.pending != paint.shade:
 		audio.play_mop_scrub(true)
+	if prev_color != paint.shade:
+		player.roller_rolling = true
 	if paint.roll(strip, dt):
 		audio.play_stain_chain_finish()
 		player.impact = 0.55
 		hud.show_toast("整面墙焕然一新")
+	elif str(strip.color) != prev_color:
+		audio.play_switch_click(true)
+		player.impact = maxf(player.impact, 0.16)
 	if strip.progress > 0:
 		player.roller_lift = strip.progress
 
@@ -5319,18 +5349,32 @@ func _update_shed_renovation(dt: float, can_work: bool) -> void:
 	if commission.shed_repairs == null or commission.shed_paint == null or commission.shed_props == null:
 		return
 	commission.shed_repairs.cooldown = maxf(0, commission.shed_repairs.cooldown - dt)
-	if not can_work or not _scrub_button_down or equipped_tool != "roller" or _any_trash_carrying():
+	var shed_active := can_work and not _any_trash_carrying()
+	commission.shed_repairs.update_aim_highlight(_aim_renovation() if (shed_active and equipped_tool == "hammer") else {}, dt)
+	commission.shed_paint.update_aim_preview(_aim_renovation() if (shed_active and equipped_tool == "roller") else {}, dt)
+	var contact_lead := 0.17 / maxf(0.1, player.hammer_speed_mult)
+	if shed_active and equipped_tool == "hammer" and not player.is_tool_swinging() and commission.shed_repairs.cooldown <= contact_lead and (_hammer_button_down or _hammer_buffer > 0.0):
+		var shed_spot := _aim_renovation()
+		if not shed_spot.is_empty() and int(shed_spot.step) < shed_spot.fixed.size():
+			_strike_repair()
+	if not shed_active or not _scrub_button_down or equipped_tool != "roller":
 		return
 	var strip := _aim_renovation()
 	if strip.is_empty():
 		return
 	var shed_paint = commission.shed_paint
-	if strip.color != shed_paint.shade and strip.pending != shed_paint.shade:
+	var prev_color := str(strip.color)
+	if prev_color != shed_paint.shade and strip.pending != shed_paint.shade:
 		audio.play_mop_scrub(true)
+	if prev_color != shed_paint.shade:
+		player.roller_rolling = true
 	if shed_paint.roll(strip, dt):
 		audio.play_stain_chain_finish()
 		player.impact = 0.55
 		hud.show_toast("棚屋整面墙焕然一新")
+	elif str(strip.color) != prev_color:
+		audio.play_switch_click(true)
+		player.impact = maxf(player.impact, 0.16)
 	if strip.progress > 0:
 		player.roller_lift = strip.progress
 
@@ -5377,8 +5421,10 @@ func _update_reboot_cleaning(dt: float) -> void:
 			if bool(res["hit"]):
 				_mop_swing_clock -= dt
 				if _mop_swing_clock <= 0.0:
-					_mop_swing_clock = 0.3
+					_mop_swing_clock = 0.28
 					audio.play_mop_scrub()
+			else:
+				_mop_swing_clock = 0.0
 			_mop_was_scrubbing = bool(res["hit"])
 			if not scrub_sys.chain_done and scrub_sys.get_ratio() >= CleaningDecal.CHAIN_RATIO:
 				scrub_sys.trigger_chain_if_needed()
@@ -5387,16 +5433,21 @@ func _update_reboot_cleaning(dt: float) -> void:
 			if commission.shed_cleaning != null:
 				commission.shed_cleaning.release_scrub()
 			_mop_was_scrubbing = false
+			_mop_swing_clock = 0.0
 			_last_scrub_pos = Vector3.INF
 			_last_scrub_dir = Vector3.INF
 			player.set_mop_scrubbing(false)
 	else:
 		_scrub_button_down = false
+		_hammer_button_down = false
+		_hammer_buffer = 0.0
+		_mop_swing_clock = 0.0
 		player.set_mop_scrubbing(false)
 
 
 func _on_grime_spot_cleaned(world_pos: Vector3, cleaned: int, total: int) -> void:
 	audio.play_stain_clean()
+	player.impact = maxf(player.impact, 0.14)
 	var remaining := cleaning_decal.count_remaining()
 	if remaining == CleaningDecal.ASSIST_REMAINING and not cleaning_decal.chain_done:
 		hud.show_toast("还剩 %d 处污渍，找金色微光" % remaining)
@@ -5503,6 +5554,8 @@ func _sync_tool_tiers() -> void:
 		cleaning_decal.set_tool_tier(mop_tier)
 	if repairs != null:
 		repairs.set_tool_tier(drill_tier)
+	if player != null:
+		player.hammer_speed_mult = 1.45 if drill_tier >= 2 else 1.0
 	if commission != null:
 		if commission.shed_cleaning != null:
 			commission.shed_cleaning.set_tool_tier(mop_tier)
@@ -6456,6 +6509,13 @@ func _on_select_tool(tool_id: String) -> void:
 	equipped_tool = tool_id
 	player.set_equipped_tool(tool_id if game_mode == "story" else "none")
 	_scrub_button_down = false
+	_hammer_button_down = false
+	_hammer_buffer = 0.0
+	player.roller_rolling = false
+	if tool_id == "roller":
+		var active_paint = commission.shed_paint if _at_shed() else paint
+		if active_paint != null and active_paint.COLORS.has(active_paint.shade):
+			player.set_roller_color(active_paint.COLORS[active_paint.shade][1])
 	hud.highlight_tool(tool_id)
 	audio.play_switch_click(tool_id == "flashlight")
 	if not hud.is_backpack_open:

@@ -40,6 +40,8 @@ var _grime_tex: ImageTexture
 var _glint_tex: ImageTexture
 var _glint_time: float = 0.0
 var _foam: GPUParticles3D
+var _scrub_foam: GPUParticles3D
+var _scrub_foam_cd: float = 0.0
 var _active_scrub: Dictionary = {}
 var _spot_nodes: Array[Node] = []
 var shed_mode := false
@@ -179,6 +181,29 @@ func _build_foam_particles() -> void:
 	bubble.material = mat
 	_foam.draw_pass_1 = bubble
 	add_child(_foam)
+
+	_scrub_foam = GPUParticles3D.new()
+	_scrub_foam.name = "ScrubTrailFoam"
+	_scrub_foam.amount = 7
+	_scrub_foam.lifetime = 0.34
+	_scrub_foam.one_shot = true
+	_scrub_foam.explosiveness = 0.85
+	_scrub_foam.emitting = false
+	_scrub_foam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sproc := ParticleProcessMaterial.new()
+	sproc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	sproc.emission_sphere_radius = 0.14
+	sproc.direction = Vector3(0.0, 0.85, 0.0)
+	sproc.spread = 82.0
+	sproc.initial_velocity_min = 0.25
+	sproc.initial_velocity_max = 0.72
+	sproc.gravity = Vector3(0.0, -0.95, 0.0)
+	sproc.scale_min = 0.38
+	sproc.scale_max = 0.75
+	sproc.color = Color(0.95, 0.99, 1.0, 0.88)
+	_scrub_foam.process_material = sproc
+	_scrub_foam.draw_pass_1 = bubble
+	add_child(_scrub_foam)
 
 
 func build_for_cabin() -> void:
@@ -559,6 +584,12 @@ func scrub_ray(origin: Vector3, forward: Vector3, dt: float, moved: bool) -> Dic
 	spot["state"] = "scrubbing"
 	spot["scrub"] = float(spot["scrub"]) + dt * scrub_speed_mult()
 	_active_scrub = {"index": idx}
+	var scrub_ratio := clampf(float(spot["scrub"]) / maxf(0.01, float(spot["need"])), 0.0, 1.0)
+	_apply_dissolve_visual(spot, scrub_ratio * 0.35)
+	_scrub_foam_cd -= dt
+	if _scrub_foam_cd <= 0.0:
+		_scrub_foam_cd = 0.14
+		_emit_scrub_foam(_world_center(spot))
 	if float(spot["scrub"]) >= float(spot["need"]):
 		_begin_dissolve(idx, false)
 		result["cleaned_now"] = true
@@ -574,6 +605,7 @@ func release_scrub() -> void:
 			if str(spot["state"]) == "scrubbing":
 				spot["state"] = "dirty"
 	_active_scrub = {}
+	_scrub_foam_cd = 0.0
 
 
 func _begin_dissolve(idx: int, chained: bool) -> void:
@@ -581,7 +613,8 @@ func _begin_dissolve(idx: int, chained: bool) -> void:
 	if str(spot["state"]) == "done" or str(spot["state"]) == "dissolving":
 		return
 	spot["state"] = "dissolving"
-	spot["dissolve"] = 0.0
+	var partial_t := clampf(float(spot["scrub"]) / maxf(0.01, float(spot["need"])), 0.0, 1.0) * 0.35
+	spot["dissolve"] = partial_t if chained else 0.35
 	spot["chained"] = chained
 	cleaned_count += 1
 	var pos := _world_center(spot)
@@ -662,6 +695,14 @@ func _emit_foam(world_pos: Vector3) -> void:
 	_foam.global_position = world_pos
 	_foam.restart()
 	_foam.emitting = true
+
+
+func _emit_scrub_foam(world_pos: Vector3) -> void:
+	if _scrub_foam == null:
+		return
+	_scrub_foam.global_position = world_pos
+	_scrub_foam.restart()
+	_scrub_foam.emitting = true
 
 
 func trigger_chain_if_needed() -> bool:
