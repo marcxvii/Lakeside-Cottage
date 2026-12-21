@@ -84,6 +84,7 @@ Antigravity 已检测到安装在本机，但本轮未修改其配置。原因�
 - 编辑器必须带工程文件启动。裸启动 `UnrealEditor.exe`（不带 `.uproject` 参数）时 project_dir 指向 AppData 伪工程（`C:/Users/markx/AppData/Local/UnrealEngine/5.9/`），MCP 能连通但导入与地图不落仓库。冷启动前先确认命令行包含 `LakesideCottageUE.uproject`，并用 `unreal.Paths.project_dir()` 复核（2026-12-21 正式开发时实测踩过一次，退出重走正确命令后在仓库工程内重跑导入/建景脚本恢复）。
 - UE Python `unreal.Rotator(a, b, c)` 的位置参数顺序是 roll、pitch、yaw。写旋转一律用关键字参数 `Rotator(roll=, pitch=, yaw=)`，否则 yaw 会误设到 pitch 把模型翻转。
 - CaptureEditorImage 截的是整个编辑器界面，带工具栏。验收画面用 SceneCaptureToolset 离屏捕获。
+- PostProcessVolume 用 AEM_MANUAL + bias 会让编辑器/PIE 视口近黑（离屏 SceneCapture 却正常，极易误判为场景损坏）。视口曝光用默认自动直方图；需要锁定曝光时先在视口客户端验证再定。另：PrimitiveComponent 没有 `collision_enabled` 属性，关碰撞要用方法 `set_collision_enabled(CollisionEnabled.NO_COLLISION)`；`SetVisibility` 不关碰撞。
 
 ## 正式开发默认路径
 

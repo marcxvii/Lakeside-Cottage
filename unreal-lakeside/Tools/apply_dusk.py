@@ -44,6 +44,7 @@ for a in eas.get_all_level_actors():
         matched.add(label)
     elif label == "PPV_Main":
         settings = a.get_editor_property("settings")
+        settings.set_editor_property("override_auto_exposure_bias", True)
         settings.set_editor_property("auto_exposure_bias", 1.9)
         a.set_editor_property("settings", settings)
         matched.add(label)

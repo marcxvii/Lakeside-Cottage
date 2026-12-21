@@ -33,7 +33,7 @@
 
 - 住宅：Fab Modular Rural Cabins 模块在代码内组装的原木小屋（真实网格，非盒子模型），4m 深 × 8m 长，双坡锈红金属屋顶，门廊朝湖（-X），门洞打开可进屋。模块网格由实测包围盒与探针截图确定（墙体沿 Y、屋顶整段双坡、Bottom_Extender 做地基裙边），组装脚本见 `Tools/build_lakeside_v1.py` 房屋段（迭代 provenance 见 `Tools/assemble_cabin_test.py`）。Mint 湖屋已退役为历史第一版（其截图保留在 git 历史中）。
 - 环境：CC0 PBR 草皮/木板/岩石平面（双轴 UV 材质）、自建湖面水材质（粗糙度 0.07 + 大尺度法线扰动）、石砌岸坡与台阶、CC0 散布的灌木/苔石/倒木/树桩（确定性种子，共 236 个散布与远景），以及 Fab 的 5 种松树网格散布 128 棵（屋后 30、南北侧 24、对岸 70、近岸画框 4）。
-- 光照：DirectionalLight（大气太阳）+ SkyAtmosphere + SkyLight 实时捕获 + ExponentialHeightFog + 未绑定 PostProcessVolume（手动曝光 bias 1.0）。黄昏为临时状态脚本 `Tools/apply_dusk.py`（太阳低角度暖光、门廊灯、蓝调曝光，拍完不落盘）。
+- 光照：DirectionalLight（大气太阳）+ SkyAtmosphere + SkyLight 实时捕获 + ExponentialHeightFog + 未绑定 PostProcessVolume（默认自动曝光；手动 AEM_MANUAL 会让编辑器/PIE 视口近黑，已实测弃用）。黄昏为临时状态脚本 `Tools/apply_dusk.py`（太阳低角度暖光、门廊灯、蓝调曝光，拍完不落盘）。
 - 机位（CineCameraActor 与截图共用）：`Cam_HeroExterior`、`Cam_LakeDusk`、`Cam_TerraceView`、`Cam_Interior`。
 
 ### Fab 小屋的取舍

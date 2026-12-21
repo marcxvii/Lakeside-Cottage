@@ -799,12 +799,10 @@ set_prop(fc, ["volumetric_fog", "enable_volumetric_fog"], False)
 ppv = spawn("PostProcessVolume", "PPV_Main", unreal.Vector(0, 0, 300))
 set_prop(ppv, ["unbound", "b_unbound"], True)
 settings = ppv.get_editor_property("settings")
-settings.set_editor_property("override_auto_exposure_method", True)
-settings.set_editor_property(
-    "auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL
-)
-settings.set_editor_property("override_auto_exposure_bias", True)
-settings.set_editor_property("auto_exposure_bias", 1.0)
+# NOTE (measured 2026-12-21): AEM_MANUAL + bias rendered the editor/PIE
+# viewports near-black while offscreen SceneCapture stayed bright. Keep
+# the default auto histogram exposure (no overrides) so every view path
+# (editor, PIE, offscreen) exposes correctly; dusk lifts via apply_dusk.py.
 ppv.set_editor_property("settings", settings)
 
 porch = spawn("PointLight", "PorchLight", unreal.Vector(-900, 0, TERRACE_TOP + 260))
