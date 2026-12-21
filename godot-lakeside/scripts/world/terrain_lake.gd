@@ -2013,12 +2013,12 @@ func _build_ground_scatter() -> void:
 			stump_xforms.append(Transform3D(b, Vector3(p.x, y - float(part["height"]) * s * 0.28, p.y)))
 		_scatter_multimesh(stump_parts, "TreeStumps", stump_xforms, true)
 
-	# 5. Seashells along the sandy shoreline of coastal / lakeside biomes
-	if is_coastal or biome_id == "lakeside":
+	# 5. Seashells along the sandy shoreline of coastal biomes only (freshwater lake stays clean).
+	if is_coastal:
 		var shell_parts := _load_glb_parts("res://assets/models/nature/seashell.glb")
 		if not shell_parts.is_empty():
 			var shell_xforms: Array[Transform3D] = []
-			var shell_target := 26 if is_coastal else 12
+			var shell_target := 20
 			for _i in range(shell_target * 8):
 				if shell_xforms.size() >= shell_target:
 					break
@@ -2030,7 +2030,7 @@ func _build_ground_scatter() -> void:
 				if Vector2(x - camp_center.x, z - camp_center.y).length() < 5.2:
 					continue
 				var part: Dictionary = shell_parts[0]
-				var s := rng.randf_range(0.55, 1.15) / maxf(float(part["radius"]), 0.05)
+				var s := rng.randf_range(0.14, 0.28) / maxf(float(part["radius"]), 0.05)
 				var b := Basis.from_euler(Vector3(rng.randf_range(-0.25, 0.25), rng.randf() * TAU, rng.randf_range(-0.25, 0.25))).scaled(Vector3(s, s, s))
 				shell_xforms.append(Transform3D(b, Vector3(x, y + 0.012, z)))
 			_scatter_multimesh(shell_parts, "ShoreSeashells", shell_xforms)

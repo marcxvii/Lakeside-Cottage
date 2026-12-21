@@ -1,0 +1,14 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "gameMode": "story",
+  "graphicsQuality": "balanced",
+  "hud": true,
+  "shots": [
+    {"name": "01_exterior_clean", "action": "v3_play", "weather": "rain", "pos": [2.8, 0.05, 7.2], "ground": true, "yaw": 0.25, "pitch": -0.05},
+    {"name": "02_pier_entry_clean", "action": "v3_play", "weather": "rain", "pos": [5.5, 0.05, 1.5], "ground": true, "yaw": 0.0, "pitch": -0.08},
+    {"name": "03_indoor_trash", "action": "v3_play", "weather": "rain", "pos": [0.2, 0.40, 1.2], "yaw": 0.45, "pitch": -0.35},
+    {"name": "04_laogu_cottage_ext", "action": "v3_play", "weather": "rain", "pos": [6.0, 0.05, -36.5], "yaw": 0.0, "pitch": 0.04},
+    {"name": "05_laogu_cottage_int", "action": "v3_play", "weather": "rain", "pos": [6.0, 0.05, -43.5], "yaw": 0.0, "pitch": -0.08}
+  ]
+}

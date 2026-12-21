@@ -980,6 +980,18 @@ func _exercise(action: String) -> bool:
 			await process_frame
 			await process_frame
 			return game._v3_intro_active and hud.is_intro_active and not game._phone_incoming and game.phone_messages.is_empty()
+		"v3_play":
+			var saved_pos := game.player.global_position
+			var saved_rot := game.player.rotation.y
+			var saved_pitch := game.player._pitch
+			if not game.v3_lifestyle:
+				game._on_onboarding_completed(JourneyProfile.create_default_profile())
+				game._finish_v3_intro()
+			game.player.reset_pose(saved_pos, saved_rot, saved_pitch)
+			game._process(0.05)
+			await process_frame
+			await process_frame
+			return game.v3_lifestyle and not game._v3_intro_active and not game.scavenge.visible and not game.mailbox.visible
 		"phone":
 			hud.set_start_overlay_visible(false)
 			game.v3_lifestyle = true

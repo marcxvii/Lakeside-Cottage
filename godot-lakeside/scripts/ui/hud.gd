@@ -327,6 +327,9 @@ var _phone_incoming_panel: PanelContainer
 var _phone_incoming_lbl: Label
 var _phone_incoming_hint_lbl: Label
 var _phone_banner_pending: bool = false
+var _controls_help_lbl: Label
+var _controls_f3_group: Array[Control] = []
+var _hotbar_divider: ColorRect
 
 var _call_dialog_panel: PanelContainer
 var _call_dialog_speaker_lbl: Label
@@ -910,14 +913,17 @@ func _build_controls_hint() -> void:
 	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_controls_panel.add_child(hbox)
 	hbox.add_child(_make_keycap("F1", 10, true))
-	var lbl := _hud_label("键位与采集手册", 11, Color(0.72, 0.77, 0.78, 0.72))
-	hbox.add_child(lbl)
+	_controls_help_lbl = _hud_label("键位与采集手册", 11, Color(0.72, 0.77, 0.78, 0.72))
+	hbox.add_child(_controls_help_lbl)
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(14.0, 0.0)
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hbox.add_child(gap)
-	hbox.add_child(_make_keycap("F3", 10, false))
-	hbox.add_child(_hud_label("第一日手记", 11, Color(0.72, 0.77, 0.78, 0.72)))
+	var f3_cap := _make_keycap("F3", 10, false)
+	var f3_lbl := _hud_label("第一日手记", 11, Color(0.72, 0.77, 0.78, 0.72))
+	hbox.add_child(f3_cap)
+	hbox.add_child(f3_lbl)
+	_controls_f3_group = [gap, f3_cap, f3_lbl]
 
 
 func _build_first_day_guide() -> void:
@@ -2684,12 +2690,12 @@ func _build_tool_hotbar() -> void:
 	hbox.add_child(hand_btn)
 	_hotbar_buttons["none"] = hand_btn
 
-	var divider := ColorRect.new()
-	divider.custom_minimum_size = Vector2(1.0, 26.0)
-	divider.color = Color(1.0, 1.0, 1.0, 0.13)
-	divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hbox.add_child(divider)
+	_hotbar_divider = ColorRect.new()
+	_hotbar_divider.custom_minimum_size = Vector2(1.0, 26.0)
+	_hotbar_divider.color = Color(1.0, 1.0, 1.0, 0.13)
+	_hotbar_divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_hotbar_divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hbox.add_child(_hotbar_divider)
 
 	_hotbar_bag_btn = Button.new()
 	_hotbar_bag_btn.text = "B\n背包"
@@ -2708,6 +2714,21 @@ func _build_tool_hotbar() -> void:
 	)
 	hbox.add_child(_hotbar_bag_btn)
 	highlight_tool("axe")
+
+
+func set_v3_tool_mode(enabled: bool) -> void:
+	var legacy_tools: Array[String] = ["axe", "pickaxe", "crowbar"]
+	for tid: String in legacy_tools:
+		if _hotbar_buttons.has(tid):
+			(_hotbar_buttons[tid] as Control).visible = not enabled
+	if _hotbar_divider != null:
+		_hotbar_divider.visible = not enabled
+	if _hotbar_bag_btn != null:
+		_hotbar_bag_btn.visible = not enabled
+	if _controls_help_lbl != null:
+		_controls_help_lbl.text = "操作说明" if enabled else "键位与采集手册"
+	for ctrl: Control in _controls_f3_group:
+		ctrl.visible = not enabled
 
 
 func highlight_tool(tool_id: String) -> void:
@@ -3781,7 +3802,7 @@ func show_intro_line(line_text: String, show_title: bool = true, is_last: bool =
 	is_intro_active = true
 	_intro_title_lbl.visible = show_title
 	_intro_line_lbl.text = line_text
-	_intro_hint_lbl.text = "按 空格 开始探索" if is_last else "按 空格 继续"
+	_intro_hint_lbl.text = "按 空格 或点击左键开始探索" if is_last else "按 空格 或点击左键继续"
 	_intro_overlay.visible = true
 	move_child(_intro_overlay, -1)
 	_apply_hud_chrome_visibility()

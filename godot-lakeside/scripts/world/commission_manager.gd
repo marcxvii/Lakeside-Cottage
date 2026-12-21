@@ -97,6 +97,8 @@ var pier_repairs := RepairScript.new()
 var pier_lights: Array[Node3D] = []
 var pier_enabled := false
 var pier_sign: Label3D
+var _pier_board_group: Node3D
+var _shed_ambient_light: OmniLight3D
 
 var _slot_cache: Dictionary = {}
 
@@ -1311,6 +1313,10 @@ func sync(enabled: bool, playing: bool, lifestyle := false) -> void:
 	if visible != enabled:
 		visible = enabled
 		process_mode = PROCESS_MODE_INHERIT if enabled else PROCESS_MODE_DISABLED
+	if _pier_board_group != null:
+		_pier_board_group.visible = enabled and not lifestyle
+	if _shed_ambient_light != null:
+		_shed_ambient_light.light_energy = 0.16 if powered() else 0.52
 	player.heavy_load = carrying()
 	sheet.visible = enabled and playing and not board_locked and not carrying() and player.is_pointer_locked and (_aim(board, 3.1) or _aim(shed_board, 3.2))
 	battery.visible = enabled and accepted()
@@ -1625,43 +1631,197 @@ func _sign(pos: Vector3, caption: String) -> Label3D:
 	return label
 
 
+func _make_pbr_mat(albedo_path: String, normal_path: String, tint: Color, rough: float, uv_scale: Vector3) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint
+	m.roughness = rough
+	if ResourceLoader.exists(albedo_path):
+		m.albedo_texture = load(albedo_path) as Texture2D
+	if ResourceLoader.exists(normal_path):
+		m.normal_enabled = true
+		m.normal_texture = load(normal_path) as Texture2D
+	m.uv1_triplanar = true
+	m.uv1_scale = uv_scale
+	return m
+
+
+func _mat_box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material, rot := Vector3.ZERO) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var part := MeshInstance3D.new()
+	part.mesh = mesh
+	part.material_override = mat
+	part.position = pos
+	part.rotation = rot
+	parent.add_child(part)
+	return part
+
+
 func _build_pier() -> void:
 	name = "laogu_shed"
 	board = Vector3(5.15, terrain.get_height_at(5.15, -2) + 1.27, -2)
-	_box(self, board - Vector3.UP * 0.6, Vector3(0.1, 1.5, 0.1))
-	_box(self, board, Vector3(1.35, 0.59, 0.1))
-	pier_sign = _sign(board + Vector3.BACK * 0.06, "老顾来信\n栈桥棚屋")
-	_solid(PICKUP, Vector3(0.8,1.44,0.56))
-	_box(self, PICKUP, Vector3(0.8,1.44,0.56))
-	_solid(Vector3(6,-0.1,-23.5), Vector3(2.6,0.2,41))
-	_solid(Vector3(6,-0.1,-47), Vector3(6,0.2,6))
+	# Legacy big text board kept hidden in v3_lifestyle (where commissions live on the home computer).
+	_pier_board_group = Node3D.new()
+	_pier_board_group.name = "LegacyPierBoard"
+	add_child(_pier_board_group)
+	_box(_pier_board_group, board - Vector3.UP * 0.6, Vector3(0.1, 1.5, 0.1))
+	_box(_pier_board_group, board, Vector3(1.35, 0.59, 0.1))
+	pier_sign = Label3D.new()
+	pier_sign.text = "老顾来信\n栈桥棚屋"
+	pier_sign.font_size = 46
+	pier_sign.pixel_size = 0.003
+	pier_sign.modulate = Color("ffdc85")
+	pier_sign.position = board + Vector3.BACK * 0.06
+	_pier_board_group.add_child(pier_sign)
+
+	# Natural lakeside wayfinding lantern post at the pier entrance (replaces text billboard in v3).
+	var timber := StandardMaterial3D.new()
+	timber.albedo_color = Color(0.27, 0.20, 0.14)
+	timber.roughness = 0.80
+	var iron := StandardMaterial3D.new()
+	iron.albedo_color = Color(0.18, 0.19, 0.21)
+	iron.roughness = 0.45
+	iron.metallic = 0.65
+	var stone := StandardMaterial3D.new()
+	stone.albedo_color = Color(0.38, 0.37, 0.35)
+	stone.roughness = 0.90
+	var roof_mat := _make_pbr_mat(
+		"res://assets/textures/roof/albedo.jpg",
+		"res://assets/textures/roof/nor_gl.jpg",
+		Color(0.55, 0.54, 0.52),
+		0.84,
+		Vector3(0.45, 0.45, 0.45)
+	)
+	var wall_wood := _make_pbr_mat(
+		"res://assets/textures/wood_planks/albedo.jpg",
+		"res://assets/textures/wood_planks/nor_gl.jpg",
+		Color(0.86, 0.77, 0.67),
+		0.82,
+		Vector3(0.5, 0.5, 0.5)
+	)
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_mat.albedo_color = Color(0.68, 0.80, 0.88, 0.26)
+	glass_mat.roughness = 0.12
+	glass_mat.metallic = 0.10
+
+	var entry_y := terrain.get_height_at(4.55, -2.5)
+	_mat_box(self, Vector3(4.55, entry_y + 0.95, -2.5), Vector3(0.14, 1.9, 0.14), timber)
+	_mat_box(self, Vector3(4.82, entry_y + 1.78, -2.5), Vector3(0.46, 0.08, 0.08), timber)
+	_mat_box(self, Vector3(4.98, entry_y + 1.62, -2.5), Vector3(0.16, 0.04, 0.16), iron)
+	var entry_lamp := MeshInstance3D.new()
+	var elm := CylinderMesh.new()
+	elm.top_radius = 0.055
+	elm.bottom_radius = 0.048
+	elm.height = 0.14
+	elm.radial_segments = 10
+	entry_lamp.mesh = elm
+	var el_mat := StandardMaterial3D.new()
+	el_mat.albedo_color = Color(1.0, 0.85, 0.56)
+	el_mat.emission_enabled = true
+	el_mat.emission = Color(1.0, 0.74, 0.38)
+	el_mat.emission_energy_multiplier = 2.0
+	entry_lamp.material_override = el_mat
+	entry_lamp.position = Vector3(4.98, entry_y + 1.52, -2.5)
+	add_child(entry_lamp)
+
+	# Pier battery stand & wooden pier planks
+	_solid(PICKUP, Vector3(0.8, 1.44, 0.56))
+	_mat_box(self, PICKUP, Vector3(0.8, 1.44, 0.56), timber)
+	_solid(Vector3(6, -0.1, -23.5), Vector3(2.6, 0.2, 41))
+	_solid(Vector3(6, -0.1, -47), Vector3(6.4, 0.2, 6.4))
 	for i in 94:
 		var z := -3.25 - i * 0.5
-		_box(self, Vector3(6,-0.08,z), Vector3(2.6 if i < 82 else 6.0,0.16,0.493))
-	for side in [-1,1]:
+		_box(self, Vector3(6, -0.08, z), Vector3(2.6 if i < 82 else 6.4, 0.16, 0.493))
+	for side: int in [-1, 1]:
 		for i in 11:
-			var post := Vector3(6 + side * 1.23,-0.7,-4 - i * 4)
-			_box(self, post, Vector3(0.14,3,0.14))
-			_box(self, post + Vector3.UP * 1.39, Vector3(0.15,0.1,0.15), Color("dba04e"))
-		_box(self, Vector3(6 + side * 1.23,0.62,-24), Vector3(0.09,0.1,40))
-		var wall := Vector3(6 + side * 2.5,1.4,-47)
-		_solid(wall, Vector3(0.14,2.8,5))
-		for i in 10:
-			if i != 6:
-				_box(self, wall + Vector3.UP * (i * 0.28 - 1.26), Vector3(0.14,0.27,5))
-		for z in [-44.5,-49.5]:
-			_box(self, Vector3(wall.x,1.45,z), Vector3(0.23,3,0.23))
-		_box(self, Vector3(6 + side * 1.42,3.15,-47), Vector3(3.05,0.19,5.8)).rotation.z = -side * 0.26
-	_solid(Vector3(6,1.4,-49.5), Vector3(5,2.8,0.15))
-	for i in 10:
-		_box(self, Vector3(6,0.14+i*0.28,-49.5), Vector3(5,0.27,0.15)).rotation.z = 0.04 if i == 7 else 0.0
-	_box(self, Vector3(4.6,1.5,-49.3), Vector3(0.19,2.7,0.1)).rotation.z = -0.46
-	_box(self, Vector3(6,2.77,-44.5), Vector3(5,0.4,0.2))
-	_sign(Vector3(6,2.76,-44.38), "老顾的栈桥")
-	_solid(SLOT - Vector3.UP * 0.36, Vector3(1,0.72,0.7))
-	_box(self, SLOT - Vector3.UP * 0.36, Vector3(1,0.72,0.7)).name = "battery_mount"
-	_box(self, SLOT, Vector3(1.04,0.04,0.74), Color("d19635"))
-	_sign(SLOT + Vector3(0,0.81,-0.8), "蓄电池  ↓")
+			var post := Vector3(6 + side * 1.23, -0.7, -4 - i * 4)
+			_mat_box(self, post, Vector3(0.14, 3.0, 0.14), timber)
+			_box(self, post + Vector3.UP * 1.39, Vector3(0.16, 0.08, 0.16), Color("c9964c"))
+		_mat_box(self, Vector3(6 + side * 1.23, 0.62, -24), Vector3(0.09, 0.09, 40), timber)
+
+	# Lakeside cottage foundation skirt & corner timber columns
+	_mat_box(self, Vector3(6.0, 0.10, -49.55), Vector3(5.36, 0.24, 0.24), stone)
+	for side: int in [-1, 1]:
+		var wx: float = 6.0 + side * 2.5
+		_mat_box(self, Vector3(wx, 0.10, -47.0), Vector3(0.24, 0.24, 5.26), stone)
+		# Solid collision for side walls
+		_solid(Vector3(wx, 1.4, -47.0), Vector3(0.16, 2.8, 5.0))
+		# Lower wainscot wall (y = 0.0 .. 1.05) and upper header (y = 2.35 .. 2.82)
+		_mat_box(self, Vector3(wx, 0.525, -47.0), Vector3(0.15, 1.05, 5.0), wall_wood)
+		_mat_box(self, Vector3(wx, 2.585, -47.0), Vector3(0.15, 0.47, 5.0), wall_wood)
+		# Side wall segments flanking the large panoramic lakeside window (z = -48.35 .. -45.65)
+		_mat_box(self, Vector3(wx, 1.70, -45.08), Vector3(0.15, 1.30, 1.15), wall_wood)
+		_mat_box(self, Vector3(wx, 1.70, -48.92), Vector3(0.15, 1.30, 1.15), wall_wood)
+		# Framed panoramic window with sill, mullion crossbars and reflective glass
+		_mat_box(self, Vector3(wx, 1.06, -47.0), Vector3(0.24, 0.08, 2.82), timber)
+		_mat_box(self, Vector3(wx, 2.34, -47.0), Vector3(0.22, 0.08, 2.82), timber)
+		for wz: float in [-48.35, -47.0, -45.65]:
+			_mat_box(self, Vector3(wx, 1.70, wz), Vector3(0.20, 1.28, 0.08), timber)
+		_mat_box(self, Vector3(wx, 1.76, -47.0), Vector3(0.18, 0.06, 2.70), timber)
+		var pane := _mat_box(self, Vector3(wx, 1.70, -47.0), Vector3(0.03, 1.22, 2.66), glass_mat)
+		pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Corner posts & front porch framing
+		for z: float in [-44.5, -49.5]:
+			_mat_box(self, Vector3(wx, 1.46, z), Vector3(0.24, 2.96, 0.24), timber)
+		# Front partial flanking walls & entry doorway framing (leaves clean 2.4m wide lake-facing entrance)
+		_solid(Vector3(6.0 + side * 1.88, 1.40, -44.5), Vector3(1.12, 2.80, 0.16))
+		_mat_box(self, Vector3(6.0 + side * 1.88, 1.40, -44.5), Vector3(1.12, 2.80, 0.16), wall_wood)
+		_mat_box(self, Vector3(6.0 + side * 1.26, 1.42, -44.5), Vector3(0.16, 2.84, 0.22), timber)
+		# Diagonal eave brackets at the front porch
+		_mat_box(self, Vector3(6.0 + side * 1.56, 2.46, -44.28), Vector3(0.10, 0.56, 0.10), timber, Vector3(0.0, 0.0, side * 0.72))
+
+	# Back wall (solid with framed upper transom window so daylight enters cleanly)
+	_solid(Vector3(6.0, 1.4, -49.5), Vector3(5.0, 2.8, 0.16))
+	_mat_box(self, Vector3(6.0, 1.40, -49.5), Vector3(5.0, 2.80, 0.16), wall_wood)
+	_mat_box(self, Vector3(6.0, 2.78, -44.5), Vector3(5.24, 0.26, 0.24), timber)
+
+	# Fully sealed front & back gable triangles (eliminates the bright white gap under the roof!)
+	for gz: float in [-44.5, -49.5]:
+		for step in 5:
+			var frac := float(step) / 5.0
+			var span_w := lerpf(4.95, 0.85, frac)
+			var gy := 2.91 + step * 0.165
+			_mat_box(self, Vector3(6.0, gy, gz), Vector3(span_w, 0.18, 0.16), wall_wood)
+
+	# Pitched shingled roof with overhang, ridge cap, fascia boards, and exposed rafters
+	for side: int in [-1, 1]:
+		_mat_box(
+			self,
+			Vector3(6.0 + side * 1.52, 3.24, -47.0),
+			Vector3(3.38, 0.18, 6.20),
+			roof_mat,
+			Vector3(0.0, 0.0, -side * 0.30)
+		)
+		# Fascia trim along eaves
+		_mat_box(self, Vector3(6.0 + side * 3.06, 2.72, -47.0), Vector3(0.08, 0.20, 6.24), timber)
+		# Exposed decorative rafters under roof overhang
+		for ri in 5:
+			var rz := -49.6 + ri * 1.3
+			_mat_box(self, Vector3(6.0 + side * 1.45, 3.10, rz), Vector3(3.15, 0.10, 0.10), timber, Vector3(0.0, 0.0, -side * 0.30))
+	# Ridge beam & cap
+	_mat_box(self, Vector3(6.0, 3.74, -47.0), Vector3(0.24, 0.14, 6.26), timber)
+
+	# Subtle natural daylight fill inside the cottage so interior is readable even before power-on
+	_shed_ambient_light = OmniLight3D.new()
+	_shed_ambient_light.name = "ShedDaylightFill"
+	_shed_ambient_light.position = Vector3(6.0, 2.35, -46.8)
+	_shed_ambient_light.light_color = Color(0.80, 0.88, 0.96)
+	_shed_ambient_light.light_energy = 0.52
+	_shed_ambient_light.omni_range = 7.8
+	_shed_ambient_light.omni_attenuation = 1.1
+	_shed_ambient_light.shadow_enabled = false
+	add_child(_shed_ambient_light)
+
+	# Industrial battery stand (no floating text: steel rack + rubber pad + red/black copper terminals)
+	_solid(SLOT - Vector3.UP * 0.36, Vector3(1.0, 0.72, 0.7))
+	var bmount := _mat_box(self, SLOT - Vector3.UP * 0.36, Vector3(0.96, 0.68, 0.66), timber)
+	bmount.name = "battery_mount"
+	_mat_box(self, SLOT - Vector3.UP * 0.01, Vector3(1.02, 0.05, 0.72), iron)
+	_box(self, SLOT + Vector3(-0.34, 0.05, -0.24), Vector3(0.07, 0.07, 0.07), Color("222528"))
+	_box(self, SLOT + Vector3(0.34, 0.05, -0.24), Vector3(0.07, 0.07, 0.07), Color("b83828"))
+
+	# Clipboard pinned neatly on the back wall (physical work sheet, no floating billboard text)
 	_box(self, shed_board, Vector3(0.42, 0.55, 0.03), Color("e8dcc0"))
 	_box(self, shed_board + Vector3(0, 0.24, 0.03), Vector3(0.1, 0.05, 0.05), Color("a63322"))
 	_build_supply_box()
@@ -1728,22 +1888,22 @@ func _build_inhabited_visuals() -> void:
 	_laogu_eave_light.shadow_enabled = false
 	shed_inhabited_group.add_child(_laogu_eave_light)
 
-	# Warm window-slit glow panes along west and east wall openings (i == 6, y = 1.82).
+	# Warm panoramic window glow panes when inhabited (matches the framed side windows y = 1.09..2.31)
 	_laogu_window_mats.clear()
-	for wx: float in [3.60, 8.40]:
+	for wx: float in [3.59, 8.41]:
 		var pane := MeshInstance3D.new()
 		var box := BoxMesh.new()
-		box.size = Vector3(0.03, 0.24, 4.75)
+		box.size = Vector3(0.03, 1.18, 2.62)
 		pane.mesh = box
 		var wmat := StandardMaterial3D.new()
 		wmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		wmat.albedo_color = Color(1.0, 0.82, 0.52, 0.38)
+		wmat.albedo_color = Color(1.0, 0.82, 0.52, 0.36)
 		wmat.emission_enabled = true
 		wmat.emission = Color(1.0, 0.72, 0.36)
-		wmat.emission_energy_multiplier = 1.45
+		wmat.emission_energy_multiplier = 1.35
 		wmat.roughness = 0.35
 		pane.material_override = wmat
-		pane.position = Vector3(wx, 1.82, -47.0)
+		pane.position = Vector3(wx, 1.70, -47.0)
 		pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		shed_inhabited_group.add_child(pane)
 		_laogu_window_mats.append(wmat)
@@ -1785,15 +1945,12 @@ func _build_supply_box() -> void:
 	shed_supply_node.name = "shed_supply_box"
 	shed_supply_node.position = SUPPLY_BOX
 	add_child(shed_supply_node)
-	_box(shed_supply_node, Vector3.ZERO, Vector3(0.68, 0.52, 0.52), Color("7d5c3b"))
-	_box(shed_supply_node, Vector3(0, 0.27, 0), Vector3(0.72, 0.05, 0.56), Color("96724c"))
-	var tag := Label3D.new()
-	tag.text = "供货箱"
-	tag.font_size = 38
-	tag.pixel_size = 0.0028
-	tag.modulate = Color("ffedc8")
-	tag.position = Vector3(0, 0.04, 0.275)
-	shed_supply_node.add_child(tag)
+	# Realistic timber renovation supply chest with iron bands and brass clasp (no floating 3D label).
+	_box(shed_supply_node, Vector3.ZERO, Vector3(0.68, 0.50, 0.50), Color("7b5a3a"))
+	_box(shed_supply_node, Vector3(0, 0.27, 0), Vector3(0.72, 0.06, 0.54), Color("8f6b46"))
+	for sx: float in [-0.26, 0.26]:
+		_box(shed_supply_node, Vector3(sx, 0.02, 0.0), Vector3(0.05, 0.54, 0.54), Color("2f3336"))
+	_box(shed_supply_node, Vector3(0.0, 0.22, 0.265), Vector3(0.11, 0.09, 0.03), Color("c49648"))
 	shed_supply_node.visible = false
 
 

@@ -91,13 +91,19 @@ func build_for_shed() -> void:
 
 func _add_trash(kind: String, local_pos: Vector3, rot_y: float, material: String) -> void:
 	var node := Node3D.new()
-	node.name = "Trash_%s_%d" % [kind, items.size()]
+	var idx := items.size()
+	node.name = "Trash_%s_%d" % [kind, idx]
 	node.position = local_pos
 	node.rotation.y = rot_y
-	if kind == "bag":
-		_build_bag(node)
-	else:
-		_build_box(node)
+	match idx % 4:
+		0:
+			_build_cardboard_box(node)
+		1:
+			_build_newspaper_stack(node)
+		2:
+			_build_bottle_crate(node)
+		_:
+			_build_paint_bucket(node)
 	add_child(node)
 	items.append({
 		"node": node,
@@ -110,91 +116,138 @@ func _add_trash(kind: String, local_pos: Vector3, rot_y: float, material: String
 	})
 
 
-func _build_bag(root: Node3D) -> void:
-	var plastic := StandardMaterial3D.new()
-	plastic.albedo_color = Color(0.16, 0.19, 0.17)
-	plastic.roughness = 0.62
-	plastic.metallic = 0.0
-	var tie := StandardMaterial3D.new()
-	tie.albedo_color = Color(0.78, 0.74, 0.64)
-	tie.roughness = 0.85
-
-	var body_mesh := SphereMesh.new()
-	body_mesh.radius = 0.26
-	body_mesh.height = 0.46
-	body_mesh.radial_segments = 14
-	body_mesh.rings = 8
-	var body := MeshInstance3D.new()
-	body.mesh = body_mesh
-	body.material_override = plastic
-	body.position = Vector3(0.0, 0.21, 0.0)
-	body.scale = Vector3(1.0, 0.86, 0.92)
-	root.add_child(body)
-
-	var knot_mesh := CylinderMesh.new()
-	knot_mesh.top_radius = 0.02
-	knot_mesh.bottom_radius = 0.11
-	knot_mesh.height = 0.16
-	knot_mesh.radial_segments = 10
-	var knot := MeshInstance3D.new()
-	knot.mesh = knot_mesh
-	knot.material_override = plastic
-	knot.position = Vector3(0.02, 0.44, 0.0)
-	knot.rotation.z = -0.22
-	root.add_child(knot)
-
-	var tie_mesh := TorusMesh.new()
-	tie_mesh.inner_radius = 0.075
-	tie_mesh.outer_radius = 0.115
-	tie_mesh.rings = 12
-	tie_mesh.ring_segments = 8
-	var band := MeshInstance3D.new()
-	band.mesh = tie_mesh
-	band.material_override = tie
-	band.position = Vector3(0.015, 0.425, 0.0)
-	band.rotation.x = PI * 0.5
-	root.add_child(band)
+func _make_trash_mat(col: Color, rough: float = 0.85, metal: float = 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = rough
+	m.metallic = metal
+	return m
 
 
-func _build_box(root: Node3D) -> void:
-	var wood := StandardMaterial3D.new()
-	wood.albedo_color = Color(0.56, 0.43, 0.29)
-	wood.roughness = 0.88
-	var dark := StandardMaterial3D.new()
-	dark.albedo_color = Color(0.38, 0.29, 0.20)
-	dark.roughness = 0.9
+func _add_trash_box(root: Node3D, size: Vector3, pos: Vector3, mat: Material, rot := Vector3.ZERO) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	root.add_child(mi)
 
-	var crate := MeshInstance3D.new()
-	var crate_mesh := BoxMesh.new()
-	crate_mesh.size = Vector3(0.52, 0.36, 0.42)
-	crate.mesh = crate_mesh
-	crate.material_override = wood
-	crate.position = Vector3(0.0, 0.18, 0.0)
-	crate.rotation = Vector3(0.0, 0.0, 0.04)
-	root.add_child(crate)
 
-	for sz: float in [-0.215, 0.215]:
-		var slat := MeshInstance3D.new()
-		var slat_mesh := BoxMesh.new()
-		slat_mesh.size = Vector3(0.56, 0.055, 0.03)
-		slat.mesh = slat_mesh
-		slat.material_override = dark
-		slat.position = Vector3(0.0, 0.06, sz)
-		root.add_child(slat)
-		var top_slat := MeshInstance3D.new()
-		top_slat.mesh = slat_mesh
-		top_slat.material_override = dark
-		top_slat.position = Vector3(0.0, 0.31, sz)
-		root.add_child(top_slat)
+func _build_cardboard_box(root: Node3D) -> void:
+	var kraft := _make_trash_mat(Color(0.64, 0.50, 0.34), 0.92)
+	var kraft_in := _make_trash_mat(Color(0.42, 0.32, 0.21), 0.95)
+	var tape := _make_trash_mat(Color(0.76, 0.67, 0.50), 0.68)
+	var label := _make_trash_mat(Color(0.88, 0.85, 0.78), 0.88)
 
-	var lid := MeshInstance3D.new()
-	var lid_mesh := BoxMesh.new()
-	lid_mesh.size = Vector3(0.54, 0.035, 0.44)
-	lid.mesh = lid_mesh
-	lid.material_override = wood
-	lid.position = Vector3(0.05, 0.39, 0.02)
-	lid.rotation = Vector3(0.0, 0.12, -0.28)
-	root.add_child(lid)
+	# Main corrugated moving carton, slightly crushed/askew
+	_add_trash_box(root, Vector3(0.46, 0.30, 0.36), Vector3(0.0, 0.15, 0.0), kraft, Vector3(0.0, 0.0, 0.03))
+	_add_trash_box(root, Vector3(0.42, 0.02, 0.32), Vector3(0.0, 0.295, 0.0), kraft_in)
+	# Two open cardboard flaps
+	_add_trash_box(root, Vector3(0.46, 0.016, 0.17), Vector3(0.0, 0.34, -0.19), kraft, Vector3(-0.55, 0.0, 0.02))
+	_add_trash_box(root, Vector3(0.46, 0.016, 0.17), Vector3(0.0, 0.32, 0.21), kraft, Vector3(0.32, 0.0, -0.02))
+	# Packing tape strip & faded shipping label
+	_add_trash_box(root, Vector3(0.468, 0.04, 0.06), Vector3(0.0, 0.16, 0.152), tape)
+	_add_trash_box(root, Vector3(0.14, 0.09, 0.008), Vector3(-0.11, 0.19, 0.182), label, Vector3(0.0, 0.0, -0.06))
+
+
+func _build_newspaper_stack(root: Node3D) -> void:
+	var paper_a := _make_trash_mat(Color(0.82, 0.78, 0.69), 0.94)
+	var paper_b := _make_trash_mat(Color(0.76, 0.72, 0.63), 0.95)
+	var magazine := _make_trash_mat(Color(0.55, 0.42, 0.34), 0.72)
+	var twine := _make_trash_mat(Color(0.58, 0.48, 0.33), 0.92)
+
+	# Layered bundles of old newspapers & magazines
+	_add_trash_box(root, Vector3(0.38, 0.085, 0.30), Vector3(0.0, 0.043, 0.0), paper_a)
+	_add_trash_box(root, Vector3(0.37, 0.075, 0.29), Vector3(0.01, 0.123, -0.008), paper_b, Vector3(0.0, 0.14, 0.0))
+	_add_trash_box(root, Vector3(0.35, 0.065, 0.27), Vector3(-0.01, 0.193, 0.01), paper_a, Vector3(0.0, -0.11, 0.0))
+	_add_trash_box(root, Vector3(0.24, 0.022, 0.30), Vector3(0.03, 0.236, 0.0), magazine, Vector3(0.0, 0.26, 0.0))
+	# Cross twine tying the bundle
+	_add_trash_box(root, Vector3(0.40, 0.24, 0.016), Vector3(0.0, 0.12, 0.0), twine)
+	_add_trash_box(root, Vector3(0.016, 0.24, 0.32), Vector3(0.0, 0.12, 0.0), twine)
+
+
+func _build_bottle_crate(root: Node3D) -> void:
+	var crate_mat := _make_trash_mat(Color(0.34, 0.38, 0.40), 0.78)
+	var green_glass := _make_trash_mat(Color(0.22, 0.44, 0.28), 0.18, 0.05)
+	var amber_glass := _make_trash_mat(Color(0.54, 0.34, 0.16), 0.20, 0.05)
+	var tin_mat := _make_trash_mat(Color(0.68, 0.66, 0.62), 0.42, 0.65)
+
+	# Low plastic household bin holding empty bottles & cans
+	_add_trash_box(root, Vector3(0.42, 0.03, 0.32), Vector3(0.0, 0.015, 0.0), crate_mat)
+	_add_trash_box(root, Vector3(0.42, 0.16, 0.025), Vector3(0.0, 0.095, -0.148), crate_mat)
+	_add_trash_box(root, Vector3(0.42, 0.16, 0.025), Vector3(0.0, 0.095, 0.148), crate_mat)
+	_add_trash_box(root, Vector3(0.025, 0.16, 0.28), Vector3(-0.198, 0.095, 0.0), crate_mat)
+	_add_trash_box(root, Vector3(0.025, 0.16, 0.28), Vector3(0.198, 0.095, 0.0), crate_mat)
+
+	var bottle_specs: Array = [
+		[Vector3(-0.11, 0.15, -0.05), green_glass, 0.25, 0.0],
+		[Vector3(0.01, 0.14, 0.05), amber_glass, 0.23, 0.08],
+		[Vector3(0.12, 0.15, -0.03), green_glass, 0.25, -0.06],
+		[Vector3(-0.07, 0.09, 0.06), tin_mat, 0.13, 0.04],
+		[Vector3(0.09, 0.09, 0.07), tin_mat, 0.13, -0.05],
+	]
+	for bs_v: Variant in bottle_specs:
+		var bs: Array = bs_v
+		var body := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.036
+		cm.bottom_radius = 0.040
+		cm.height = float(bs[2])
+		cm.radial_segments = 10
+		body.mesh = cm
+		body.material_override = bs[1]
+		body.position = bs[0]
+		body.rotation.z = float(bs[3])
+		root.add_child(body)
+		if float(bs[2]) > 0.18:
+			var neck := MeshInstance3D.new()
+			var nm := CylinderMesh.new()
+			nm.top_radius = 0.014
+			nm.bottom_radius = 0.028
+			nm.height = 0.085
+			nm.radial_segments = 10
+			neck.mesh = nm
+			neck.material_override = bs[1]
+			neck.position = (bs[0] as Vector3) + Vector3(0.0, float(bs[2]) * 0.5 + 0.035, 0.0)
+			neck.rotation.z = float(bs[3])
+			root.add_child(neck)
+
+
+func _build_paint_bucket(root: Node3D) -> void:
+	var metal := _make_trash_mat(Color(0.58, 0.56, 0.53), 0.45, 0.55)
+	var paint_stain := _make_trash_mat(Color(0.84, 0.81, 0.74), 0.75)
+	var rag := _make_trash_mat(Color(0.46, 0.42, 0.36), 0.94)
+	var wood_handle := _make_trash_mat(Color(0.56, 0.42, 0.28), 0.86)
+
+	var bucket := MeshInstance3D.new()
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.145
+	bm.bottom_radius = 0.128
+	bm.height = 0.28
+	bm.radial_segments = 16
+	bucket.mesh = bm
+	bucket.material_override = metal
+	bucket.position = Vector3(0.0, 0.14, 0.0)
+	root.add_child(bucket)
+
+	# Dried paint rim & drip patch
+	var rim := MeshInstance3D.new()
+	var rm := CylinderMesh.new()
+	rm.top_radius = 0.152
+	rm.bottom_radius = 0.152
+	rm.height = 0.025
+	rm.radial_segments = 16
+	rim.mesh = rm
+	rim.material_override = paint_stain
+	rim.position = Vector3(0.0, 0.275, 0.0)
+	root.add_child(rim)
+
+	# Folded work rag draped over the rim
+	_add_trash_box(root, Vector3(0.16, 0.035, 0.22), Vector3(0.10, 0.28, 0.04), rag, Vector3(0.18, 0.25, -0.35))
+	# Old wooden paint stirrer sticking out
+	_add_trash_box(root, Vector3(0.026, 0.36, 0.012), Vector3(-0.04, 0.26, -0.02), wood_handle, Vector3(0.14, 0.0, 0.32))
 
 
 func _build_bin() -> void:

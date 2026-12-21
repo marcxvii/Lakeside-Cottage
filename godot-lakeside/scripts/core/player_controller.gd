@@ -33,6 +33,7 @@ var touch_sprint: bool = false
 var motion_comfort: String = "full"
 var look_sensitivity_scale: float = 1.0
 var invert_y: bool = false
+var jump_blocked: bool = false
 
 var head: Node3D
 var camera: Camera3D
@@ -188,7 +189,14 @@ func apply_touch_look(norm_delta: Vector2) -> void:
 		head.rotation.x = _pitch
 
 
+func block_jump_briefly(sec: float = 0.25) -> void:
+	_jump_lockout = maxf(_jump_lockout, sec)
+	_jump_buffer_timer = 0.0
+
+
 func request_jump() -> void:
+	if jump_blocked:
+		return
 	if is_resting:
 		exit_rest(true)
 		return
@@ -244,7 +252,7 @@ func exit_rest(restore_pos: bool = true) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("jump") and is_pointer_locked and movement_enabled and not is_resting and _jump_lockout <= 0.0:
+	if event.is_action_pressed("jump") and not jump_blocked and is_pointer_locked and movement_enabled and not is_resting and _jump_lockout <= 0.0:
 		_jump_buffer_timer = JUMP_BUFFER_TIME
 	if event is InputEventMouseMotion and is_pointer_locked and movement_enabled:
 		if touch_mode or event.device == InputEvent.DEVICE_ID_EMULATION:
@@ -327,7 +335,9 @@ func _physics_process(delta: float) -> void:
 		_last_air_vy = velocity.y
 
 	# WoW-style snappy jump: supports jump buffer, coyote time, and holding Space to bunny-hop!
-	var want_jump := _jump_buffer_timer > 0.0 or (on_floor_now and is_pointer_locked and movement_enabled and _jump_lockout <= 0.0 and Input.is_action_pressed("jump"))
+	if jump_blocked:
+		_jump_buffer_timer = 0.0
+	var want_jump := (not jump_blocked) and (_jump_buffer_timer > 0.0 or (on_floor_now and is_pointer_locked and movement_enabled and _jump_lockout <= 0.0 and Input.is_action_pressed("jump")))
 	if want_jump and _coyote_timer > 0.0 and is_pointer_locked and movement_enabled and _jump_lockout <= 0.0:
 		velocity.y = JUMP_VELOCITY
 		_coyote_timer = 0.0

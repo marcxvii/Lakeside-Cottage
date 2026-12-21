@@ -787,7 +787,7 @@ func _process(delta: float) -> void:
 	if terrain:
 		terrain.visible = not in_penthouse
 	if scavenge:
-		scavenge.visible = (not in_penthouse) and (not showcase_mode)
+		scavenge.visible = (not in_penthouse) and (not showcase_mode) and (not v3_lifestyle)
 	var is_sheltered := (inside and lakeside_showcase != null and not lakeside_showcase.terrace_door_open) if showcase_mode else (inside and cabin.stage == 2 and (not cabin.door_open or in_penthouse))
 	var is_partially_sheltered := (inside and not is_sheltered) if showcase_mode else (inside and cabin.stage >= 1 and not is_sheltered)
 
@@ -812,7 +812,7 @@ func _process(delta: float) -> void:
 	var holding_trash := (props_carry != null and props_carry.is_carrying()) or (commission.shed_props != null and commission.shed_props.is_carrying())
 	var active_tool := equipped_tool if (not showcase_mode and game_mode == "story" and app_phase == "playing" and not photo_mode and not placement.is_active and not holding_trash) else "none"
 	player.set_equipped_tool(active_tool)
-	if not showcase_mode:
+	if not showcase_mode and scavenge and scavenge.visible:
 		scavenge.update_points(
 			dt,
 			_elapsed,
@@ -828,13 +828,16 @@ func _process(delta: float) -> void:
 		if not showcase_mode:
 			_update_guide_hint()
 			_update_tutorial_tick()
-	if mailbox and not showcase_mode:
-		mailbox.update_mailbox(dt, _elapsed, journal_stats, not _morning_clue_text().is_empty())
+	if mailbox:
+		mailbox.visible = cabin.visible and cabin.stage >= 0 and (not in_penthouse) and (not showcase_mode) and (not v3_lifestyle)
+		if mailbox.visible:
+			mailbox.update_mailbox(dt, _elapsed, journal_stats, not _morning_clue_text().is_empty())
 	if story_relics:
-		story_relics.visible = (not in_penthouse) and (not showcase_mode)
-		if not showcase_mode:
+		story_relics.visible = (not in_penthouse) and (not showcase_mode) and (not v3_lifestyle)
+		if story_relics.visible:
 			story_relics.update_relics(dt, _elapsed)
 	if visitor_system and not showcase_mode:
+		visitor_system.traveler_enabled = not v3_lifestyle
 		var cozy_night := is_sheltered and not in_penthouse and night_factor >= 0.55
 		if not cozy_night or not is_instance_valid(_rocker):
 			_hearth_checked = false
@@ -847,6 +850,7 @@ func _process(delta: float) -> void:
 	_update_radio_captions(dt)
 	_update_phone(dt)
 	_update_v3_intro_progression(dt)
+	player.jump_blocked = _phone_call_active or _v3_intro_active
 	if computer_ui != null and computer_ui.is_open:
 		computer_ui.update_clock(_computer_clock_text())
 	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor, time_weather.get_rain_intensity(), time_weather.weather)
@@ -1070,6 +1074,7 @@ func _phone_missed_call() -> void:
 	_phone_line_idx = 0
 	hud.hide_phone_incoming()
 	hud.close_call_dialog()
+	player.block_jump_briefly(0.28)
 	if hud.is_phone_open:
 		hud.close_phone()
 	if missed_channel == "v3_laogu_offer":
@@ -1125,6 +1130,7 @@ func _phone_end_call() -> void:
 	_phone_lines = []
 	_phone_line_idx = 0
 	hud.close_call_dialog()
+	player.block_jump_briefly(0.28)
 	if hud.is_phone_open:
 		hud.close_phone()
 	if ended_channel == "v3_laogu_offer":
@@ -2166,13 +2172,13 @@ func _input(event: InputEvent) -> void:
 
 		# 1-4: switch tools (re-pressing current tool sheaths to empty hand); 5 / 0: empty hand
 		if game_mode == "story" and not photo_mode and not placement.is_active:
-			if key.keycode == KEY_1:
+			if key.keycode == KEY_1 and not v3_lifestyle:
 				_on_select_tool("none" if equipped_tool == "axe" else "axe")
 				return
-			if key.keycode == KEY_2:
+			if key.keycode == KEY_2 and not v3_lifestyle:
 				_on_select_tool("none" if equipped_tool == "pickaxe" else "pickaxe")
 				return
-			if key.keycode == KEY_3:
+			if key.keycode == KEY_3 and not v3_lifestyle:
 				_on_select_tool("none" if equipped_tool == "crowbar" else "crowbar")
 				return
 			if key.keycode == KEY_4:
@@ -2343,6 +2349,10 @@ func _input(event: InputEvent) -> void:
 
 	if event is InputEventMouseButton and event.pressed:
 		var mb := event as InputEventMouseButton
+		if _v3_intro_active and mb.button_index == MOUSE_BUTTON_LEFT:
+			get_viewport().set_input_as_handled()
+			_advance_v3_intro()
+			return
 		if not player.is_pointer_locked or hud.is_wish_open or hud.is_backpack_open or hud.is_mailbox_open or hud.is_story_complete_open:
 			return
 		if placement.is_active:
@@ -2465,7 +2475,7 @@ func _get_current_interact_target() -> Dictionary:
 				return {"kind": "cat_hidden_find", "find": cat_find}
 			if visitor_system.is_cat_near(p):
 				return {"kind": "stray_cat"}
-		if story_relics:
+		if story_relics and story_relics.visible:
 			var relic_entry := story_relics.get_nearest_interactable(p)
 			if not relic_entry.is_empty():
 				return {"kind": str(relic_entry.get("kind", "story_note")), "entry": relic_entry}
@@ -2486,15 +2496,16 @@ func _get_current_interact_target() -> Dictionary:
 		if fire_dist < 2.25:
 			return {"kind": "campfire"}
 
-	if mailbox and mailbox.is_player_near(p) and not in_penthouse:
+	if mailbox and mailbox.visible and mailbox.is_player_near(p) and not in_penthouse:
 		return {"kind": "mailbox"}
 
-	if scavenge.wildflowers and scavenge.wildflowers.is_visible_in_tree() and p.distance_to(scavenge.wildflowers.global_position) < 2.15:
+	if scavenge and scavenge.visible and scavenge.wildflowers and scavenge.wildflowers.is_visible_in_tree() and p.distance_to(scavenge.wildflowers.global_position) < 2.15:
 		return {"kind": "wildflower"}
 
-	var node := scavenge.get_nearest_interactable(p, cam_forward)
-	if not node.is_empty():
-		return {"kind": "scavenge", "node": node}
+	if scavenge and scavenge.visible:
+		var node := scavenge.get_nearest_interactable(p, cam_forward)
+		if not node.is_empty():
+			return {"kind": "scavenge", "node": node}
 
 	if festival and current_festival_id != "none":
 		var gift := festival.get_nearest_gift(p)
@@ -2508,7 +2519,7 @@ func _get_current_interact_target() -> Dictionary:
 	if not aimed_item.is_empty():
 		return {"kind": "furniture", "item": aimed_item}
 
-	if not cabin.is_inside(p):
+	if not cabin.is_inside(p) and not v3_lifestyle:
 		var wild := terrain.get_nearest_harvestable_resource(p, cam_forward)
 		if not wild.is_empty():
 			return {"kind": "wild_harvest", "entry": wild}
@@ -4590,7 +4601,8 @@ func _on_day_phase_changed(phase: int, previous: int) -> void:
 	# per-frame call in _process keeps it correct across loads/sleeps.
 	audio.set_night_mode(phase == DayCycle.Phase.NIGHT)
 	if phase == DayCycle.Phase.DAY and previous == DayCycle.Phase.MORNING:
-		hud.show_toast("天亮了，可以出门找材料")
+		if not v3_lifestyle:
+			hud.show_toast("天亮了，可以出门找材料")
 	elif phase == DayCycle.Phase.NIGHT:
 		if m5_slice:
 			_refresh_quest_and_inventory()
@@ -5676,6 +5688,7 @@ func _finish_v3_intro() -> void:
 	_v3_intro_active = false
 	_v3_intro_timer = 0.0
 	hud.hide_intro()
+	player.block_jump_briefly(0.28)
 	if app_phase == "playing" and not hud.is_any_modal_open() and (computer_ui == null or not computer_ui.is_open):
 		player.movement_enabled = true
 		player.set_pointer_locked(true)
@@ -5686,9 +5699,6 @@ func _update_v3_intro_progression(dt: float) -> void:
 	if not v3_lifestyle or app_phase != "playing" or showcase_mode:
 		return
 	if _v3_intro_active:
-		_v3_intro_timer -= dt
-		if _v3_intro_timer <= 0.0:
-			_advance_v3_intro()
 		return
 	var phase := _v3_intro_phase()
 	if phase == "arrived" and cabin.visible and cabin.is_inside(player.global_position):
@@ -6452,6 +6462,7 @@ func _sync_hud_journey_mode() -> void:
 	var title := JourneyProfile.generate_cabin_title(journey_profile)
 	var completed := story_chapter >= 5
 	hud.set_journey_mode(game_mode, title, cabin.house_style, completed)
+	hud.set_v3_tool_mode(v3_lifestyle)
 
 
 func _start_tutorial() -> void:
@@ -7289,7 +7300,11 @@ func _on_select_tool(tool_id: String) -> void:
 
 
 func _cycle_tool(step: int) -> void:
-	var order: Array[String] = ["axe", "pickaxe", "crowbar", "flashlight", "mop", "hammer", "roller", "none"]
+	var order: Array[String] = (
+		["flashlight", "mop", "hammer", "roller", "none"]
+		if v3_lifestyle
+		else ["axe", "pickaxe", "crowbar", "flashlight", "mop", "hammer", "roller", "none"]
+	)
 	var idx := order.find(equipped_tool)
 	if idx < 0:
 		idx = 0

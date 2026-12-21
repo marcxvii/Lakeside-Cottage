@@ -168,6 +168,7 @@ var _traveler_bone_ids: Dictionary = {}
 var _traveler_base: Dictionary = {}
 var _traveler_lantern_light: OmniLight3D
 var _traveler_present: bool = false
+var traveler_enabled: bool = true
 var _traveler_yaw: float = 0.0
 var _traveler_sitting: bool = false
 var _traveler_greet_t: float = 0.0
@@ -1047,7 +1048,7 @@ func _traveler_pose(elapsed: float, dt: float, sitting: bool, player_near: bool,
 func _update_traveler(dt: float, elapsed: float, day: int, night_factor: float, player_pos: Vector3, is_sheltered_cabin: bool) -> void:
 	if _traveler_root == null:
 		return
-	var visiting := _cabin_visible and not _in_penthouse and (day % 2 == 0) and night_factor < 0.84 and not is_sheltered_cabin
+	var visiting := traveler_enabled and _cabin_visible and not _in_penthouse and (day % 2 == 0) and night_factor < 0.84 and not is_sheltered_cabin
 	_traveler_present = visiting
 	_traveler_root.visible = visiting
 	if not visiting:
