@@ -110,6 +110,15 @@ var legacy_m1_trial := false
 var _v3_home_bought := 0
 var _v3_seen_light := false
 var _pending_purchase_cost := 0
+const V3_INTRO_LINES: Array[String] = [
+	"在城里熬了七年，我辞了职，拿积蓄买下湖边这间空了两年的老木屋",
+	"老朋友老顾在这边住了十几年，帮我找的房，前阵子还说以后帮他收拾几间老屋赚点生活费",
+	"手续刚办完，钥匙留在屋里工作台上。先过去推门看看新家吧",
+]
+var _v3_intro_active: bool = false
+var _v3_intro_idx: int = 0
+var _v3_intro_timer: float = 0.0
+var _v3_offer_call_delay: float = -1.0
 
 # Dual-mode journey & onboarding state
 const TUTORIAL_TOTAL_STEPS := 4
@@ -497,7 +506,7 @@ func _ready() -> void:
 		hud.set_update_ui("单机版 %s" % updater.get_version_label(), "检查更新", false, false)
 
 	player.pointer_lock_changed.connect(func(locked: bool) -> void:
-		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open and not hud.is_reading_open and not hud.is_radio_open and not hud.is_phone_open and not hud.is_visitor_open and not (computer_ui != null and computer_ui.is_open):
+		if app_phase == "playing" and not _v3_intro_active and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open and not hud.is_reading_open and not hud.is_radio_open and not hud.is_phone_open and not hud.is_visitor_open and not hud.is_delivery_summary_open and not (computer_ui != null and computer_ui.is_open):
 			hud.set_start_overlay_visible(not locked)
 	)
 
@@ -713,7 +722,8 @@ func _toggle_manual_time() -> void:
 
 
 func _sync_commission() -> void:
-	commission.board_locked = (m5_slice and (not _slice_dawn or _guiding_renovation())) or (v3_lifestyle and _guiding_renovation())
+	var laogu_offered := bool(night_flags.get("laogu_commission_offered", false)) or commission.accepted() or commission.delivered()
+	commission.board_locked = (m5_slice and (not _slice_dawn or _guiding_renovation())) or (v3_lifestyle and (_guiding_renovation() or not laogu_offered))
 	commission.sync(_is_reboot_cabin_context() and cabin.stage >= 0 and cabin.visible, app_phase == "playing" and not photo_mode, v3_lifestyle and game_mode == "story")
 	if commission.carrying() and equipped_tool != "none":
 		_on_select_tool("none")
@@ -836,6 +846,9 @@ func _process(delta: float) -> void:
 		visitor_system.update_system(dt, _elapsed, day_now, night_factor, player.global_position, inside, in_penthouse, is_sheltered)
 	_update_radio_captions(dt)
 	_update_phone(dt)
+	_update_v3_intro_progression(dt)
+	if computer_ui != null and computer_ui.is_open:
+		computer_ui.update_clock(_computer_clock_text())
 	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor, time_weather.get_rain_intensity(), time_weather.weather)
 	terrain.set_trample_source(player.global_position, app_phase == "playing" and player.is_on_floor() and not player.is_resting and not in_penthouse)
 	terrain.update_harvestables(dt, _elapsed, player.global_position)
@@ -1001,6 +1014,7 @@ func _stop_radio() -> void:
 	_phone_ring_timer = 0.0
 	if hud != null:
 		hud.hide_phone_incoming()
+		hud.close_call_dialog()
 		if hud.is_phone_open:
 			hud.close_phone()
 	radio_channel_id = ""
@@ -1047,14 +1061,22 @@ func _update_phone(dt: float) -> void:
 func _phone_missed_call() -> void:
 	if not _phone_incoming and not _phone_call_active:
 		return
+	var missed_channel := _phone_channel
 	var first_line := str(_phone_lines[0]) if not _phone_lines.is_empty() else ""
 	_phone_incoming = false
 	_phone_call_active = false
 	_phone_channel = ""
+	_phone_lines = []
+	_phone_line_idx = 0
 	hud.hide_phone_incoming()
+	hud.close_call_dialog()
 	if hud.is_phone_open:
 		hud.close_phone()
-	_phone_send_sms("老顾", "刚给你打电话没接上。" + (" " + first_line if not first_line.is_empty() else ""))
+	if missed_channel == "v3_laogu_offer":
+		_phone_send_sms("老顾", "刚给你打电话没接上。见你家灯亮了，我栈桥对岸那间棚屋想找你翻新，工钱一千二起，要求发到你电脑平台上了，空了打开电脑看看。")
+		_mark_laogu_commission_offered()
+	else:
+		_phone_send_sms("老顾", "刚给你打电话没接上。" + (" " + first_line if not first_line.is_empty() else ""))
 
 
 func _phone_answer_call() -> void:
@@ -1064,7 +1086,11 @@ func _phone_answer_call() -> void:
 	_phone_call_active = true
 	_phone_line_idx = 0
 	hud.hide_phone_incoming()
-	_open_phone_ui()
+	if hud.is_phone_open:
+		hud.close_phone()
+	if app_phase == "playing" and not hud.is_any_modal_open() and (computer_ui == null or not computer_ui.is_open):
+		player.movement_enabled = true
+		player.set_pointer_locked(true)
 	_update_phone_call_line()
 
 
@@ -1093,12 +1119,27 @@ func _update_phone_call_line() -> void:
 
 
 func _phone_end_call() -> void:
+	var ended_channel := _phone_channel
 	_phone_call_active = false
 	_phone_channel = ""
 	_phone_lines = []
 	_phone_line_idx = 0
+	hud.close_call_dialog()
 	if hud.is_phone_open:
 		hud.close_phone()
+	if ended_channel == "v3_laogu_offer":
+		_mark_laogu_commission_offered()
+
+
+func _mark_laogu_commission_offered() -> void:
+	var changed := not bool(night_flags.get("laogu_commission_offered", false))
+	night_flags["laogu_commission_offered"] = true
+	night_flags["v3_intro_phase"] = "laogu_introduced"
+	_sync_commission()
+	_refresh_quest_and_inventory()
+	_persist_state()
+	if changed:
+		hud.show_toast("老顾的委托已发到电脑上，坐到书桌前查看")
 
 
 func _phone_send_sms(from: String, text: String) -> void:
@@ -1149,6 +1190,7 @@ func _open_phone_ui() -> void:
 	elif commission != null and commission.delivered():
 		commission_text = "老顾的棚屋已经交房了\n过些天有新活再联系"
 	var data := {
+		"messages": phone_messages,
 		"messages_text": _phone_messages_text(),
 		"commission_text": commission_text,
 		"wallet_text": "余额 ¥%d" % funds,
@@ -1166,8 +1208,6 @@ func _open_phone_ui() -> void:
 	player.movement_enabled = false
 	player.set_pointer_locked(false)
 	hud.set_start_overlay_visible(false)
-	if _phone_call_active:
-		_update_phone_call_line()
 
 
 func _on_phone_shop_requested() -> void:
@@ -1194,6 +1234,7 @@ func _sit_at_computer() -> void:
 func _open_computer_ui() -> void:
 	if computer_ui == null:
 		return
+	hud.set_computer_overlay_active(true)
 	computer_ui.open_computer(_computer_data())
 	player.movement_enabled = false
 	player.set_pointer_locked(false)
@@ -1201,6 +1242,7 @@ func _open_computer_ui() -> void:
 
 
 func _on_computer_closed() -> void:
+	hud.set_computer_overlay_active(false)
 	if player.is_resting:
 		player.exit_rest(true)
 	if app_phase == "playing" and not hud.is_any_modal_open():
@@ -1234,9 +1276,15 @@ func _on_computer_accept_requested(commission_id: String) -> void:
 			computer_ui.refresh(_computer_data())
 
 
+func _computer_clock_text() -> String:
+	var total_hours := time_weather.time_of_day * 24.0
+	var hours := int(floor(total_hours)) % 24
+	var mins := int(floor((total_hours - floor(total_hours)) * 60.0))
+	return "第 %d 天 %02d:%02d" % [time_weather.day_count + 1, hours, mins]
+
+
 func _computer_data() -> Dictionary:
-	var total_minutes := int(time_weather.time_of_day * 24.0 * 60.0)
-	var clock_text := "第 %d 天 %02d:%02d" % [time_weather.day_count + 1, total_minutes / 60, total_minutes % 60]
+	var clock_text := _computer_clock_text()
 	var income := 0
 	var completed := 0
 	if commission != null and commission.state.get("results") is Dictionary:
@@ -1244,12 +1292,15 @@ func _computer_data() -> Dictionary:
 			if entry_v is Dictionary:
 				income += int((entry_v as Dictionary).get("money_earned", 0))
 				completed += 1
+	var empty_comm := "暂时还没有新的装修委托\n先把家里安顿好，回头老顾有活会联系你" if v3_lifestyle and not bool(night_flags.get("laogu_commission_offered", false)) else "暂时没有新的装修委托"
 	var data := {
 		"clock_text": clock_text,
 		"commissions": _computer_commissions(),
+		"empty_commission_text": empty_comm,
 		"properties": _computer_properties(),
 		"finance_text": "当前余额 ¥%d\n累计委托收入 ¥%d\n已完成委托 %d 单\n家里已摆放 %d 件家具" % [funds, income, completed, placed_items.size()],
 		"portfolio_text": _computer_portfolio_text(income),
+		"mail_entries": phone_messages,
 		"mail_text": _phone_messages_text(),
 	}
 	var pair_prefix := _commission_pair_prefix()
@@ -1273,7 +1324,8 @@ func _computer_portfolio_text(income: int) -> String:
 
 func _computer_commissions() -> Array:
 	var out: Array = []
-	if commission != null and not commission.order.is_empty():
+	var laogu_visible := (not v3_lifestyle) or bool(night_flags.get("laogu_commission_offered", false)) or (commission != null and (commission.accepted() or commission.delivered()))
+	if commission != null and not commission.order.is_empty() and laogu_visible:
 		var reward: Dictionary = commission.order.get("reward", {})
 		var status_text := "可接取"
 		var can_accept := false
@@ -1786,6 +1838,12 @@ func _handle_joypad_pressed(btn: InputEventJoypadButton) -> void:
 	if action.is_empty() or action == "jump":
 		return
 	get_viewport().set_input_as_handled()
+	if _v3_intro_active:
+		if action == "pause":
+			_finish_v3_intro()
+		elif action == "interact":
+			_advance_v3_intro()
+		return
 	if hud.is_mailbox_open and action == "interact":
 		_on_mailbox_claim()
 		return
@@ -1957,6 +2015,14 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 
+		if _v3_intro_active:
+			if key.keycode == KEY_ESCAPE:
+				get_viewport().set_input_as_handled()
+				_finish_v3_intro()
+			elif key.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER] or _is_action_key(key, "interact"):
+				get_viewport().set_input_as_handled()
+				_advance_v3_intro()
+			return
 		if hud.is_mailbox_open and (_is_action_key(key, "interact") or key.keycode in [KEY_ENTER, KEY_KP_ENTER]):
 			get_viewport().set_input_as_handled()
 			_on_mailbox_claim()
@@ -2066,6 +2132,24 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			_toggle_wish_from_input()
 			return
+		if _phone_incoming and not hud.is_any_modal_open() and not photo_mode and player.is_pointer_locked and (computer_ui == null or not computer_ui.is_open):
+			if key.keycode == KEY_Y:
+				get_viewport().set_input_as_handled()
+				_phone_answer_call()
+				return
+			if key.keycode == KEY_H:
+				get_viewport().set_input_as_handled()
+				_phone_decline_call()
+				return
+		if _phone_call_active and not hud.is_any_modal_open() and not photo_mode and player.is_pointer_locked and (computer_ui == null or not computer_ui.is_open):
+			if key.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
+				get_viewport().set_input_as_handled()
+				_phone_advance_call()
+				return
+			if key.keycode == KEY_H:
+				get_viewport().set_input_as_handled()
+				_phone_decline_call()
+				return
 		if _is_action_key(key, "open_phone"):
 			get_viewport().set_input_as_handled()
 			_toggle_phone()
@@ -2543,7 +2627,9 @@ func _update_interaction_prompt() -> void:
 		"home_computer":
 			hud.set_prompt(Keybindings.label("interact"), "坐到电脑前")
 		"workbench":
-			if not flower_wish.is_empty():
+			if v3_lifestyle and not bool(night_flags.get("house_file_read", false)):
+				hud.set_prompt(Keybindings.label("interact"), "查看购房文件")
+			elif not flower_wish.is_empty():
 				hud.set_prompt(Keybindings.label("interact"), _flower_hint())
 			elif _starter_active and tutorial_active and not tutorial_done:
 				hud.set_prompt(Keybindings.label("interact"), "打开图鉴，选一件家具")
@@ -3128,11 +3214,11 @@ func _handle_workbench_interact() -> void:
 		player.set_pointer_locked(false)
 		hud.set_start_overlay_visible(false)
 		hud.open_reading({
-			"kicker": "购房文件",
+			"kicker": "湖畔房产过户文件",
 			"title": "湖畔老木屋",
-			"body": "买家一栏签的是你的名字。\n这间湖畔老木屋，上一任主人搬走有些年头了。\n手续都办完了，钥匙就放在工作台上。\n屋子得慢慢收拾。钱不够花的时候，接点本地的活补贴家用。",
+			"body": "买方一栏签的是你的名字。中介人栏留着老顾的联络方式。\n这间木屋空了两年，屋里堆着旧杂物，窗户蒙了灰，墙面和电路也得检修。\n买下这里花掉了大半积蓄。先把家收拾出个住处，安顿好再联系老顾看看活计。",
 			"footer": "",
-			"closeText": "合上文件",
+			"closeText": "收好文件",
 		})
 		_persist_state()
 		return
@@ -5414,6 +5500,8 @@ func _sync_reboot_cleaning_to_cabin(rebuild: bool = false) -> void:
 	condition.visible = repairs.visible
 	cleaning_decal.set_active(cabin.visible and cabin.stage >= 0 and not cabin.is_penthouse_style() and _is_reboot_cabin_context())
 	props_carry.visible = cabin.visible and cabin.stage >= 0 and not cabin.is_penthouse_style() and _is_reboot_cabin_context()
+	if condition != null and repairs != null and paint != null:
+		condition.refresh(props_carry.get_remaining_count(), cleaning_decal.get_ratio(), repairs.spots, paint.finished.size())
 
 
 func _is_reboot_cabin_context() -> bool:
@@ -5556,10 +5644,77 @@ func _update_v3_window() -> void:
 	_persist_state()
 
 
+func _v3_intro_phase() -> String:
+	return str(night_flags.get("v3_intro_phase", "settled"))
+
+
+func _start_v3_intro() -> void:
+	_v3_intro_active = true
+	_v3_intro_idx = 0
+	_v3_intro_timer = 4.2
+	_v3_offer_call_delay = -1.0
+	player.movement_enabled = false
+	player.set_pointer_locked(false)
+	hud.set_start_overlay_visible(false)
+	hud.show_intro_line(V3_INTRO_LINES[0], true, false)
+
+
+func _advance_v3_intro() -> void:
+	if not _v3_intro_active:
+		return
+	_v3_intro_idx += 1
+	if _v3_intro_idx >= V3_INTRO_LINES.size():
+		_finish_v3_intro()
+		return
+	_v3_intro_timer = 4.2
+	hud.show_intro_line(V3_INTRO_LINES[_v3_intro_idx], _v3_intro_idx == 0, _v3_intro_idx >= V3_INTRO_LINES.size() - 1)
+
+
+func _finish_v3_intro() -> void:
+	if not _v3_intro_active:
+		return
+	_v3_intro_active = false
+	_v3_intro_timer = 0.0
+	hud.hide_intro()
+	if app_phase == "playing" and not hud.is_any_modal_open() and (computer_ui == null or not computer_ui.is_open):
+		player.movement_enabled = true
+		player.set_pointer_locked(true)
+	_refresh_quest_and_inventory()
+
+
+func _update_v3_intro_progression(dt: float) -> void:
+	if not v3_lifestyle or app_phase != "playing" or showcase_mode:
+		return
+	if _v3_intro_active:
+		_v3_intro_timer -= dt
+		if _v3_intro_timer <= 0.0:
+			_advance_v3_intro()
+		return
+	var phase := _v3_intro_phase()
+	if phase == "arrived" and cabin.visible and cabin.is_inside(player.global_position):
+		night_flags["v3_intro_phase"] = "entered"
+		hud.show_monologue("空了两年，屋里落了不少灰。先四处转转，工作台上有购房文件", 5.2)
+		_refresh_quest_and_inventory()
+		_persist_state()
+	if not _guiding_renovation() and not bool(night_flags.get("laogu_commission_offered", false)) and not commission.accepted() and not commission.delivered() and _v3_offer_call_delay < 0.0 and not _phone_incoming and not _phone_call_active:
+		_v3_offer_call_delay = 1.5
+	if _v3_offer_call_delay > 0.0:
+		_v3_offer_call_delay -= dt
+		if _v3_offer_call_delay <= 0.0:
+			_v3_offer_call_delay = -1.0
+			if not bool(night_flags.get("laogu_commission_offered", false)) and not _phone_incoming and not _phone_call_active:
+				_play_walkie_talkie("v3_laogu_offer")
+
+
 func _v3_card() -> Dictionary:
 	var title := "去接老顾的委托"
-	var hint := "到屋里书桌前坐下，打开电脑接单。家具商店也在电脑上，按 [Tab] 也能直接开"
+	var hint := "到屋里书桌前坐下，打开电脑在装修委托里接单。家具商店按 [Tab] 也能直接开"
 	var note := "基础报酬 ¥1,200，满足暖灰墙与暖黄灯再加 ¥300，不限时"
+	if not bool(night_flags.get("laogu_commission_offered", false)) and not commission.accepted() and not commission.delivered():
+		title = "接听老顾的来电" if _phone_incoming or _phone_call_active else "稍微歇会儿"
+		hint = "按 [Y] 接听电话，或者按 [%s] 打开手机" % Keybindings.label("open_phone") if _phone_incoming else "屋里亮堂起来了，等老顾来电话问问情况"
+		note = ""
+		return {"label": "湖畔生活", "title": title, "flavor": hint, "footerNote": note}
 	if commission.delivered():
 		title = "布置你的木屋" if _v3_seen_light else "给家里添件家具"
 		hint = "按 [Tab] 打开家具商店"
@@ -5650,6 +5805,26 @@ func _slice_card() -> Dictionary:
 func _update_renovation_card(force := false) -> void:
 	if not _guiding_renovation() or condition == null:
 		return
+	if v3_lifestyle:
+		var intro_phase := _v3_intro_phase()
+		if intro_phase == "arrived":
+			_renovation_step = "v3_arrived"
+			hud.update_quest({
+				"label": "湖畔生活",
+				"title": "推门看看新家",
+				"flavor": "沿小路走到木屋门前，按 [%s] 推开门" % Keybindings.label("interact"),
+				"footerNote": "",
+			})
+			return
+		if intro_phase == "entered":
+			_renovation_step = "v3_entered"
+			hud.update_quest({
+				"label": "湖畔生活",
+				"title": "熟悉新家",
+				"flavor": "看看工作台上的购房文件，或者四处转转",
+				"footerNote": "",
+			})
+			return
 	var step := "%d/%d/%s/%s/%s" % [condition.remaining, int(condition.grime * 100), condition.missing, condition.fuse_installed, condition.breaker_on]
 	if not force and step == _renovation_step:
 		return
@@ -5699,12 +5874,20 @@ func _renovation_guide_hint() -> String:
 
 func _refresh_condition() -> void:
 	condition.refresh(props_carry.get_remaining_count(), cleaning_decal.get_ratio(), repairs.spots, paint.finished.size())
+	if v3_lifestyle and app_phase == "playing" and _guiding_renovation():
+		var intro_phase := _v3_intro_phase()
+		if intro_phase in ["arrived", "entered"] and (condition.remaining < props_carry.items.size() or condition.grime > 0.05):
+			night_flags["v3_intro_phase"] = "settled"
+			_update_renovation_card(true)
+			_persist_state()
 	if v3_lifestyle and app_phase == "playing" and _guiding_renovation() and condition.stage >= condition.Stage.POWERED:
 		journey_profile.erase("renovating")
-		_play_walkie_talkie("v3_laogu_offer")
+		night_flags["v3_intro_phase"] = "settled"
+		_v3_offer_call_delay = 1.8
+		_sync_commission()
 		_refresh_quest_and_inventory()
 		_persist_state()
-		hud.show_toast("木屋通电亮灯了，老顾发来了第一份装修委托")
+		hud.show_toast("木屋通电亮灯了")
 
 func _record_before() -> void:
 	var scene := condition
@@ -6066,6 +6249,16 @@ func _load_reboot_state(saved: Dictionary) -> void:
 	funds = maxi(0, int(normalized.get("funds", 0)))
 	if saved.has("v3Lifestyle"):
 		v3_lifestyle = bool(saved.get("v3Lifestyle", false))
+	if v3_lifestyle and not night_flags.has("v3_intro_phase"):
+		if commission.accepted() or commission.delivered() or not bool(journey_profile.get("renovating", false)):
+			night_flags["v3_intro_phase"] = "laogu_introduced"
+			night_flags["laogu_commission_offered"] = true
+		elif bool(night_flags.get("house_file_read", false)):
+			night_flags["v3_intro_phase"] = "settled"
+		else:
+			night_flags["v3_intro_phase"] = "arrived"
+	if v3_lifestyle and not bool(journey_profile.get("renovating", false)) and not bool(night_flags.get("laogu_commission_offered", false)) and not commission.accepted() and not commission.delivered():
+		_v3_offer_call_delay = 1.5
 	_v3_home_bought = maxi(0, int(night_flags.get("v3_home_bought", 0)))
 	_v3_seen_light = bool(night_flags.get("v3_seen_light", false))
 	if hud != null:
@@ -6134,7 +6327,14 @@ func _clear_world_progress() -> void:
 	_v3_home_bought = 0
 	_v3_seen_light = false
 	_pending_purchase_cost = 0
+	_v3_intro_active = false
+	_v3_intro_idx = 0
+	_v3_intro_timer = 0.0
+	_v3_offer_call_delay = -1.0
 	if hud != null:
+		hud.hide_intro()
+		hud.close_call_dialog()
+		hud.set_computer_overlay_active(false)
 		hud.update_funds(0, v3_lifestyle)
 	if day_cycle != null:
 		day_cycle.reset_settlement_history()
@@ -6449,6 +6649,8 @@ func _on_onboarding_preview_festival(festival_id: String) -> void:
 
 
 func _on_onboarding_completed(profile: Dictionary) -> void:
+	if hud.is_onboarding_open:
+		hud.close_onboarding()
 	_clear_world_progress()
 	journey_profile = profile.duplicate(true)
 	game_mode = str(journey_profile.get("mode", "story"))
@@ -6512,9 +6714,9 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 		player.movement_enabled = true
 		player.set_pointer_locked(true)
 		if v3_lifestyle and renovate:
-			if phone_messages.is_empty():
-				phone_messages.append({"from": "老顾", "text": "到了没？房东那边手续都办完了，钥匙在工作台上。那屋空了两年，慢慢收拾，不用急。"})
-			_play_walkie_talkie("v3_laogu_welcome")
+			night_flags["v3_intro_phase"] = "arrived"
+			night_flags["laogu_commission_offered"] = false
+			phone_messages.clear()
 		elif m5_slice and renovate:
 			_play_walkie_talkie("laogu_return")
 		if not renovate:
@@ -6531,7 +6733,7 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 		time_weather.day_count = 0
 		_sync_day_cycle()
 		if renovate and v3_lifestyle:
-			hud.show_chapter_banner("Lakeside Cottage", "到了。先推门进去，看看自己的新家")
+			_start_v3_intro()
 		elif renovate:
 			hud.show_toast("修好木屋，接通电源")
 		else:
@@ -7311,6 +7513,12 @@ func _on_mailbox_claim() -> void:
 
 
 func _on_modal_closed() -> void:
-	player.movement_enabled = true
-	hud.set_start_overlay_visible(false)
-	player.set_pointer_locked(true)
+	if v3_lifestyle and app_phase == "playing" and bool(night_flags.get("house_file_read", false)) and _v3_intro_phase() in ["arrived", "entered"]:
+		night_flags["v3_intro_phase"] = "settled"
+		hud.show_monologue("屋里太乱了，先清走垃圾、擦亮窗户、把电通上，让这里像个家", 5.2)
+		_refresh_quest_and_inventory()
+		_persist_state()
+	if not _v3_intro_active and (computer_ui == null or not computer_ui.is_open):
+		player.movement_enabled = true
+		hud.set_start_overlay_visible(false)
+		player.set_pointer_locked(true)

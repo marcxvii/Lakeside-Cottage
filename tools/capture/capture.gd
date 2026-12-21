@@ -975,19 +975,44 @@ func _exercise(action: String) -> bool:
 		"catalog":
 			_key(KEY_TAB)
 			return hud.is_wish_open
+		"v3_intro_prologue":
+			game._on_onboarding_completed(JourneyProfile.create_default_profile())
+			await process_frame
+			await process_frame
+			return game._v3_intro_active and hud.is_intro_active and not game._phone_incoming and game.phone_messages.is_empty()
 		"phone":
 			hud.set_start_overlay_visible(false)
 			game.v3_lifestyle = true
-			game._phone_send_sms("老顾", "到了没？房东那边手续都办完了，钥匙在工作台上。那屋空了两年，慢慢收拾，不用急。")
+			game._phone_send_sms("老顾", "刚给你打电话没接上。见你家灯亮了，我栈桥对岸那间棚屋想找你翻新，工钱一千二起，要求发到你电脑平台上了。")
 			game._play_walkie_talkie("v3_laogu_offer")
 			if not game._phone_incoming:
 				return false
 			game._toggle_phone()
 			return game.hud.is_phone_open
+		"call_dialog":
+			hud.set_start_overlay_visible(false)
+			game.v3_lifestyle = true
+			game._play_walkie_talkie("v3_laogu_offer")
+			if not game._phone_incoming:
+				return false
+			game._phone_answer_call()
+			return game._phone_call_active and game.hud.is_call_dialog_open and not game.hud.is_phone_open
 		"computer":
 			hud.set_start_overlay_visible(false)
+			game.v3_lifestyle = true
+			game.night_flags["laogu_commission_offered"] = true
 			game._sit_at_computer()
 			return game.computer_ui.is_open and game.player.is_resting
+		"computer_commissions":
+			hud.set_start_overlay_visible(false)
+			game.v3_lifestyle = true
+			game.night_flags["laogu_commission_offered"] = true
+			game._sit_at_computer()
+			if not game.computer_ui.is_open:
+				return false
+			game.computer_ui._show_page("commissions")
+			await process_frame
+			return game.computer_ui.is_open and game.computer_ui._current_page == "commissions"
 		"catalog_lighting":
 			_key(KEY_TAB)
 			if not hud.is_wish_open:
@@ -1559,10 +1584,13 @@ func _exercise(action: String) -> bool:
 			_press_button(hud._onb_next_btn)
 			await process_frame
 			await process_frame
+			if game._v3_intro_active:
+				game._finish_v3_intro()
+				await process_frame
 			print("CHECK entry ", game.app_phase, " ", game.time_weather.weather, " ", game.cabin.stage, " ", hud._quest_title.text, " starter=", hud._starter_dot_active)
 			return game.app_phase == "playing" and not hud.is_onboarding_open and game.game_mode == "story" and game.journey_profile.house_style == "classic_log" and game.journey_profile.biome == "lakeside" and game.time_weather.weather == "snow" \
 				and game._guiding_renovation() and game.equipped_tool == "none" and game.cabin.stage == 2 and not game.tutorial_active \
-				and not game._starter_active and not hud._starter_dot_active and hud._quest_title.text.contains("清走垃圾")
+				and not game._starter_active and not hud._starter_dot_active and hud._quest_title.text == "推门看看新家"
 		"starter_ready":
 			return game._starter_active and hud._starter_dot_active and hud._guide_dot_lbl.text == "E" and not hud._firstday_panel.visible \
 				and game.tutorial_active and game.tutorial_step == 0 and game._starter_recommended_items().size() == 3
@@ -1849,8 +1877,11 @@ func run_capture() -> void:
 			"starter_place": game.hud.set_start_overlay_visible(false)
 			"house_gate": game.hud.close_wish()
 			"inventory": game.hud.close_backpack()
+			"v3_intro_prologue": game._finish_v3_intro()
 			"phone": game.hud.close_phone()
+			"call_dialog": game._phone_end_call()
 			"computer": game.computer_ui.close()
+			"computer_commissions": game.computer_ui.close()
 			"surface_tab": game.hud.close_wish()
 			"mywishes": game.hud.close_wish()
 			"tutorial_pick": game.placement.cancel(true)

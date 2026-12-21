@@ -3190,6 +3190,8 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	var v3_trial := load("res://../tools/capture/trial_v3.gd")
 	var game: Node = v3_trial.start_trial(root, trial_dir)
 	assert(game != null and game.v3_lifestyle and game.funds == 0)
+	assert(game._v3_intro_active and game.hud.is_intro_active, "v3 trial starts with background prologue")
+	game._finish_v3_intro()
 	game.player.set_physics_process(false)
 	game.player.set_pointer_locked(true)
 	game.player.camera.current = true
@@ -3204,8 +3206,9 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	game.time_weather.time_of_day = DayCycle.DAY_START + 0.1
 	game.day_cycle.sync_state(game.time_weather.time_of_day, game.time_weather.day_count)
 
-	# 2. Finishing home renovation immediately unlocks Laogu commission (no forced first night).
+	# 2. Finishing home renovation triggers delayed Laogu offer call; answering/completing unlocks Laogu commission.
 	assert(game.commission.board_locked)
+	assert(game._computer_commissions().is_empty(), "computer commissions must stay empty before Laogu introduces work")
 	for i in range(game.props_carry.items.size()):
 		game.props_carry._finish_binned(i)
 	game.cleaning_decal.debug_mark_progress(1.0)
@@ -3217,8 +3220,22 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	game._refresh_condition()
 	game._sync_commission()
 	assert(not game._guiding_renovation(), "v3 home renovation finishes on POWERED without forced night")
-	assert(not game.commission.board_locked, "commission unlocks immediately after home is powered")
+	assert(not game._phone_incoming, "Laogu call waits briefly after power-on instead of firing on the exact frame")
+	# Simulate reloading right after power-on before Laogu's call finishes: must reschedule call, never deadlock.
+	game._v3_offer_call_delay = -1.0
+	game._update_v3_intro_progression(0.05)
+	assert(game._v3_offer_call_delay > 0.0, "reloading between power-on and Laogu call must reschedule call instead of deadlocking")
+	game._update_v3_intro_progression(2.0)
+	assert(game._phone_incoming, "Laogu calls after home is settled and powered")
+	game._phone_answer_call()
+	assert(game._phone_call_active and game.hud.is_call_dialog_open and not game.hud.is_phone_open, "answering opens separated call dialog without locking phone panel")
+	while game._phone_call_active:
+		game._phone_advance_call()
+	assert(not game._phone_call_active and not game.hud.is_call_dialog_open, "finishing call closes call dialog")
+	game._sync_commission()
+	assert(not game.commission.board_locked, "commission unlocks after Laogu introduces it")
 	assert(game.hud._quest_title.text == "去接老顾的委托")
+	assert(not game._computer_commissions().is_empty(), "computer shows Laogu commission after his call")
 	game._handle_workbench_interact()
 	assert(game.hud.is_reading_open and bool(game.night_flags.get("house_file_read", false)), "workbench first use opens the house purchase file")
 	game.hud.close_reading()
@@ -3322,7 +3339,7 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	assert(game._v3_seen_light, "looking at lit shed from home window should trigger Laogu greeting")
 	assert(game.hud._quest_title.text == "到桥头接单")
 
-	# 7. Normal onboarding entry enables the same v3_lifestyle loop as Play-V3.cmd.
+	# 7. Normal onboarding entry runs the 5-step opening narrative (no immediate Laogu call/SMS/checklist).
 	var normal_game := Game.new()
 	normal_game._save_store = store
 	root.add_child(normal_game)
@@ -3330,16 +3347,36 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	assert(normal_game.v3_lifestyle, "normal lakeside story entry must run v3_lifestyle")
 	assert(normal_game.hud.shop_mode, "shop must be browsable before first commission")
 	assert(not normal_game.cabin.is_inside(normal_game.player.global_position), "v3 arrival spawns outside on the lakeside path")
-	assert(not normal_game.phone_messages.is_empty(), "arrival seeds Laogu welcome text")
-	assert(normal_game._phone_incoming, "welcome call rings on arrival")
-	normal_game._phone_answer_call()
-	assert(normal_game._phone_call_active and normal_game.hud.is_phone_open, "answering opens the phone call")
-	normal_game._phone_advance_call()
-	normal_game._phone_advance_call()
-	normal_game._phone_advance_call()
-	assert(not normal_game._phone_call_active and not normal_game.hud.is_phone_open, "walking through call lines ends the call and closes the phone")
+	assert(normal_game._v3_intro_active and normal_game.hud.is_intro_active, "fresh new game starts with background prologue subtitles")
+	assert(normal_game.phone_messages.is_empty(), "fresh arrival must not pre-seed Laogu SMS")
+	assert(not normal_game._phone_incoming, "fresh arrival must not ring Laogu call immediately")
+	assert(normal_game._computer_commissions().is_empty(), "fresh arrival must not show Laogu commission on computer")
+	while normal_game._v3_intro_active:
+		normal_game._advance_v3_intro()
+	assert(not normal_game.hud.is_intro_active and normal_game.player.movement_enabled, "finishing prologue restores player control")
+	assert(normal_game.hud._quest_title.text == "推门看看新家", "after prologue, guide asks player to enter home, not checklist")
+	# Step 2: walk inside cabin -> entered phase.
+	normal_game.player.reset_pose(normal_game.cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35), 0.0, -0.05)
+	normal_game._update_v3_intro_progression(0.05)
+	assert(str(normal_game.night_flags.get("v3_intro_phase", "")) == "entered", "stepping inside transitions to entered phase")
+	assert(normal_game.hud._quest_title.text == "熟悉新家", "inside home before deed prompts settling in")
+	# Step 3: inspect purchase deed at workbench -> settled phase -> natural renovation guide.
+	normal_game._handle_workbench_interact()
+	assert(normal_game.hud.is_reading_open and bool(normal_game.night_flags.get("house_file_read", false)), "workbench opens purchase deed")
+	normal_game.hud.close_reading()
+	assert(str(normal_game.night_flags.get("v3_intro_phase", "")) == "settled", "closing purchase deed transitions to settled phase")
+	assert(normal_game.hud._quest_title.text.contains("清走垃圾"), "renovation guidance appears only after settling in")
+	# Step 4: Laogu offer call uses separated bottom call dialog and falls back to SMS if missed.
 	normal_game._play_walkie_talkie("v3_laogu_offer")
 	assert(normal_game._phone_incoming, "offer arrives as a phone call, not the walkie")
+	normal_game._phone_answer_call()
+	assert(normal_game._phone_call_active and normal_game.hud.is_call_dialog_open and not normal_game.hud.is_phone_open, "answering opens separated call dialog")
+	while normal_game._phone_call_active:
+		normal_game._phone_advance_call()
+	assert(not normal_game._phone_call_active and not normal_game.hud.is_call_dialog_open, "walking through call lines ends the call and closes dialog")
+	assert(bool(normal_game.night_flags.get("laogu_commission_offered", false)), "completing offer call unlocks commission on computer")
+	normal_game._play_walkie_talkie("v3_laogu_offer")
+	assert(normal_game._phone_incoming, "second test call rings")
 	normal_game._update_phone(61.0)
 	assert(not normal_game._phone_incoming, "unanswered call expires")
 	var missed_found := false

@@ -29,13 +29,14 @@ var _clock_lbl: Label
 var _nav_buttons: Dictionary = {}
 var _pages: Dictionary = {}
 var _comm_list: VBoxContainer
+var _comm_detail_title_lbl: Label
 var _comm_detail_lbl: Label
 var _property_grid: GridContainer
 var _finance_lbl: Label
 var _portfolio_lbl: Label
 var _portfolio_before: TextureRect
 var _portfolio_after: TextureRect
-var _mail_lbl: Label
+var _mail_list: VBoxContainer
 var _commissions: Array = []
 var _photo_cache: Dictionary = {}
 var _current_page: String = "home"
@@ -53,6 +54,7 @@ func _ready() -> void:
 	_window = PanelContainer.new()
 	_window.set_anchors_preset(Control.PRESET_CENTER)
 	_window.custom_minimum_size = Vector2(920, 580)
+	_window.clip_contents = true
 	_window.add_theme_stylebox_override("panel", _panel_style(PAPER, BORDER, 18))
 	_window.visible = false
 	_dim.add_child(_window)
@@ -64,6 +66,8 @@ func _ready() -> void:
 	center.add_child(_window)
 
 	var root := VBoxContainer.new()
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_theme_constant_override("separation", 12)
 	_window.add_child(root)
 
@@ -170,6 +174,8 @@ func _section_title(parent: Container, text: String) -> void:
 
 func _make_page(root: VBoxContainer, page_id: String) -> VBoxContainer:
 	var page := VBoxContainer.new()
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	page.add_theme_constant_override("separation", 10)
 	page.visible = false
 	root.add_child(page)
@@ -181,7 +187,7 @@ func _build_home_page(root: VBoxContainer) -> void:
 	var page := _make_page(root, "home")
 	_section_title(page, "欢迎回家")
 	var sub := Label.new()
-	sub.text = "先看看委托，再规划下一步。家具和未来的房子都在里面等你。"
+	sub.text = "在这里查看装修委托、浏览家具与房产，规划接下来的生活。"
 	sub.add_theme_font_size_override("font_size", 14)
 	sub.add_theme_color_override("font_color", MUTED)
 	page.add_child(sub)
@@ -191,10 +197,11 @@ func _build_home_page(root: VBoxContainer) -> void:
 		["家居商城", "家具与装饰", TILE_TAN, "shop"],
 		["个人财务", "余额与收入", TILE_PURPLE, "finance"],
 		["装修作品", "翻新前后对比", TILE_ROSE, "portfolio"],
-		["邮件", "老顾的信", TILE_TEAL, "mail"],
+		["邮件", "收件箱与联络", TILE_TEAL, "mail"],
 	]
 	var grid := GridContainer.new()
 	grid.columns = 3
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 14)
 	page.add_child(grid)
@@ -202,7 +209,8 @@ func _build_home_page(root: VBoxContainer) -> void:
 		var tile: Array = tile_v
 		var btn := Button.new()
 		btn.text = "%s\n%s" % [str(tile[0]), str(tile[1])]
-		btn.custom_minimum_size = Vector2(252, 104)
+		btn.custom_minimum_size = Vector2(252, 108)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.add_theme_font_size_override("font_size", 17)
 		_style_button(btn, tile[2], tile[2], Color.WHITE)
 		var target := str(tile[3])
@@ -216,19 +224,50 @@ func _build_home_page(root: VBoxContainer) -> void:
 func _build_commissions_page(root: VBoxContainer) -> void:
 	var page := _make_page(root, "commissions")
 	_section_title(page, "装修委托")
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 360)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	page.add_child(scroll)
+	var split := HBoxContainer.new()
+	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	split.add_theme_constant_override("separation", 14)
+	page.add_child(split)
+
+	var list_scroll := ScrollContainer.new()
+	list_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	list_scroll.size_flags_stretch_ratio = 1.15
+	list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	split.add_child(list_scroll)
 	_comm_list = VBoxContainer.new()
 	_comm_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_comm_list.add_theme_constant_override("separation", 10)
-	scroll.add_child(_comm_list)
+	list_scroll.add_child(_comm_list)
+
+	var detail_panel := PanelContainer.new()
+	detail_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	detail_panel.size_flags_stretch_ratio = 0.85
+	detail_panel.add_theme_stylebox_override("panel", _panel_style(CARD, BORDER, 12))
+	split.add_child(detail_panel)
+	var detail_v := VBoxContainer.new()
+	detail_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_v.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	detail_v.add_theme_constant_override("separation", 8)
+	detail_panel.add_child(detail_v)
+	_comm_detail_title_lbl = Label.new()
+	_comm_detail_title_lbl.text = "委托详情"
+	_comm_detail_title_lbl.add_theme_font_size_override("font_size", 16)
+	_comm_detail_title_lbl.add_theme_color_override("font_color", INK)
+	detail_v.add_child(_comm_detail_title_lbl)
+	var detail_scroll := ScrollContainer.new()
+	detail_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	detail_v.add_child(detail_scroll)
 	_comm_detail_lbl = Label.new()
+	_comm_detail_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_comm_detail_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_comm_detail_lbl.add_theme_font_size_override("font_size", 14)
-	_comm_detail_lbl.add_theme_color_override("font_color", MUTED)
-	page.add_child(_comm_detail_lbl)
+	_comm_detail_lbl.add_theme_color_override("font_color", INK)
+	detail_scroll.add_child(_comm_detail_lbl)
 
 
 func _build_property_page(root: VBoxContainer) -> void:
@@ -240,7 +279,8 @@ func _build_property_page(root: VBoxContainer) -> void:
 	sub.add_theme_color_override("font_color", MUTED)
 	page.add_child(sub)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 380)
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	page.add_child(scroll)
 	_property_grid = GridContainer.new()
@@ -254,11 +294,14 @@ func _build_property_page(root: VBoxContainer) -> void:
 func _build_finance_page(root: VBoxContainer) -> void:
 	var page := _make_page(root, "finance")
 	_section_title(page, "个人财务")
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", _panel_style(CARD, BORDER, 12))
+	page.add_child(card)
 	_finance_lbl = Label.new()
 	_finance_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_finance_lbl.add_theme_font_size_override("font_size", 16)
 	_finance_lbl.add_theme_color_override("font_color", INK)
-	page.add_child(_finance_lbl)
+	card.add_child(_finance_lbl)
 
 
 func _build_portfolio_page(root: VBoxContainer) -> void:
@@ -277,7 +320,7 @@ func _build_portfolio_page(root: VBoxContainer) -> void:
 		cap.add_theme_color_override("font_color", MUTED)
 		col.add_child(cap)
 		var tex := TextureRect.new()
-		tex.custom_minimum_size = Vector2(380, 214)
+		tex.custom_minimum_size = Vector2(360, 204)
 		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		col.add_child(tex)
@@ -295,11 +338,15 @@ func _build_portfolio_page(root: VBoxContainer) -> void:
 func _build_mail_page(root: VBoxContainer) -> void:
 	var page := _make_page(root, "mail")
 	_section_title(page, "邮件")
-	_mail_lbl = Label.new()
-	_mail_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_mail_lbl.add_theme_font_size_override("font_size", 15)
-	_mail_lbl.add_theme_color_override("font_color", INK)
-	page.add_child(_mail_lbl)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page.add_child(scroll)
+	_mail_list = VBoxContainer.new()
+	_mail_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mail_list.add_theme_constant_override("separation", 10)
+	scroll.add_child(_mail_list)
 
 
 func _show_page(page_id: String) -> void:
@@ -314,15 +361,22 @@ func _show_page(page_id: String) -> void:
 			_style_button(btn, Color(0.94, 0.92, 0.88), BORDER, INK)
 
 
+func update_clock(clock_text: String) -> void:
+	if _clock_lbl != null:
+		_clock_lbl.text = clock_text
+
+
 func open_computer(data: Dictionary) -> void:
 	var vp := get_viewport().get_visible_rect().size
-	_window.custom_minimum_size = Vector2(minf(920.0, vp.x - 32.0), minf(580.0, vp.y - 32.0))
+	var win_size := Vector2(minf(940.0, vp.x - 40.0), minf(600.0, vp.y - 40.0))
+	_window.custom_minimum_size = win_size
+	_window.size = win_size
 	_clock_lbl.text = str(data.get("clock_text", ""))
-	_fill_commissions(data.get("commissions", []))
+	_fill_commissions(data.get("commissions", []), str(data.get("empty_commission_text", "")))
 	_fill_properties(data.get("properties", []))
 	_finance_lbl.text = str(data.get("finance_text", ""))
 	_portfolio_lbl.text = str(data.get("portfolio_text", "完成第一单后，这里会留下对比照片。"))
-	_mail_lbl.text = str(data.get("mail_text", "还没有邮件"))
+	_fill_mail(data.get("mail_entries", []), str(data.get("mail_text", "还没有邮件")))
 	var before_v: Variant = data.get("before_image", null)
 	var after_v: Variant = data.get("after_image", null)
 	_portfolio_before.texture = ImageTexture.create_from_image(before_v as Image) if before_v is Image else null
@@ -351,8 +405,9 @@ func close() -> void:
 	closed.emit()
 
 
-func _fill_commissions(entries_v: Variant) -> void:
+func _fill_commissions(entries_v: Variant, empty_hint: String = "") -> void:
 	_commissions = entries_v if entries_v is Array else []
+	_comm_detail_title_lbl.text = "委托详情"
 	_comm_detail_lbl.text = ""
 	for child in _comm_list.get_children():
 		_comm_list.remove_child(child)
@@ -367,7 +422,7 @@ func _fill_commissions(entries_v: Variant) -> void:
 		card.add_theme_stylebox_override("panel", _panel_style(CARD, BORDER, 12))
 		_comm_list.add_child(card)
 		var v := VBoxContainer.new()
-		v.add_theme_constant_override("separation", 5)
+		v.add_theme_constant_override("separation", 6)
 		card.add_child(v)
 		var head := HBoxContainer.new()
 		head.add_theme_constant_override("separation", 10)
@@ -391,6 +446,7 @@ func _fill_commissions(entries_v: Variant) -> void:
 		v.add_child(brief_lbl)
 		var meta_lbl := Label.new()
 		meta_lbl.text = str(entry.get("meta_text", ""))
+		meta_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		meta_lbl.add_theme_font_size_override("font_size", 14)
 		meta_lbl.add_theme_color_override("font_color", INK)
 		v.add_child(meta_lbl)
@@ -399,7 +455,7 @@ func _fill_commissions(entries_v: Variant) -> void:
 		v.add_child(btn_row)
 		var detail_btn := Button.new()
 		detail_btn.text = "查看要求"
-		detail_btn.custom_minimum_size = Vector2(110, 34)
+		detail_btn.custom_minimum_size = Vector2(104, 34)
 		detail_btn.add_theme_font_size_override("font_size", 14)
 		_style_button(detail_btn, Color(0.94, 0.92, 0.88), BORDER, INK)
 		var captured_idx := idx
@@ -408,7 +464,7 @@ func _fill_commissions(entries_v: Variant) -> void:
 		if bool(entry.get("can_accept", false)):
 			var accept_btn := Button.new()
 			accept_btn.text = "接下这单"
-			accept_btn.custom_minimum_size = Vector2(120, 34)
+			accept_btn.custom_minimum_size = Vector2(114, 34)
 			accept_btn.add_theme_font_size_override("font_size", 14)
 			_style_button(accept_btn, TILE_GREEN, TILE_GREEN, Color.WHITE)
 			var commission_id := str(entry.get("id", ""))
@@ -416,11 +472,19 @@ func _fill_commissions(entries_v: Variant) -> void:
 			btn_row.add_child(accept_btn)
 		idx += 1
 	if _commissions.is_empty():
+		var empty_card := PanelContainer.new()
+		empty_card.add_theme_stylebox_override("panel", _panel_style(CARD, BORDER, 12))
+		_comm_list.add_child(empty_card)
 		var empty := Label.new()
-		empty.text = "暂时没有委托。楼下信箱有新消息时会第一时间提醒你。"
+		empty.text = empty_hint if not empty_hint.is_empty() else "暂时还没有新的装修委托\n先把家里安顿好，回头老顾有活会联系你"
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		empty.add_theme_font_size_override("font_size", 14)
 		empty.add_theme_color_override("font_color", MUTED)
-		_comm_list.add_child(empty)
+		empty_card.add_child(empty)
+		_comm_detail_title_lbl.text = "委托详情"
+		_comm_detail_lbl.text = "有新委托时，在这里查看完整翻新清单与客户要求。"
+	else:
+		_show_commission_detail(0)
 
 
 func _show_commission_detail(idx: int) -> void:
@@ -429,7 +493,49 @@ func _show_commission_detail(idx: int) -> void:
 	var entry_v: Variant = _commissions[idx]
 	if not entry_v is Dictionary:
 		return
-	_comm_detail_lbl.text = str((entry_v as Dictionary).get("detail_text", ""))
+	var entry: Dictionary = entry_v
+	_comm_detail_title_lbl.text = str(entry.get("title", "委托详情"))
+	_comm_detail_lbl.text = str(entry.get("detail_text", ""))
+
+
+func _fill_mail(entries_v: Variant, fallback_text: String) -> void:
+	for child in _mail_list.get_children():
+		_mail_list.remove_child(child)
+		child.queue_free()
+	var entries: Array = entries_v if entries_v is Array else []
+	if entries.is_empty():
+		var empty_card := PanelContainer.new()
+		empty_card.add_theme_stylebox_override("panel", _panel_style(CARD, BORDER, 12))
+		_mail_list.add_child(empty_card)
+		var empty := Label.new()
+		empty.text = fallback_text if not fallback_text.is_empty() else "收件箱里还没有邮件"
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty.add_theme_font_size_override("font_size", 14)
+		empty.add_theme_color_override("font_color", MUTED)
+		empty_card.add_child(empty)
+		return
+	for i in range(entries.size() - 1, -1, -1):
+		var entry_v: Variant = entries[i]
+		if not entry_v is Dictionary:
+			continue
+		var entry: Dictionary = entry_v
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", _panel_style(CARD, BORDER, 12))
+		_mail_list.add_child(card)
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 4)
+		card.add_child(v)
+		var from_lbl := Label.new()
+		from_lbl.text = str(entry.get("from", "系统"))
+		from_lbl.add_theme_font_size_override("font_size", 15)
+		from_lbl.add_theme_color_override("font_color", TILE_GREEN)
+		v.add_child(from_lbl)
+		var body_lbl := Label.new()
+		body_lbl.text = str(entry.get("text", ""))
+		body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body_lbl.add_theme_font_size_override("font_size", 14)
+		body_lbl.add_theme_color_override("font_color", INK)
+		v.add_child(body_lbl)
 
 
 func _fill_properties(entries_v: Variant) -> void:
