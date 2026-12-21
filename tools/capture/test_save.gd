@@ -1996,6 +1996,79 @@ func _test_m3_delivery(store: RefCounted) -> bool:
 	assert(not comm.place_shed_item("warm_lamp_01", {"blueprint": CraftCatalog.get_by_id("cat_aquarium_tank"), "position": [6.0, 0.35, -47.0], "rotationY": 0.0}), "known ineligible aquarium place rejected")
 	assert(not comm.place_shed_item("warm_lamp_01", {"blueprint": CraftCatalog.get_by_id("cat_pressed_flower"), "position": [6.0, 0.35, -47.0], "rotationY": 0.0}), "known ineligible pressed flower place rejected")
 	assert(CraftCatalog.catalog_id(comm.make_blueprint_for_item("chair_wood")) == "cat_rocking_chair", "slot blueprint issues default rocking chair")
+	# Extra (non-slot) shed furniture: floor items may be placed freely in the shed
+	# without counting toward the three required slots or quirk light tags.
+	var extra_before_children: int = comm.shed_furniture_group.get_child_count()
+	var extra_before_missing_count: int = (comm.missing_required_items() as Array).size()
+	var extra_rec: Dictionary = comm.place_shed_extra_item({"catalogId": "cat_woven_rug", "blueprint": CraftCatalog.get_by_id("cat_woven_rug"), "position": [6.0, 0.35, -47.0], "rotationY": 0.0, "dyeId": ""})
+	assert(not extra_rec.is_empty() and str(extra_rec.get("catalogId", "")) == "cat_woven_rug" and str(extra_rec.get("commissionItem", "x")) == "" and str(extra_rec.get("lightTag", "x")) == "", "extra rug placed inside shed with empty slot/light tags")
+	assert(comm.shed_furniture_group.get_child_count() == extra_before_children + 1, "extra rug adds one shed node")
+	assert(comm.missing_required_items().size() == extra_before_missing_count and not comm.is_item_placed("warm_lamp_01") and not comm.is_item_placed("bed_simple") and not comm.is_item_placed("chair_wood"), "extra rug leaves three-slot missing list unchanged")
+	assert(comm.place_shed_extra_item({"catalogId": "cat_woven_rug", "blueprint": CraftCatalog.get_by_id("cat_woven_rug"), "position": [0.0, 0.35, 0.0], "rotationY": 0.0}).is_empty(), "extra rug outside shed rejected")
+	assert(comm.place_shed_extra_item({"catalogId": "cat_nope_extra_rug", "position": [6.0, 0.35, -47.0], "rotationY": 0.0}).is_empty(), "extra rug with unknown catalog rejected")
+	assert(comm.place_shed_extra_item({"catalogId": "cat_pressed_flower", "blueprint": CraftCatalog.get_by_id("cat_pressed_flower"), "position": [6.0, 0.35, -47.0], "rotationY": 0.0}).is_empty(), "wall item rejected by extra API")
+	# Slot catalog item must not enter through the extra API (symmetric with place_shed_item rejecting slotless items).
+	var extra_placed_before_lamp_reject := (game.commissions_state["comm_01_laogu"]["shed"]["placed"] as Dictionary).size()
+	assert(comm.place_shed_extra_item({"catalogId": "cat_floor_lamp", "blueprint": CraftCatalog.get_by_id("cat_floor_lamp"), "position": [6.0, 0.35, -47.0], "rotationY": 0.0}).is_empty() and comm.shed_furniture_group.get_child_count() == extra_before_children + 1 and (game.commissions_state["comm_01_laogu"]["shed"]["placed"] as Dictionary).size() == extra_placed_before_lamp_reject and not comm.is_item_placed("warm_lamp_01"), "slot floor lamp rejected by extra API without new record or lamp slot completion")
+	game._on_catalog_item_selected("cat_woven_rug")
+	assert(game.placement.is_active and game._shed_placement_key == "__extra__" and CraftCatalog.catalog_id(game._pending_placement_bp) == "cat_woven_rug", "catalog rug starts shed extra placement")
+	game.placement.cancel(true)
+	assert(not game.placement.is_active and game._shed_placement_key == "" and comm.shed_furniture_group.get_child_count() == extra_before_children + 1, "cancelled extra placement adds no record")
+	game._on_catalog_item_selected("cat_pressed_flower")
+	assert(not game.placement.is_active and game._shed_placement_key == "", "wall catalog item rejected at shed extra entry")
+	var extra_inst_id := str(extra_rec.get("instanceId", ""))
+	assert(extra_inst_id.begins_with("shed_extra_"), "extra instance id uses shed_extra prefix")
+	var extra_dye_before := str(extra_rec.get("dyeId", ""))
+	var extra_next_dye := CraftCatalog.get_next_dye_id(extra_dye_before)
+	var extra_recolored: Dictionary = comm.recolor_shed_item(extra_inst_id)
+	assert(extra_next_dye != extra_dye_before and not extra_recolored.is_empty() and str(extra_recolored.get("dyeId", "")) == extra_next_dye, "extra rug recolors by instance id")
+	var extra_removed: Dictionary = comm.remove_shed_item(extra_inst_id)
+	assert(not extra_removed.is_empty() and comm.shed_furniture_group.get_child_count() == extra_before_children, "extra rug removed by instance id")
+	comm.restore_shed_item(extra_removed)
+	assert(comm.shed_furniture_group.get_child_count() == extra_before_children + 1, "restored extra rug rebuilds its node")
+	# Real F relocate of the extra: aim at its node (same _aim_shed_point pattern as the KEY_C lamp segment),
+	# start relocate, then persist before confirming — the autosave must keep the extra by its instanceId key.
+	var extra_node: Node3D = null
+	for child_v: Variant in comm.shed_furniture_group.get_children():
+		var child_node := child_v as Node3D
+		if child_node != null and str(child_node.get_meta("instance_id", "")) == extra_inst_id:
+			extra_node = child_node
+			break
+	assert(extra_node != null, "extra rug node exists for KEY_F relocate")
+	var extra_pos: Vector3 = extra_node.global_position
+	var extra_center_y := 0.15
+	if extra_node.has_meta("local_aabb"):
+		var extra_aabb_v: Variant = extra_node.get_meta("local_aabb")
+		if extra_aabb_v is AABB:
+			var extra_aabb: AABB = extra_aabb_v
+			extra_center_y = clampf(extra_aabb.get_center().y, 0.05, 1.4)
+	var extra_xz := Vector3(extra_pos.x, 0.0, extra_pos.z)
+	var extra_feet_candidates: Array[Vector3] = [extra_xz + Vector3(1.13, 0.0, 1.13), extra_xz + Vector3(1.6, 0.0, 0.0), extra_xz + Vector3(0.0, 0.0, 1.6), extra_xz + Vector3(-1.13, 0.0, 1.13), extra_xz + Vector3(1.13, 0.0, -1.13), extra_xz + Vector3(-1.6, 0.0, 0.0), extra_xz + Vector3(0.0, 0.0, -1.6), extra_xz + Vector3(-1.13, 0.0, -1.13)]
+	var aimed_extra := false
+	for feet_v: Vector3 in extra_feet_candidates:
+		_aim_shed_point(game, Vector3(extra_pos.x, extra_pos.y + extra_center_y, extra_pos.z), feet_v)
+		await physics_frame
+		if game.placement.get_aimed_placed_item_id() == extra_inst_id:
+			aimed_extra = true
+			break
+	assert(aimed_extra, "aimed extra rug node for KEY_F relocate")
+	game._sync_commission()
+	_key(KEY_F)
+	await process_frame
+	assert(game.placement.is_active and game._shed_placement_key == "__extra__" and not game._relocating_shed_item.is_empty(), "KEY_F started extra relocate")
+	game._persist_state()
+	var extra_mid_saved: Dictionary = store.load_state()
+	assert((extra_mid_saved.commissions["comm_01_laogu"]["shed"]["placed"] as Dictionary).has(extra_inst_id), "mid-relocate persist keeps shed extra by instance id")
+	game.placement.cancel(true)
+	await process_frame
+	assert(not game.placement.is_active and comm.shed_furniture_group.get_child_count() == extra_before_children + 1, "cancelled extra relocate restores rug")
+	# Second distinct extra: ids must be unique, non-empty and shed_extra_-prefixed; cleaned up in this segment.
+	var extra2_rec: Dictionary = comm.place_shed_extra_item({"catalogId": "cat_potted_plant", "blueprint": CraftCatalog.get_by_id("cat_potted_plant"), "position": [7.5, 0.35, -48.5], "rotationY": 0.0, "dyeId": ""})
+	var extra2_inst_id := str(extra2_rec.get("instanceId", ""))
+	assert(not extra2_rec.is_empty() and not extra2_inst_id.is_empty() and not extra_inst_id.is_empty() and extra2_inst_id != extra_inst_id and extra2_inst_id.begins_with("shed_extra_") and extra_inst_id.begins_with("shed_extra_"), "second extra gets a distinct shed_extra instance id")
+	assert(not comm.remove_shed_item(extra2_inst_id).is_empty() and comm.shed_furniture_group.get_child_count() == extra_before_children + 1, "second extra cleaned up in segment")
+	# First extra is retained through slot placement, delivery and the full reload below;
+	# later child-count expectations include it (3 slots + 1 extra) until the tail cleanup.
 	game._on_catalog_item_selected("cat_cozy_sofa")
 	assert(game.placement.is_active and game._shed_placement_key == "chair_wood" and CraftCatalog.catalog_id(game._pending_placement_bp) == "cat_cozy_sofa", "catalog choice starts placement with chosen sofa")
 	game.placement.cancel(true)
@@ -2057,7 +2130,8 @@ func _test_m3_delivery(store: RefCounted) -> bool:
 	_mouse_button(MOUSE_BUTTON_LEFT, true)
 	_mouse_button(MOUSE_BUTTON_LEFT, false)
 	await process_frame
-	assert(comm.task_done("place_required") and comm.shed_furniture_group.get_child_count() == 3, "all 3 shed items placed")
+	# Retained extra rug is still present: 3 required slots + 1 extra = 4 nodes.
+	assert(comm.task_done("place_required") and comm.shed_furniture_group.get_child_count() == 4, "all 3 shed items placed plus retained extra")
 	assert(game.placed_items.is_empty(), "home still empty after placing 3 shed items")
 	var shed_lamp_before: Dictionary = comm.placed_record_for_slot("warm_lamp_01")
 	var shed_lamp_old_dye := str(shed_lamp_before.get("dyeId", ""))
@@ -2066,7 +2140,7 @@ func _test_m3_delivery(store: RefCounted) -> bool:
 	var shed_recolored: Dictionary = comm.recolor_shed_item("shed_warm_lamp_01")
 	assert(not shed_recolored.is_empty() and str(shed_recolored.get("dyeId", "")) == shed_lamp_next_dye, "shed lamp recolor returns next dye")
 	assert(str(comm.placed_record_for_slot("warm_lamp_01").get("dyeId", "")) == shed_lamp_next_dye, "shed lamp record dye updated after recolor")
-	assert(comm.recolor_shed_item("shed_unknown_xyz").is_empty() and comm.shed_furniture_group.get_child_count() == 3, "unknown shed recolor is no-op")
+	assert(comm.recolor_shed_item("shed_unknown_xyz").is_empty() and comm.shed_furniture_group.get_child_count() == 4, "unknown shed recolor is no-op (3 slots + retained extra)")
 	# Old save fallback: a lamp record without instanceId still recolors by its slot-derived id.
 	var fallback_before_dye := str(comm.placed_record_for_slot("warm_lamp_01").get("dyeId", ""))
 	var fallback_next_dye := CraftCatalog.get_next_dye_id(fallback_before_dye)
@@ -2201,13 +2275,29 @@ func _test_m3_delivery(store: RefCounted) -> bool:
 	await physics_frame
 	var comm2 = game2.commission
 	assert(comm2.delivered() and comm2.powered() and comm2.task_done("place_required"), "delivered & powered restored")
-	assert(comm2.shed_furniture_group.get_child_count() == 3, "3 shed furniture nodes rebuilt after load")
+	# Retained extra survives reload too: 3 required slots + 1 extra = 4 nodes (was == 3 before the extra was kept).
+	assert(comm2.shed_furniture_group.get_child_count() == 4, "3 shed furniture nodes plus retained extra rebuilt after load")
+	var extra_reloaded: Dictionary = {}
+	var comm2_placed: Dictionary = (game2.commissions_state["comm_01_laogu"]["shed"]["placed"] as Dictionary)
+	for rec_v: Variant in comm2_placed.values():
+		if rec_v is Dictionary and str((rec_v as Dictionary).get("instanceId", "")) == extra_inst_id:
+			extra_reloaded = rec_v as Dictionary
+			break
+	assert(not extra_reloaded.is_empty() and str(extra_reloaded.get("dyeId", "")) == extra_next_dye, "retained extra rug survives save/reload by instance id with recolored dye")
 	assert(str(comm2.placed_record_for_slot("warm_lamp_01").get("dyeId", "")) == shed_lamp_final_dye, "shed lamp dye persisted across save/reload")
 	assert(int(game2.tool_tiers.get("mop", 0)) == 2 and int(game2.tool_tiers.get("drill", 0)) == 2, "tool upgrades persisted")
 	assert(game2.active_buffs.has("lakeside_porch_efficiency"), "region buff persisted")
 	assert((game2.journal_stats.get("clues", []) as Array).has("clue_laogu_ledger"), "story clue persisted")
 	assert(game2.horizon_beacon.is_lit("lakeside_laogu_shed"), "horizon beacon still lit after delivery reload")
 	assert(game2.placed_items.is_empty() and game2.placement.placed_group.get_child_count() == 0, "home furniture completely isolated after reload")
+	# Tail cleanup: delivered sheds lock furniture against remove_shed_item, so roll back to the
+	# undelivered state first (same reset pattern as the full-quirk retry above), then remove the
+	# retained extra with emit_change=false and restore the plain 3-slot node count.
+	game2.commissions_state["active"] = "comm_01_laogu"
+	game2.commissions_state["completed"] = []
+	game2.commissions_state["comm_01_laogu"]["delivered"] = false
+	comm2.bind(game2.commissions_state)
+	assert(not comm2.remove_shed_item(extra_inst_id, false).is_empty() and comm2.shed_furniture_group.get_child_count() == 3, "tail cleanup removes retained extra back to 3 slot nodes")
 	game2.queue_free()
 	await process_frame
 	assert(store.reset() == OK)

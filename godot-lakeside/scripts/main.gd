@@ -2849,7 +2849,9 @@ func undo_last_placement() -> bool:
 			return false
 		_placement_undo_stack.pop_back()
 		var item_key := str(entry.get("item_key", ""))
-		var label := commission.slot_label(item_key)
+		var label := str(entry.get("item_name", ""))
+		if label.is_empty():
+			label = commission.slot_label(item_key)
 		if action == "place":
 			var inst_id := str(entry.get("instance_id", "shed_" + item_key))
 			var removed_shed := commission.remove_shed_item(inst_id)
@@ -3011,6 +3013,35 @@ func undo_last_placement() -> bool:
 
 func _on_placement_confirmed(saved_item: Dictionary) -> void:
 	if not _shed_placement_key.is_empty():
+		if _shed_placement_key == "__extra__":
+			var was_relocate_extra := not _relocating_shed_item.is_empty()
+			var before_extra := _relocating_shed_item.duplicate(true)
+			var extra_record: Dictionary = commission.place_shed_extra_item(saved_item)
+			if extra_record.is_empty() and was_relocate_extra:
+				commission.restore_shed_item(_relocating_shed_item)
+			_shed_placement_key = ""
+			_relocating_shed_item = {}
+			_pending_placement_bp = {}
+			hud.set_placement_mode(false)
+			if not extra_record.is_empty():
+				var extra_bp: Dictionary = CraftCatalog.get_by_id(str(extra_record.get("catalogId", "")))
+				var extra_name := str(extra_bp.get("name", ""))
+				if extra_name.is_empty():
+					extra_name = "家具"
+				_push_placement_undo({
+					"action": "relocate" if was_relocate_extra else "place",
+					"is_shed": true,
+					"item_key": "",
+					"instance_id": str(extra_record.get("instanceId", "")),
+					"before_item": before_extra,
+					"item_name": extra_name,
+				})
+				audio.play_build()
+				_persist_state()
+				hud.show_toast("棚屋已摆好%s" % extra_name)
+			else:
+				hud.show_toast("请摆放在老顾棚屋室内")
+			return
 		var item_key := _shed_placement_key
 		var was_relocate := not _relocating_shed_item.is_empty()
 		var before_shed := _relocating_shed_item.duplicate(true)
@@ -3207,6 +3238,33 @@ func _start_shed_placement(item_key: String, relocating_record: Dictionary = {},
 	placement.invalid_boundary_reason = "请摆放在老顾棚屋室内"
 
 
+## 棚屋额外（非清单）家具起摆：镜像 _start_shed_placement 的边界/标志，_shed_placement_key 用哨兵 "__extra__"。
+func _start_shed_extra_placement(catalog_id: String, relocating_record: Dictionary = {}) -> void:
+	if not commission.active() or commission.delivered():
+		return
+	var bp: Dictionary = CraftCatalog.get_by_id(catalog_id)
+	if bp.is_empty() and not relocating_record.is_empty() and not str(relocating_record.get("catalogId", "")).is_empty():
+		bp = CraftCatalog.get_by_id(str(relocating_record.get("catalogId", "")))
+	if bp.is_empty():
+		if not relocating_record.is_empty():
+			commission.restore_shed_item(relocating_record)
+		return
+	bp["commissionItem"] = ""
+	if not _relocating_shed_item.is_empty():
+		commission.restore_shed_item(_relocating_shed_item)
+	_shed_placement_key = "__extra__"
+	_relocating_shed_item = relocating_record.duplicate(true)
+	_pending_placement_bp = bp.duplicate(true)
+	var dye_id := str(relocating_record.get("dyeId", ""))
+	audio.play_pickup()
+	hud.set_placement_mode(true, "棚屋家具：" + str(bp.get("name", "家具")), CraftCatalog.get_dye_name(dye_id))
+	placement.start_placement(_pending_placement_bp, dye_id, _relocating_shed_item)
+	placement.spawn_on_confirm = false
+	placement.allow_fallback = false
+	placement.position_validator = func(p: Vector3) -> bool: return commission.inside_shed(p)
+	placement.invalid_boundary_reason = "请摆放在老顾棚屋室内"
+
+
 func _remember_my_wish(bp: Dictionary) -> void:
 	if bp.is_empty():
 		return
@@ -3343,7 +3401,10 @@ func _handle_relocate_furniture() -> void:
 		var removed_shed := commission.remove_shed_item(aimed_id, false)
 		if removed_shed.is_empty():
 			return
-		_start_shed_placement(str(removed_shed.get("commissionItem", "")), removed_shed)
+		if commission.resolve_record_slot("", removed_shed).is_empty():
+			_start_shed_extra_placement(str(removed_shed.get("catalogId", "")), removed_shed)
+		else:
+			_start_shed_placement(commission.resolve_record_slot("", removed_shed), removed_shed)
 		return
 	var removed := _remove_placed_record(aimed_id)
 	if removed.is_empty():
@@ -3369,12 +3430,20 @@ func _handle_dismantle_furniture() -> void:
 		if removed_shed.is_empty():
 			return
 		var key := str(removed_shed.get("commissionItem", ""))
-		var label := commission.slot_label(key)
+		var label := ""
+		if key.is_empty():
+			var dismantle_catalog_id := commission.resolve_record_catalog_id("", removed_shed)
+			label = str(CraftCatalog.get_by_id(dismantle_catalog_id).get("name", ""))
+			if label.is_empty():
+				label = "家具"
+		else:
+			label = commission.slot_label(key)
 		_push_placement_undo({
 			"action": "dismantle",
 			"is_shed": true,
 			"item_key": key,
 			"before_item": removed_shed.duplicate(true),
+			"item_name": label,
 		})
 		audio.play_pickup()
 		_persist_state()
@@ -3808,7 +3877,12 @@ func _on_catalog_item_selected(item_id: String) -> void:
 	if _at_shed() and not commission.delivered():
 		var shed_key := commission.item_key_for_catalog_id(item_id)
 		if shed_key.is_empty():
-			hud.show_toast("棚屋要放暖光灯具、能躺的床和能坐的椅子")
+			var extra_bp: Dictionary = CraftCatalog.get_by_id(item_id)
+			if not extra_bp.is_empty() and str(extra_bp.get("placement", "")) == "floor":
+				hud.close_wish()
+				_start_shed_extra_placement(item_id)
+				return
+			hud.show_toast("棚屋只能摆地面的家具")
 			return
 		hud.close_wish()
 		if commission.is_item_placed(shed_key):
@@ -4744,6 +4818,10 @@ func _persist_state() -> void:
 	var commissions_payload := commissions_state
 	if not _relocating_shed_item.is_empty() and commissions_state.get(commission.ID) is Dictionary:
 		var rel_key := str(_relocating_shed_item.get("commissionItem", ""))
+		if rel_key.is_empty():
+			rel_key = commission.resolve_record_slot("", _relocating_shed_item)
+		if rel_key.is_empty():
+			rel_key = str(_relocating_shed_item.get("instanceId", ""))
 		if not rel_key.is_empty():
 			commissions_payload = commissions_state.duplicate(true)
 			var cid_entry: Dictionary = commissions_payload[commission.ID]

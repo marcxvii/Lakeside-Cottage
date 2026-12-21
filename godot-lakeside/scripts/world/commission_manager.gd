@@ -654,6 +654,86 @@ func place_shed_item(item_key: String, saved_item: Dictionary) -> bool:
 	return true
 
 
+## 生成不与现有 placed 记录冲突的额外家具 instanceId（纯计数查重，无随机源）。
+func _unique_shed_extra_instance_id(placed: Dictionary) -> String:
+	var n := 1
+	while true:
+		var candidate := "shed_extra_%d" % n
+		var taken := placed.has(candidate)
+		if not taken:
+			for key_v: Variant in placed.keys():
+				var rec_v: Variant = placed[key_v]
+				if rec_v is Dictionary and str((rec_v as Dictionary).get("instanceId", "")) == candidate:
+					taken = true
+					break
+		if not taken:
+			return candidate
+		n += 1
+	return "shed_extra_fallback"
+
+
+## 额外家具（非清单）入棚：只认图鉴 floor 条目，commissionItem/lightTag 置空，不计三槽与 quirks 灯光标签。
+## 返回写入的记录副本；守卫不通过返回空字典。
+func place_shed_extra_item(saved_item: Dictionary) -> Dictionary:
+	if not active() or delivered():
+		return {}
+	var pos_arr: Variant = saved_item.get("position", [])
+	if not pos_arr is Array or (pos_arr as Array).size() < 3:
+		return {}
+	var pos := Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
+	if not inside_shed(pos):
+		return {}
+	# 图鉴 id 解析与 place_shed_item 同模式：先内嵌 blueprint，再顶层 catalogId。
+	var actual_catalog_id := ""
+	var bp_v: Variant = saved_item.get("blueprint", {})
+	if bp_v is Dictionary and not (bp_v as Dictionary).is_empty():
+		actual_catalog_id = CraftCatalog.catalog_id(bp_v as Dictionary)
+	if actual_catalog_id.is_empty():
+		actual_catalog_id = str(saved_item.get("catalogId", ""))
+	if actual_catalog_id.is_empty():
+		return {}
+	var bp := CraftCatalog.get_by_id(actual_catalog_id)
+	if bp.is_empty():
+		return {}
+	if not slot_for_catalog_id(actual_catalog_id).is_empty():
+		return {}
+	if str(bp.get("placement", "")) != "floor":
+		return {}
+	var s := _shed()
+	var placed: Dictionary = s.get("placed", {})
+	# 重摆沿用 shed_ 前缀的原 instanceId 保住身份（撤销重摆靠同 id 覆盖还原）；
+	# placement 生成的 cat_*_时间戳 id 不沿用，改生成 shed_extra_ 唯一 id，保证 shed_ 路由可达。
+	var wanted_id := str(saved_item.get("instanceId", ""))
+	var instance_id := ""
+	if wanted_id.begins_with("shed_") and not placed.has(wanted_id):
+		var wanted_taken := false
+		for key_v: Variant in placed.keys():
+			var rec_v: Variant = placed[key_v]
+			if rec_v is Dictionary and str((rec_v as Dictionary).get("instanceId", "")) == wanted_id:
+				wanted_taken = true
+				break
+		if not wanted_taken:
+			instance_id = wanted_id
+	if instance_id.is_empty():
+		instance_id = _unique_shed_extra_instance_id(placed)
+	var record := {
+		"instanceId": instance_id,
+		"commissionItem": "",
+		"catalogId": actual_catalog_id,
+		"position": [snappedf(pos.x, 0.001), snappedf(pos.y, 0.001), snappedf(pos.z, 0.001)],
+		"rotationY": snappedf(float(saved_item.get("rotationY", 0.0)), 0.001),
+		"dyeId": str(saved_item.get("dyeId", "")),
+		"lightTag": "",
+	}
+	# 同 instanceId 旧记录以字典键覆盖，不新增第二条。
+	placed[instance_id] = record
+	s["placed"] = placed
+	rebuild_shed_furniture()
+	_check_task_toasts()
+	progress_changed.emit()
+	return record.duplicate(true)
+
+
 func remove_shed_item(instance_id: String, emit_change: bool = true) -> Dictionary:
 	if not active() or delivered():
 		return {}
@@ -722,6 +802,56 @@ func restore_shed_item(record: Dictionary) -> void:
 	# 旧键记录按其 catalogId 解析槽位后入字典（commissionItem 回落兼容无图鉴信息的记录）。
 	var slot_id := resolve_record_slot("", record)
 	if slot_id.is_empty():
+		# 额外家具分支：图鉴条目已知且无槽、位置合法时按 instanceId 恢复，不占三槽；
+		# 无图鉴信息或 position 非法仍直接返回。
+		var extra_catalog_id := str(record.get("catalogId", ""))
+		if extra_catalog_id.is_empty():
+			var extra_bp_v: Variant = record.get("blueprint", {})
+			if extra_bp_v is Dictionary and not (extra_bp_v as Dictionary).is_empty():
+				extra_catalog_id = CraftCatalog.catalog_id(extra_bp_v as Dictionary)
+		if extra_catalog_id.is_empty() or CraftCatalog.get_by_id(extra_catalog_id).is_empty() or not _record_has_position(record):
+			return
+		var extra_bp := CraftCatalog.get_by_id(extra_catalog_id)
+		if str(extra_bp.get("placement", "")) != "floor":
+			return
+		var extra_pos_arr: Variant = record.get("position", [])
+		var extra_pos := Vector3(float(extra_pos_arr[0]), float(extra_pos_arr[1]), float(extra_pos_arr[2]))
+		if not inside_shed(extra_pos):
+			return
+		var restored_extra: Dictionary = record.duplicate(true)
+		restored_extra["commissionItem"] = ""
+		restored_extra["catalogId"] = extra_catalog_id
+		restored_extra["lightTag"] = ""
+		var s_extra := _shed()
+		var placed_extra: Dictionary = s_extra.get("placed", {})
+		var wanted_extra_id := str(restored_extra.get("instanceId", ""))
+		var extra_id_conflict := REQUIRED_SLOT_ORDER.has(wanted_extra_id)
+		if not extra_id_conflict:
+			for req_slot_id: String in REQUIRED_SLOT_ORDER:
+				if wanted_extra_id == "shed_" + req_slot_id:
+					extra_id_conflict = true
+					break
+		if not extra_id_conflict and not wanted_extra_id.is_empty():
+			for key_v: Variant in placed_extra.keys():
+				var existing_v: Variant = placed_extra[key_v]
+				if existing_v is Dictionary and (str((existing_v as Dictionary).get("instanceId", "")) == wanted_extra_id or str(key_v) == wanted_extra_id) and not resolve_record_slot(str(key_v), existing_v as Dictionary).is_empty():
+					extra_id_conflict = true
+					break
+		var extra_instance_id := ""
+		if wanted_extra_id.begins_with("shed_extra_") and not extra_id_conflict:
+			extra_instance_id = wanted_extra_id
+		else:
+			extra_instance_id = _unique_shed_extra_instance_id(placed_extra)
+			restored_extra["instanceId"] = extra_instance_id
+		for key_v: Variant in placed_extra.keys():
+			var existing_v: Variant = placed_extra[key_v]
+			if existing_v is Dictionary and str(key_v) != extra_instance_id and str((existing_v as Dictionary).get("instanceId", "")) == extra_instance_id and resolve_record_slot(str(key_v), existing_v as Dictionary).is_empty():
+				placed_extra.erase(key_v)
+		placed_extra[extra_instance_id] = restored_extra
+		s_extra["placed"] = placed_extra
+		rebuild_shed_furniture()
+		_task_done = _compute_task_done()
+		_refresh_sheet()
 		return
 	var restored: Dictionary = record.duplicate(true)
 	restored["commissionItem"] = slot_id
