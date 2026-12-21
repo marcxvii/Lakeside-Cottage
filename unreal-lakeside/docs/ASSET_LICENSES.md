@@ -1,0 +1,40 @@
+# 资产来源与授权
+
+本工程只使用授权清楚的资产。付费资产未经制作人明确授权不得下载。所有二进制源文件只保存在本地，Git 只提交清单和脚本。
+
+## 已核实 CC0 资产
+
+下表资产已经确认授权并且脚本可以自动准备。清单文件为 `Assets/SourceCC0/manifest.json`，由 `Tools/fetch_cc0_assets.py` 生成。
+
+| 资产 | 数量 | 来源 | 授权 |
+| --- | --- | --- | --- |
+| PBR 贴图组 | 16 组 | Poly Haven，经 Godot 本地缓存复制 | CC0 |
+| 自然模型 | 8 个 | Poly Haven，经 Godot 本地缓存复制 | CC0 |
+| HDRI 天空 | day 和 night 各一 | Poly Haven，经 Godot 本地缓存复制 | CC0 |
+| 湖景木屋模型 Mint Lake House | 1 个 2.9MB GLB | mint.gg 免登录下载 | CC0 1.0 |
+
+Poly Haven 贴图组包括 wood planks、parquet、rock、terrain grass、terrain dirt、bark、fabric、rough linen、plaster、roof 等。自然模型包括 boulder rock、bush shrub、fallen log、moss rocks、tree stump 等。
+
+Mint 湖景木屋由 Mint 生成模型后以 CC0 1.0 发布。文件事实为 18876 个三角面，单网格单材质，交付尺寸需要均匀放大到住宅尺度。它是免登录阶段的外景候选模型。它的材质只有单材质通道，画面表现需要装机后截图判断，不能直接认定达到愿景图质量。
+
+## Fab 候选资产
+
+Fab 免费资产也必须登录 Epic 账户后才能下载。登录完成后按授权状态确认价格再下载：
+
+| 资产 | 状态 | 说明 |
+| --- | --- | --- |
+| Modular Rural Cabins | Free Forever | 156 个模块化网格，官方说明已支持 Lumen 和 Nanite。本轮首选建筑来源。下载链接为 fab.com/listings/508fe84a-4976-4cfe-9a40-c2b9533da601 |
+| Nordic Fishing Hut Coastal Lakeside Cabin | 限时免费已结束 | 569 个网格 1.67GB。免费期在 2026 年 8 月 25 日结束，现在的价格必须在下载前确认，价格不是零时需要制作人授权。 |
+
+Fab 资产的价格和授权以登录后的商品页为准。本文件记录的是 2026 年 12 月 21 日的公开页面信息。下载前必须重新核对商品页的免费状态。
+
+## 授权未确认资产
+
+Godot 工程中的家具 GLB 模型和建筑 cabin.glb 暂未确认来源授权。本轮不复制这些文件到 UE 工程，也不通过 Git 分发。如果后续确认它们来自 CC0 来源，再补登记后使用。
+
+## 使用规则
+
+- Poly Haven 法线贴图只使用 nor_gl 通道，禁止 nor_dx。
+- 模型导入 UE 时保留嵌入贴图，建筑硬表面模型要有倒角和正确法线。
+- 每新增一套资产，先在本文件登记来源、授权和用途，再运行准备脚本。
+- 第三方二进制资产默认不进 Git。CC0 资产虽然允许再分发，本工程仍保持二进制本地存放和清单提交的规则，方便换机恢复。

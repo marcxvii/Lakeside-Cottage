@@ -1,0 +1,35 @@
+# UE generated dirs (never commit cache/compile output)
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+.vs/
+Build/
+Builds/
+Packages/
+*.sln
+*.suo
+*.user
+*.log
+Logs/
+
+# Staged CC0 source binaries are regenerable via Tools/fetch_cc0_assets.py
+# (manifest.json stays committed; bytes stay local)
+Assets/SourceCC0/**/*.jpg
+Assets/SourceCC0/**/*.jpeg
+Assets/SourceCC0/**/*.png
+Assets/SourceCC0/**/*.hdr
+Assets/SourceCC0/**/*.exr
+Assets/SourceCC0/**/*.glb
+Assets/SourceCC0/**/*.gltf
+Assets/SourceCC0/**/*.fbx
+Assets/SourceCC0/**/*.obj
+Assets/SourceCC0/**/*.zip
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+__pycache__/
+*.pyc
