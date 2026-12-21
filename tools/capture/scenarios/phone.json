@@ -1,0 +1,11 @@
+{
+  "biome": "lakeside",
+  "houseStyle": "classic_log",
+  "gameMode": "story",
+  "graphicsQuality": "balanced",
+  "hud": true,
+  "shots": [
+    {"name": "arrival", "action": "play", "pos": [3, 0.05, 7.5], "ground": true},
+    {"name": "phone", "action": "phone", "pos": [3, 0.05, 7.5], "ground": true}
+  ]
+}

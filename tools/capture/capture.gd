@@ -975,6 +975,15 @@ func _exercise(action: String) -> bool:
 		"catalog":
 			_key(KEY_TAB)
 			return hud.is_wish_open
+		"phone":
+			hud.set_start_overlay_visible(false)
+			game.v3_lifestyle = true
+			game._phone_send_sms("老顾", "到了没？房东那边手续都办完了，钥匙在工作台上。那屋空了两年，慢慢收拾，不用急。")
+			game._play_walkie_talkie("v3_laogu_offer")
+			if not game._phone_incoming:
+				return false
+			game._toggle_phone()
+			return game.hud.is_phone_open
 		"catalog_lighting":
 			_key(KEY_TAB)
 			if not hud.is_wish_open:
@@ -1836,6 +1845,7 @@ func run_capture() -> void:
 			"starter_place": game.hud.set_start_overlay_visible(false)
 			"house_gate": game.hud.close_wish()
 			"inventory": game.hud.close_backpack()
+			"phone": game.hud.close_phone()
 			"surface_tab": game.hud.close_wish()
 			"mywishes": game.hud.close_wish()
 			"tutorial_pick": game.placement.cancel(true)

@@ -12,6 +12,7 @@ const DEFAULT_KEYS: Dictionary = {
 	"interact": KEY_E,
 	"open_backpack": KEY_B,
 	"open_wish": KEY_TAB,
+	"open_phone": KEY_N,
 	"rotate_left": KEY_Q,
 	"rotate_right": KEY_E,
 	"toggle_time": KEY_T,
@@ -37,6 +38,7 @@ const REBINDABLE_ACTIONS: Array[Dictionary] = [
 	{"id": "interact", "label": "互动或确认"},
 	{"id": "open_backpack", "label": "背囊"},
 	{"id": "open_wish", "label": "建造图鉴"},
+	{"id": "open_phone", "label": "手机"},
 	{"id": "rotate_left", "label": "左旋转（家具或房屋）"},
 	{"id": "rotate_right", "label": "右旋转（家具或房屋）"},
 	{"id": "toggle_time", "label": "昼夜切换"},
@@ -79,6 +81,7 @@ const GAMEPAD_BUTTON_ACTIONS: Dictionary = {
 	JOY_BUTTON_B: "pause",
 	JOY_BUTTON_X: "interact",
 	JOY_BUTTON_Y: "open_wish",
+	JOY_BUTTON_RIGHT_STICK: "open_phone",
 	JOY_BUTTON_BACK: "open_backpack",
 	JOY_BUTTON_START: "pause",
 	JOY_BUTTON_LEFT_SHOULDER: "rotate_left",
@@ -219,6 +222,7 @@ static func apply() -> void:
 	_add_joy_button("jump", JOY_BUTTON_A)
 	_add_joy_button("interact", JOY_BUTTON_X)
 	_add_joy_button("open_wish", JOY_BUTTON_Y)
+	_add_joy_button("open_phone", JOY_BUTTON_RIGHT_STICK)
 	_add_joy_button("open_backpack", JOY_BUTTON_BACK)
 	_add_joy_button("rotate_left", JOY_BUTTON_LEFT_SHOULDER)
 	_add_joy_button("rotate_right", JOY_BUTTON_RIGHT_SHOULDER)

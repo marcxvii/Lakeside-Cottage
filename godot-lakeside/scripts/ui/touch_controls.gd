@@ -10,6 +10,7 @@ signal move_changed(vec: Vector2, sprinting: bool)
 signal interact_pressed()
 signal jump_pressed()
 signal catalog_pressed()
+signal phone_pressed()
 signal menu_pressed()
 signal time_pressed()
 signal weather_pressed()
@@ -40,6 +41,7 @@ var _look_has_last: bool = false
 var _btn_interact: Button
 var _btn_jump: Button
 var _btn_catalog: Button
+var _btn_phone: Button
 var _place_bar: HBoxContainer
 var _quick_bar: HBoxContainer
 
@@ -144,6 +146,9 @@ func _build_ui() -> void:
 
 	_btn_catalog = _make_round_btn("图鉴", 76, 17, Vector2(-98, -96), func() -> void: catalog_pressed.emit())
 	_root.add_child(_btn_catalog)
+
+	_btn_phone = _make_round_btn("手机", 76, 17, Vector2(-280, -202), func() -> void: phone_pressed.emit())
+	_root.add_child(_btn_phone)
 
 	# Top-right (landscape) / top-center (portrait) compact quick bar (Time / Weather / Biome / Menu)
 	_quick_bar = HBoxContainer.new()
@@ -294,7 +299,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _is_over_action_button(pos: Vector2) -> bool:
-	for b in [_btn_interact, _btn_jump, _btn_catalog]:
+	for b in [_btn_interact, _btn_jump, _btn_catalog, _btn_phone]:
 		if b and b.visible and b.get_global_rect().grow(10.0).has_point(pos):
 			return true
 	if _place_bar and _place_bar.visible and _place_bar.get_global_rect().grow(10.0).has_point(pos):

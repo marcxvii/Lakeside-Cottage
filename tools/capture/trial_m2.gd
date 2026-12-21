@@ -108,11 +108,13 @@ class NightTrial extends "res://scripts/main.gd":
 
 static func start_trial(parent: Window, folder: String) -> NightTrial:
 	var game := NightTrial.new()
+	game.legacy_m1_trial = true
 	game._save_store = game.SaveStore.new(folder.path_join("trial.json"))
 	game.timing_path = folder.path_join("timing.json")
 	parent.add_child(game)
 	if game.hud.is_onboarding_open:
 		game.hud._onb_skip_btn.pressed.emit()
+	game.player.reset_pose(game.cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35), 0.0, -0.05)
 	if not game._guiding_renovation() or not game.cabin.is_inside(game.player.global_position):
 		push_error("Expected a fresh lakeside renovation")
 		game.queue_free()

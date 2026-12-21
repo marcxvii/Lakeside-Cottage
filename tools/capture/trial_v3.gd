@@ -121,7 +121,7 @@ static func start_trial(parent: Window, folder: String) -> V3Trial:
 	parent.add_child(game)
 	if game.hud.is_onboarding_open:
 		game.hud._onb_skip_btn.pressed.emit()
-	if not game._guiding_renovation() or not game.cabin.is_inside(game.player.global_position):
+	if not game._guiding_renovation() or game.cabin.is_inside(game.player.global_position):
 		push_error("Expected a fresh lakeside cabin for v3 trial")
 		game.queue_free()
 		return null

@@ -1555,6 +1555,7 @@ func _test_m2_trial() -> bool:
 	var launcher: Script = load(get_script().resource_path.get_base_dir().path_join("trial_m2.gd"))
 	var game: Game = launcher.start_trial(root, folder)
 	assert(game != null and game._save_store.path == folder.path_join("trial.json"))
+	assert(not game.v3_lifestyle, "M2 trial keeps the legacy night director live")
 	await physics_frame
 	await physics_frame
 	game.player.set_physics_process(false)
@@ -3218,6 +3219,9 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	assert(not game._guiding_renovation(), "v3 home renovation finishes on POWERED without forced night")
 	assert(not game.commission.board_locked, "commission unlocks immediately after home is powered")
 	assert(game.hud._quest_title.text == "去接老顾的委托")
+	game._handle_workbench_interact()
+	assert(game.hud.is_reading_open and bool(game.night_flags.get("house_file_read", false)), "workbench first use opens the house purchase file")
+	game.hud.close_reading()
 
 	# 3. Accept Laogu commission, complete shed requirements + warm_gray quirk, deliver for ¥1,500.
 	_aim_shed_point(game, game.commission.board, Vector3(4.9, 0.25, -4.6))
@@ -3317,6 +3321,24 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	normal_game._on_onboarding_completed(JourneyProfile.create_default_profile())
 	assert(normal_game.v3_lifestyle, "normal lakeside story entry must run v3_lifestyle")
 	assert(normal_game.hud.shop_mode, "shop must be browsable before first commission")
+	assert(not normal_game.cabin.is_inside(normal_game.player.global_position), "v3 arrival spawns outside on the lakeside path")
+	assert(not normal_game.phone_messages.is_empty(), "arrival seeds Laogu welcome text")
+	assert(normal_game._phone_incoming, "welcome call rings on arrival")
+	normal_game._phone_answer_call()
+	assert(normal_game._phone_call_active and normal_game.hud.is_phone_open, "answering opens the phone call")
+	normal_game._phone_advance_call()
+	normal_game._phone_advance_call()
+	normal_game._phone_advance_call()
+	assert(not normal_game._phone_call_active and not normal_game.hud.is_phone_open, "walking through call lines ends the call and closes the phone")
+	normal_game._play_walkie_talkie("v3_laogu_offer")
+	assert(normal_game._phone_incoming, "offer arrives as a phone call, not the walkie")
+	normal_game._update_phone(61.0)
+	assert(not normal_game._phone_incoming, "unanswered call expires")
+	var missed_found := false
+	for m_v: Variant in normal_game.phone_messages:
+		if m_v is Dictionary and str(m_v.get("text", "")).contains("没接上"):
+			missed_found = true
+	assert(missed_found, "unanswered call falls back to a text")
 	normal_game.queue_free()
 	await process_frame
 	# 7b. A v3 save reloaded fresh must refresh the work order without the prepaid line before any shed event.
@@ -3327,6 +3349,11 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	reloaded._sync_commission()
 	assert(reloaded.v3_lifestyle, "reloaded save keeps v3_lifestyle")
 	assert(not reloaded.commission.sheet.text.contains("预付灯油"), "reloaded v3 work order must not show prepaid lamp oil")
+	var phone_found := false
+	for m_v: Variant in reloaded.phone_messages:
+		if m_v is Dictionary and str(m_v.get("text", "")).contains("没接上"):
+			phone_found = true
+	assert(phone_found, "missed-call text persists across reload")
 	# 7c. Showcase entered from playing restores playing, the start overlay and prior cabin visibility.
 	reloaded.cabin.visible = false
 	reloaded.enter_showcase_mode()
@@ -3334,6 +3361,10 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	assert(not reloaded.hud.is_onboarding_open, "showcase entry leaves onboarding closed")
 	reloaded.exit_showcase_mode()
 	assert(reloaded.app_phase == "playing" and reloaded.hud._start_overlay.visible and not reloaded.cabin.visible, "showcase exit from playing restores start overlay and cabin visibility")
+	reloaded.enter_showcase_mode()
+	reloaded._clear_world_progress()
+	assert(not reloaded.showcase_mode and not reloaded.lakeside_showcase.is_showcase_active, "clearing world progress from showcase deactivates showcase")
+	assert(reloaded.placement.placed_group.visible, "clearing world progress restores placed furniture group visibility")
 	reloaded.queue_free()
 	await process_frame
 

@@ -34,6 +34,14 @@ var _hearth_checked := false
 var radio_channel_id: String = ""
 var _radio_caption_timer: float = 0.0
 var _radio_line_idx: int = 0
+var phone_messages: Array = []
+var _phone_incoming: bool = false
+var _phone_call_active: bool = false
+var _phone_channel: String = ""
+var _phone_lines: Array = []
+var _phone_line_idx: int = 0
+var _phone_ring_timer: float = 0.0
+var _phone_ring_sfx_timer: float = 0.0
 var footprints: SnowFootprints
 var fishing: FishingSystem
 var festival: FestivalSystem
@@ -375,6 +383,11 @@ func _ready() -> void:
 	hud.reading_closed.connect(_on_modal_closed)
 	hud.radio_channel_selected.connect(_on_radio_channel_selected)
 	hud.radio_closed.connect(_on_modal_closed)
+	hud.phone_closed.connect(_on_modal_closed)
+	hud.phone_call_accepted.connect(_phone_answer_call)
+	hud.phone_call_declined.connect(_phone_decline_call)
+	hud.phone_call_next.connect(_phone_advance_call)
+	hud.phone_shop_requested.connect(_on_phone_shop_requested)
 	hud.visitor_trade_clicked.connect(_on_visitor_trade)
 	hud.visitor_closed.connect(_on_modal_closed)
 	hud.delivery_summary_closed.connect(_on_modal_closed)
@@ -417,6 +430,7 @@ func _ready() -> void:
 			_handle_interact()
 	)
 	touch_controls.jump_pressed.connect(func() -> void: player.request_jump())
+	touch_controls.phone_pressed.connect(func() -> void: _toggle_phone())
 	touch_controls.catalog_pressed.connect(func() -> void:
 		if _hands_busy():
 			return
@@ -476,7 +490,7 @@ func _ready() -> void:
 		hud.set_update_ui("单机版 %s" % updater.get_version_label(), "检查更新", false, false)
 
 	player.pointer_lock_changed.connect(func(locked: bool) -> void:
-		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open and not hud.is_reading_open and not hud.is_radio_open and not hud.is_visitor_open:
+		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open and not hud.is_reading_open and not hud.is_radio_open and not hud.is_phone_open and not hud.is_visitor_open:
 			hud.set_start_overlay_visible(not locked)
 	)
 
@@ -495,6 +509,9 @@ func _ready() -> void:
 		if saved_js is Dictionary:
 			for k in saved_js:
 				journal_stats[k] = saved_js[k]
+		var saved_phone: Variant = saved.get("phoneMessages", [])
+		if saved_phone is Array:
+			phone_messages = saved_phone.duplicate(true)
 		cabin.set_house_style(str(saved.get("houseStyle", JourneyProfile.get_recommended_house_style(journey_profile))))
 		cabin.set_stage(int(saved.get("cabinStage", 0)))
 		cabin.set_wall_surface(str(saved.get("wallSurface", "default")))
@@ -811,6 +828,7 @@ func _process(delta: float) -> void:
 		visitor_system.set_context(current_biome_id, game_mode == "story")
 		visitor_system.update_system(dt, _elapsed, day_now, night_factor, player.global_position, inside, in_penthouse, is_sheltered)
 	_update_radio_captions(dt)
+	_update_phone(dt)
 	terrain.update_water(_elapsed, time_weather.get_sun_direction(), time_weather.get_sky_horizon_color(), night_factor, time_weather.get_rain_intensity(), time_weather.weather)
 	terrain.set_trample_source(player.global_position, app_phase == "playing" and player.is_on_floor() and not player.is_resting and not in_penthouse)
 	terrain.update_harvestables(dt, _elapsed, player.global_position)
@@ -950,6 +968,9 @@ func _play_walkie_talkie(channel_id: String) -> void:
 	var ch := StoryRelics.get_channel(channel_id)
 	if ch.is_empty():
 		return
+	if v3_lifestyle and (channel_id.begins_with("v3_") or channel_id in ["laogu_living", "laogu_secret_note"]):
+		_start_phone_call(channel_id)
+		return
 	radio_channel_id = channel_id
 	_radio_line_idx = 0
 	_radio_caption_timer = 0.0
@@ -965,11 +986,182 @@ func _stop_radio() -> void:
 	# Walkie key-down squelch tail before the channel drops (v0.38-a).
 	if audio.is_radio_walkie():
 		audio.play_walkie_squelch(false)
+	_phone_incoming = false
+	_phone_call_active = false
+	_phone_channel = ""
+	_phone_lines = []
+	_phone_line_idx = 0
+	_phone_ring_timer = 0.0
+	if hud != null:
+		hud.hide_phone_incoming()
+		if hud.is_phone_open:
+			hud.close_phone()
 	radio_channel_id = ""
 	audio.stop_radio()
 	hud.set_radio_caption("")
 	if hud.is_radio_open:
 		hud.open_radio(StoryRelics.get_radio_channels(journal_stats.get("relics", [])), "")
+
+
+func _start_phone_call(channel_id: String) -> void:
+	var ch := StoryRelics.get_channel(channel_id)
+	if ch.is_empty():
+		return
+	if _phone_incoming or _phone_call_active:
+		_phone_missed_call()
+	if not radio_channel_id.is_empty():
+		_stop_radio()
+	_phone_channel = channel_id
+	_phone_lines = ch.get("lines", [])
+	_phone_line_idx = 0
+	_phone_incoming = true
+	_phone_call_active = false
+	_phone_ring_timer = 60.0
+	_phone_ring_sfx_timer = 0.0
+	if audio != null:
+		audio.play_wind_chime(false)
+	hud.set_radio_caption("")
+	hud.show_phone_incoming("老顾")
+
+
+func _update_phone(dt: float) -> void:
+	if not _phone_incoming:
+		return
+	_phone_ring_timer -= dt
+	_phone_ring_sfx_timer -= dt
+	if _phone_ring_sfx_timer <= 0.0:
+		_phone_ring_sfx_timer = 8.0
+		if audio != null:
+			audio.play_wind_chime(true)
+	if _phone_ring_timer <= 0.0:
+		_phone_missed_call()
+
+
+func _phone_missed_call() -> void:
+	if not _phone_incoming and not _phone_call_active:
+		return
+	var first_line := str(_phone_lines[0]) if not _phone_lines.is_empty() else ""
+	_phone_incoming = false
+	_phone_call_active = false
+	_phone_channel = ""
+	hud.hide_phone_incoming()
+	if hud.is_phone_open:
+		hud.close_phone()
+	_phone_send_sms("老顾", "刚给你打电话没接上。" + (" " + first_line if not first_line.is_empty() else ""))
+
+
+func _phone_answer_call() -> void:
+	if not _phone_incoming:
+		return
+	_phone_incoming = false
+	_phone_call_active = true
+	_phone_line_idx = 0
+	hud.hide_phone_incoming()
+	_open_phone_ui()
+	_update_phone_call_line()
+
+
+func _phone_decline_call() -> void:
+	if _phone_incoming:
+		_phone_missed_call()
+	elif _phone_call_active:
+		_phone_end_call()
+
+
+func _phone_advance_call() -> void:
+	if not _phone_call_active:
+		return
+	_phone_line_idx += 1
+	if _phone_line_idx >= _phone_lines.size():
+		_phone_end_call()
+		return
+	_update_phone_call_line()
+
+
+func _update_phone_call_line() -> void:
+	if _phone_lines.is_empty():
+		return
+	var idx := clampi(_phone_line_idx, 0, _phone_lines.size() - 1)
+	hud.set_phone_call_line("老顾", str(_phone_lines[idx]), idx >= _phone_lines.size() - 1, false)
+
+
+func _phone_end_call() -> void:
+	_phone_call_active = false
+	_phone_channel = ""
+	_phone_lines = []
+	_phone_line_idx = 0
+	if hud.is_phone_open:
+		hud.close_phone()
+
+
+func _phone_send_sms(from: String, text: String) -> void:
+	phone_messages.append({"from": from, "text": text})
+	_persist_state()
+	if not hud.is_phone_open:
+		hud.show_toast("%s发来短信，按 %s 查看" % [from, Keybindings.label("open_phone")])
+
+
+func _toggle_phone() -> void:
+	if hud.is_phone_open:
+		hud.close_phone()
+		return
+	if app_phase != "playing" or showcase_mode or photo_mode or placement.is_active:
+		return
+	if hud.is_wish_open or hud.is_backpack_open or hud.is_mailbox_open or hud.is_reading_open or hud.is_radio_open or hud.is_visitor_open or hud.is_help_open or hud.is_delivery_summary_open or hud.is_story_complete_open:
+		return
+	if player.is_resting:
+		player.exit_rest(true)
+	_open_phone_ui()
+
+
+func _open_phone_ui() -> void:
+	var parts := PackedStringArray()
+	for entry_v: Variant in phone_messages:
+		if entry_v is Dictionary:
+			var entry: Dictionary = entry_v
+			parts.append("%s：%s" % [str(entry.get("from", "")), str(entry.get("text", ""))])
+	var commission_text := "暂时没有进行中的委托\n有空按 Tab 逛逛家具商店"
+	if commission != null and commission.active():
+		commission_text = "老顾的棚屋委托进行中\n工单在桥头木牌上，棚屋交房在后墙"
+	elif commission != null and commission.delivered():
+		commission_text = "老顾的棚屋已经交房了\n过些天有新活再联系"
+	var data := {
+		"messages_text": "\n".join(parts) if not parts.is_empty() else "还没有短信",
+		"commission_text": commission_text,
+		"wallet_text": "余额 ¥%d" % funds,
+		"call_ringing": _phone_incoming,
+		"call_active": _phone_call_active,
+		"call_caller": "老顾",
+		"call_line": str(_phone_lines[clampi(_phone_line_idx, 0, max(0, _phone_lines.size() - 1))]) if not _phone_lines.is_empty() else "",
+		"call_is_last": _phone_line_idx >= _phone_lines.size() - 1,
+	}
+	var pair_prefix := ""
+	if commission != null:
+		pair_prefix = commission.last_pair
+		if pair_prefix.is_empty() and commission.state.get("results") is Dictionary:
+			var results: Dictionary = commission.state["results"]
+			var entry_v: Variant = results.get(commission.ID, null)
+			if entry_v is Dictionary:
+				pair_prefix = str((entry_v as Dictionary).get("photo_pair", ""))
+	if not pair_prefix.is_empty():
+		data["before_image"] = Image.load_from_file(pair_prefix + "_before.png")
+		data["after_image"] = Image.load_from_file(pair_prefix + "_after.png")
+	hud.open_phone(data)
+	player.movement_enabled = false
+	player.set_pointer_locked(false)
+	hud.set_start_overlay_visible(false)
+	if _phone_call_active:
+		_update_phone_call_line()
+
+
+func _on_phone_shop_requested() -> void:
+	hud.close_phone()
+	hud.update_expansions_ui(cabin.expansions, cabin.stage)
+	player.movement_enabled = false
+	player.set_pointer_locked(false)
+	hud.set_start_overlay_visible(false)
+	hud.set_starter_recommendations(_starter_recommended_items())
+	hud.open_wish()
 
 
 func _on_radio_channel_selected(channel_id: String) -> void:
@@ -1417,6 +1609,15 @@ func _handle_joypad_pressed(btn: InputEventJoypadButton) -> void:
 		if action == "pause" or action == "interact":
 			hud.close_radio()
 		return
+	if hud.is_phone_open:
+		if action == "pause" or action == "open_phone":
+			hud.close_phone()
+		elif action == "interact":
+			if _phone_incoming:
+				_phone_answer_call()
+			elif _phone_call_active:
+				_phone_advance_call()
+		return
 	if hud.is_delivery_summary_open:
 		if action == "pause" or action == "interact":
 			hud.close_delivery_summary()
@@ -1459,6 +1660,9 @@ func _handle_joypad_pressed(btn: InputEventJoypadButton) -> void:
 		return
 	if action == "open_wish":
 		_toggle_wish_from_input()
+		return
+	if action == "open_phone":
+		_toggle_phone()
 		return
 	if hud.is_wish_open or hud.is_backpack_open or hud.is_mailbox_open or not player.is_pointer_locked:
 		return
@@ -1575,6 +1779,11 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				hud.close_radio()
 			return
+		if hud.is_phone_open:
+			if key.keycode == KEY_ESCAPE or _is_action_key(key, "open_phone"):
+				get_viewport().set_input_as_handled()
+				hud.close_phone()
+			return
 		if hud.is_delivery_summary_open:
 			if key.keycode == KEY_ESCAPE or _is_action_key(key, "interact"):
 				get_viewport().set_input_as_handled()
@@ -1659,6 +1868,10 @@ func _input(event: InputEvent) -> void:
 		if _is_action_key(key, "open_wish"):
 			get_viewport().set_input_as_handled()
 			_toggle_wish_from_input()
+			return
+		if _is_action_key(key, "open_phone"):
+			get_viewport().set_input_as_handled()
+			_toggle_phone()
 			return
 
 		# Escape: exit photo mode, close wish, cancel placement/fishing, or toggle pause overlay
@@ -2321,7 +2534,7 @@ func _handle_interact() -> void:
 	if target.get("kind") == "pier_deliver":
 		var payment := commission.settle_pier(time_weather.get_day_count())
 		if payment > 0:
-			if radio_channel_id in ["v3_laogu_done", "v3_laogu_done_partial"]:
+			if radio_channel_id in ["v3_laogu_done", "v3_laogu_done_partial"] or _phone_channel in ["v3_laogu_done", "v3_laogu_done_partial"] or _phone_incoming or _phone_call_active:
 				_stop_radio()
 			funds += payment
 			hud.update_funds(funds, true)
@@ -2702,6 +2915,21 @@ func _pick_wildflower() -> void:
 
 
 func _handle_workbench_interact() -> void:
+	if v3_lifestyle and not bool(night_flags.get("house_file_read", false)):
+		night_flags["house_file_read"] = true
+		audio.play_paper_rustle()
+		player.movement_enabled = false
+		player.set_pointer_locked(false)
+		hud.set_start_overlay_visible(false)
+		hud.open_reading({
+			"kicker": "购房文件",
+			"title": "湖畔老木屋",
+			"body": "买家一栏签的是你的名字。\n这间湖畔老木屋，上一任主人搬走有些年头了。\n手续都办完了，钥匙就放在工作台上。\n屋子得慢慢收拾。钱不够花的时候，接点本地的活补贴家用。",
+			"footer": "",
+			"closeText": "合上文件",
+		})
+		_persist_state()
+		return
 	if _starter_active and tutorial_active and not tutorial_done:
 		hud.update_expansions_ui(cabin.expansions, cabin.stage)
 		player.movement_enabled = false
@@ -3686,6 +3914,23 @@ func exit_showcase_mode() -> void:
 	else:
 		hud.set_start_overlay_visible(false)
 	hud.show_toast("已退出湖景样板间，主线存档未受影响")
+
+
+func _deactivate_showcase_for_new_journey() -> void:
+	if not showcase_mode:
+		return
+	if player.is_resting:
+		player.exit_rest(false)
+	_set_showcase_reed_clearance(lakeside_showcase.global_position, false)
+	lakeside_showcase.deactivate()
+	_toggle_world_colliders_for_showcase(false)
+	showcase_mode = false
+	_showcase_snapshot.clear()
+	if placement and placement.placed_group:
+		placement.placed_group.visible = true
+	var btn := hud.find_child("ShowcaseBtn", true, false) as Button
+	if btn:
+		btn.text = "湖景样板间"
 
 
 var _saved_reed_transforms: Dictionary = {}
@@ -4887,6 +5132,7 @@ func _persist_state() -> void:
 		"tool_tiers": tool_tiers,
 		"funds": funds + _pending_purchase_cost,
 		"v3Lifestyle": v3_lifestyle,
+		"phoneMessages": phone_messages,
 		"gameMode": game_mode,
 		"journeyProfile": journey_profile,
 		"storyChapter": story_chapter,
@@ -5674,6 +5920,7 @@ func _reset_save() -> void:
 
 
 func _clear_world_progress() -> void:
+	_deactivate_showcase_for_new_journey()
 	_slice_dawn = false
 	_slice_knock_over = false
 	_slice_seen_light = false
@@ -5715,6 +5962,10 @@ func _clear_world_progress() -> void:
 	if mailbox:
 		mailbox.reset_for_new_journey(journal_stats)
 	_stop_radio()
+	phone_messages.clear()
+	_phone_lines = []
+	if hud != null and hud.is_phone_open:
+		hud.close_phone()
 	if story_relics:
 		story_relics.rebuild(terrain, current_biome, camp_center, cabin_yaw, journal_stats)
 	if visitor_system:
@@ -6040,12 +6291,21 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 		if mailbox:
 			mailbox.sync_to_cabin(cabin.global_position, cabin.visible, cabin_yaw, terrain)
 		time_weather.set_roof_collider_pos(cabin.global_position)
-		player.reset_pose(cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35), 0.0, -0.05)
+		if renovate and v3_lifestyle:
+			var spawn_pos := Vector3(camp_center.x + 3.0, 0.0, camp_center.y + 7.0)
+			spawn_pos.y = terrain.get_height_at(spawn_pos.x, spawn_pos.z) + 0.05
+			var to_cabin := cabin.global_position - spawn_pos
+			to_cabin.y = 0.0
+			player.reset_pose(spawn_pos, atan2(-to_cabin.x, -to_cabin.z), -0.03)
+		else:
+			player.reset_pose(cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, 0.35), 0.0, -0.05)
 		player.camera.current = true
 		app_phase = "playing"
 		player.movement_enabled = true
 		player.set_pointer_locked(true)
 		if v3_lifestyle and renovate:
+			if phone_messages.is_empty():
+				phone_messages.append({"from": "老顾", "text": "到了没？房东那边手续都办完了，钥匙在工作台上。那屋空了两年，慢慢收拾，不用急。"})
 			_play_walkie_talkie("v3_laogu_welcome")
 		elif m5_slice and renovate:
 			_play_walkie_talkie("laogu_return")
@@ -6062,7 +6322,9 @@ func _on_onboarding_completed(profile: Dictionary) -> void:
 		time_weather.time_of_day = DayCycle.MORNING_START
 		time_weather.day_count = 0
 		_sync_day_cycle()
-		if renovate:
+		if renovate and v3_lifestyle:
+			hud.show_chapter_banner("Lakeside Cottage", "到了。先推门进去，看看自己的新家")
+		elif renovate:
 			hud.show_toast("修好木屋，接通电源")
 		else:
 			hud.show_chapter_banner("欢迎来到%s" % title, open_note)

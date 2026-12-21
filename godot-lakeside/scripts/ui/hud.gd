@@ -45,6 +45,11 @@ signal help_closed()
 signal reading_closed()
 signal radio_channel_selected(channel_id: String)
 signal radio_closed()
+signal phone_closed()
+signal phone_call_accepted()
+signal phone_call_declined()
+signal phone_call_next()
+signal phone_shop_requested()
 signal visitor_trade_clicked()
 signal visitor_closed()
 signal delivery_summary_closed()
@@ -65,6 +70,7 @@ var is_mailbox_open: bool = false
 var is_help_open: bool = false
 var is_reading_open: bool = false
 var is_radio_open: bool = false
+var is_phone_open: bool = false
 var is_visitor_open: bool = false
 var is_delivery_summary_open: bool = false
 var shop_mode: bool = false
@@ -301,6 +307,22 @@ var _visitor_leave_btn: Button
 var _radio_caption_panel: PanelContainer
 var _radio_caption_lbl: Label
 
+var _phone_panel: PanelContainer
+var _phone_caller_lbl: Label
+var _phone_line_lbl: Label
+var _phone_accept_btn: Button
+var _phone_decline_btn: Button
+var _phone_next_btn: Button
+var _phone_call_box: VBoxContainer
+var _phone_sms_lbl: Label
+var _phone_commission_lbl: Label
+var _phone_wallet_lbl: Label
+var _phone_before_tex: TextureRect
+var _phone_after_tex: TextureRect
+var _phone_incoming_panel: PanelContainer
+var _phone_incoming_lbl: Label
+var _phone_banner_pending: bool = false
+
 var _site_aerial_dock: PanelContainer
 var _site_buttons_row: HBoxContainer
 var _site_walk_banner: PanelContainer
@@ -341,6 +363,7 @@ func _ready() -> void:
 	_build_visitor_modal()
 	_build_delivery_summary_modal()
 	_build_radio_caption()
+	_build_phone_panel()
 	_build_help_overlay()
 	get_viewport().size_changed.connect(_update_responsive_layout)
 	_update_responsive_layout()
@@ -3448,6 +3471,195 @@ func set_radio_caption(text: String) -> void:
 	_radio_caption_panel.visible = true
 
 
+func _build_phone_panel() -> void:
+	_phone_panel = PanelContainer.new()
+	_phone_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_phone_panel.offset_left = -356
+	_phone_panel.offset_right = -24
+	_phone_panel.offset_top = -292
+	_phone_panel.offset_bottom = 292
+	_phone_panel.add_theme_stylebox_override("panel", _make_glass_style(Color(0.05, 0.06, 0.08, 0.97), Color(0.66, 0.82, 0.74, 0.45), 18, 18, 14))
+	_phone_panel.visible = false
+	add_child(_phone_panel)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	_phone_panel.add_child(v)
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 10)
+	v.add_child(header)
+	var title := Label.new()
+	title.text = "手机"
+	title.add_theme_font_size_override("font_size", 17)
+	title.add_theme_color_override("font_color", TEXT_GOLD)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	var close_btn := Button.new()
+	close_btn.text = "收起"
+	close_btn.custom_minimum_size = Vector2(64, 32)
+	close_btn.add_theme_font_size_override("font_size", 13)
+	_style_action_button(close_btn, Color(0.16, 0.19, 0.25, 0.92), Color(1.0, 1.0, 1.0, 0.22), TEXT_WHITE, 8, 10, 5)
+	close_btn.pressed.connect(func() -> void: close_phone())
+	header.add_child(close_btn)
+
+	_phone_call_box = VBoxContainer.new()
+	_phone_call_box.add_theme_constant_override("separation", 6)
+	v.add_child(_phone_call_box)
+	_phone_caller_lbl = Label.new()
+	_phone_caller_lbl.add_theme_font_size_override("font_size", 18)
+	_phone_caller_lbl.add_theme_color_override("font_color", TEXT_GOLD)
+	_phone_call_box.add_child(_phone_caller_lbl)
+	_phone_line_lbl = Label.new()
+	_phone_line_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_phone_line_lbl.custom_minimum_size = Vector2(0, 54)
+	_phone_line_lbl.add_theme_font_size_override("font_size", 15)
+	_phone_line_lbl.add_theme_color_override("font_color", TEXT_WHITE)
+	_phone_call_box.add_child(_phone_line_lbl)
+	var call_row := HBoxContainer.new()
+	call_row.add_theme_constant_override("separation", 8)
+	_phone_call_box.add_child(call_row)
+	_phone_accept_btn = Button.new()
+	_phone_accept_btn.text = "接听"
+	_phone_accept_btn.custom_minimum_size = Vector2(84, 36)
+	_phone_accept_btn.add_theme_font_size_override("font_size", 14)
+	_style_action_button(_phone_accept_btn, Color(0.20, 0.42, 0.30, 0.96), Color(0.66, 0.82, 0.74, 0.6), TEXT_WHITE, 8, 10, 6)
+	_phone_accept_btn.pressed.connect(func() -> void: phone_call_accepted.emit())
+	call_row.add_child(_phone_accept_btn)
+	_phone_decline_btn = Button.new()
+	_phone_decline_btn.text = "挂断"
+	_phone_decline_btn.custom_minimum_size = Vector2(84, 36)
+	_phone_decline_btn.add_theme_font_size_override("font_size", 14)
+	_style_action_button(_phone_decline_btn, Color(0.40, 0.24, 0.20, 0.94), Color(0.98, 0.62, 0.48, 0.7), TEXT_WHITE, 8, 10, 6)
+	_phone_decline_btn.pressed.connect(func() -> void: phone_call_declined.emit())
+	call_row.add_child(_phone_decline_btn)
+	_phone_next_btn = Button.new()
+	_phone_next_btn.text = "下一句"
+	_phone_next_btn.custom_minimum_size = Vector2(0, 36)
+	_phone_next_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_phone_next_btn.add_theme_font_size_override("font_size", 14)
+	_style_action_button(_phone_next_btn, Color(0.20, 0.24, 0.32, 0.96), Color(1.0, 1.0, 1.0, 0.28), TEXT_WHITE, 8, 10, 6)
+	_phone_next_btn.pressed.connect(func() -> void: phone_call_next.emit())
+	call_row.add_child(_phone_next_btn)
+	_phone_call_box.visible = false
+
+	_phone_sms_lbl = Label.new()
+	_phone_sms_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_phone_sms_lbl.add_theme_font_size_override("font_size", 14)
+	_phone_sms_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
+	v.add_child(_phone_sms_lbl)
+
+	v.add_child(_make_hud_rule(Color(0.66, 0.82, 0.74, 0.25)))
+
+	_phone_commission_lbl = Label.new()
+	_phone_commission_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_phone_commission_lbl.add_theme_font_size_override("font_size", 14)
+	_phone_commission_lbl.add_theme_color_override("font_color", TEXT_WHITE)
+	v.add_child(_phone_commission_lbl)
+
+	_phone_wallet_lbl = Label.new()
+	_phone_wallet_lbl.add_theme_font_size_override("font_size", 15)
+	_phone_wallet_lbl.add_theme_color_override("font_color", TEXT_GOLD)
+	v.add_child(_phone_wallet_lbl)
+
+	var shop_btn := Button.new()
+	shop_btn.text = "打开家具商店"
+	shop_btn.custom_minimum_size = Vector2(0, 38)
+	shop_btn.add_theme_font_size_override("font_size", 14)
+	_style_action_button(shop_btn, Color(0.20, 0.24, 0.32, 0.96), Color(1.0, 1.0, 1.0, 0.28), TEXT_WHITE, 8, 10, 6)
+	shop_btn.pressed.connect(func() -> void: phone_shop_requested.emit())
+	v.add_child(shop_btn)
+
+	var album_lbl := Label.new()
+	album_lbl.text = "装修相册"
+	album_lbl.add_theme_font_size_override("font_size", 13)
+	album_lbl.add_theme_color_override("font_color", TEXT_GOLD)
+	v.add_child(album_lbl)
+	var album_row := HBoxContainer.new()
+	album_row.add_theme_constant_override("separation", 8)
+	v.add_child(album_row)
+	for pair: Array in [[0, _phone_before_tex], [1, _phone_after_tex]]:
+		var tex := TextureRect.new()
+		tex.custom_minimum_size = Vector2(148, 84)
+		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		album_row.add_child(tex)
+		if int(pair[0]) == 0:
+			_phone_before_tex = tex
+		else:
+			_phone_after_tex = tex
+
+	_phone_incoming_panel = PanelContainer.new()
+	_phone_incoming_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_phone_incoming_panel.offset_left = -344
+	_phone_incoming_panel.offset_right = -24
+	_phone_incoming_panel.offset_top = -122
+	_phone_incoming_panel.offset_bottom = -24
+	_phone_incoming_panel.add_theme_stylebox_override("panel", _make_glass_style(Color(0.05, 0.06, 0.08, 0.95), Color(0.66, 0.82, 0.74, 0.5), 14, 14, 10))
+	_phone_incoming_panel.visible = false
+	add_child(_phone_incoming_panel)
+	_phone_incoming_lbl = Label.new()
+	_phone_incoming_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_phone_incoming_lbl.add_theme_font_size_override("font_size", 15)
+	_phone_incoming_lbl.add_theme_color_override("font_color", TEXT_WHITE)
+	_phone_incoming_panel.add_child(_phone_incoming_lbl)
+
+
+func show_phone_incoming(caller: String) -> void:
+	var hint := "点手机按钮接听" if _is_touch_ui else "按 %s 打开手机接听" % Keybindings.label("open_phone")
+	_phone_incoming_lbl.text = "%s来电\n%s" % [caller, hint]
+	_phone_banner_pending = true
+	if not is_phone_open:
+		_phone_incoming_panel.visible = true
+
+
+func hide_phone_incoming() -> void:
+	_phone_banner_pending = false
+	if _phone_incoming_panel != null:
+		_phone_incoming_panel.visible = false
+
+
+func set_phone_call_line(caller: String, line_text: String, is_last: bool, ringing: bool = false) -> void:
+	_phone_caller_lbl.text = caller + ("来电" if ringing else "通话中")
+	_phone_line_lbl.text = line_text
+	_phone_accept_btn.visible = ringing
+	_phone_decline_btn.visible = ringing
+	_phone_next_btn.visible = not ringing
+	_phone_next_btn.text = "挂断" if is_last else "下一句"
+
+
+func open_phone(data: Dictionary) -> void:
+	_phone_sms_lbl.text = str(data.get("messages_text", "还没有短信"))
+	_phone_commission_lbl.text = str(data.get("commission_text", "暂时没有委托"))
+	_phone_wallet_lbl.text = str(data.get("wallet_text", ""))
+	var before_v: Variant = data.get("before_image", null)
+	var after_v: Variant = data.get("after_image", null)
+	_phone_before_tex.texture = ImageTexture.create_from_image(before_v as Image) if before_v is Image else null
+	_phone_after_tex.texture = ImageTexture.create_from_image(after_v as Image) if after_v is Image else null
+	var ringing := bool(data.get("call_ringing", false))
+	var in_call := bool(data.get("call_active", false))
+	_phone_call_box.visible = ringing or in_call
+	if ringing or in_call:
+		set_phone_call_line(str(data.get("call_caller", "老顾")), str(data.get("call_line", "")), bool(data.get("call_is_last", false)), ringing)
+	_phone_panel.visible = true
+	is_phone_open = true
+	_crosshair.visible = false
+	move_child(_phone_panel, -1)
+	_phone_incoming_panel.visible = false
+
+
+func close_phone() -> void:
+	if not is_phone_open:
+		return
+	is_phone_open = false
+	_phone_panel.visible = false
+	if _phone_banner_pending:
+		_phone_incoming_panel.visible = true
+	if not is_onboarding_open and not is_wish_open and not is_story_complete_open and not is_backpack_open and not is_mailbox_open and not is_radio_open and not is_visitor_open and not is_delivery_summary_open:
+		_crosshair.visible = true
+	phone_closed.emit()
+
+
 func is_any_modal_open() -> bool:
 	return (
 		is_wish_open
@@ -3458,6 +3670,7 @@ func is_any_modal_open() -> bool:
 		or is_help_open
 		or is_reading_open
 		or is_radio_open
+		or is_phone_open
 		or is_visitor_open
 		or is_delivery_summary_open
 	)
