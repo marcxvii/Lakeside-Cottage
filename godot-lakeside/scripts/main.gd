@@ -46,7 +46,7 @@ var updater: AutoUpdater
 var hud: Hud
 var touch_controls: TouchControls
 
-var current_biome_id: String = "snowy_mountain"
+var current_biome_id: String = "lakeside"
 var current_biome: Dictionary = {}
 var current_festival_id: String = "none"
 var graphics_quality: String = "balanced"
@@ -192,9 +192,9 @@ func _ready() -> void:
 			camp_center = Vector2(float(cp[0]), float(cp[1]))
 		cabin_yaw = float(saved.get("cabinYaw", 0.0))
 
-	current_biome_id = str(saved.get("biomeId", journey_profile.get("biome", "snowy_mountain"))) if not saved.is_empty() else "snowy_mountain"
+	current_biome_id = str(saved.get("biomeId", journey_profile.get("biome", "lakeside"))) if not saved.is_empty() else "lakeside"
 	if not BiomeConfig.is_valid_biome_id(current_biome_id):
-		current_biome_id = "snowy_mountain"
+		current_biome_id = "lakeside"
 	current_biome = BiomeConfig.get_biome(current_biome_id)
 
 	# Instantiate all modular systems procedurally
@@ -3580,6 +3580,7 @@ func enter_showcase_mode() -> void:
 		"time_of_day": time_weather.time_of_day,
 		"weather": time_weather.weather,
 		"app_phase": app_phase,
+		"cabin_visible": cabin.visible,
 		"player_pos": player.global_position,
 		"player_yaw": player.rotation.y,
 	}
@@ -3618,6 +3619,8 @@ func enter_showcase_mode() -> void:
 	player.reset_pose(pose["pos"], float(pose["yaw"]), float(pose["pitch"]))
 	player.camera.current = true
 	app_phase = "playing"
+	if hud.is_onboarding_open:
+		hud.close_onboarding()
 	hud.set_start_overlay_visible(false)
 	hud.update_funds(0, false)
 	hud.highlight_weather("clear")
@@ -3648,8 +3651,9 @@ func exit_showcase_mode() -> void:
 	if BiomeConfig.is_valid_weather(prev_weather):
 		time_weather.set_weather(prev_weather)
 		hud.highlight_weather(prev_weather)
-	app_phase = str(_showcase_snapshot.get("app_phase", "playing"))
-	cabin.visible = true
+	var prev_phase := str(_showcase_snapshot.get("app_phase", "playing"))
+	app_phase = prev_phase
+	cabin.visible = bool(_showcase_snapshot.get("cabin_visible", true))
 	if scavenge:
 		scavenge.visible = true
 	if mailbox:
@@ -3672,7 +3676,15 @@ func exit_showcase_mode() -> void:
 	player.movement_enabled = false
 	player.set_pointer_locked(false)
 	_showcase_snapshot.clear()
-	hud.set_start_overlay_visible(true)
+	if prev_phase == "onboarding":
+		_preview_camera.current = true
+		_site_marker.visible = false
+		hud.set_start_overlay_visible(false)
+		hud.reopen_onboarding()
+	elif prev_phase == "playing":
+		hud.set_start_overlay_visible(true)
+	else:
+		hud.set_start_overlay_visible(false)
 	hud.show_toast("已退出湖景样板间，主线存档未受影响")
 
 
@@ -5244,9 +5256,12 @@ func _refresh_condition() -> void:
 
 func _record_before() -> void:
 	var scene := condition
+	if scene.load_persisted_before():
+		return
 	var original := await scene.snapshot()
 	if scene == condition:
 		scene.before = original
+		scene.persist_before(original)
 
 func _renovation_available() -> bool:
 	return _is_reboot_cabin_context() and cabin.visible and cabin.stage >= 1
@@ -5712,6 +5727,10 @@ func _clear_world_progress() -> void:
 	_relocating_shed_item = {}
 	commission.shed_before = null
 	commission.last_pair = ""
+	commission.delete_persisted_before()
+	if condition != null:
+		condition.before = null
+		condition.delete_persisted_before()
 	story_chapter = 0
 	hud.set_night_note("")
 	_evening_summary_shown_day = -2

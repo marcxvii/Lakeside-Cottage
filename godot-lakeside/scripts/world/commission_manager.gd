@@ -63,6 +63,32 @@ var shed_before: Image
 var photo_busy := false
 var folder := "user://screenshots"
 var last_pair := ""
+var _lifestyle := false
+var _before_generation := 0
+
+const BEFORE_IMAGE_NAME := "laogu_shed_before.png"
+
+
+func before_image_path() -> String:
+	return ProjectSettings.globalize_path(folder).path_join(BEFORE_IMAGE_NAME)
+
+
+func delete_persisted_before() -> void:
+	_before_generation += 1
+	var path := before_image_path()
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
+
+
+func _load_persisted_before() -> bool:
+	var path := before_image_path()
+	if not FileAccess.file_exists(path):
+		return false
+	var img := Image.load_from_file(path)
+	if img == null or img.is_empty():
+		return false
+	shed_before = img
+	return true
 var _task_done := {}
 # 图鉴为静态数据，catalogId 到槽位的解析结果可安全缓存（空串表示已知无槽）。
 const PIER_ID := "comm_02_pier"
@@ -498,7 +524,8 @@ func _refresh_sheet() -> void:
 		var qid := str(bonus.id)
 		var mark := "✓  " if qid in met_ids else "□  "
 		lines.append(mark + str(bonus.label))
-	lines.append("\n预付灯油 ×%d   粗布 ×%d" % [order.prepaid_materials.fuel, order.prepaid_materials.cloth])
+	if not _lifestyle:
+		lines.append("\n预付灯油 ×%d   粗布 ×%d" % [order.prepaid_materials.fuel, order.prepaid_materials.cloth])
 	sheet.text = "\n".join(lines)
 
 
@@ -1127,9 +1154,15 @@ func snapshot_shed() -> Image:
 func capture_before() -> void:
 	if shed_before != null or photo_busy or delivered():
 		return
+	if _load_persisted_before():
+		return
+	var generation := _before_generation
 	var img := await snapshot_shed()
-	if img != null and shed_before == null:
+	if img != null and shed_before == null and generation == _before_generation:
 		shed_before = img
+		var dir := ProjectSettings.globalize_path(folder)
+		if DirAccess.make_dir_recursive_absolute(dir) == OK:
+			img.save_png(dir.path_join(BEFORE_IMAGE_NAME))
 
 
 func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictionary, active_buffs: Array, journal_stats: Dictionary, current_day: int = 0) -> Dictionary:
@@ -1157,7 +1190,9 @@ func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictiona
 		var after_img := await snapshot_shed()
 		if not active() or delivered() or not (state.get(ID) is Dictionary):
 			return {"ok": false, "reason": "aborted", "message": ""}
-		var before_img := shed_before if shed_before != null else after_img
+		var before_img := shed_before
+		if before_img == null and _load_persisted_before():
+			before_img = shed_before
 		before_img_out = before_img
 		after_img_out = after_img
 		if after_img != null and before_img != null:
@@ -1169,22 +1204,25 @@ func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictiona
 	var base_money := int(reward.get("money", 0))
 	var bonus_money := int(reward.get("quirk_bonus_money", 0)) if bool(quirks.all_met) else 0
 	var total_money := base_money + bonus_money
-	var mats: Dictionary = reward.get("materials", {})
-	for mat_key_v: Variant in mats.keys():
-		var mat_key := str(mat_key_v)
-		var amount := int(mats[mat_key_v])
-		if amount <= 0:
-			continue
-		match mat_key:
-			"fuel":
-				flags["lamp_oil"] = int(flags.get("lamp_oil", 0)) + amount
-			"metal_parts":
-				inventory["scrap_metal"] = int(inventory.get("scrap_metal", 0)) + amount
-			"cloth":
-				inventory["rough_fabric"] = int(inventory.get("rough_fabric", 0)) + amount
-			_:
-				if CraftApi.MATERIAL_IDS.has(mat_key):
-					inventory[mat_key] = int(inventory.get(mat_key, 0)) + amount
+	if not _lifestyle:
+		# Legacy trial entries keep the material and lamp-oil economy. The v3
+		# lifestyle loop pays cash and tool upgrades only.
+		var mats: Dictionary = reward.get("materials", {})
+		for mat_key_v: Variant in mats.keys():
+			var mat_key := str(mat_key_v)
+			var amount := int(mats[mat_key_v])
+			if amount <= 0:
+				continue
+			match mat_key:
+				"fuel":
+					flags["lamp_oil"] = int(flags.get("lamp_oil", 0)) + amount
+				"metal_parts":
+					inventory["scrap_metal"] = int(inventory.get("scrap_metal", 0)) + amount
+				"cloth":
+					inventory["rough_fabric"] = int(inventory.get("rough_fabric", 0)) + amount
+				_:
+					if CraftApi.MATERIAL_IDS.has(mat_key):
+						inventory[mat_key] = int(inventory.get(mat_key, 0)) + amount
 	for up_v: Variant in reward.get("tool_upgrades", []):
 		var up_id := str(up_v)
 		if up_id.is_empty():
@@ -1196,7 +1234,7 @@ func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictiona
 			tool_tiers[tool_name] = maxi(int(tool_tiers.get(tool_name, 1)), tier_val)
 		else:
 			tool_tiers[up_id] = maxi(int(tool_tiers.get(up_id, 0)), 1)
-	var buff_id := str(reward.get("region_buff", ""))
+	var buff_id := str(reward.get("region_buff", "")) if not _lifestyle else ""
 	if not buff_id.is_empty() and not active_buffs.has(buff_id):
 		active_buffs.append(buff_id)
 	var clue_id := str(reward.get("story_clue", ""))
@@ -1262,6 +1300,9 @@ func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictiona
 
 
 func sync(enabled: bool, playing: bool, lifestyle := false) -> void:
+	if _lifestyle != lifestyle:
+		_lifestyle = lifestyle
+		_refresh_sheet()
 	var offer := lifestyle and delivered()
 	if pier_enabled != offer:
 		pier_enabled = offer
@@ -1398,12 +1439,13 @@ func interact(inventory: Dictionary, flags: Dictionary) -> String:
 	if not active():
 		state.active = ID
 		state[ID] = {"phase": "waiting", "shed": _default_shed()}
-		flags.lamp_oil = int(flags.get("lamp_oil", 0)) + int(order.prepaid_materials.fuel)
-		inventory.rough_fabric = int(inventory.get("rough_fabric", 0)) + int(order.prepaid_materials.cloth)
+		if not _lifestyle:
+			flags.lamp_oil = int(flags.get("lamp_oil", 0)) + int(order.prepaid_materials.fuel)
+			inventory.rough_fabric = int(inventory.get("rough_fabric", 0)) + int(order.prepaid_materials.cloth)
 		_apply_shed_state()
 		_task_done = _compute_task_done()
 		_refresh_sheet()
-		return "预付款已收，蓄电池在桥头"
+		return "委托已接下，蓄电池在桥头" if _lifestyle else "预付款已收，蓄电池在桥头"
 	if carrying():
 		if _aim(SLOT, 2.45):
 			var entry: Dictionary = (state[ID] as Dictionary).duplicate(true)

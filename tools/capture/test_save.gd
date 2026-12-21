@@ -740,6 +740,7 @@ func _test_m1_card3() -> bool:
 	game.player.set_physics_process(false)
 	var house := game.condition
 	house.folder = OS.get_temp_dir().path_join("cottage-test-%s" % ResourceUID.create_id())
+	house.before = null
 	var gates := game.HouseCondition.new()
 	gates.refresh(1, 1.0, game.repairs.spots, 0)
 	assert(gates.stage == gates.Stage.RUIN)
@@ -771,6 +772,11 @@ func _test_m1_card3() -> bool:
 		await process_frame
 	assert(game.hud._quest_title.text.contains("清走垃圾"))
 	assert(house.before != null and house.before.get_size() == Vector2i(1600, 900))
+	var cottage_px: Color = house.before.get_pixel(800, 450)
+	house.before.fill(Color.RED)
+	house.before = null
+	await game._record_before()
+	assert(house.before != null and house.before.get_pixel(800, 450) == cottage_px, "cottage before image restored from disk after reload")
 	assert(game._get_current_interact_target().get("kind") == "breaker")
 	_key(KEY_E)
 	for night in [0.0, 1.0]:
@@ -1929,6 +1935,7 @@ func _test_m3_delivery(store: RefCounted) -> bool:
 	await physics_frame
 	var comm = game.commission
 	comm.folder = photo_dir
+	comm.shed_before = null
 	# Accept commission at bridge board.
 	game.player.reset_pose(Vector3(6, 0, 0), 0, -0.35)
 	game._sync_commission()
@@ -1936,7 +1943,18 @@ func _test_m3_delivery(store: RefCounted) -> bool:
 	await process_frame
 	assert(comm.active(), "commission accepted")
 	await comm.capture_before()
+	for _try in range(10):
+		if comm.shed_before != null:
+			break
+		await process_frame
+		await comm.capture_before()
 	assert(comm.shed_before != null, "before snapshot captured")
+	assert(FileAccess.file_exists(comm.before_image_path()), "shed before image persisted to disk")
+	var shed_px: Color = comm.shed_before.get_pixel(800, 450)
+	comm.shed_before.fill(Color.RED)
+	comm.shed_before = null
+	await comm.capture_before()
+	assert(comm.shed_before != null and comm.shed_before.get_pixel(800, 450) == shed_px, "shed before image restored from disk after reload")
 	# Finish renovation + battery + power (ivory walls first to test partial quirk).
 	for i in range(comm.shed_props.items.size()):
 		comm.shed_props._finish_binned(i)
@@ -2298,6 +2316,16 @@ func _test_m3_delivery(store: RefCounted) -> bool:
 	game2.commissions_state["comm_01_laogu"]["delivered"] = false
 	comm2.bind(game2.commissions_state)
 	assert(not comm2.remove_shed_item(extra_inst_id, false).is_empty() and comm2.shed_furniture_group.get_child_count() == 3, "tail cleanup removes retained extra back to 3 slot nodes")
+	# Delivery with no before image in memory or on disk still pays out but must not fabricate a pair.
+	for _try in range(10):
+		if comm2.shed_before != null:
+			break
+		await process_frame
+	comm2.shed_before = null
+	comm2.delete_persisted_before()
+	comm2.last_pair = ""
+	var missing_before_res: Dictionary = await comm2.deliver_shed(game2.inventory, game2.night_flags, game2.tool_tiers, game2.active_buffs, game2.journal_stats)
+	assert(bool(missing_before_res.get("ok", false)) and missing_before_res.get("before_image") == null and str(missing_before_res.get("photo_pair", "")) == "" and comm2.last_pair == "", "delivery without a before image pays out without fabricating a photo pair")
 	game2.queue_free()
 	await process_frame
 	assert(store.reset() == OK)
@@ -3194,8 +3222,14 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	# 3. Accept Laogu commission, complete shed requirements + warm_gray quirk, deliver for ¥1,500.
 	_aim_shed_point(game, game.commission.board, Vector3(4.9, 0.25, -4.6))
 	game._sync_commission()
+	var v3_oil_before := int(game.night_flags.get("lamp_oil", 0))
+	var v3_fabric_before := int(game.inventory.get("rough_fabric", 0))
+	var v3_metal_before := int(game.inventory.get("scrap_metal", 0))
 	_key(KEY_E)
 	assert(game.commission.accepted())
+	assert(int(game.night_flags.get("lamp_oil", 0)) == v3_oil_before and int(game.inventory.get("rough_fabric", 0)) == v3_fabric_before, "v3 accept must not grant legacy lamp oil or cloth")
+	assert(not game.commission.sheet.text.contains("预付灯油"), "v3 work order must not show prepaid lamp oil")
+	assert(game.hud._toast_label.text.contains("委托已接下") and not game.hud._toast_label.text.contains("预付款已收"), "v3 accept toast must not claim a prepaid reward: " + game.hud._toast_label.text)
 	var shed_entry: Dictionary = game.commissions_state[game.commission.ID]
 	shed_entry["phase"] = "installed"
 	shed_entry["install_battery"] = true
@@ -3234,6 +3268,8 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 			break
 	assert(game.commission.delivered(), "commission should deliver")
 	assert(game.funds == 1500, "expected ¥1500 (1200 base + 300 quirk), got %d" % game.funds)
+	assert(int(game.night_flags.get("lamp_oil", 0)) == v3_oil_before and int(game.inventory.get("rough_fabric", 0)) == v3_fabric_before and int(game.inventory.get("scrap_metal", 0)) == v3_metal_before, "v3 delivery must not grant legacy lamp oil or materials")
+	assert(not game.active_buffs.has("lakeside_porch_efficiency"), "v3 delivery must not grant legacy porch buff")
 	assert(game.hud.is_delivery_summary_open, "v3 must open in-game Before/After delivery summary")
 	assert(game.hud._status_funds_lbl.visible and game.hud._status_funds_lbl.text.contains("1500"))
 	game.hud.close_delivery_summary()
@@ -3283,8 +3319,49 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	assert(normal_game.hud.shop_mode, "shop must be browsable before first commission")
 	normal_game.queue_free()
 	await process_frame
+	# 7b. A v3 save reloaded fresh must refresh the work order without the prepaid line before any shed event.
+	var reloaded := Game.new()
+	reloaded._save_store = store
+	root.add_child(reloaded)
+	await process_frame
+	reloaded._sync_commission()
+	assert(reloaded.v3_lifestyle, "reloaded save keeps v3_lifestyle")
+	assert(not reloaded.commission.sheet.text.contains("预付灯油"), "reloaded v3 work order must not show prepaid lamp oil")
+	# 7c. Showcase entered from playing restores playing, the start overlay and prior cabin visibility.
+	reloaded.cabin.visible = false
+	reloaded.enter_showcase_mode()
+	assert(reloaded.showcase_mode, "showcase entered from playing")
+	assert(not reloaded.hud.is_onboarding_open, "showcase entry leaves onboarding closed")
+	reloaded.exit_showcase_mode()
+	assert(reloaded.app_phase == "playing" and reloaded.hud._start_overlay.visible and not reloaded.cabin.visible, "showcase exit from playing restores start overlay and cabin visibility")
+	reloaded.queue_free()
+	await process_frame
 
 	game.queue_free()
+	await process_frame
+	await process_frame
+	# 8. Showcase entered from a fresh onboarding entry must restore onboarding and prior cabin visibility on exit.
+	assert(store.reset() == OK)
+	var showcase_game := Game.new()
+	showcase_game._save_store = store
+	root.add_child(showcase_game)
+	await process_frame
+	assert(showcase_game.app_phase == "onboarding", "fresh entry starts at onboarding")
+	assert(showcase_game.current_biome_id == "lakeside", "fresh entry default biome is lakeside")
+	showcase_game.hud._onb_answers["weather"] = "snow"
+	showcase_game.hud._onb_step = 1
+	showcase_game.cabin.visible = false
+	showcase_game.enter_showcase_mode()
+	assert(showcase_game.showcase_mode, "showcase entered from onboarding")
+	assert(not showcase_game.hud.is_onboarding_open, "showcase entry closes the onboarding overlay")
+	showcase_game.exit_showcase_mode()
+	assert(showcase_game.app_phase == "onboarding" and showcase_game.hud.is_onboarding_open, "showcase exit from onboarding reopens onboarding")
+	assert(not showcase_game.cabin.visible, "showcase exit restores pre-entry cabin visibility")
+	assert(showcase_game.hud._onb_step == 1 and str(showcase_game.hud._onb_answers.get("weather", "")) == "snow", "showcase round trip preserves onboarding answers and step")
+	showcase_game._clear_world_progress()
+	assert(showcase_game.condition.before == null and showcase_game.commission.shed_before == null, "new journey clears in-memory before images")
+	assert(not FileAccess.file_exists(showcase_game.condition.before_image_path()) and not FileAccess.file_exists(showcase_game.commission.before_image_path()), "new journey deletes persisted before images")
+	showcase_game.queue_free()
 	await process_frame
 	await process_frame
 	print("PASS v3.0 minimal playable loop (frozen night horror, cash commission, Before/After modal, furniture shop buy/refund, window beacon)")

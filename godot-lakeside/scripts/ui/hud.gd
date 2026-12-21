@@ -3626,6 +3626,18 @@ func close_onboarding() -> void:
 		_hotbar_panel.visible = (game_mode != "free_build")
 
 
+func reopen_onboarding() -> void:
+	is_onboarding_open = true
+	_onboarding_overlay.visible = true
+	_start_overlay.visible = false
+	_quest_panel.visible = false
+	_controls_panel.visible = false
+	_crosshair.visible = false
+	if _hotbar_panel:
+		_hotbar_panel.visible = false
+	_render_onboarding_step()
+
+
 func _render_onboarding_step() -> void:
 	_onb_questions = JourneyProfile.get_quiz_steps(_onb_answers)
 	if _onb_questions.is_empty():

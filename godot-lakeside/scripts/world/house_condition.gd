@@ -17,6 +17,37 @@ var busy := false
 var folder := "user://screenshots"
 var last_pair := ""
 
+const BEFORE_IMAGE_NAME := "cottage_before.png"
+
+
+func before_image_path() -> String:
+	return ProjectSettings.globalize_path(folder).path_join(BEFORE_IMAGE_NAME)
+
+
+func load_persisted_before() -> bool:
+	var path := before_image_path()
+	if not FileAccess.file_exists(path):
+		return false
+	var img := Image.load_from_file(path)
+	if img == null or img.is_empty():
+		return false
+	before = img
+	return true
+
+
+func persist_before(img: Image) -> void:
+	if img == null or img.is_empty():
+		return
+	var dir := ProjectSettings.globalize_path(folder)
+	if DirAccess.make_dir_recursive_absolute(dir) == OK:
+		img.save_png(dir.path_join(BEFORE_IMAGE_NAME))
+
+
+func delete_persisted_before() -> void:
+	var path := before_image_path()
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
+
 func refresh(trash: int, ratio: float, spots: Array, walls: int) -> void:
 	remaining = trash
 	grime = ratio

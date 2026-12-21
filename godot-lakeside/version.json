@@ -1,10 +1,10 @@
 {
-  "version": "0.39.1",
-  "buildNumber": 62,
+  "version": "0.40.2",
+  "buildNumber": 63,
   "commit": "local",
-  "date": "2026-12-20",
+  "date": "2026-12-21",
   "engine": "4.8",
-  "notes": "v3.0 入口与原则对齐：普通新开主线与 Play-V3.cmd 统一启用 v3.0 玩法；首单前可逛商店建立欲望并拉大价格梯度（¥160–¥1,600）；归家观景与看对岸亮灯改为完全自愿并展示下份大宅委托预告；收入 6 张室内外美学参考图并归档旧版历史文档。",
+  "notes": "第七轮工程收尾。装修前后对比图落盘保存，读档后不再拿修完的房子冒充装修前。v3 主线不再发灯油和门廊旧奖励，工单去掉预付灯油一行。样板间退出回到进入前的界面。补齐第三方资产授权记录。",
   "pckFile": "LakesideCottage.pck",
   "winFile": "LakesideCottage-Windows.zip",
   "macFile": "LakesideCottage-macOS.dmg"
