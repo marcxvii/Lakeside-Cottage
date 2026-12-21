@@ -1418,6 +1418,20 @@ func prompt() -> String:
 	return ""
 
 
+func accept_commission(inventory: Dictionary, flags: Dictionary) -> bool:
+	if active():
+		return false
+	state.active = ID
+	state[ID] = {"phase": "waiting", "shed": _default_shed()}
+	if not _lifestyle:
+		flags.lamp_oil = int(flags.get("lamp_oil", 0)) + int(order.prepaid_materials.fuel)
+		inventory.rough_fabric = int(inventory.get("rough_fabric", 0)) + int(order.prepaid_materials.cloth)
+	_apply_shed_state()
+	_task_done = _compute_task_done()
+	_refresh_sheet()
+	return true
+
+
 func interact(inventory: Dictionary, flags: Dictionary) -> String:
 	if delivered():
 		if pier_enabled and not pier_done() and not board_locked and _aim(board, 3.1):
@@ -1437,14 +1451,7 @@ func interact(inventory: Dictionary, flags: Dictionary) -> String:
 			return "回桥头接下栈桥照明委托"
 		return "老顾搬进去了，灯还亮着"
 	if not active():
-		state.active = ID
-		state[ID] = {"phase": "waiting", "shed": _default_shed()}
-		if not _lifestyle:
-			flags.lamp_oil = int(flags.get("lamp_oil", 0)) + int(order.prepaid_materials.fuel)
-			inventory.rough_fabric = int(inventory.get("rough_fabric", 0)) + int(order.prepaid_materials.cloth)
-		_apply_shed_state()
-		_task_done = _compute_task_done()
-		_refresh_sheet()
+		accept_commission(inventory, flags)
 		return "委托已接下，蓄电池在桥头" if _lifestyle else "预付款已收，蓄电池在桥头"
 	if carrying():
 		if _aim(SLOT, 2.45):

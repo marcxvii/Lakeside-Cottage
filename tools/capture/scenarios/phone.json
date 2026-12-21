@@ -6,6 +6,8 @@
   "hud": true,
   "shots": [
     {"name": "arrival", "action": "play", "pos": [3, 0.05, 7.5], "ground": true},
-    {"name": "phone", "action": "phone", "pos": [3, 0.05, 7.5], "ground": true}
+    {"name": "phone", "action": "phone", "pos": [3, 0.05, 7.5], "ground": true},
+    {"name": "computer", "action": "computer", "pos": [3, 0.05, 7.5], "ground": true},
+    {"name": "desk", "pos": [-2.45, 0.05, -0.4], "ground": true, "yaw": 0.0, "pitch": 0.0}
   ]
 }

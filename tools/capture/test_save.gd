@@ -3223,17 +3223,23 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	assert(game.hud.is_reading_open and bool(game.night_flags.get("house_file_read", false)), "workbench first use opens the house purchase file")
 	game.hud.close_reading()
 
-	# 3. Accept Laogu commission, complete shed requirements + warm_gray quirk, deliver for ¥1,500.
-	_aim_shed_point(game, game.commission.board, Vector3(4.9, 0.25, -4.6))
-	game._sync_commission()
+	# 3. Accept Laogu commission at the home computer, complete shed requirements + warm_gray quirk, deliver for ¥1,500.
 	var v3_oil_before := int(game.night_flags.get("lamp_oil", 0))
 	var v3_fabric_before := int(game.inventory.get("rough_fabric", 0))
 	var v3_metal_before := int(game.inventory.get("scrap_metal", 0))
-	_key(KEY_E)
+	var desk_stand: Vector3 = game.cabin.get_computer_seat_world_pos() + Vector3(0.0, 0.0, 0.45)
+	game.player.reset_pose(desk_stand, 0.0, -0.05)
+	game._sync_commission()
+	assert(game._get_current_interact_target().get("kind") == "home_computer", "desk interact target")
+	game._handle_interact()
+	assert(game.computer_ui.is_open and game.player.is_resting, "desk interact seats and opens the computer")
+	game._on_computer_accept_requested(game.commission.ID)
 	assert(game.commission.accepted())
 	assert(int(game.night_flags.get("lamp_oil", 0)) == v3_oil_before and int(game.inventory.get("rough_fabric", 0)) == v3_fabric_before, "v3 accept must not grant legacy lamp oil or cloth")
 	assert(not game.commission.sheet.text.contains("预付灯油"), "v3 work order must not show prepaid lamp oil")
 	assert(game.hud._toast_label.text.contains("委托已接下") and not game.hud._toast_label.text.contains("预付款已收"), "v3 accept toast must not claim a prepaid reward: " + game.hud._toast_label.text)
+	game.computer_ui.close()
+	assert(not game.computer_ui.is_open and not game.player.is_resting and game.player.movement_enabled, "leaving the computer stands the player up with movement restored")
 	var shed_entry: Dictionary = game.commissions_state[game.commission.ID]
 	shed_entry["phase"] = "installed"
 	shed_entry["install_battery"] = true
@@ -3276,6 +3282,8 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	assert(not game.active_buffs.has("lakeside_porch_efficiency"), "v3 delivery must not grant legacy porch buff")
 	assert(game.hud.is_delivery_summary_open, "v3 must open in-game Before/After delivery summary")
 	assert(game.hud._status_funds_lbl.visible and game.hud._status_funds_lbl.text.contains("1500"))
+	var finance_text := str(game._computer_data().get("finance_text", ""))
+	assert(finance_text.contains("累计委托收入 ¥1500") and finance_text.contains("已完成委托 1 单"), "finance page totals income once: " + finance_text)
 	game.hud.close_delivery_summary()
 	assert(not game.hud.is_delivery_summary_open)
 

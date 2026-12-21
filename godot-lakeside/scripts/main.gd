@@ -34,6 +34,7 @@ var _hearth_checked := false
 var radio_channel_id: String = ""
 var _radio_caption_timer: float = 0.0
 var _radio_line_idx: int = 0
+var computer_ui
 var phone_messages: Array = []
 var _phone_incoming: bool = false
 var _phone_call_active: bool = false
@@ -74,6 +75,7 @@ const HouseCondition := preload("res://scripts/world/house_condition.gd")
 const RepairSpots := preload("res://scripts/world/repair_spot.gd")
 const PaintStrips := preload("res://scripts/world/paint_strip.gd")
 const LakesideShowcaseScript := preload("res://scripts/world/lakeside_showcase.gd")
+const ComputerUIScript := preload("res://scripts/ui/computer_ui.gd")
 var condition: HouseCondition
 var repairs: RepairSpots
 var paint: PaintStrips
@@ -391,6 +393,11 @@ func _ready() -> void:
 	hud.visitor_trade_clicked.connect(_on_visitor_trade)
 	hud.visitor_closed.connect(_on_modal_closed)
 	hud.delivery_summary_closed.connect(_on_modal_closed)
+	computer_ui = ComputerUIScript.new()
+	add_child(computer_ui)
+	computer_ui.closed.connect(_on_computer_closed)
+	computer_ui.accept_commission_requested.connect(_on_computer_accept_requested)
+	computer_ui.shop_requested.connect(_on_computer_shop_requested)
 	hud.comfort_changed.connect(_on_comfort_changed)
 	hud.keybindings_changed.connect(_on_keybindings_changed)
 
@@ -490,7 +497,7 @@ func _ready() -> void:
 		hud.set_update_ui("单机版 %s" % updater.get_version_label(), "检查更新", false, false)
 
 	player.pointer_lock_changed.connect(func(locked: bool) -> void:
-		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open and not hud.is_reading_open and not hud.is_radio_open and not hud.is_phone_open and not hud.is_visitor_open:
+		if app_phase == "playing" and not hud.is_wish_open and not hud.is_onboarding_open and not hud.is_story_complete_open and not hud.is_backpack_open and not hud.is_mailbox_open and not hud.is_help_open and not hud.is_reading_open and not hud.is_radio_open and not hud.is_phone_open and not hud.is_visitor_open and not (computer_ui != null and computer_ui.is_open):
 			hud.set_start_overlay_visible(not locked)
 	)
 
@@ -1107,26 +1114,42 @@ func _toggle_phone() -> void:
 		return
 	if app_phase != "playing" or showcase_mode or photo_mode or placement.is_active:
 		return
-	if hud.is_wish_open or hud.is_backpack_open or hud.is_mailbox_open or hud.is_reading_open or hud.is_radio_open or hud.is_visitor_open or hud.is_help_open or hud.is_delivery_summary_open or hud.is_story_complete_open:
+	if hud.is_wish_open or hud.is_backpack_open or hud.is_mailbox_open or hud.is_reading_open or hud.is_radio_open or hud.is_visitor_open or hud.is_help_open or hud.is_delivery_summary_open or hud.is_story_complete_open or (computer_ui != null and computer_ui.is_open):
 		return
 	if player.is_resting:
 		player.exit_rest(true)
 	_open_phone_ui()
 
 
-func _open_phone_ui() -> void:
+func _phone_messages_text() -> String:
 	var parts := PackedStringArray()
 	for entry_v: Variant in phone_messages:
 		if entry_v is Dictionary:
 			var entry: Dictionary = entry_v
 			parts.append("%s：%s" % [str(entry.get("from", "")), str(entry.get("text", ""))])
+	return "\n".join(parts) if not parts.is_empty() else "还没有短信"
+
+
+func _commission_pair_prefix() -> String:
+	if commission == null:
+		return ""
+	var pair_prefix := commission.last_pair
+	if pair_prefix.is_empty() and commission.state.get("results") is Dictionary:
+		var results: Dictionary = commission.state["results"]
+		var entry_v: Variant = results.get(commission.ID, null)
+		if entry_v is Dictionary:
+			pair_prefix = str((entry_v as Dictionary).get("photo_pair", ""))
+	return pair_prefix
+
+
+func _open_phone_ui() -> void:
 	var commission_text := "暂时没有进行中的委托\n有空按 Tab 逛逛家具商店"
 	if commission != null and commission.active():
-		commission_text = "老顾的棚屋委托进行中\n工单在桥头木牌上，棚屋交房在后墙"
+		commission_text = "老顾的棚屋委托进行中\n要求在电脑上能看，棚屋交房在后墙"
 	elif commission != null and commission.delivered():
 		commission_text = "老顾的棚屋已经交房了\n过些天有新活再联系"
 	var data := {
-		"messages_text": "\n".join(parts) if not parts.is_empty() else "还没有短信",
+		"messages_text": _phone_messages_text(),
 		"commission_text": commission_text,
 		"wallet_text": "余额 ¥%d" % funds,
 		"call_ringing": _phone_incoming,
@@ -1135,14 +1158,7 @@ func _open_phone_ui() -> void:
 		"call_line": str(_phone_lines[clampi(_phone_line_idx, 0, max(0, _phone_lines.size() - 1))]) if not _phone_lines.is_empty() else "",
 		"call_is_last": _phone_line_idx >= _phone_lines.size() - 1,
 	}
-	var pair_prefix := ""
-	if commission != null:
-		pair_prefix = commission.last_pair
-		if pair_prefix.is_empty() and commission.state.get("results") is Dictionary:
-			var results: Dictionary = commission.state["results"]
-			var entry_v: Variant = results.get(commission.ID, null)
-			if entry_v is Dictionary:
-				pair_prefix = str((entry_v as Dictionary).get("photo_pair", ""))
+	var pair_prefix := _commission_pair_prefix()
 	if not pair_prefix.is_empty():
 		data["before_image"] = Image.load_from_file(pair_prefix + "_before.png")
 		data["after_image"] = Image.load_from_file(pair_prefix + "_after.png")
@@ -1162,6 +1178,178 @@ func _on_phone_shop_requested() -> void:
 	hud.set_start_overlay_visible(false)
 	hud.set_starter_recommendations(_starter_recommended_items())
 	hud.open_wish()
+
+
+func _sit_at_computer() -> void:
+	if computer_ui == null:
+		return
+	var seat := cabin.get_computer_seat_world_pos()
+	var mon := cabin.get_computer_world_pos()
+	var dir := mon - seat
+	dir.y = 0.0
+	player.enter_rest(seat, atan2(-dir.x, -dir.z), "sit", "电脑前坐下", -0.06)
+	_open_computer_ui()
+
+
+func _open_computer_ui() -> void:
+	if computer_ui == null:
+		return
+	computer_ui.open_computer(_computer_data())
+	player.movement_enabled = false
+	player.set_pointer_locked(false)
+	hud.set_start_overlay_visible(false)
+
+
+func _on_computer_closed() -> void:
+	if player.is_resting:
+		player.exit_rest(true)
+	if app_phase == "playing" and not hud.is_any_modal_open():
+		player.movement_enabled = true
+		player.set_pointer_locked(true)
+
+
+func _on_computer_shop_requested() -> void:
+	if computer_ui != null:
+		computer_ui.close()
+	hud.update_expansions_ui(cabin.expansions, cabin.stage)
+	player.movement_enabled = false
+	player.set_pointer_locked(false)
+	hud.set_start_overlay_visible(false)
+	hud.set_starter_recommendations(_starter_recommended_items())
+	hud.open_wish()
+
+
+func _on_computer_accept_requested(commission_id: String) -> void:
+	if commission == null or commission_id != commission.ID:
+		return
+	if commission.active() or commission.delivered() or commission.board_locked:
+		return
+	if commission.accept_commission(inventory, night_flags):
+		audio.play_pickup()
+		_sync_commission()
+		_refresh_quest_and_inventory()
+		_persist_state()
+		hud.show_toast("委托已接下，去栈桥对岸的棚屋看看")
+		if computer_ui != null and computer_ui.is_open:
+			computer_ui.refresh(_computer_data())
+
+
+func _computer_data() -> Dictionary:
+	var total_minutes := int(time_weather.time_of_day * 24.0 * 60.0)
+	var clock_text := "第 %d 天 %02d:%02d" % [time_weather.day_count + 1, total_minutes / 60, total_minutes % 60]
+	var income := 0
+	var completed := 0
+	if commission != null and commission.state.get("results") is Dictionary:
+		for entry_v: Variant in (commission.state["results"] as Dictionary).values():
+			if entry_v is Dictionary:
+				income += int((entry_v as Dictionary).get("money_earned", 0))
+				completed += 1
+	var data := {
+		"clock_text": clock_text,
+		"commissions": _computer_commissions(),
+		"properties": _computer_properties(),
+		"finance_text": "当前余额 ¥%d\n累计委托收入 ¥%d\n已完成委托 %d 单\n家里已摆放 %d 件家具" % [funds, income, completed, placed_items.size()],
+		"portfolio_text": _computer_portfolio_text(income),
+		"mail_text": _phone_messages_text(),
+	}
+	var pair_prefix := _commission_pair_prefix()
+	if not pair_prefix.is_empty():
+		data["before_image"] = Image.load_from_file(pair_prefix + "_before.png")
+		data["after_image"] = Image.load_from_file(pair_prefix + "_after.png")
+	return data
+
+
+func _computer_portfolio_text(income: int) -> String:
+	if commission == null or not (commission.state.get("results") is Dictionary):
+		return "完成第一单交房后，这里会留下装修前后的对比照片。"
+	var results: Dictionary = commission.state["results"]
+	var entry_v: Variant = results.get(commission.ID, null)
+	if not entry_v is Dictionary:
+		return "完成第一单交房后，这里会留下装修前后的对比照片。"
+	var entry: Dictionary = entry_v
+	var verdict := "讲究全部达成，客户很满意" if bool(entry.get("quirks_all_met", false)) else "顺利交房，屋里亮堂多了"
+	return "老顾的棚屋，%s\n收入 ¥%d" % [verdict, int(entry.get("money_earned", 0))]
+
+
+func _computer_commissions() -> Array:
+	var out: Array = []
+	if commission != null and not commission.order.is_empty():
+		var reward: Dictionary = commission.order.get("reward", {})
+		var status_text := "可接取"
+		var can_accept := false
+		if commission.delivered():
+			status_text = "已完成"
+		elif commission.active():
+			status_text = "进行中"
+		elif commission.board_locked:
+			status_text = "收拾好自家木屋后接单"
+		else:
+			can_accept = true
+		var detail_parts := PackedStringArray(["翻新清单"])
+		for task_v: Variant in commission.order.get("required_tasks", []):
+			if task_v is Dictionary:
+				var task: Dictionary = task_v
+				var tid := str(task.get("id", ""))
+				detail_parts.append(("✓ " if commission.task_done(tid) else "□ ") + str(task.get("label", tid)))
+		var quirks: Dictionary = commission.evaluate_quirks()
+		var met_ids: Array = quirks.get("met", []) if quirks.get("met") is Array else []
+		for bonus_v: Variant in commission.order.get("quirk_bonus", []):
+			if bonus_v is Dictionary:
+				var bonus: Dictionary = bonus_v
+				var qid := str(bonus.get("id", ""))
+				detail_parts.append(("✓ " if met_ids.has(qid) else "□ ") + str(bonus.get("label", qid)))
+		detail_parts.append("基础报酬 ¥%d，讲究奖金 ¥%d，不限时" % [int(reward.get("money", 0)), int(reward.get("quirk_bonus_money", 0))])
+		out.append({
+			"id": commission.ID,
+			"title": str(commission.order.get("title", "老顾的棚屋")),
+			"brief": str(commission.order.get("brief", "")),
+			"meta_text": "客户 老顾，报酬 ¥%d 起，地点 对岸栈桥棚屋" % int(reward.get("money", 0)),
+			"status_text": status_text,
+			"can_accept": can_accept,
+			"detail_text": "\n".join(detail_parts),
+		})
+	if commission != null and commission.pier_enabled:
+		var pier_status := "已完成"
+		var pier_detail := "三处灯座都已修好，桥灯亮着。"
+		if commission.pier_active():
+			pier_status = "进行中"
+			var spot_parts := PackedStringArray(["修好三处灯座"])
+			for spot_v: Variant in commission.pier_repairs.spots:
+				var done: bool = int(spot_v.step) >= (spot_v.fixed as Array).size()
+				spot_parts.append(("✓ " if done else "□ ") + str(spot_v.label))
+			pier_detail = "\n".join(spot_parts)
+		elif not commission.pier_done():
+			pier_status = "到桥头接单"
+			pier_detail = "到桥头木牌前接下委托，先看左手边松动的木板。"
+		out.append({
+			"id": commission.PIER_ID,
+			"title": "栈桥照明",
+			"brief": "夜里看不清桥面，把三盏灯装回去。把松动的木板钉牢就行。",
+			"meta_text": "客户 老顾，报酬 ¥%d，地点 自家门前栈桥" % commission.PIER_PAY,
+			"status_text": pier_status,
+			"can_accept": false,
+			"detail_text": pier_detail,
+		})
+	return out
+
+
+func _computer_properties() -> Array:
+	var out: Array = []
+	for style_id: String in ["classic_log", "nordic_glass", "wabi_tea", "modern_villa", "european_manor"]:
+		if not JourneyProfile.HOUSE_STYLE_DEFS.has(style_id):
+			continue
+		var def: Dictionary = JourneyProfile.HOUSE_STYLE_DEFS[style_id]
+		var badge := "后续开放"
+		if style_id == cabin.house_style:
+			badge = "你现在住的家"
+		out.append({
+			"name": str(def.get("name", style_id)),
+			"desc": str(def.get("description", "")),
+			"tags_text": "、".join(PackedStringArray(def.get("tags", []))),
+			"badge_text": badge,
+			"photo_path": "res://assets/property/%s.jpg" % style_id,
+		})
+	return out
 
 
 func _on_radio_channel_selected(channel_id: String) -> void:
@@ -1609,6 +1797,10 @@ func _handle_joypad_pressed(btn: InputEventJoypadButton) -> void:
 		if action == "pause" or action == "interact":
 			hud.close_radio()
 		return
+	if computer_ui != null and computer_ui.is_open:
+		if action == "pause":
+			computer_ui.close()
+		return
 	if hud.is_phone_open:
 		if action == "pause" or action == "open_phone":
 			hud.close_phone()
@@ -1783,6 +1975,11 @@ func _input(event: InputEvent) -> void:
 			if key.keycode == KEY_ESCAPE or _is_action_key(key, "open_phone"):
 				get_viewport().set_input_as_handled()
 				hud.close_phone()
+			return
+		if computer_ui != null and computer_ui.is_open:
+			if key.keycode == KEY_ESCAPE:
+				get_viewport().set_input_as_handled()
+				computer_ui.close()
 			return
 		if hud.is_delivery_summary_open:
 			if key.keycode == KEY_ESCAPE or _is_action_key(key, "interact"):
@@ -2156,6 +2353,11 @@ func _get_current_interact_target() -> Dictionary:
 		if p.distance_to(elev_pos) < 2.65:
 			return {"kind": "penthouse_elevator"}
 
+	if cabin.visible and cabin.is_inside(p) and cabin.is_computer_available() and not placement.is_active and not (computer_ui != null and computer_ui.is_open):
+		var comp_pos := cabin.get_computer_world_pos()
+		if p.distance_to(comp_pos) < 2.6 and cam_forward.dot(player.camera.global_position.direction_to(comp_pos)) > 0.65:
+			return {"kind": "home_computer"}
+
 	if cabin.visible and cabin.stage >= 0 and not in_penthouse:
 		var door_pos := cabin.get_door_world_pos()
 		if p.distance_to(door_pos) < 2.45:
@@ -2338,6 +2540,8 @@ func _update_interaction_prompt() -> void:
 				hud.set_prompt(Keybindings.label("interact"), "拉上门闩（入夜挡风）")
 			else:
 				hud.set_prompt(Keybindings.label("interact"), "打开木门")
+		"home_computer":
+			hud.set_prompt(Keybindings.label("interact"), "坐到电脑前")
 		"workbench":
 			if not flower_wish.is_empty():
 				hud.set_prompt(Keybindings.label("interact"), _flower_hint())
@@ -2650,6 +2854,8 @@ func _handle_interact() -> void:
 				if m5_slice and not _slice_dawn:
 					_refresh_quest_and_inventory()
 				_persist_state()
+		"home_computer":
+			_sit_at_computer()
 		"workbench":
 			_handle_workbench_interact()
 		"wind_chime":
@@ -5352,7 +5558,7 @@ func _update_v3_window() -> void:
 
 func _v3_card() -> Dictionary:
 	var title := "去接老顾的委托"
-	var hint := "出门左转，沿外墙走到湖边木牌前按 [%s] 接单，也可先按 [Tab] 逛逛家具商店" % Keybindings.label("interact")
+	var hint := "到屋里书桌前坐下，打开电脑接单。家具商店也在电脑上，按 [Tab] 也能直接开"
 	var note := "基础报酬 ¥1,200，满足暖灰墙与暖黄灯再加 ¥300，不限时"
 	if commission.delivered():
 		title = "布置你的木屋" if _v3_seen_light else "给家里添件家具"
@@ -5964,6 +6170,8 @@ func _clear_world_progress() -> void:
 	_stop_radio()
 	phone_messages.clear()
 	_phone_lines = []
+	if computer_ui != null and computer_ui.is_open:
+		computer_ui.close()
 	if hud != null and hud.is_phone_open:
 		hud.close_phone()
 	if story_relics:

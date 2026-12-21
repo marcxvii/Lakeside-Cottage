@@ -180,6 +180,7 @@ var _stage2_group: Node3D
 var _roof_snow_group: Node3D
 var _snow_enabled := false
 var _workbench_node: Node3D
+var _computer_node: Node3D
 var _camp_lantern_group: Node3D
 var _camp_lantern_light: OmniLight3D
 var _campfire_node: Node3D
@@ -394,6 +395,7 @@ func _ready() -> void:
 	_build_stage0_skeleton()
 	_build_door()
 	_build_workbench()
+	_build_home_computer()
 	_build_porch_lantern()
 	_build_wind_chime()
 	_build_interior_pendant()
@@ -649,6 +651,8 @@ func _apply_style_visibility() -> void:
 	if _interior_traces_group:
 		# Classic/Nordic/Wabi interiors show lived-in traces; high-rise suites keep their staged look.
 		_set_group_active(_interior_traces_group, stage >= 1 and not is_highrise and not is_villa and not is_manor)
+	if _computer_node:
+		_set_group_active(_computer_node, stage >= 1 and house_style in ["classic_log", "nordic_glass", "wabi_tea"])
 
 
 func is_penthouse_style() -> bool:
@@ -1660,6 +1664,126 @@ func _build_workbench() -> void:
 	# Workbench collider (also supports surface placement)
 	bench.add_child(_make_collider(Vector3(1.32, 0.88, 0.74), Vector3(0.0, 0.44, 0.0), LAYER_WORLD | LAYER_SURFACE))
 	add_child(bench)
+
+
+func _build_home_computer() -> void:
+	var desk := Node3D.new()
+	desk.name = "HomeComputer"
+	desk.position = Vector3(-2.45, FLOOR_Y, -2.02)
+	_computer_node = desk
+
+	var oak_mat := ProceduralTextures.make_material(
+		"wood_floor", Color(0.74, 0.57, 0.39), 0.62, 0.0, Vector3(1.6, 1.6, 1.6)
+	)
+	var black_mat := StandardMaterial3D.new()
+	black_mat.albedo_color = Color(0.09, 0.09, 0.10)
+	black_mat.roughness = 0.55
+	black_mat.metallic = 0.35
+	var drawer_mat := StandardMaterial3D.new()
+	drawer_mat.albedo_color = Color(0.23, 0.23, 0.25)
+	drawer_mat.roughness = 0.6
+	drawer_mat.metallic = 0.2
+	var screen_mat := StandardMaterial3D.new()
+	screen_mat.albedo_color = Color(0.62, 0.72, 0.80)
+	screen_mat.emission_enabled = true
+	screen_mat.emission = Color(0.55, 0.66, 0.76)
+	screen_mat.emission_energy_multiplier = 0.55
+	screen_mat.roughness = 0.35
+
+	# Desktop by the lake window: oak top, black legs, drawer unit on the right.
+	desk.add_child(_make_box(Vector3(1.45, 0.06, 0.62), oak_mat, Vector3(0.0, 0.76, 0.0)))
+	for offset in [Vector2(-0.66, -0.24), Vector2(-0.66, 0.24)]:
+		desk.add_child(_make_box(Vector3(0.05, 0.74, 0.05), black_mat, Vector3(offset.x, 0.38, offset.y)))
+	desk.add_child(_make_box(Vector3(0.44, 0.66, 0.56), drawer_mat, Vector3(0.48, 0.41, 0.0)))
+	for drawer_idx in range(2):
+		desk.add_child(_make_box(Vector3(0.38, 0.02, 0.02), black_mat, Vector3(0.48, 0.58 - float(drawer_idx) * 0.28, 0.29)))
+
+	# Monitor on a stand, screen tilted slightly back toward the chair.
+	var monitor := Node3D.new()
+	monitor.position = Vector3(0.18, 0.79, -0.18)
+	desk.add_child(monitor)
+	monitor.add_child(_make_box(Vector3(0.24, 0.02, 0.17), black_mat, Vector3(0.0, 0.01, 0.02)))
+	monitor.add_child(_make_box(Vector3(0.09, 0.15, 0.04), black_mat, Vector3(0.0, 0.09, -0.02)))
+	var screen_group := Node3D.new()
+	screen_group.position = Vector3(0.0, 0.31, -0.03)
+	screen_group.rotation.x = -0.10
+	monitor.add_child(screen_group)
+	screen_group.add_child(_make_box(Vector3(0.66, 0.40, 0.03), black_mat, Vector3.ZERO))
+	screen_group.add_child(_make_box(Vector3(0.62, 0.36, 0.006), screen_mat, Vector3(0.0, 0.0, 0.018)))
+
+	# Keyboard, mouse, mug and a small desk lamp.
+	desk.add_child(_make_box(Vector3(0.46, 0.025, 0.17), black_mat, Vector3(-0.02, 0.805, 0.15)))
+	desk.add_child(_make_box(Vector3(0.065, 0.032, 0.11), black_mat, Vector3(0.40, 0.81, 0.16)))
+	var mug_mesh := CylinderMesh.new()
+	mug_mesh.top_radius = 0.035
+	mug_mesh.bottom_radius = 0.032
+	mug_mesh.height = 0.09
+	var mug := MeshInstance3D.new()
+	mug.mesh = mug_mesh
+	var mug_mat := StandardMaterial3D.new()
+	mug_mat.albedo_color = Color(0.82, 0.76, 0.68)
+	mug_mat.roughness = 0.5
+	mug.material_override = mug_mat
+	mug.position = Vector3(-0.52, 0.835, -0.08)
+	desk.add_child(mug)
+	var lamp_arm := _make_box(Vector3(0.035, 0.34, 0.035), black_mat, Vector3(-0.62, 0.95, -0.16))
+	lamp_arm.rotation.x = 0.35
+	desk.add_child(lamp_arm)
+	var shade_mesh := CylinderMesh.new()
+	shade_mesh.top_radius = 0.035
+	shade_mesh.bottom_radius = 0.085
+	shade_mesh.height = 0.11
+	var shade := MeshInstance3D.new()
+	shade.mesh = shade_mesh
+	shade.material_override = black_mat
+	shade.position = Vector3(-0.62, 1.10, -0.10)
+	shade.rotation.x = 0.5
+	desk.add_child(shade)
+
+	# Office chair facing the desk: seat, backrest, armrests and a five-star base disc.
+	var chair := Node3D.new()
+	chair.position = Vector3(0.0, 0.0, 0.64)
+	desk.add_child(chair)
+	chair.add_child(_make_box(Vector3(0.48, 0.06, 0.46), black_mat, Vector3(0.0, 0.47, 0.0)))
+	var chair_back := _make_box(Vector3(0.46, 0.56, 0.06), black_mat, Vector3(0.0, 0.84, 0.25))
+	chair_back.rotation.x = 0.12
+	chair.add_child(chair_back)
+	for side in [-1.0, 1.0]:
+		chair.add_child(_make_box(Vector3(0.06, 0.04, 0.32), black_mat, Vector3(side * 0.28, 0.69, 0.02)))
+		chair.add_child(_make_box(Vector3(0.04, 0.18, 0.04), black_mat, Vector3(side * 0.28, 0.58, 0.10)))
+	var post_mesh := CylinderMesh.new()
+	post_mesh.top_radius = 0.03
+	post_mesh.bottom_radius = 0.03
+	post_mesh.height = 0.42
+	var post := MeshInstance3D.new()
+	post.mesh = post_mesh
+	post.material_override = black_mat
+	post.position = Vector3(0.0, 0.24, 0.02)
+	chair.add_child(post)
+	var base_mesh := CylinderMesh.new()
+	base_mesh.top_radius = 0.30
+	base_mesh.bottom_radius = 0.32
+	base_mesh.height = 0.03
+	var base := MeshInstance3D.new()
+	base.mesh = base_mesh
+	base.material_override = black_mat
+	base.position = Vector3(0.0, 0.02, 0.02)
+	chair.add_child(base)
+
+	desk.add_child(_make_collider(Vector3(1.48, 0.92, 0.68), Vector3(0.0, 0.46, 0.0), LAYER_WORLD | LAYER_SURFACE))
+	add_child(desk)
+
+
+func is_computer_available() -> bool:
+	return _computer_node != null and _computer_node.visible and stage >= 1
+
+
+func get_computer_world_pos() -> Vector3:
+	return to_global(Vector3(-2.27, FLOOR_Y + 1.10, -2.22))
+
+
+func get_computer_seat_world_pos() -> Vector3:
+	return to_global(Vector3(-2.45, FLOOR_Y + 0.50, -1.38))
 
 
 func _build_porch_lantern() -> void:

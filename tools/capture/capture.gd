@@ -984,6 +984,10 @@ func _exercise(action: String) -> bool:
 				return false
 			game._toggle_phone()
 			return game.hud.is_phone_open
+		"computer":
+			hud.set_start_overlay_visible(false)
+			game._sit_at_computer()
+			return game.computer_ui.is_open and game.player.is_resting
 		"catalog_lighting":
 			_key(KEY_TAB)
 			if not hud.is_wish_open:
@@ -1846,6 +1850,7 @@ func run_capture() -> void:
 			"house_gate": game.hud.close_wish()
 			"inventory": game.hud.close_backpack()
 			"phone": game.hud.close_phone()
+			"computer": game.computer_ui.close()
 			"surface_tab": game.hud.close_wish()
 			"mywishes": game.hud.close_wish()
 			"tutorial_pick": game.placement.cancel(true)
