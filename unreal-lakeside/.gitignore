@@ -13,6 +13,13 @@ Packages/
 *.log
 Logs/
 
+# Third-party Fab pack (Modular Rural Cabins, Fab Standard license):
+# licensed content stays local, never redistributed through this repo.
+# Re-install via Fab > Modular Rural Cabins (free) when needed.
+Content/Modular_Rural_Cabin/
+# Imported CC0 uassets are regenerable via Tools/import_cc0.py
+Content/CC0Import/
+
 # Staged CC0 source binaries are regenerable via Tools/fetch_cc0_assets.py
 # (manifest.json stays committed; bytes stay local)
 Assets/SourceCC0/**/*.jpg

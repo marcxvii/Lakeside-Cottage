@@ -81,6 +81,8 @@ Antigravity 已检测到安装在本机，但本轮未修改其配置。原因�
 - ObjectToolset.SetProperties 的 values 参数是 JSON 字符串，不是对象。属性名用反射原文，例如 Intensity、LightColor、OverrideMaterials。
 - 删除已加载的地图资产时文件会残留到编辑器退出。清理顺序是先卸载回 Entry，再删除资产，最后核对磁盘文件。
 - Entry 模板没有地面和灯光，PIE 视角全黑是模板本身的现象，不是运行失败。
+- 编辑器必须带工程文件启动。裸启动 `UnrealEditor.exe`（不带 `.uproject` 参数）时 project_dir 指向 AppData 伪工程（`C:/Users/markx/AppData/Local/UnrealEngine/5.9/`），MCP 能连通但导入与地图不落仓库。冷启动前先确认命令行包含 `LakesideCottageUE.uproject`，并用 `unreal.Paths.project_dir()` 复核（2026-12-21 正式开发时实测踩过一次，退出重走正确命令后在仓库工程内重跑导入/建景脚本恢复）。
+- UE Python `unreal.Rotator(a, b, c)` 的位置参数顺序是 roll、pitch、yaw。写旋转一律用关键字参数 `Rotator(roll=, pitch=, yaw=)`，否则 yaw 会误设到 pitch 把模型翻转。
 - CaptureEditorImage 截的是整个编辑器界面，带工具栏。验收画面用 SceneCaptureToolset 离屏捕获。
 
 ## 正式开发默认路径
@@ -89,9 +91,14 @@ Antigravity 已检测到安装在本机，但本轮未修改其配置。原因�
 
 性能优化阶段用 PerfToolset 做 GPU 与 CPU 定位，结合 Unreal Insights 的追踪文件交叉验证。Insights 的 MCP 服务属于独立入口，性能阶段实测后补记到本文件。
 
+## 本轮新增实测（2026-12-21 正式开发）
+
+- FabToolset 的搜索与下载流程已实测通过：SearchFabListings 与 GetFabListingDetails 确认 Modular Rural Cabins 为 free（两档 license 均为 $0）；未接受 EULA 时 InstallFabListing 会被拒（提示用户在 Fab 页签接受，Agent 不能代点）；商品加入库后 SearchFabMyLibrary 返回 installable，InstallFabListing 以 handed-to-editor 方式启动下载导入，582 个资产落入 `Content/Modular_Rural_Cabin/`。详见 docs/VERIFICATION.md 的 Fab 核价与下载一节。
+- 1920×1080 截图已实测通过：SceneCaptureToolset.Capture（Lit 模式）经 `Tools/capture_shots.py` 落盘 6 张验收图到 `docs/verification/`。
+- 官方 Agent Skills 已实测加载：AgentSkillToolset.ListSkills/GetSkills 可取 PlacingActors、DefaultOutdoorLighting、MaterialBasics 正文。
+- PerfToolset 已实测：GpuProfilerToolset.TriggerGPUProfile 取回 GPU 帧树，StatsToolset.GetFrameTimings 与 MemoryToolset.GetProcessMemory 均返回真实数值（见 VERIFICATION.md 性能数据）。
+
 ## 尚未验证项
 
-- FabToolset 的搜索与下载流程尚未实测。需要先确认编辑器侧登录状态，再取 Modular Rural Cabins 免费包。
 - Unreal Assistant 面板接入 OpenCode 尚未实测。终端直连路径已满足开发需要，面板方式后续可选验证。
 - Unreal Insights MCP 的启停追踪尚未实测。性能阶段验证。
-- 1920×1080 高清截图尚未实测。正式验收用 SceneCaptureToolset 离屏捕获设定分辨率。

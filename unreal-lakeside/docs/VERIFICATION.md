@@ -5,56 +5,121 @@
 ## 环境事实
 
 - 工作站显卡为 NVIDIA GeForce RTX 5060 Laptop GPU，显存 8151MiB，驱动版本 616.56。
-- 处理器为 Intel Core Ultra 9 285H，内存约 31.4GB。
-- D 盘剩余约 348GB，C 盘剩余约 262GB。
+- 处理器为 Intel Core Ultra 9 285H，总物理内存约 33.8GB（PerfToolset.GetProcessMemory 实测 totalPhysicalBytes）。
+- D 盘剩余约 348GB，C 盘剩余约 262GB（安装期记录；本轮 Fab 包导入约 1.58GB）。
 - Epic Games Launcher 已安装，位置在 `D:\Epic Games\Launcher`。
 - Unreal Engine 5.9.0 已安装，Changelist 61469031，位于 D 盘 ue5.9 文件夹下的 UE_5.9 子目录。官方 Unreal MCP 已启用并通过实测，详见 docs/MCP_SETUP.md。
 - Visual Studio 未安装。本工程是纯蓝图工程，不需要 VS 才能打开和运行。
 - UE 5.9 正式版于 2026 年 12 月 10 日发布，内置 Unreal MCP、Unreal Assistant、Fab Agent API 和 Unreal Insights MCP 入口。降级到旧版本不符合本轮要求，不做降级。
 
-## 阻塞记录与处理
+## 正式开发启动（2026-12-21）
 
-阻塞一（已解决）：引擎缺失。制作人登录后已安装 UE 5.9.0，官方 MCP 环境配置与五项操作测试全部通过，记录见 docs/MCP_SETUP.md。
+- 编辑器启动命令（仓库根目录执行，必须带工程文件）：
+  `& 'D:\ue5.9\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe' 'D:\Lakeside-Cottage\unreal-lakeside\LakesideCottageUE.uproject' -ModelContextProtocolPort=8000`
+- 坑（实测发生并已恢复）：裸启动 `UnrealEditor.exe` 不带工程时，编辑器使用 AppData 伪工程（`C:/Users/markx/AppData/Local/UnrealEngine/5.9/`，`unreal.Paths.project_dir()` 实测），MCP 能连通但导入资产不落仓库。用 MCP 的 ExitEditor 正常退出后按上面命令重启，在仓库工程内重跑导入与建景脚本，全部落盘到 `Content/`。
+- 技能加载：经 `ToolsetRegistry.AgentSkillToolset.ListSkills/GetSkills` 实测加载 PlacingActors、DefaultOutdoorLighting、MaterialBasics 三个官方 Agent Skills（路径分别为 `/EditorToolset/Python/editor_toolset/skills/placing_actors_PY.PlacingActorsSkill` 等）。要点已应用：物理物贴地、光照只改组件属性、材质先找现成再建新材质。
+- Rotator 坑：UE Python 的 `unreal.Rotator(roll, pitch, yaw)` 位置参数顺序是 roll 在前（实测 `Rotator(10,20,30)` 得到 roll=10, pitch=20, yaw=30）。本工程所有 Rotator 已改用关键字参数，见 `Tools/build_lakeside_v1.py`。
 
-阻塞二：Fab 登录门槛。Fab 官方文档确认即使免费资产也必须登录后才能下载。处理方式是先用免登录的 CC0 资产搭建环境和外景候选，登录后优先取 Modular Rural Cabins 免费包补齐建筑质量。
+## Fab 核价与下载（Modular Rural Cabins）
 
-阻塞三：Visual Studio 缺失。只影响 C++ 扩展。本轮保持纯蓝图加 Python 自动化，不需要为此阻塞验收。
+- 活页核价（2026-12-21）：Fab 商品页 JSON-LD `price: 0.0`、页面显示 Free 与「FREE FOREVER」；FabToolset.GetFabListingDetails 返回 Personal、Professional 两档 license 均为 free；SearchFabListings 返回 `free: true`，评分 4.83（83 条）。结论：免费，符合下载条件。链接：https://www.fab.com/listings/508fe84a-4976-4cfe-9a40-c2b9533da601
+- EULA 门槛：直接 InstallFabListing 被拒（须在编辑器 Fab 页签接受 Fab EULA）。Agent 不能代用户接受许可，未自行点击。
+- 制作人将商品加入库后，SearchFabMyLibrary 返回 installable=true，InstallFabListing 返回 handed-to-editor（content）。下载经 %TEMP%\FabLibrary 分块落盘约 1.49GB，日志 `Fab workflow completed`，导入 `Content/Modular_Rural_Cabin/` 共 582 个资产约 1.58GB（含 Maps/Rural_Cabins 等 5 张示例关卡、SM_Pine_Tree_01~05 松树、模块化墙体/门廊蓝图）。
+- 该目录为 Fab 标准许可的第三方内容，只留在本地：`.gitignore` 已排除 `Content/Modular_Rural_Cabin/` 与可再生的 `Content/CC0Import/`，不进 Git。仓库只提交自有地图（413KB）、自建材质与脚本。
+
+## 第一版场景交付（Lakeside_Main，389 Actor）
+
+构建脚本 `Tools/build_lakeside_v1.py`（先跑 `Tools/import_cc0.py` 导入 CC0 模型与贴图）。组成：
+
+- 住宅：Mint CC0 湖屋真实网格（18876 三角面，非盒子模型）8 倍放大到住宅尺度，落在木基座上，正面朝湖（-X）。单材质贴图含木墙、深色窗、绿色金属屋顶与自带阳台/高架层，属风格化上限，非愿景图的现代大玻璃住宅。
+- 环境：CC0 PBR 草皮/木板/岩石平面（双轴 UV 材质）、自建湖面水材质（粗糙度 0.07 + 大尺度法线扰动）、石砌岸坡与台阶、CC0 散布的灌木/苔石/倒木/树桩（确定性种子，共 236 个散布与远景），以及 Fab 的 5 种松树网格散布 128 棵（屋后 30、南北侧 24、对岸 70、近岸画框 4）。
+- 光照：DirectionalLight（大气太阳）+ SkyAtmosphere + SkyLight 实时捕获 + ExponentialHeightFog + 未绑定 PostProcessVolume（手动曝光 bias 1.0）。黄昏为临时状态脚本 `Tools/apply_dusk.py`（太阳低角度暖光、门廊灯、蓝调曝光，拍完不落盘）。
+- 机位（CineCameraActor 与截图共用）：`Cam_HeroExterior`、`Cam_LakeDusk`、`Cam_TerraceView`、`Cam_Interior`。
+
+### Fab 小屋的取舍
+
+载入示例关卡 `Rural_Cabins` 后用其预置 CineCamera 实拍评估（图 `docs/verification/fab_showcase_cabin.png`，该机位来自示例关卡 CineCameraActor1）：示例小屋是锈顶、杂物堆积的美式破败乡间小屋（恐怖氛围标签），与愿景图明亮原木 + 大玻璃的当代湖居定位不对位。模块蓝图（Wall_Pillar、Porch_4x4m、Bottom_Extender 等）组装干净小屋需要先逐个量测模块原点与尺寸，本轮工时内未做。第一版采用 Mint 住宅 + Fab 松林；Fab 模块自组装小屋（含可进入室内）列为第二版首要任务。
+
+### 室内验收的限制（如实记录）
+
+Mint 网格为实心雕塑模型（无内腔）：相机置于屋内拍摄得到背面剔除后的模糊窗面，不可用。因此 `balcony_day.png` 取的是住宅阳台机位向外望湖（含对岸松林带），不是客厅内部。真正室内镜头要等第二版 Fab 可进入小屋组装后补拍。第一版不拿盒子或贴图冒充室内。
+
+## 实机截图（真实 GPU，SceneCaptureToolset 离屏 Lit 模式，1920×1080）
+
+目录 `docs/verification/`，全部由编辑器 GPU 渲染（Forward/D3D12，Lumen 全局光照与反射，TSR）：
+
+| 文件 | 内容 | 状态 |
+| --- | --- | --- |
+| hero_day.png | 白天外景：住宅、木基座、身后与两侧 Fab 松林 | 已拍 |
+| terrace_day.png | 岸边望湖：水面、岩岸、对岸松林带 | 已拍 |
+| balcony_day.png | 阳台机位望湖（含室内限制说明，见上） | 已拍（替代口径，非室内证据） |
+| dusk_lake.png | 黄昏湖面回望住宅：蓝调天空、松林剪影、暖灯与灯笼、水面反光 | 已拍 |
+| dusk_hero.png | 黄昏近景外貌 | 已拍 |
+| fab_showcase_cabin.png | Fab 示例关卡 CineCameraActor1 实拍，用于小屋风格评估 | 评估留档 |
+
+## 性能数据（RTX 5060 Laptop：实测成本 + 帧率估算）
+
+测量方式说明：本轮编辑器窗口位于 OpenCode 之后，Slate 后台节流使引擎主循环锁在 333ms/帧（实测 frameMs 持续 333.33），SetForegroundWindow 被系统前台锁拒绝，实时 PIE 帧率在本会话内无法无侵入测出。因此下表给实测的逐帧 GPU 成本与显存，FPS 只给基于帧成本的估算区间，不冒充实测帧率。
+
+| 指标 | 实测值 | 方法 |
+| --- | --- | --- |
+| GPU 图形队列每帧 | 2.67ms（SceneRender 2.01ms、延迟光照 0.35ms、后处理 0.39ms、Slate 0.38ms；分层为嵌套结构且队列可重叠，分项不可直接相加） | PerfToolset.GpuProfilerToolset.TriggerGPUProfile，编辑器视口 1520×826（内部工作分辨率 1339×728），外景机位 |
+| GPU 每帧（GetFrameTimings 采样） | 0.58–3.61ms（多帧采样区间） | PerfToolset.StatsToolset.GetFrameTimings |
+| 游戏线程每帧 | 空闲约 6.5–9.3ms（捕获操作瞬间有 27ms 峰值采样） | 同上 |
+| 显存占用 | 1949–1955MiB（整卡，含编辑器进程；会话开始空载编辑器基线 1478MiB，场景增量约 0.48GB）；纹理池上限配置 2500MB | nvidia-smi |
+| 内存占用 | 编辑器进程物理内存已用 5.41GB（峰值 6.0GB） | PerfToolset.MemoryToolset.GetProcessMemory |
+| 帧率估算（非实测） | 1080p 下 GPU 帧成本按像素比外推约 4–6ms，16.7ms 预算内余量充足，预期可达 60 FPS 上限；须以编辑器前台 PIE 复测为准 | 外推，仅作预算判断 |
+
+结论：渲染管线（Lumen + TSR；Fab 松树为卖家声明的 Nanite-ready，本轮未在资产级单独回读验证）在编辑器视口工作分辨率（1339×728）下 GPU 帧成本约 2.7ms；1080p 数字为像素比外推估算，待编辑器前台 PIE 复测确认后才能下 1080p 结论。当前短板是场景内容上限（Mint 风格化住宅、无真实室内、湖面为单平面水材质、远景为平面 + 散布而非真实地形起伏）。
 
 ## 七项交付状态
 
 | 交付项 | 状态 | 说明 |
 | --- | --- | --- |
-| 可运行的湖景住宅试玩版本 | 待装机 | 工程骨架和构建脚本已备好，等待 UE 5.9 安装后生成地图并运行 PIE |
-| 多角度真实 GPU 截图 | 待装机 | 机位已在脚本中定义，等待引擎生成实机截图 |
-| 与 Godot 样板间的同类对比 | 待装机 | 对比维度为外景全貌、室内客厅、湖面黄昏三个机位 |
-| 帧率和显存数据 | 待装机 | 目标硬件 RTX 5060 Laptop 8GB，测量方法见 Tools/build_scene.py 的 benchmark 提示 |
-| 耗时和成本记录 | 进行中 | 资产费用目前为 0。人工介入 1 次，即本次引擎安装登录 |
-| 自动化工具可用性 | 环境阶段已实测 | 官方 MCP 连接、场景读写、材质灯光修改、PIE 与截图全部通过。Fab 下载流程与 Insights 追踪留待正式开发阶段验证，记录见 docs/MCP_SETUP.md |
-| 是否迁移引擎的建议 | 待实测后给出 | 需要画质对比图和帧率数据支撑，不提前下结论 |
+| 可运行的湖景住宅试玩版本 | 已交付（第一版） | `Content/Maps/Lakeside_Main.umap`（389 Actor），PIE 可启停（IsPIERunning 实测 true 后正常停止）；第一人称完整玩法不在本轮范围 |
+| 多角度真实 GPU 截图 | 已交付 | 白天外景、岸边望湖、黄昏湖面、黄昏近景、阳台望湖共 5 张 1920×1080 离屏实拍 + Fab 评估留档 1 张 |
+| 与 Godot 样板间的同类对比 | 待补 | 本轮未在同机位复拍 Godot 画面（两边机位均已命名，待安排同机位双拍后对比） |
+| 帧率和显存数据 | 已交付（口径如上） | GPU 帧成本、显存、内存实测齐备；绝对 FPS 受后台节流限制，给出估算与复测方法 |
+| 耗时和成本记录 | 已更新 | 资产费用 0 元（CC0 + 免费 Fab）；人工介入共 2 次：引擎安装登录、Fab 加入库接受许可 |
+| 自动化工具可用性 | 已实测 | 原生 MCP（list/describe/call）全通；技能加载、Fab 搜索/详情/安装/下载导入、建景 Python、离屏截图、GPU Profiler、Stats 与 Memory 工具集均实测可用 |
+| 是否迁移引擎的建议 | 条件性建议 | UE 5.9 + Lumen 的写实湖景路径在本机成立（截图与帧成本为据），建议继续 UE 线并以第二版（Fab 模块小屋 + 真室内 + 前台 PIE 复测帧率）做最终定论 |
 
-## 性能数据
+## 自动化工作流测试清单（本轮正式开发新增）
 
-以下数据必须在 UE 5.9 安装后实测填写。
-
-| 场景 | 平均帧率 | 帧时间 | 显存占用 | 内存占用 | 测量方式 |
-| --- | --- | --- | --- | --- | --- |
-| 白天外景 | 待测 | 待测 | 待测 | 待测 | PIE 加 stat fps，显存用 nvidia-smi |
-| 白天室内 | 待测 | 待测 | 待测 | 待测 | PIE 加 stat fps，显存用 nvidia-smi |
-| 黄昏湖面 | 待测 | 待测 | 待测 | 待测 | PIE 加 stat fps，显存用 nvidia-smi |
-
-## 自动化工作流测试清单
-
-验证结果如下。完整记录见 docs/MCP_SETUP.md。
-
-- 编辑器 Python 脚本创建地图并保存：通过。PythonScriptingTools 的 execute_python 与 read_me 均实测可用。
-- Unreal MCP 连接与 Spawn Actor、截图：通过。官方服务运行于本机 8000 端口，生成对象、修改材质与灯光、保存、PIE、截图和清理全部走通。
-- Unreal Assistant 面板接入外部 Agent：未验证。终端直连路径已满足开发需要，面板方式后续可选。
-- Fab 搜索与下载：未验证。FabToolset 已注册，登录后的实际取用留待正式开发阶段。
-- Unreal Insights MCP 启停追踪：未验证。PerfToolset 工具已注册，性能阶段实测。
-- 1920×1080 实机截图：部分通过。编辑器截图通道可用，正式验收分辨率用 SceneCaptureToolset 离屏捕获实测。
+- FabToolset 搜索、详情、我的库、安装：通过。免费核价三方一致（活页、详情接口、搜索接口）；EULA 门槛按提示由制作人处理，未代接受。
+- Fab 下载并导入工程：通过。582 资产落盘 `Content/Modular_Rural_Cabin`，示例关卡可载入（1151 Actor），松树网格可直接复用作散布（128 棵已进场景）。
+- Agent Skills：通过。ListSkills/GetSkills 加载 PlacingActors、DefaultOutdoorLighting、MaterialBasics。
+- 1920×1080 实机截图：通过。SceneCaptureToolset.Capture（Lit 模式）+ `Tools/capture_shots.py` 本地落盘 6 张。
+- PerfToolset GPU Profiler / Stats / Memory：通过。GPU 帧树、帧时间、进程内存均取回真实数值。
+- Unreal Assistant 面板接入：未验证。终端直连路径满足需要，面板方式后续可选。
+- Unreal Insights MCP 启停追踪：未验证。本轮以 PerfToolset 代测，Insights 留待性能深挖阶段。
 
 ## 成本记录
 
-- 资产费用：0 元。本轮只使用 CC0 和明确免费资产。
-- 人工介入：1 次。制作人登录并安装 UE 5.9。
+- 资产费用：0 元。本轮只使用 CC0（Poly Haven、Mint 1.0）和免费 Fab 资产（Modular Rural Cabins，$0）。
+- 人工介入：2 次。制作人登录并安装 UE 5.9（此前）；制作人接受 Fab EULA 并将 Modular Rural Cabins 加入库（本轮）。
+- Git 边界：`Content/Modular_Rural_Cabin/`（Fab 标准许可，1.58GB）与 `Content/CC0Import/`（可再生导入缓存）已由 `.gitignore` 排除在版本库外；提交包含自有地图（413KB）、材质、脚本、文档与验收截图。`godot-lakeside/` 本轮零修改（git status 核对干净）。
 - Token 消耗：由会话平台统计，本文件不估算。
+
+## 附录：性能原始采样（会话直录，2026-12-21）
+
+以下为工具原始回读的节选，供复核正文表格数字（完整 GPU 帧树由 PerfToolset.GpuProfilerToolset.TriggerGPUProfile 返回，含 Scene/ShadowDepths/LightCompositionTasks 等嵌套项）：
+
+```text
+GpuProfilerToolset (Graphics queue): InclusiveMs 2.67
+  Frame: SceneRender - ViewFamilies 2.005ms (Scene 1.874ms,
+    ShadowDepths 0.202ms, RenderDeferredLighting 0.350ms,
+    TranslucencyLightingVolume 0.185ms, DiffuseIndirectAndAO 0.114ms)
+  PostProcessing 0.386ms; RenderGraphExecute - Slate 0.381ms
+StatsToolset.GetFrameTimings samples:
+  {frameMs: 333.33, gameThreadMs: 9.31, gpuMs: 3.61}
+  {frameMs: 333.33, gameThreadMs: 6.52, gpuMs: 0.58}
+  {frameMs: 333.33, gameThreadMs: 27.10 (捕获操作帧), gpuMs: 2.59}
+nvidia-smi (during scene load): 2030 MiB / 1949 MiB / 1955 MiB,
+  util 0% (编辑器后台节流，见正文测量说明), power ~10-12W
+MemoryToolset.GetProcessMemory:
+  usedPhysicalBytes 5406367744 (5.41GB), peak 6002642944 (6.00GB),
+  totalPhysicalBytes 33752997888 (33.8GB)
+Editor viewport: 1520x826 (ListEditorViewports), camera hero
+  (-4600,-3300,1050) pitch -5.75 yaw 35.66
+```

@@ -23,7 +23,7 @@ Fab 免费资产也必须登录 Epic 账户后才能下载。登录完成后按�
 
 | 资产 | 状态 | 说明 |
 | --- | --- | --- |
-| Modular Rural Cabins | Free Forever | 156 个模块化网格，官方说明已支持 Lumen 和 Nanite。本轮首选建筑来源。下载链接为 fab.com/listings/508fe84a-4976-4cfe-9a40-c2b9533da601 |
+| Modular Rural Cabins | Free Forever（已核价 $0 并下载） | 156 个模块化网格，官方说明已支持 Lumen 和 Nanite。本轮首选建筑来源。下载链接为 fab.com/listings/508fe84a-4976-4cfe-9a40-c2b9533da601 。2026-12-21 经 FabToolset 确认 Personal/Professional 两档 license 均为 free（价格 0），制作人将商品加入库后完成下载并导入工程 `Content/Modular_Rural_Cabin/`（582 个资产，约 1.58GB）。该目录为 Fab 标准许可内容，只保存在本地，不进 Git（见 `.gitignore`）。 |
 | Nordic Fishing Hut Coastal Lakeside Cabin | 限时免费已结束 | 569 个网格 1.67GB。免费期在 2026 年 8 月 25 日结束，现在的价格必须在下载前确认，价格不是零时需要制作人授权。 |
 
 Fab 资产的价格和授权以登录后的商品页为准。本文件记录的是 2026 年 12 月 21 日的公开页面信息。下载前必须重新核对商品页的免费状态。

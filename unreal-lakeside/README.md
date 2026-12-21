@@ -12,7 +12,18 @@
 
 ## 当前状态
 
-工程骨架、渲染配置、自动化脚本和 CC0 资产清单已经备好。本机尚未安装 Unreal Engine 5.9，这是进入场景搭建前的唯一硬阻塞，原因和处理步骤记录在 `docs/VERIFICATION.md`。引擎安装需要登录 Epic 账户，这一步只能由制作人完成。
+UE 5.9.0 已装机并完成第一版湖景场景（2026-12-21）：`Content/Maps/Lakeside_Main.umap` 可直接打开试玩，含 Mint CC0 湖屋住宅、CC0 地面湖面与自然散布、Fab 模块松林（Modular Rural Cabins 免费包，本地导入于 `Content/Modular_Rural_Cabin/`，不进 Git）、白天保存态光照（黄昏为 `Tools/apply_dusk.py` 临时脚本）与 4 个验证机位。白天/黄昏/阳台机位的 1920×1080 实机截图与 RTX 5060 性能数据见 `docs/VERIFICATION.md`，验收图在 `docs/verification/`。
+
+重建同一场景（编辑器须带工程文件启动，见 `docs/MCP_SETUP.md`）：
+
+0. 前置条件（缺一不可，`build_lakeside_v1.py` 预检会直接中止并列明缺失项）：
+   - 运行 `python Tools/fetch_cc0_assets.py` 备好 `Assets/SourceCC0/`（见下「资产准备」）；
+   - Fab 免费包 Modular Rural Cabins 已加入库并安装到 `Content/Modular_Rural_Cabin/`（接受 Fab EULA 须由制作人在编辑器 Fab 页签完成，自动化不能代点；该目录已由 `.gitignore` 排除、不进 Git，换机器需重装）。
+1. UnrealEditor 打开 `LakesideCottageUE.uproject`（MCP 端口 8000）。
+2. MCP Python 通道依次执行 `Tools/import_cc0.py`、`Tools/build_lakeside_v1.py`。
+3. 截图：`python Tools/capture_shots.py docs/verification hero_day:Cam_HeroExterior ...`；黄昏状态先执行 `Tools/apply_dusk.py`（临时量，不落盘）。
+
+未达标项（第二版处理）：Fab 模块小屋自组装与真实室内镜头、湖面改 Water 插件或地形湖岸、编辑器前台 PIE 复测绝对帧率、与 Godot 样板间同机位双拍对比。
 
 ## 制作人需要完成的一次性安装
 
@@ -28,9 +39,11 @@
 双击 `LakesideCottageUE.uproject`，选择 UE 5.9 打开。首次打开后按下面步骤启用插件：
 
 1. 打开 Edit 菜单的 Plugins 窗口，启用 Water、Procedural Content Generation（PCG）和 Enhanced Input，重启编辑器。
-2. 在 Project Settings 中确认文本渲染和输入设置正常。默认启动地图当前指向引擎自带的 Entry 地图，运行构建脚本后会生成正式的湖景地图。
+2. 在 Project Settings 中确认文本渲染和输入设置正常。默认启动地图已指向构建生成的 `/Game/Maps/Lakeside_Main`（见 `Config/DefaultEngine.ini`）；首次构建前可用先打开工程，再按「当前状态」步骤生成该地图。
 
-## 运行自动化构建
+## 运行自动化构建（历史路径，保留备查）
+
+现行构建入口是上文「当前状态」的 `Tools/import_cc0.py` + `Tools/build_lakeside_v1.py`（MCP 通道）。旧脚本 `Tools/build_scene.py` 写同一地图路径 `/Game/Maps/Lakeside_Main`，误跑会覆盖新场景；仅作历史参考，不要当现行入口执行。
 
 本机 UE 安装路径以实际安装位置为准。示例命令如下，把路径换成实际的 `UnrealEditor-Cmd.exe` 位置：
 
@@ -64,7 +77,8 @@ python Tools/fetch_cc0_assets.py
 ## 目录说明
 
 - `Config/` 渲染和输入配置，已经按 RTX 5060 Laptop 8GB 调好 Lumen、Nanite、TSR 和纹理池预算。
-- `Tools/build_scene.py` 编辑器内场景构建脚本。
+- `Tools/build_lakeside_v1.py` 现行建景脚本（编辑器 Python，经 MCP 执行前先跑预检）；`Tools/import_cc0.py` CC0 导入脚本；`Tools/apply_dusk.py` 黄昏临时状态脚本；`Tools/capture_shots.py` 系统 Python 截图脚本（经 MCP 落盘验收图）。
+- `Tools/build_scene.py` 历史建景脚本（保留备查，与上行写同一地图路径，勿误跑覆盖）。
 - `Tools/fetch_cc0_assets.py` 系统 Python 资产准备脚本。
 - `docs/SCENE_DESIGN.md` 愿景图拆解和场景设计目标。
 - `docs/ASSET_LICENSES.md` 全部外部资产来源和授权。
