@@ -167,7 +167,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"flavorText": "用岸边的风化石垒个壁炉，夜里好取暖",
 				"requirements": [
 					{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷"},
-					{"materialId": "scrap_metal", "count": 2, "locationHint": "湖边废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 2, "locationHint": "湖边废弃船屋或发电机棚"},
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 				],
 			},
@@ -205,7 +205,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "提灯夜话",
 				"flavorText": "黄铜提灯，放在茶几或露台上都合适",
 				"requirements": [
-					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋或发电机棚"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边废弃船屋"},
 				],
 			},
@@ -274,7 +274,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "墙畔暖光",
 				"flavorText": "装在墙上，刚好照亮一幅画",
 				"requirements": [
-					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋或发电机棚"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边废弃船屋"},
 				],
 			},
@@ -528,7 +528,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷"},
-					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋或发电机棚"},
 				],
 			},
 			"parts": [
@@ -558,7 +558,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"requirements": [
 					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边废弃船屋"},
-					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋或发电机棚"},
 				],
 			},
 			"lightSource": {
@@ -659,7 +659,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边废弃船屋"},
-					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋或发电机棚"},
 				],
 			},
 			"parts": [
@@ -687,7 +687,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"flavorText": "红木五斗柜，配黄铜拉手",
 				"requirements": [
 					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
-					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋或发电机棚"},
 				],
 			},
 			"parts": [
@@ -861,7 +861,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"flavorText": "深色木框，黄铜包边",
 				"requirements": [
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
-					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋或发电机棚"},
 				],
 			},
 			"parts": [
@@ -937,7 +937,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"flavorText": "从旧船屋找来的船舵，擦干净就能上墙",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
-					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋或发电机棚"},
 				],
 			},
 			"parts": [
@@ -966,7 +966,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"requirements": [
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
 					{"materialId": "copper_wire", "count": 2, "locationHint": "树林废弃发电机棚"},
-					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋或发电机棚"},
 				],
 			},
 			"lightSource": {
@@ -1026,7 +1026,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"flavorText": "放在篝火旁，斜顶能挡雨",
 				"requirements": [
 					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
-					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "湖边废弃船屋或发电机棚"},
 				],
 			},
 			"parts": [
@@ -1058,7 +1058,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "归途明灯",
 				"flavorText": "立在桥头，天黑了也找得到路",
 				"requirements": [
-					{"materialId": "scrap_metal", "count": 2, "locationHint": "湖边废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 2, "locationHint": "湖边废弃船屋或发电机棚"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边废弃船屋"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "树林废弃发电机棚"},
 				],
@@ -1148,7 +1148,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "远眺星海",
 				"flavorText": "架在窗前或露台上看远处",
 				"requirements": [
-					{"materialId": "scrap_metal", "count": 2, "locationHint": "湖边废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 2, "locationHint": "湖边废弃船屋或发电机棚"},
 					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边废弃船屋"},
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
 				],
@@ -1177,7 +1177,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"flavorText": "竹编灯笼架在青石座上",
 				"requirements": [
 					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷"},
-					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 青竹堆"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆或青竹堆"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "废弃发电机棚"},
 				],
 			},
@@ -1210,8 +1210,8 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "夜城微霓虹",
 				"flavorText": "把玻璃管弯成字，通电后发橙光",
 				"requirements": [
-					{"materialId": "salvaged_glass", "count": 1, "locationHint": "废弃船屋 / 江畔渡栈"},
-					{"materialId": "copper_wire", "count": 2, "locationHint": "发电机棚 / 配电箱"},
+					{"materialId": "salvaged_glass", "count": 1, "locationHint": "废弃船屋或江畔渡栈"},
+					{"materialId": "copper_wire", "count": 2, "locationHint": "发电机棚或配电箱"},
 				],
 			},
 			"lightSource": {
@@ -1273,7 +1273,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "窗边高脚座",
 				"flavorText": "深棕皮垫，黑铁架，正好配吧台",
 				"requirements": [
-					{"materialId": "scrap_metal", "count": 1, "locationHint": "废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "废弃船屋或发电机棚"},
 					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
 				],
 			},
@@ -1300,7 +1300,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"flavorText": "热水一泡，桧木的香味就出来了",
 				"requirements": [
 					{"materialId": "driftwood", "count": 4, "locationHint": "松林倒木堆"},
-					{"materialId": "scrap_metal", "count": 2, "locationHint": "废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 2, "locationHint": "废弃船屋或发电机棚"},
 				],
 			},
 			"parts": [
@@ -1326,7 +1326,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"flavorText": "两个人并排坐，正好看晚霞",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
-					{"materialId": "scrap_metal", "count": 2, "locationHint": "废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 2, "locationHint": "废弃船屋或发电机棚"},
 				],
 			},
 			"parts": [
@@ -1406,7 +1406,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"flavorText": "台面上备好了炖锅、砧板和香料",
 				"requirements": [
 					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
-					{"materialId": "scrap_metal", "count": 2, "locationHint": "废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 2, "locationHint": "废弃船屋或发电机棚"},
 					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷"},
 				],
 			},
@@ -1508,7 +1508,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"flavorText": "竹管把水引进青石钵",
 				"requirements": [
 					{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷"},
-					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 青竹堆"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆或青竹堆"},
 				],
 			},
 			"parts": [
@@ -1620,7 +1620,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "方寸溪泽",
 				"flavorText": "水草扎在溪石缝里，缸底泛着蓝光",
 				"requirements": [
-					{"materialId": "salvaged_glass", "count": 2, "locationHint": "废弃船屋 / 溪畔木棚"},
+					{"materialId": "salvaged_glass", "count": 2, "locationHint": "废弃船屋或溪畔木棚"},
 					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "废弃发电机棚"},
 				],
@@ -1684,7 +1684,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "废弃发电机棚"},
-					{"materialId": "salvaged_glass", "count": 1, "locationHint": "废弃船屋 / 溪畔木棚"},
+					{"materialId": "salvaged_glass", "count": 1, "locationHint": "废弃船屋或溪畔木棚"},
 				],
 			},
 			"lightSource": {
@@ -1855,7 +1855,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"flavorText": "姜饼屋配两杯热红酒，能引来圣诞老人",
 				"requirements": [
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
-					{"materialId": "salvaged_glass", "count": 1, "locationHint": "废弃船屋 / 溪畔木棚"},
+					{"materialId": "salvaged_glass", "count": 1, "locationHint": "废弃船屋或溪畔木棚"},
 				],
 			},
 			"lightSource": {
@@ -1890,7 +1890,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "甜蜜糖果路灯",
 				"flavorText": "红白相间的拐杖糖路灯",
 				"requirements": [
-					{"materialId": "scrap_metal", "count": 1, "locationHint": "废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "废弃船屋或发电机棚"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "废弃发电机棚"},
 				],
 			},
@@ -1924,7 +1924,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "掌心雪国八音盒",
 				"flavorText": "按 [E] 拧紧发条，听一首圣诞曲",
 				"requirements": [
-					{"materialId": "salvaged_glass", "count": 1, "locationHint": "废弃船屋 / 溪畔木棚"},
+					{"materialId": "salvaged_glass", "count": 1, "locationHint": "废弃船屋或溪畔木棚"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "废弃发电机棚"},
 				],
 			},
@@ -1960,7 +1960,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"flavorText": "金色灯线勾出一头红鼻子驯鹿",
 				"requirements": [
 					{"materialId": "copper_wire", "count": 2, "locationHint": "废弃发电机棚"},
-					{"materialId": "scrap_metal", "count": 1, "locationHint": "废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "废弃船屋或发电机棚"},
 				],
 			},
 			"lightSource": {
@@ -2063,7 +2063,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷"},
-					{"materialId": "scrap_metal", "count": 1, "locationHint": "废弃船屋 / 发电机棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "废弃船屋或发电机棚"},
 				],
 			},
 			"parts": [
@@ -2093,8 +2093,8 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "云端客厅主角",
 				"flavorText": "深灰布艺沙发，沿客厅墙角摆放",
 				"requirements": [
-					{"materialId": "rough_fabric", "count": 4, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
-					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
+					{"materialId": "rough_fabric", "count": 4, "locationHint": "岸边旧帐篷或露台旧货棚"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆或旧屋窗框料堆"},
 				],
 			},
 			"parts": [
@@ -2129,8 +2129,8 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "慢享茶几时光",
 				"flavorText": "胡桃木桌面够宽，摆得下一套茶具",
 				"requirements": [
-					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
-					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边船屋 / 江畔旧渡栈"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆或旧屋窗框料堆"},
+					{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边船屋或江畔旧渡栈"},
 				],
 			},
 			"parts": [
@@ -2166,7 +2166,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "踩在云朵上",
 				"flavorText": "厚绒线织成细条纹",
 				"requirements": [
-					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷或露台旧货棚"},
 				],
 			},
 			"parts": [
@@ -2187,8 +2187,8 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "轻奢壁炉墙",
 				"flavorText": "石砌壁炉直通屋顶，炉膛上方挂着油画",
 				"requirements": [
-					{"materialId": "weathered_stone", "count": 4, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
-					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚 / 废弃船屋"},
+					{"materialId": "weathered_stone", "count": 4, "locationHint": "岸边旧帐篷或露台旧货棚"},
+					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚或废弃船屋"},
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 				],
 			},
@@ -2232,7 +2232,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "几何光影吊灯",
 				"flavorText": "黑铁灯架里装着四盏蜡烛灯",
 				"requirements": [
-					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚 / 废弃船屋"},
+					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚或废弃船屋"},
 					{"materialId": "copper_wire", "count": 2, "locationHint": "发电机棚"},
 				],
 			},
@@ -2280,7 +2280,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "流金岁月留声机",
 				"flavorText": "实木边桌上放着一台银号角留声机",
 				"requirements": [
-					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚 / 废弃船屋"},
+					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚或废弃船屋"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "发电机棚"},
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
 				],
@@ -2314,7 +2314,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"flavorText": "把一面墙留给绿植",
 				"requirements": [
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
-					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷或露台旧货棚"},
 				],
 			},
 			"parts": [
@@ -2343,8 +2343,8 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "全景泡澡时光",
 				"flavorText": "白瓷浴缸可以独立摆放",
 				"requirements": [
-					{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
-					{"materialId": "scrap_metal", "count": 1, "locationHint": "发电机棚 / 废弃船屋"},
+					{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷或露台旧货棚"},
+					{"materialId": "scrap_metal", "count": 1, "locationHint": "发电机棚或废弃船屋"},
 				],
 			},
 			"parts": [
@@ -2372,8 +2372,8 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "轻奢双人卫浴台",
 				"flavorText": "大理石台面上并排放着两只白瓷盆",
 				"requirements": [
-					{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
-					{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋 / 江畔旧渡栈"},
+					{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷或露台旧货棚"},
+					{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋或江畔旧渡栈"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "发电机棚"},
 				],
 			},
@@ -2413,8 +2413,8 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "现代洗烘家政角",
 				"flavorText": "洗衣机和烘干机上下叠放，省出一块地",
 				"requirements": [
-					{"materialId": "scrap_metal", "count": 3, "locationHint": "发电机棚 / 废弃船屋"},
-					{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋 / 江畔旧渡栈"},
+					{"materialId": "scrap_metal", "count": 3, "locationHint": "发电机棚或废弃船屋"},
+					{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋或江畔旧渡栈"},
 				],
 			},
 			"parts": [
@@ -2447,8 +2447,8 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "优雅入户玄关",
 				"flavorText": "九格木框，漆面已经磨旧了",
 				"requirements": [
-					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
-					{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋 / 江畔旧渡栈"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆或旧屋窗框料堆"},
+					{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋或江畔旧渡栈"},
 				],
 			},
 			"parts": [
@@ -2482,7 +2482,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "窗畔橄榄绿意",
 				"flavorText": "陶盆里的橄榄树朝窗边伸展",
 				"requirements": [
-					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+					{"materialId": "weathered_stone", "count": 1, "locationHint": "岸边旧帐篷或露台旧货棚"},
 					{"materialId": "driftwood", "count": 1, "locationHint": "松林倒木堆"},
 				],
 			},
@@ -2510,8 +2510,8 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "全景飘窗卡座",
 				"flavorText": "沿窗摆一张带软垫的长椅",
 				"requirements": [
-					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
-					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
+					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷或露台旧货棚"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆或旧屋窗框料堆"},
 				],
 			},
 			"parts": [
@@ -2541,8 +2541,8 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "开放式轻奢厨房",
 				"flavorText": "中岛上装有双槽水池和炉灶",
 				"requirements": [
-					{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
-					{"materialId": "scrap_metal", "count": 3, "locationHint": "发电机棚 / 废弃船屋"},
+					{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷或露台旧货棚"},
+					{"materialId": "scrap_metal", "count": 3, "locationHint": "发电机棚或废弃船屋"},
 				],
 			},
 			"parts": [
@@ -2574,8 +2574,8 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "复式悬浮楼梯",
 				"flavorText": "白色踏步从墙边伸出",
 				"requirements": [
-					{"materialId": "scrap_metal", "count": 3, "locationHint": "发电机棚 / 废弃船屋"},
-					{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+					{"materialId": "scrap_metal", "count": 3, "locationHint": "发电机棚或废弃船屋"},
+					{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷或露台旧货棚"},
 				],
 			},
 			"parts": [
@@ -2609,8 +2609,8 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "曼哈顿夜色微醺",
 				"flavorText": "酒柜里亮着琥珀色的灯，旁边是大理石吧台",
 				"requirements": [
-					{"materialId": "salvaged_glass", "count": 2, "locationHint": "江畔旧渡栈 / 湖边船屋"},
-					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚 / 废弃船屋"},
+					{"materialId": "salvaged_glass", "count": 2, "locationHint": "江畔旧渡栈或湖边船屋"},
+					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚或废弃船屋"},
 					{"materialId": "copper_wire", "count": 1, "locationHint": "发电机棚"},
 				],
 			},
@@ -2657,8 +2657,8 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "云端会客沙发",
 				"flavorText": "把沙发朝向落地窗，坐着就能看海湾",
 				"requirements": [
-					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
-					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
+					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷或露台旧货棚"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆或旧屋窗框料堆"},
 				],
 			},
 			"parts": [
@@ -2681,7 +2681,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "窗边阅读单椅",
 				"flavorText": "实木椅架，配皮质坐垫",
 				"requirements": [
-					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
+					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆或旧屋窗框料堆"},
 					{"materialId": "rough_fabric", "count": 1, "locationHint": "岸边旧帐篷"},
 				],
 			},
@@ -2705,7 +2705,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "现代极简扶手椅",
 				"flavorText": "弧形扶手和靠背连成一圈",
 				"requirements": [
-					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷或露台旧货棚"},
 					{"materialId": "scrap_metal", "count": 1, "locationHint": "发电机棚"},
 				],
 			},
@@ -2876,7 +2876,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "胡桃木现代边柜",
 				"flavorText": "边柜上能摆台灯、唱片机或咖啡壶",
 				"requirements": [
-					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
+					{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆或旧屋窗框料堆"},
 				],
 			},
 			"parts": [
@@ -2919,7 +2919,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "斜顶天窗榻榻米床",
 				"flavorText": "低床两侧各有一盏灯，躺下就能看天窗",
 				"requirements": [
-					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+					{"materialId": "rough_fabric", "count": 3, "locationHint": "岸边旧帐篷或露台旧货棚"},
 					{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 				],
 			},
@@ -2965,8 +2965,8 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "天窗观星望远镜",
 				"flavorText": "把望远镜架在天窗旁，等天放晴",
 				"requirements": [
-					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚 / 废弃船屋"},
-					{"materialId": "salvaged_glass", "count": 1, "locationHint": "江畔旧渡栈 / 湖边船屋"},
+					{"materialId": "scrap_metal", "count": 2, "locationHint": "发电机棚或废弃船屋"},
+					{"materialId": "salvaged_glass", "count": 1, "locationHint": "江畔旧渡栈或湖边船屋"},
 				],
 			},
 			"parts": [
@@ -2999,7 +2999,7 @@ static func get_all_items() -> Array[Dictionary]:
 				"title": "彩绘植物编织圆毯",
 				"flavorText": "米白圆毯上织着彩色枝叶",
 				"requirements": [
-					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+					{"materialId": "rough_fabric", "count": 2, "locationHint": "岸边旧帐篷或露台旧货棚"},
 				],
 			},
 			"parts": [

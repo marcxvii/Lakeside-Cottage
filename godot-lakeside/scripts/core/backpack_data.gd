@@ -68,7 +68,7 @@ const TOOL_DEFS: Dictionary = {
 const MATERIAL_BACKPACK_META: Dictionary = {
 	"driftwood": {
 		"name": "浮木",
-		"tool": "手斧 / 空手",
+		"tool": "手斧或空手",
 		"source": "倒木、风倒木、旧屋窗框、潮线拾遗",
 		"desc": "搭墙、铺露台、做木家具都用得上",
 		"color": Color(0.76, 0.54, 0.34),
@@ -82,7 +82,7 @@ const MATERIAL_BACKPACK_META: Dictionary = {
 	},
 	"salvaged_glass": {
 		"name": "完整旧玻璃",
-		"tool": "手斧 / 撬棍 / 空手",
+		"tool": "手斧或撬棍或空手",
 		"source": "旧屋窗框、废弃船屋、旧中继线杆",
 		"desc": "用来装落地窗、搭阳光房或做灯罩",
 		"color": Color(0.56, 0.84, 0.96),
@@ -96,14 +96,14 @@ const MATERIAL_BACKPACK_META: Dictionary = {
 	},
 	"rough_fabric": {
 		"name": "粗麻布",
-		"tool": "撬棍 / 手斧 / 空手",
+		"tool": "撬棍或手斧或空手",
 		"source": "旧帐篷、旧屋窗框、风倒木、潮线拾遗",
 		"desc": "旧帆布和棉麻，能做靠垫、地毯和被子",
 		"color": Color(0.86, 0.78, 0.62),
 	},
 	"copper_wire": {
 		"name": "旧铜线",
-		"tool": "撬棍 / 手斧",
+		"tool": "撬棍或手斧",
 		"source": "旧中继线杆、发电机棚、风倒木",
 		"desc": "铜芯还完好，能给灯具和电器接线",
 		"color": Color(0.90, 0.58, 0.34),

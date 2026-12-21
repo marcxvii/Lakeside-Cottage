@@ -13,7 +13,7 @@ const MATERIAL_IDS: Array[String] = [
 
 const MATERIAL_META: Dictionary = {
 	"driftwood": {"name": "浮木", "locationHint": "松林倒木堆"},
-	"scrap_metal": {"name": "废金属", "locationHint": "湖边废弃船屋 / 发电机棚"},
+	"scrap_metal": {"name": "废金属", "locationHint": "湖边废弃船屋或发电机棚"},
 	"salvaged_glass": {"name": "完整旧玻璃", "locationHint": "湖边废弃船屋"},
 	"weathered_stone": {"name": "风化石块", "locationHint": "岸边旧帐篷"},
 	"rough_fabric": {"name": "粗麻布", "locationHint": "岸边旧帐篷"},

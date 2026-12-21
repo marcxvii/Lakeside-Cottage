@@ -29,7 +29,7 @@ const FISH_CATALOG: Array[Dictionary] = [
 ]
 
 const MILESTONES: Array[Dictionary] = [
-	{"id": "ms_first_craft", "title": "第一件心爱之物", "desc": "制作并摆放第一件家具", "rewardMat": "driftwood", "rewardCount": 2},
+	{"id": "ms_first_craft", "title": "摆好了第一件家具", "desc": "摆放第一件家具", "rewardMat": "driftwood", "rewardCount": 2},
 	{"id": "ms_five_items", "title": "初具生活气息", "desc": "累计摆放 5 件室内外物件", "rewardMat": "rough_fabric", "rewardCount": 2},
 	{"id": "ms_twelve_items", "title": "温馨小家", "desc": "累计摆放 12 件家具与装饰", "rewardMat": "salvaged_glass", "rewardCount": 2},
 	{"id": "ms_twenty_items", "title": "隐居美学大师", "desc": "累计摆放 20 件家具与装饰", "rewardMat": "copper_wire", "rewardCount": 3},
@@ -62,7 +62,7 @@ const MILESTONES: Array[Dictionary] = [
 const COZY_CHALLENGES: Array[Dictionary] = [
 	{"id": "ch_reading_nook", "title": "布置读书角", "desc": "摆放 1 件书架/书桌类与 1 盏落地灯/台灯", "hint": "在图鉴「居家器物」与「暖光灯饰」中挑选", "type": "tags_pair", "a": ["bookshelf", "desk"], "b": ["lamp", "lantern", "candle"]},
 	{"id": "ch_tea_zen", "title": "布置茶室", "desc": "摆一件茶室家具", "hint": "茶席、屏风、竹灯或竹制水景都可以", "type": "any_id", "ids": ["cat_tatami_tea_set", "cat_bamboo_screen", "cat_bamboo_lantern", "cat_bamboo_fountain"]},
-	{"id": "ch_rooftop_garden", "title": "种出第一朵花", "desc": "摆放花箱或香草木箱，并按 [E] 浇水直至开花", "hint": "推荐：天台红砖种植花箱 / 窗台可种植香草木箱", "type": "stat_gte", "stat": "bloomsGrown", "target": 1},
+	{"id": "ch_rooftop_garden", "title": "种出第一朵花", "desc": "摆放花箱或香草木箱，并按 [E] 浇水直至开花", "hint": "推荐：天台红砖种植花箱或窗台可种植香草木箱", "type": "stat_gte", "stat": "bloomsGrown", "target": 1},
 	{"id": "ch_music_night", "title": "雨夜黑胶与民谣", "desc": "摆放唱片机、收音机或木吉他并奏响音乐", "hint": "在图鉴「雅趣生活」分类中挑选乐器或音响", "type": "stat_gte", "stat": "musicPlayed", "target": 1},
 	{"id": "ch_angler", "title": "钓鱼三次", "desc": "前往湖岸、溪畔或江边垂钓，累计收获 3 次", "hint": "走到水边面向水面，按 [E] 即可抛竿", "type": "stat_gte", "stat": "totalCatches", "target": 3},
 	{"id": "ch_warm_bath", "title": "雪夜温汤与小厨", "desc": "做一个桧木浴桶或一张暖厨台", "hint": "在「休憩坐卧」或「居家器物」中挑选", "type": "any_id", "ids": ["cat_wood_bathtub", "cat_kitchen_hearth"]},

@@ -13,6 +13,17 @@ import guard_godot
 
 
 class ReviewTests(unittest.TestCase):
+    def test_player_text_separators(self):
+        from check_copy import violations
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "scripts" / "sample.gd"
+            path.parent.mkdir()
+            for text in ("接单 · 交房", "老顾  ▸  你好", "接单 / 交房", "清理——交房", "进度｜结算", r"\u00b7"):
+                path.write_text(f'label.text = "{text}"', encoding="utf8")
+                self.assertEqual(len(list(violations(Path(folder)))), 1)
+            path.write_text('label.text = "修好桥灯 1/3" # 注释 · 示例', encoding="utf8")
+            self.assertFalse(list(violations(Path(folder))))
+
     def test_launch_guard(self):
         for cmd in ('godot --path godot-lakeside',
                     'godot --headless --quit; "$GODOT" --path godot-lakeside --script test_save.gd',

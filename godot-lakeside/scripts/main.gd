@@ -15,7 +15,7 @@ const MAIN_QUEST_1_REQS: Array[Dictionary] = [
 ]
 
 const MAIN_QUEST_2_REQS: Array[Dictionary] = [
-	{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋 / 溪畔木棚"},
+	{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋或溪畔木棚"},
 	{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 ]
 
@@ -576,6 +576,7 @@ func _ready() -> void:
 		hud.highlight_quality(graphics_quality)
 		_restore_story_target(true)
 		_sync_hud_journey_mode()
+		_sync_commission()
 		_refresh_quest_and_inventory()
 
 		if game_mode == "free_build" and not camp_placed:
@@ -689,7 +690,7 @@ func _toggle_manual_time() -> void:
 
 func _sync_commission() -> void:
 	commission.board_locked = (m5_slice and (not _slice_dawn or _guiding_renovation())) or (v3_lifestyle and _guiding_renovation())
-	commission.sync(_is_reboot_cabin_context() and cabin.stage >= 0 and cabin.visible, app_phase == "playing" and not photo_mode)
+	commission.sync(_is_reboot_cabin_context() and cabin.stage >= 0 and cabin.visible, app_phase == "playing" and not photo_mode, v3_lifestyle and game_mode == "story")
 	if commission.carrying() and equipped_tool != "none":
 		_on_select_tool("none")
 	if not _shed_placement_key.is_empty() and (not commission.visible or not commission.active() or not commission.on_shed_platform(player.global_position.x, player.global_position.z)):
@@ -942,7 +943,7 @@ func _update_radio_captions(dt: float) -> void:
 		_radio_caption_timer = 6.4
 		var line := str(lines[_radio_line_idx % lines.size()])
 		_radio_line_idx += 1
-		hud.set_radio_caption("正在播放 %s  ▸  %s" % [str(ch.get("title", "短波电台")), line])
+		hud.set_radio_caption("%s：%s" % [str(ch.get("title", "短波电台")), line])
 
 
 func _play_walkie_talkie(channel_id: String) -> void:
@@ -2035,7 +2036,7 @@ func _update_interaction_prompt() -> void:
 	if showcase_mode and lakeside_showcase != null:
 		hud.set_clean_meter("", 0.0)
 		if player.is_resting:
-			hud.set_prompt("WASD / E", "起身继续漫步")
+			hud.set_prompt("WASD 或 E", "起身继续漫步")
 			return
 		var sc_hit := lakeside_showcase.get_interaction_prompt(player.global_position, -player.camera.global_basis.z)
 		if not sc_hit.is_empty():
@@ -2253,7 +2254,7 @@ func _update_interaction_prompt() -> void:
 			if game_mode == "story" and equipped_tool != req_t:
 				hud.set_prompt(str(int(tdef["slot"])), "换%s，%s%s" % [str(tdef["name"]), wverb, str(entry["name"])])
 			else:
-				hud.set_prompt("左键 / E", "用%s%s %s（耐久 %d/%d）" % [str(tdef["name"]), wverb, str(entry["name"]), int(entry["hp"]), int(entry["max_hp"])])
+				hud.set_prompt("左键或 E", "用%s%s %s（耐久 %d/%d）" % [str(tdef["name"]), wverb, str(entry["name"]), int(entry["hp"]), int(entry["max_hp"])])
 		"wildflower":
 			hud.set_prompt(Keybindings.label("interact"), "摘一枝野花插瓶")
 		"scavenge":
@@ -2274,7 +2275,7 @@ func _update_interaction_prompt() -> void:
 			if game_mode == "story" and equipped_tool != req_tool:
 				hud.set_prompt(str(int(tdef["slot"])), "换%s，%s%s" % [tool_name, verb, node["name"]])
 			else:
-				hud.set_prompt("左键 / E", "%s%s%s" % [verb, str(node["name"]), prog_txt])
+				hud.set_prompt("左键或 E", "%s%s%s" % [verb, str(node["name"]), prog_txt])
 
 
 func _handle_interact() -> void:
@@ -2316,6 +2317,18 @@ func _handle_interact() -> void:
 			hud.show_toast("按 [%s] 重摆家具，按 [%s] 收起" % [Keybindings.label("relocate"), Keybindings.label("dismantle")])
 		else:
 			_start_shed_placement(next_key)
+		return
+	if target.get("kind") == "pier_deliver":
+		var payment := commission.settle_pier(time_weather.get_day_count())
+		if payment > 0:
+			if radio_channel_id in ["v3_laogu_done", "v3_laogu_done_partial"]:
+				_stop_radio()
+			funds += payment
+			hud.update_funds(funds, true)
+			audio.play_delivery_sting()
+			_refresh_quest_and_inventory()
+			_persist_state()
+			hud.show_toast("栈桥照明已验收，收到 ¥%d" % payment)
 		return
 	if target.get("kind") == "commission_deliver":
 		var res := await commission.deliver_shed(inventory, night_flags, tool_tiers, active_buffs, journal_stats, time_weather.get_day_count())
@@ -2385,7 +2398,7 @@ func _handle_interact() -> void:
 			player.reset_pose(cabin.get_lobby_exit_world_pos(), cabin.rotation.y + PI, -0.04)
 			audio.play_switch_click(false)
 			audio.play_wind_chime(false)
-			hud.show_toast("叮——已回到摩天公寓大门外，可继续外出收集材料")
+			hud.show_toast("已回到公寓门外")
 		"door":
 			if cabin.is_penthouse_style():
 				player.reset_pose(cabin.get_penthouse_spawn_world_pos(), cabin.rotation.y, -0.04)
@@ -3595,7 +3608,7 @@ func enter_showcase_mode() -> void:
 		btn.text = "退出样板间"
 	player.movement_enabled = true
 	player.set_pointer_locked(true)
-	hud.show_toast("湖景样板间（独立试玩，不影响存档）：E 坐下/开移门/壁炉 · T 切昼夜 · R 切天气 · P 拍照")
+	hud.show_toast("样板间不影响存档。按 E 互动，T 切换昼夜，R 切换天气，P 拍照")
 
 
 func exit_showcase_mode() -> void:
@@ -4520,7 +4533,7 @@ func _refresh_quest_and_inventory() -> void:
 	hud.update_inventory(inventory)
 
 	var is_stream: bool = current_biome.get("water_mode", "lake") == "stream"
-	var glass_hint := "江畔旧渡栈 / 老巷旧窗料堆" if current_biome_id == "rainy_rooftop" else ("溪畔旧木棚" if is_stream else "湖边废弃船屋")
+	var glass_hint := "江畔旧渡栈或老巷旧窗料堆" if current_biome_id == "rainy_rooftop" else ("溪畔旧木棚" if is_stream else "湖边废弃船屋")
 	var chapters := JourneyProfile.get_story_chapters(journey_profile, current_biome)
 	hud.pressed_flower_available = game_mode == "free_build" or journal_stats.get("pressedFlower", false)
 	hud.tracked_flower_id = flower_wish.get("catalogId", "")
@@ -4742,8 +4755,8 @@ func _evaluate_and_sync_journal() -> void:
 		var first_ms: Dictionary = newly[0]
 		hud.update_inventory(inventory)
 		hud.show_chapter_banner(
-			"达成里程碑%s" % str(first_ms["title"]),
-			"%s，奖励已放进背包" % str(first_ms["desc"])
+			str(first_ms["title"]),
+			"奖励已放进背包" if first_ms.id == "ms_first_craft" else "%s，奖励已放进背包" % str(first_ms["desc"])
 		)
 		audio.play_build()
 		_persist_state()
@@ -5065,9 +5078,22 @@ func _v3_card() -> Dictionary:
 	var hint := "出门左转，沿外墙走到湖边木牌前按 [%s] 接单，也可先按 [Tab] 逛逛家具商店" % Keybindings.label("interact")
 	var note := "基础报酬 ¥1,200，满足暖灰墙与暖黄灯再加 ¥300，不限时"
 	if commission.delivered():
-		title = "湖畔生活继续中" if _v3_seen_light else "自由装扮你的湖畔小屋"
-		hint = "按 [Tab] 逛家具商店挑选心仪家具，也可随时望向对岸暖灯、坐下观景或撸橘子"
-		note = "下份委托预告：雪山原木别墅与秋日枫谷转角窗老宅正在整理中"
+		title = "布置你的木屋" if _v3_seen_light else "给家里添件家具"
+		hint = "按 [Tab] 打开家具商店"
+		note = "栈桥的三盏灯已点亮"
+		if commission.pier_active():
+			title = "到棚屋后墙交单"
+			hint = "对准工单按 [%s] 领取报酬" % Keybindings.label("interact")
+			for spot in commission.pier_repairs.spots:
+				if spot.step < spot.fixed.size():
+					title = "加固" + str(spot.label)
+					hint = "从家往棚屋走，找%s松动的木板。按 [%s] 拿锤，按住左键敲击" % ["右侧" if spot.id == "pier_1" else "左侧", Keybindings.label("toggle_hammer")]
+					break
+			note = "报酬 ¥%d" % commission.PIER_PAY
+		elif not commission.pier_done():
+			title = "到桥头接单"
+			hint = "回到自家湖边，对准木牌按 [%s]" % Keybindings.label("interact")
+			note = "修好三盏桥灯可得 ¥%d" % commission.PIER_PAY
 	elif commission.accepted():
 		note = "没有时间限制，按自己的节奏翻新"
 		match commission.phase():
@@ -5208,6 +5234,10 @@ func _renovation_available() -> bool:
 
 func _aim_renovation() -> Dictionary:
 	var cam := player.camera
+	if equipped_tool == "hammer" and commission.visible and commission.pier_active():
+		var bracket := commission.pier_repairs.aimed(cam.global_position, -cam.global_basis.z)
+		if not bracket.is_empty():
+			return bracket
 	if _at_shed():
 		if equipped_tool == "hammer":
 			return commission.shed_repairs.aimed(cam.global_position, -cam.global_basis.z)
@@ -5228,6 +5258,17 @@ func _strike_repair() -> void:
 func _repair_contact(spot: Dictionary) -> bool:
 	if equipped_tool != "hammer" or spot.is_empty() or not is_same(spot, _aim_renovation()):
 		return false
+	if commission.pier_active() and str(spot.id).begins_with("pier_"):
+		if not commission.pier_repairs.strike(spot):
+			return false
+		audio.play_tool_hit("axe", 0.9 + 0.16 * spot.step)
+		commission.record_pier_repair()
+		if spot.step == spot.fixed.size():
+			audio.play_switch_click(true)
+			hud.show_toast("桥灯已点亮")
+		_refresh_quest_and_inventory()
+		_persist_state()
+		return true
 	if _at_shed():
 		if not commission.shed_repairs.strike(spot):
 			return false
@@ -5298,12 +5339,17 @@ func _update_renovation(dt: float, can_work: bool) -> void:
 	if active_paint != null and active_paint.COLORS.has(active_paint.shade):
 		player.set_roller_color(active_paint.COLORS[active_paint.shade][1])
 	var cabin_active := can_work and not _at_shed() and not props_carry.is_carrying()
-	repairs.update_aim_highlight(_aim_renovation() if (cabin_active and equipped_tool == "hammer") else {}, dt)
+	var hammer_target := _aim_renovation() if cabin_active and equipped_tool == "hammer" else {}
+	var on_pier := str(hammer_target.get("id", "")).begins_with("pier_")
+	var pier := commission.pier_repairs
+	pier.cooldown = maxf(0, pier.cooldown - dt)
+	if pier.visible:
+		pier.update_aim_highlight(hammer_target if on_pier else {}, dt)
+	repairs.update_aim_highlight({} if on_pier else hammer_target, dt)
 	paint.update_aim_preview(_aim_renovation() if (cabin_active and equipped_tool == "roller") else {}, dt)
 	var contact_lead := 0.17 / maxf(0.1, player.hammer_speed_mult)
-	if cabin_active and equipped_tool == "hammer" and not player.is_tool_swinging() and repairs.cooldown <= contact_lead and (_hammer_button_down or _hammer_buffer > 0.0):
-		var aim_spot := _aim_renovation()
-		if not aim_spot.is_empty() and int(aim_spot.step) < aim_spot.fixed.size():
+	if cabin_active and equipped_tool == "hammer" and not player.is_tool_swinging() and (pier.cooldown if on_pier else repairs.cooldown) <= contact_lead and (_hammer_button_down or _hammer_buffer > 0.0):
+		if not hammer_target.is_empty() and int(hammer_target.step) < hammer_target.fixed.size():
 			_strike_repair()
 	if not cabin_active or not _scrub_button_down or equipped_tool != "roller":
 		return
@@ -5559,6 +5605,7 @@ func _sync_tool_tiers() -> void:
 	if commission != null:
 		if commission.shed_cleaning != null:
 			commission.shed_cleaning.set_tool_tier(mop_tier)
+		commission.pier_repairs.set_tool_tier(drill_tier)
 		if commission.shed_repairs != null:
 			commission.shed_repairs.set_tool_tier(drill_tier)
 
@@ -6522,7 +6569,7 @@ func _on_select_tool(tool_id: String) -> void:
 		if tool_id == "none":
 			hud.show_toast("已收起工具（空手）")
 		elif tool_id == "hammer":
-			hud.show_toast("对准破损处，点击左键敲击")
+			hud.show_toast("对准松动的木板，按住左键敲击" if commission.pier_active() and commission.on_pier(player.position.x, player.position.z) else "对准破损处，按住左键敲击")
 		elif tool_id == "roller":
 			hud.show_toast("按住左键刷墙，%s 换色" % Keybindings.label("recolor"))
 		elif tool_id == "mop":

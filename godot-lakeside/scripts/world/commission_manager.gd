@@ -65,6 +65,13 @@ var folder := "user://screenshots"
 var last_pair := ""
 var _task_done := {}
 # 图鉴为静态数据，catalogId 到槽位的解析结果可安全缓存（空串表示已知无槽）。
+const PIER_ID := "comm_02_pier"
+const PIER_PAY := 650
+var pier_repairs := RepairScript.new()
+var pier_lights: Array[Node3D] = []
+var pier_enabled := false
+var pier_sign: Label3D
+
 var _slot_cache: Dictionary = {}
 
 
@@ -83,10 +90,11 @@ func setup(actor: PlayerController, land: TerrainLake, hud: CanvasLayer) -> void
 	wood.uv1_world_triplanar = true
 	wood.albedo_color = Color("968978")
 	_build_pier()
+	_build_pier_lights()
 	_build_battery()
 	_build_shed_systems()
 	hud.add_child(sheet)
-	sheet.position = Vector2(24, 132)
+	sheet.position = Vector2(24, 150)
 	sheet.add_theme_font_size_override("font_size", 15)
 	sheet.add_theme_color_override("font_color", Color("ffedc8"))
 	var paper := StyleBoxFlat.new()
@@ -306,6 +314,10 @@ func _on_shed_paint_strip(index: int, color: String) -> void:
 
 func bind(progress: Dictionary) -> void:
 	state = progress
+	var job: Variant = state.get(PIER_ID)
+	var steps: Variant = job.get("steps") if job is Dictionary else null
+	pier_repairs.apply_saved_steps(steps if steps is Dictionary else {})
+	_sync_pier_lights()
 	if accepted():
 		var item: Variant = state.get(ID)
 		var shed_data: Variant = item.get("shed") if item is Dictionary else null
@@ -375,7 +387,85 @@ func carrying() -> bool:
 	return visible and active() and phase() == "held"
 
 
+func pier_done() -> bool:
+	var completed: Variant = state.get("completed")
+	return completed is Array and completed.has(PIER_ID)
+
+
+func pier_active() -> bool:
+	return pier_enabled and state.get("active") == PIER_ID and not pier_done()
+
+
+func _build_pier_lights() -> void:
+	add_child(pier_repairs)
+	for i in 3:
+		var side := 1 if i == 1 else -1
+		var post := Vector3(6 + side * 1.23, 0.8, -12 - 12 * i)
+		pier_repairs._build("pier_%d" % i, ["桥头灯座", "桥中灯座", "棚屋前灯座"][i],
+				post + Vector3(-side * 0.1, -0.25, 0), -side * PI / 2)
+		var lamp := Node3D.new()
+		add_child(lamp)
+		lamp.position = post
+		pier_lights.append(lamp)
+		var bronze := Color("574333")
+		_box(lamp, Vector3.UP * 0.025, Vector3(0.25, 0.05, 0.25), bronze)
+		_box(lamp, Vector3.UP * 0.35, Vector3(0.29, 0.055, 0.29), bronze)
+		_box(lamp, Vector3.UP * 0.39, Vector3(0.18, 0.035, 0.18), bronze)
+		var glass := _box(lamp, Vector3.UP * 0.185, Vector3(0.18, 0.28, 0.18), Color("ffdf98"))
+		var mat := glass.material_override as StandardMaterial3D
+		mat.emission_enabled = true
+		mat.emission = Color("ffbe65")
+		mat.emission_energy_multiplier = 3.0
+		for x in [-0.095, 0.095]:
+			for z in [-0.095, 0.095]:
+				_box(lamp, Vector3(x, 0.19, z), Vector3(0.018, 0.29, 0.018), bronze)
+		var light := OmniLight3D.new()
+		lamp.add_child(light)
+		light.position.y = 0.2
+		light.light_color = Color("ffbd78")
+		light.omni_range = 5.5
+		light.light_energy = 2.6
+	_sync_pier_lights()
+
+
+func _sync_pier_lights() -> void:
+	pier_repairs.visible = pier_active() or (pier_enabled and pier_done())
+	for i in pier_lights.size():
+		var spot := pier_repairs.spots[i]
+		pier_lights[i].visible = pier_repairs.visible and spot.step == spot.fixed.size()
+	pier_sign.text = "老顾来信\n栈桥灯座" if pier_enabled and not pier_done() else "老顾来信\n栈桥棚屋"
+
+
+func record_pier_repair() -> void:
+	state[PIER_ID] = {"steps": pier_repairs.get_steps()}
+	_sync_pier_lights()
+	_refresh_sheet()
+
+
+func settle_pier(day: int) -> int:
+	if not pier_active() or not pier_repairs.all_done() or not _aim(shed_board, 3.2):
+		return 0
+	var completed: Array = state.completed if state.get("completed") is Array else []
+	var results: Dictionary = state.results if state.get("results") is Dictionary else {}
+	completed.append(PIER_ID)
+	state.completed = completed
+	state.active = ""
+	results[PIER_ID] = {"delivered": true, "delivered_day": day, "money_earned": PIER_PAY, "reward_granted": true}
+	state.results = results
+	_sync_pier_lights()
+	_refresh_sheet()
+	return PIER_PAY
+
+
 func _refresh_sheet() -> void:
+	if pier_enabled and not pier_done():
+		var tasks := PackedStringArray(["修好栈桥上的灯", "", "夜里看不清桥面，帮我把三盏灯装回去。", "把松动的木板钉牢就行。", ""])
+		for spot in pier_repairs.spots:
+			tasks.append(("✓  " if spot.step == spot.fixed.size() else "□  ") + spot.label)
+		tasks.append("\n到棚屋后墙交单，领取 ¥%d" % PIER_PAY)
+		sheet.text = "\n".join(tasks)
+		sheet.reset_size()
+		return
 	var done := _compute_task_done()
 	var done_count := 0
 	for task_id: String in ["clear_all", "clean_floor", "seal_all", "paint_wall", "install_battery", "power_on", "place_required"]:
@@ -396,7 +486,7 @@ func _refresh_sheet() -> void:
 					if not actual_entry.is_empty() and not str(actual_entry.get("name", "")).is_empty():
 						display_label = str(actual_entry.get("name", ""))
 				placed_parts.append(("✓" if not placed_rec.is_empty() else "□") + display_label)
-			label += "（" + " / ".join(placed_parts) + "）"
+			label += "（" + "、".join(placed_parts) + "）"
 		lines.append(("✓  " if bool(done.get(tid, false)) else "□  ") + label)
 	var wall_color := _recompute_wall_color()
 	if wall_color != "" and shed_paint != null and shed_paint.COLORS.has(wall_color):
@@ -1149,7 +1239,7 @@ func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictiona
 	var radio_ch := "laogu_done" if bool(quirks.all_met) else "laogu_done_partial"
 	var quirk_note := "额外要求全部达成" if bool(quirks.all_met) else ("未满足：" + "、".join(quirks.missed_labels))
 	var client_comment := "暖灰墙配暖黄灯，跟我说的一模一样。手艺扎实" if bool(quirks.all_met) else "屋里亮堂多了，风也不灌了。工钱照付"
-	var msg := "棚屋已交房，收到 ¥%d    %s" % [total_money, quirk_note] if total_money > 0 else "棚屋已交房，报酬到账    %s" % quirk_note
+	var msg := "棚屋已交房，收到 ¥%d" % total_money if total_money > 0 else "棚屋已交房，报酬已到账"
 	var res := {
 		"ok": true,
 		"title": str(order.get("title", "对岸那间棚屋")),
@@ -1171,7 +1261,12 @@ func deliver_shed(inventory: Dictionary, flags: Dictionary, tool_tiers: Dictiona
 	return res
 
 
-func sync(enabled: bool, playing: bool) -> void:
+func sync(enabled: bool, playing: bool, lifestyle := false) -> void:
+	var offer := lifestyle and delivered()
+	if pier_enabled != offer:
+		pier_enabled = offer
+		_sync_pier_lights()
+		_refresh_sheet()
 	if visible != enabled:
 		visible = enabled
 		process_mode = PROCESS_MODE_INHERIT if enabled else PROCESS_MODE_DISABLED
@@ -1228,6 +1323,8 @@ func prompt_kind() -> String:
 	if phase() == "installed" and _aim(SLOT, 2.45):
 		return "commission"
 	if accepted() and _aim(shed_board, 3.2):
+		if pier_active() and pier_repairs.all_done():
+			return "pier_deliver"
 		return "commission_deliver" if active() else "commission"
 	if delivered() and _aim(LAOGU_POS + Vector3.UP * 1.35, 2.8):
 		return "commission"
@@ -1259,6 +1356,10 @@ func prompt() -> String:
 	if phase() == "installed" and _aim(SLOT, 2.45):
 		return "蓄电池已安装"
 	if accepted() and _aim(shed_board, 3.2):
+		if pier_active():
+			return "交单领取 ¥%d" % PIER_PAY if pier_repairs.all_done() else "查看灯座维修进度"
+		if pier_enabled and not pier_done():
+			return "到桥头木牌接下栈桥委托"
 		if delivered():
 			return "查看交房记录"
 		var missing := missing_required_tasks()
@@ -1268,6 +1369,8 @@ func prompt() -> String:
 	if delivered() and _aim(LAOGU_POS + Vector3.UP * 1.35, 2.8):
 		return "和老顾打声招呼"
 	if not board_locked and _aim(board, 3.1):
+		if pier_enabled and not pier_done():
+			return "查看灯座维修进度" if pier_active() else "接下栈桥照明委托"
 		if delivered():
 			return "查看交房记录"
 		return "查看老顾工单" if active() else "接下老顾的委托"
@@ -1276,9 +1379,21 @@ func prompt() -> String:
 
 func interact(inventory: Dictionary, flags: Dictionary) -> String:
 	if delivered():
+		if pier_enabled and not pier_done() and not board_locked and _aim(board, 3.1):
+			if not pier_active():
+				state.active = PIER_ID
+				record_pier_repair()
+				return "沿桥找松动的木板，先看左手边"
+			return "修好三盏灯后到棚屋后墙交单"
 		if _aim(LAOGU_POS + Vector3.UP * 1.35, 2.8):
 			return "老顾：昨晚睡得踏实多了，对岸那盏灯我也留着呢"
 		_refresh_sheet()
+		if _aim(POWER_BOX, 2.6):
+			return "棚屋已通电"
+		if pier_active() and _aim(shed_board, 3.2):
+			return "修好三盏灯再来交单"
+		if pier_enabled and not pier_done():
+			return "回桥头接下栈桥照明委托"
 		return "老顾搬进去了，灯还亮着"
 	if not active():
 		state.active = ID
@@ -1450,7 +1565,7 @@ func _solid(pos: Vector3, size: Vector3) -> void:
 	body.position = pos
 
 
-func _sign(pos: Vector3, caption: String) -> void:
+func _sign(pos: Vector3, caption: String) -> Label3D:
 	var label := Label3D.new()
 	label.text = caption
 	label.font_size = 46
@@ -1458,6 +1573,7 @@ func _sign(pos: Vector3, caption: String) -> void:
 	label.modulate = Color("ffdc85")
 	add_child(label)
 	label.position = pos
+	return label
 
 
 func _build_pier() -> void:
@@ -1465,7 +1581,7 @@ func _build_pier() -> void:
 	board = Vector3(5.15, terrain.get_height_at(5.15, -2) + 1.27, -2)
 	_box(self, board - Vector3.UP * 0.6, Vector3(0.1, 1.5, 0.1))
 	_box(self, board, Vector3(1.35, 0.59, 0.1))
-	_sign(board + Vector3.BACK * 0.06, "老顾来信\n栈桥棚屋  →")
+	pier_sign = _sign(board + Vector3.BACK * 0.06, "老顾来信\n栈桥棚屋")
 	_solid(PICKUP, Vector3(0.8,1.44,0.56))
 	_box(self, PICKUP, Vector3(0.8,1.44,0.56))
 	_solid(Vector3(6,-0.1,-23.5), Vector3(2.6,0.2,41))

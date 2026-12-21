@@ -3264,7 +3264,7 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	assert(game.funds == 1500 - lamp_price and game.placement.is_active)
 	game._on_placement_confirmed({"instanceId": 999, "blueprint": CraftCatalog.get_by_id("cat_floor_lamp"), "position": [0.0, 0.35, 0.0]})
 	assert(game.funds == 1500 - lamp_price and game._v3_home_bought == 1)
-	assert(game.hud._quest_title.text == "自由装扮你的湖畔小屋")
+	assert(game.hud._quest_title.text == "到桥头接单")
 
 	# 6. Voluntary window view toward the lit shed triggers greeting and keeps open-ended anticipation.
 	var win_pos: Vector3 = game.cabin.global_position + Vector3(0.0, Cabin.FLOOR_Y + 0.05, -1.6)
@@ -3272,7 +3272,7 @@ func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	game.player.reset_pose(win_pos, atan2(-look_dir.x, -look_dir.z), asin(clampf(look_dir.y, -1.0, 1.0)))
 	game._update_v3_window()
 	assert(game._v3_seen_light, "looking at lit shed from home window should trigger Laogu greeting")
-	assert(game.hud._quest_title.text == "湖畔生活继续中")
+	assert(game.hud._quest_title.text == "到桥头接单")
 
 	# 7. Normal onboarding entry enables the same v3_lifestyle loop as Play-V3.cmd.
 	var normal_game := Game.new()

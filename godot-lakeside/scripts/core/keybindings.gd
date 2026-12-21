@@ -34,11 +34,11 @@ const REBINDABLE_ACTIONS: Array[Dictionary] = [
 	{"id": "move_left", "label": "向左移动"},
 	{"id": "move_right", "label": "向右移动"},
 	{"id": "jump", "label": "跳跃"},
-	{"id": "interact", "label": "交互 / 确认"},
+	{"id": "interact", "label": "互动或确认"},
 	{"id": "open_backpack", "label": "背囊"},
 	{"id": "open_wish", "label": "建造图鉴"},
-	{"id": "rotate_left", "label": "左旋转（摆放 / 房屋）"},
-	{"id": "rotate_right", "label": "右旋转（摆放 / 房屋）"},
+	{"id": "rotate_left", "label": "左旋转（家具或房屋）"},
+	{"id": "rotate_right", "label": "右旋转（家具或房屋）"},
 	{"id": "toggle_time", "label": "昼夜切换"},
 	{"id": "cycle_weather", "label": "切换天气"},
 	{"id": "cycle_biome", "label": "切换地形"},
@@ -48,9 +48,9 @@ const REBINDABLE_ACTIONS: Array[Dictionary] = [
 	{"id": "dismantle", "label": "拆解家具"},
 	{"id": "recolor", "label": "家具换色"},
 	{"id": "stoke", "label": "添柴生火"},
-	{"id": "toggle_hammer", "label": "拿起 / 收起修补锤"},
-	{"id": "toggle_roller", "label": "拿起 / 收起滚筒"},
-	{"id": "toggle_mop", "label": "拿起 / 收起拖把"},
+	{"id": "toggle_hammer", "label": "拿起或收起修补锤"},
+	{"id": "toggle_roller", "label": "拿起或收起滚筒"},
+	{"id": "toggle_mop", "label": "拿起或收起拖把"},
 ]
 
 const RESERVED_KEYS: Array[int] = [

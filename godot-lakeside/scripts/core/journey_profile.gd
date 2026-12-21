@@ -384,7 +384,7 @@ static func get_story_chapters(profile: Dictionary, biome: Dictionary) -> Array[
 	var ch5_dict: Dictionary = {
 		"index": 4,
 		"kind": ch5_kind,
-		"label": "第 5 步 / 共 5 步",
+		"label": "第 5 步，共 5 步",
 		"title": ch5_title,
 		"flavor": ch5_flavor,
 		"completeTitle": "%s已完工" % house_name,
@@ -399,7 +399,7 @@ static func get_story_chapters(profile: Dictionary, biome: Dictionary) -> Array[
 		{
 			"index": 0,
 			"kind": "cabin_stage_1",
-			"label": "第 1 步 / 共 5 步",
+			"label": "第 1 步，共 5 步",
 			"title": "搭起外墙与屋顶",
 			"flavor": "去%s找 4 份浮木，回工作台搭建%s" % [biome_name, house_name],
 			"requirements": [
@@ -411,7 +411,7 @@ static func get_story_chapters(profile: Dictionary, biome: Dictionary) -> Array[
 		{
 			"index": 1,
 			"kind": "cabin_stage_2",
-			"label": "第 2 步 / 共 5 步",
+			"label": "第 2 步，共 5 步",
 			"title": "装上朝向%s的落地窗" % water_word,
 			"flavor": "从%s带回 2 块旧玻璃和 2 份浮木，装上朝向%s的窗户" % [glass_hint, water_word],
 			"requirements": [
@@ -425,7 +425,7 @@ static func get_story_chapters(profile: Dictionary, biome: Dictionary) -> Array[
 			"index": 2,
 			"kind": "craft_item",
 			"itemId": ch3_id,
-			"label": "第 3 步 / 共 5 步",
+			"label": "第 3 步，共 5 步",
 			"title": ch3_title,
 			"flavor": ch3_flavor,
 			"completeTitle": "已完成%s" % ch3_title,
@@ -435,7 +435,7 @@ static func get_story_chapters(profile: Dictionary, biome: Dictionary) -> Array[
 			"index": 3,
 			"kind": "craft_item",
 			"itemId": ch4_id,
-			"label": "第 4 步 / 共 5 步",
+			"label": "第 4 步，共 5 步",
 			"title": ch4_title,
 			"flavor": ch4_flavor,
 			"completeTitle": "已完成%s" % ch4_title,

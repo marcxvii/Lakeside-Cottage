@@ -91,7 +91,7 @@ const EXPANSION_DEFS: Dictionary = {
 		"name": "东侧玻璃阳光房",
 		"description": "在木屋东侧搭间玻璃花房，装上暖灯",
 		"requirements": [
-			{"materialId": "salvaged_glass", "count": 3, "locationHint": "湖边船屋 / 溪畔木棚"},
+			{"materialId": "salvaged_glass", "count": 3, "locationHint": "湖边船屋或溪畔木棚"},
 			{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆"},
 		],
 	},
@@ -101,7 +101,7 @@ const EXPANSION_DEFS: Dictionary = {
 		"description": "沿前院和篝火区立木栅栏，拱门两边各装一盏灯",
 		"requirements": [
 			{"materialId": "driftwood", "count": 3, "locationHint": "松林倒木堆"},
-			{"materialId": "scrap_metal", "count": 2, "locationHint": "湖边船屋 / 发电机棚"},
+			{"materialId": "scrap_metal", "count": 2, "locationHint": "湖边船屋或发电机棚"},
 		],
 	},
 	"string_lights": {
@@ -110,7 +110,7 @@ const EXPANSION_DEFS: Dictionary = {
 		"description": "在檐下挂串灯，台阶两侧摆上花箱",
 		"requirements": [
 			{"materialId": "copper_wire", "count": 2, "locationHint": "树林废弃发电机棚"},
-			{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边船屋 / 溪畔木棚"},
+			{"materialId": "salvaged_glass", "count": 1, "locationHint": "湖边船屋或溪畔木棚"},
 		],
 	},
 	"modern_garage": {
@@ -118,9 +118,9 @@ const EXPANSION_DEFS: Dictionary = {
 		"name": "现代玻璃车库与轿跑",
 		"description": "西侧的玻璃车库里停着一辆双门轿跑",
 		"requirements": [
-			{"materialId": "scrap_metal", "count": 4, "locationHint": "发电机棚 / 废弃船屋"},
-			{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋 / 江畔旧渡栈"},
-			{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+			{"materialId": "scrap_metal", "count": 4, "locationHint": "发电机棚或废弃船屋"},
+			{"materialId": "salvaged_glass", "count": 2, "locationHint": "湖边船屋或江畔旧渡栈"},
+			{"materialId": "weathered_stone", "count": 2, "locationHint": "岸边旧帐篷或露台旧货棚"},
 		],
 	},
 	"modern_garden": {
@@ -128,8 +128,8 @@ const EXPANSION_DEFS: Dictionary = {
 		"name": "现代景观花园与步道",
 		"description": "在前院东侧铺石路，沿树篱和水池装地灯",
 		"requirements": [
-			{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
-			{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆 / 旧屋窗框料堆"},
+			{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷或露台旧货棚"},
+			{"materialId": "driftwood", "count": 2, "locationHint": "松林倒木堆或旧屋窗框料堆"},
 			{"materialId": "copper_wire", "count": 1, "locationHint": "发电机棚"},
 		],
 	},
@@ -138,8 +138,8 @@ const EXPANSION_DEFS: Dictionary = {
 		"name": "室内恒温泳池水疗房",
 		"description": "在东北侧扩建室内恒温泳池和按摩池",
 		"requirements": [
-			{"materialId": "salvaged_glass", "count": 4, "locationHint": "湖边船屋 / 江畔旧渡栈"},
-			{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷 / 露台旧货棚"},
+			{"materialId": "salvaged_glass", "count": 4, "locationHint": "湖边船屋或江畔旧渡栈"},
+			{"materialId": "weathered_stone", "count": 3, "locationHint": "岸边旧帐篷或露台旧货棚"},
 			{"materialId": "copper_wire", "count": 2, "locationHint": "发电机棚"},
 		],
 	},

@@ -223,6 +223,86 @@ func _exercise(action: String) -> bool:
 	hud.set_start_overlay_visible(false)
 	game.player.is_pointer_locked = true  # Simulate gameplay without capturing the desktop mouse.
 	match action:
+		"pier_offer":
+			game.v3_lifestyle = true
+			var balance := game.funds
+			if not await _exercise("m3_deliver_incomplete") or not await _exercise("m3_deliver_furnished"):
+				return false
+			_face_world_point(game.player, game.commission.shed_board, Vector3(6.2, 0, -47.2))
+			await physics_frame
+			_key(KEY_E)
+			for i in 10:
+				await process_frame
+			if not hud.is_delivery_summary_open or game.funds <= balance:
+				print("first delivery failed ", game.funds)
+				return false
+			hud.close_delivery_summary()
+			game.player.is_pointer_locked = true
+			game.player.reset_pose(Vector3(5.15, 0, 0), 0, -0.17)
+			await physics_frame
+			return game.commission.pier_enabled and not game.commission.pier_active()
+		"pier_accept":
+			game.player.reset_pose(Vector3(5.15, 0, 0), 0, -0.17)
+			await physics_frame
+			_key(KEY_E)
+			if not game.commission.pier_active():
+				print("no offer ", game._get_current_interact_target())
+				return false
+			_face_world_point(game.player, game.commission.shed_board, Vector3(6.2, 0, -47.2))
+			await physics_frame
+			var balance := game.funds
+			_key(KEY_E)
+			if game.funds != balance or game.commission.pier_done():
+				return false
+			_key(KEY_7)
+			game.player.reset_pose(Vector3(6, 0, -11), 0.8, -0.6)
+			return game.equipped_tool == "hammer"
+		"pier_finish":
+			var c := game.commission
+			game.player.set_physics_process(true)
+			var balance := game.funds
+			for i in 3:
+				var spot := c.pier_repairs.spots[i]
+				var pos: Vector3 = spot.mount.global_position
+				_face_world_point(game.player, pos, Vector3(6, 0, pos.z + 1))
+				await physics_frame
+				await process_frame
+				_mouse_button(true)
+				await create_timer(2.1).timeout
+				_mouse_button(false)
+				if not c.pier_lights[i].visible:
+					print("failed lamp ", i, " steps ", c.pier_repairs.get_steps(), " tool ", game.equipped_tool)
+					return false
+				print("CHECK lamp ", i)
+				if i == 0 and (not game.round_trip(output.path_join("pier_partial.json")) or not c.pier_active() or not c.pier_lights[0].visible or c.pier_lights[1].visible):
+					return false
+			game.player.set_physics_process(false)
+			_key(KEY_7)
+			_face_world_point(game.player, c.shed_board, Vector3(6.2, 0, -47.2))
+			await physics_frame
+			_key(KEY_E)
+			_key(KEY_E)
+			if not c.pier_done() or game.funds != balance + c.PIER_PAY:
+				print("payment failed ", game.funds, " target ", game._get_current_interact_target())
+				return false
+			if not game.round_trip(output.path_join("pier_done.json")):
+				return false
+			_key(KEY_E)
+			if game.funds != balance + c.PIER_PAY or not c.pier_done() or not c.pier_repairs.all_done():
+				return false
+			_face_world_point(game.player, Vector3(1.5, 0.35, -1.5), Vector3(0, 0.35, 0.5))
+			await physics_frame
+			game._on_catalog_item_selected("cat_rocking_chair")
+			await physics_frame
+			game.placement.update_preview()
+			_mouse_button(true)
+			_mouse_button(false)
+			await process_frame
+			if game.placed_items.size() != 1 or game.funds >= balance + c.PIER_PAY or game._pending_purchase_cost != 0:
+				print("purchase failed ", game.funds, game.placed_items.size(), game.placement.is_active, game._pending_purchase_cost)
+				return false
+			game.player.reset_pose(Vector3(6, 0, -6), 0, -0.15)
+			return true
 		"m3_order":
 			game._sync_commission()
 			return game.commission.sheet.visible
@@ -1718,6 +1798,8 @@ func run_capture() -> void:
 				push_error("Interaction failed: " + action)
 				quit(1)
 				return
+			if action.begins_with("pier_"):
+				game.player.reset_pose(position, yaw, pitch)
 			print("CHECK ", action)
 		await capture(label)
 		if failed:

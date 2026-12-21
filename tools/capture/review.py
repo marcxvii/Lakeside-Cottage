@@ -27,7 +27,7 @@ ENUMS = {
     'weather': 'clear rain heavy_rain snow mist'.split(),
     'houseStyle': 'classic_log nordic_glass wabi_tea modern_villa nyc_penthouse sky_loft sky_attic european_manor'.split(),
     'gameMode': ['story', 'free_build', 'decorate'],
-    'action': 'winter_room furnish furnish_v033 hearth_sit hearth_leave play settings inventory help catalog catalog_lighting breaker_missing breaker_power breaker_photo repair_ready repair_step repair_done paint_ready paint_step paint_done mop_equip mop_scrub_demo mop_last_five mop_clean_demo trash_grab_demo trash_aim_out trash_miss trash_throw_demo trash_pick_throw open close place preview_valid preview_invalid_wall preview_invalid_overlap gather up down surface_apply surface_tab dye_place plant_box water_box flower_wish flower_find flower_pick flower_box flower_note flower_vase flower_evening flower_mail flower_art mywishes firstday_collapse firstday_expand tutorial_pick_wish tutorial_pick tutorial_complete comfort_reduced settings_reduced comfort_reset onboarding onboarding_weather onboarding_start starter_ready starter_hint_line starter_pick starter_place starter_skip house_gate cabin_frame cabin_shell cabin_glazed cabin_extensions door_open door_close swing_demo tool_axe tool_pickaxe tool_crowbar tool_flashlight tool_none tool_arc tool_hide tool_restore cat_pet m2_room_furnish m2_manual_furnish m2_lamp_off m2_lamp_on m2_curtains_closed m2_bolt_door m2_night_furnish m2_night_knock m2_night_knock_bolt m2_night_window m2_night_window_curtain m2_night_morning m3_order m3_walk m3_carry m3_mount m3_shed_trash m3_shed_clean m3_shed_repair_paint m3_power_missing m3_power_install m3_home_beacon m3_deliver_incomplete m3_deliver_furnished m3_deliver_done m4_laogu_inhabited m4_home_beacon_buff m4_morning_radio m4_cat_sniff_shed m4_cat_find_radio m4_cat_warn_door m4_cat_warn_window m4_night_scratch_roof m4_night_radio_static m4_night_radio_off m4_night_morning'.split(),
+    'action': 'winter_room furnish furnish_v033 hearth_sit hearth_leave play settings inventory help catalog catalog_lighting breaker_missing breaker_power breaker_photo repair_ready repair_step repair_done paint_ready paint_step paint_done mop_equip mop_scrub_demo mop_last_five mop_clean_demo trash_grab_demo trash_aim_out trash_miss trash_throw_demo trash_pick_throw open close place preview_valid preview_invalid_wall preview_invalid_overlap gather up down surface_apply surface_tab dye_place plant_box water_box flower_wish flower_find flower_pick flower_box flower_note flower_vase flower_evening flower_mail flower_art mywishes firstday_collapse firstday_expand tutorial_pick_wish tutorial_pick tutorial_complete comfort_reduced settings_reduced comfort_reset onboarding onboarding_weather onboarding_start starter_ready starter_hint_line starter_pick starter_place starter_skip house_gate cabin_frame cabin_shell cabin_glazed cabin_extensions door_open door_close swing_demo tool_axe tool_pickaxe tool_crowbar tool_flashlight tool_none tool_arc tool_hide tool_restore cat_pet m2_room_furnish m2_manual_furnish m2_lamp_off m2_lamp_on m2_curtains_closed m2_bolt_door m2_night_furnish m2_night_knock m2_night_knock_bolt m2_night_window m2_night_window_curtain m2_night_morning m3_order m3_walk m3_carry m3_mount m3_shed_trash m3_shed_clean m3_shed_repair_paint m3_power_missing m3_power_install m3_home_beacon m3_deliver_incomplete m3_deliver_furnished m3_deliver_done pier_offer pier_accept pier_finish m4_laogu_inhabited m4_home_beacon_buff m4_morning_radio m4_cat_sniff_shed m4_cat_find_radio m4_cat_warn_door m4_cat_warn_window m4_night_scratch_roof m4_night_radio_static m4_night_radio_off m4_night_morning'.split(),
 }
 
 
@@ -143,7 +143,7 @@ def run_case(args, project, directory, data, quality, revision):
     if not args.frames and any(shot.get('action') in ('hearth_sit', 'm3_walk') for shot in data['shots']):
         # Timed walks to the stove or across the pier can span many frames at native FPS.
         frames += 1200
-    if not args.frames and any(shot.get('action') in ('m3_shed_trash', 'm3_shed_clean', 'm3_shed_repair_paint') for shot in data['shots']):
+    if not args.frames and any(shot.get('action') in ('m3_shed_trash', 'm3_shed_clean', 'm3_shed_repair_paint', 'pier_finish') for shot in data['shots']):
         # Real-input shed renovation (scrubbing, hammering and rolling every strip) spans many frames.
         frames += 4000
     cmd = [executable(args.godot), '--path', str(project), '--resolution', args.resolution,
@@ -450,6 +450,10 @@ def main():
         capture.add_argument('--'+key, type=int, default=0)
     args = parser.parse_args()
     if args.mode == 'run':
+        from check_copy import violations
+        errors = list(violations(Path(args.project)))
+        if errors:
+            raise ValueError("\n".join(errors))
         run(args)
     else:
         output = Path(args.output).resolve() if args.output else Path(tempfile.gettempdir())/('Lakeside-'+uuid.uuid4().hex+'.png')

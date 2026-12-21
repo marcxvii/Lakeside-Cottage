@@ -1277,10 +1277,10 @@ func _build_help_overlay() -> void:
 		[["鼠标"], "环顾四周"],
 	])
 	_build_help_category(cat_grid, "采集", [
-		[["1", "2", "3", "4"], "选择手斧 / 矿镐 / 撬棍 / 手电"],
+		[["1", "2", "3", "4"], "选择手斧、矿镐、撬棍或手电"],
 		[[Keybindings.label("toggle_hammer")], "修补锤，点击左键敲击"],
 		[[Keybindings.label("toggle_roller")], "滚筒，按住左键刷墙，%s 换色" % Keybindings.label("recolor")],
-		[[Keybindings.label("toggle_mop")], "拿起 / 收起旧棉线拖把"],
+		[[Keybindings.label("toggle_mop")], "拿起或收起旧棉线拖把"],
 		[["5"], "空手，收起所有工具"],
 		[["左键"], "连续敲击，直到拆完"],
 		[["左键按住"], "按住左键擦洗，擦到 90% 就够了"],
@@ -1298,10 +1298,10 @@ func _build_help_overlay() -> void:
 	])
 	_build_help_category(cat_grid, "环境", [
 		[[Keybindings.label("toggle_time")], "昼夜切换"],
-		[[Keybindings.label("cycle_weather")], "天气：晴 / 雨 / 雪 / 雾"],
+		[[Keybindings.label("cycle_weather")], "切换晴天、雨天、雪天和雾天"],
 		[[Keybindings.label("cycle_biome")], "切换地点"],
 		[[Keybindings.label("photo_mode")], "拍照模式，再按一次退出"],
-		[["F3"], "收起 / 展开第一日环境引导手记"],
+		[["F3"], "切换第一日手记"],
 		[["Esc"], "暂停游戏或关闭当前界面"],
 	])
 
@@ -3295,7 +3295,7 @@ func open_radio(channels: Array, active_channel_id: String) -> void:
 		btn.custom_minimum_size = Vector2(0, 38)
 		btn.add_theme_font_size_override("font_size", 14)
 		var sub := str(ch.get("subtitle", ""))
-		btn.text = "%s %s%s" % ["▶" if is_active else "▷", str(ch.get("title", "频道")), ("    " + sub) if not sub.is_empty() else ""]
+		btn.text = str(ch.get("title", "频道")) + ("\n" + sub if not sub.is_empty() else "")
 		if is_active:
 			_style_action_button(btn, Color(0.86, 0.60, 0.28, 0.96), Color(1.0, 0.88, 0.62, 0.88), TEXT_DARK, 8, 12, 6)
 		else:
@@ -3420,8 +3420,8 @@ func _build_radio_caption() -> void:
 	_radio_caption_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_radio_caption_panel.offset_left = -340
 	_radio_caption_panel.offset_right = 340
-	_radio_caption_panel.offset_top = -188
-	_radio_caption_panel.offset_bottom = -146
+	_radio_caption_panel.offset_top = -238
+	_radio_caption_panel.offset_bottom = -196
 	_radio_caption_panel.add_theme_stylebox_override(
 		"panel",
 		_make_glass_style(Color(0.10, 0.09, 0.07, 0.80), Color(1.0, 0.78, 0.46, 0.40), 14, 16, 6)
@@ -3635,7 +3635,7 @@ func _render_onboarding_step() -> void:
 	var q_key := str(q["key"])
 	var current_choice := str(_onb_answers.get(q_key, ""))
 
-	_onb_step_lbl.text = "第 %d 步 / 共 %d 步" % [_onb_step + 1, _onb_questions.size()]
+	_onb_step_lbl.text = "第 %d 步，共 %d 步" % [_onb_step + 1, _onb_questions.size()]
 	_onb_question_lbl.text = str(q["question"])
 	_onb_subtitle_lbl.text = str(q["subtitle"])
 
@@ -3919,7 +3919,7 @@ func _render_surface_tab() -> void:
 		var active := wall_id == _cached_wall_surface
 		_add_catalog_card(
 			"墙面：%s" % str(wd["name"]),
-			["壁纸 / 墙面"],
+			["墙面壁纸"],
 			str(wd["desc"]),
 			"✓ 当前墙面" if active else "免费更换，立即生效",
 			"使用中" if active else "贴上墙面",
@@ -3931,7 +3931,7 @@ func _render_surface_tab() -> void:
 		var active_f := floor_id == _cached_floor_surface
 		_add_catalog_card(
 			"地板：%s" % str(fd["name"]),
-			["地板 / 地面"],
+			["地板"],
 			str(fd["desc"]),
 			"✓ 当前地板" if active_f else "免费更换，立即生效",
 			"使用中" if active_f else "铺设地板",
