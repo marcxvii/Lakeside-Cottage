@@ -816,8 +816,8 @@ set_prop(pc, ["cast_shadows"], False)
 spawn(
     "PlayerStart",
     "PlayerStart_Main",
-    unreal.Vector(120, 0, F + 170),
-    look_at(unreal.Vector(120, 0, F + 170), unreal.Vector(-3000, 0, F + 100)),
+    unreal.Vector(0, 0, F + 170),
+    look_at(unreal.Vector(0, 0, F + 170), unreal.Vector(-3000, 0, F + 100)),
 )
 
 CAMERAS = {
@@ -825,7 +825,7 @@ CAMERAS = {
     "Cam_LakeDusk": ((-4800, 800, 220), (0, 0, 380), 55),
     "Cam_TerraceView": ((-1750, 900, 210), (-7500, -300, 40), 66),
     # Real interior: Fab cabin is enterable (doors opened in assembly).
-    "Cam_Interior": ((170, 0, F + 175), (-3000, 0, F + 100), 70),
+    "Cam_Interior": ((60, 0, F + 175), (-3000, 0, F + 100), 70),
 }
 actual_fov = {}
 for cname, (loc, tgt, hfov_deg) in CAMERAS.items():
