@@ -3827,7 +3827,7 @@ func _rebuild_catalog_grid() -> void:
 				tags,
 				flavor,
 				"价格  ¥%d" % price,
-				"购买并摆放  ¥%d" % price if can_buy else "余额不足  ¥%d" % price,
+				"购买并摆放  ¥%d" % price if can_buy else "还差  ¥%d" % (price - current_funds),
 				not can_buy,
 				func() -> void: catalog_item_selected.emit(item_id),
 				[],

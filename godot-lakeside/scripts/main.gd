@@ -3120,6 +3120,11 @@ func _on_placement_confirmed(saved_item: Dictionary) -> void:
 		_v3_home_bought += 1
 		night_flags["v3_home_bought"] = _v3_home_bought
 	_starter_free_item = false
+	# Stamp what was actually paid so dismantle refunds the purchase price,
+	# never the current catalog price for free/crafted keepsakes.
+	var saved_bp: Dictionary = saved_item.get("blueprint", {})
+	if not saved_bp.is_empty():
+		saved_bp["paidPrice"] = purchase_cost
 	placed_items.append(saved_item)
 	_push_placement_undo({
 		"action": "place",
@@ -3397,6 +3402,18 @@ func _find_placed_item(instance_id: String) -> Dictionary:
 	return {}
 
 
+## Cash actually paid for a placed item. Items placed before paidPrice stamping
+## fall back to catalog price in v3 lifestyle, except keepsakes (pressed flower
+## and flower-memory pieces) which were never bought and refund as materials.
+func _placed_paid_price(bp: Dictionary) -> int:
+	if bp.has("paidPrice"):
+		return maxi(0, int(bp.get("paidPrice", 0)))
+	if v3_lifestyle and game_mode != "free_build":
+		if CraftCatalog.catalog_id(bp) != CraftCatalog.PRESSED_FLOWER and not bp.has("flowerMemory"):
+			return CraftCatalog.get_item_price(bp)
+	return 0
+
+
 func _remove_placed_record(instance_id: String) -> Dictionary:
 	for i in range(placed_items.size()):
 		var item: Variant = placed_items[i]
@@ -3476,8 +3493,9 @@ func _handle_dismantle_furniture() -> void:
 	var v3_refund := 0
 	var refunded_reqs: Array = []
 	var refunded_flower_form := ""
-	if v3_lifestyle and game_mode != "free_build":
-		v3_refund = CraftCatalog.get_item_price(bp)
+	var paid_price := _placed_paid_price(bp)
+	if paid_price > 0 and game_mode != "free_build":
+		v3_refund = paid_price
 		funds += v3_refund
 		hud.update_funds(funds, true)
 	else:
@@ -3831,6 +3849,7 @@ func _furnish_nordic_room() -> void:
 		var bp := CraftCatalog.get_by_id(id)
 		if bp.is_empty():
 			return
+		bp["paidPrice"] = 0
 		var height := Cabin.FLOOR_Y
 		if bp.placement == "ceiling":
 			height += Cabin.WALL_H - float(bp.boundingSize[1])

@@ -3351,6 +3351,7 @@ func _test_placement_polish(store: RefCounted) -> bool:
 	assert(game.placement.is_valid_position())
 	assert(game.placement.confirm())
 	assert(game.placed_items.size() == 1)
+	assert(int(game.placed_items[0].blueprint.get("paidPrice", -1)) == lamp_price, "bought item must record paid price for dismantle refund")
 	await physics_frame
 	await physics_frame
 
@@ -3375,6 +3376,7 @@ func _test_placement_polish(store: RefCounted) -> bool:
 	assert(game.placement.is_valid_position())
 	assert(game.placement.confirm())
 	assert(game.placed_items.size() == 1 and absf(float(game.placed_items[0].position[0]) - float(orig_pos[0])) > 0.3)
+	assert(int(game.placed_items[0].blueprint.get("paidPrice", -1)) == lamp_price, "relocate must keep the paid price stamp")
 	assert(game.undo_last_placement(), "undo relocate must succeed")
 	assert(game.placed_items.size() == 1 and absf(float(game.placed_items[0].position[0]) - float(orig_pos[0])) < 0.01)
 
@@ -3397,6 +3399,33 @@ func _test_placement_polish(store: RefCounted) -> bool:
 	assert(game.placed_items.is_empty() and game.funds == 1500)
 	var saved_after_undo: Dictionary = store.load_state()
 	assert(int(saved_after_undo.get("funds", 0)) == 1500 and (saved_after_undo.get("placedItems", []) as Array).is_empty())
+
+	# 7. Free placement refunds nothing on dismantle; fireplace stays the ¥1600 flagship.
+	assert(CraftCatalog.get_item_price(CraftCatalog.get_by_id("cat_stone_fireplace")) == 1600, "fireplace must top the price ladder at 1600")
+	game.player.reset_pose(Vector3(0.0, 0.45, 1.6), 0.0, -0.85)
+	game._start_furniture_placement(CraftCatalog.get_by_id("cat_floor_lamp"))
+	await physics_frame
+	game.placement.update_preview()
+	assert(game.placement.is_valid_position())
+	assert(game.placement.confirm())
+	assert(game.placed_items.size() == 1 and int(game.placed_items[0].blueprint.get("paidPrice", -1)) == 0, "free placement must record paid price 0")
+	await physics_frame
+	await physics_frame
+	game._handle_dismantle_furniture()
+	assert(game.placed_items.is_empty() and game.funds == 1500, "dismantling a free item must not mint cash")
+
+	# 8. Paid price survives a save/load round trip and still drives the refund.
+	game.hud.open_wish()
+	game.hud.catalog_item_selected.emit("cat_floor_lamp")
+	assert(game.funds == 1500 - lamp_price and game.placement.is_active)
+	await physics_frame
+	game.placement.update_preview()
+	assert(game.placement.is_valid_position())
+	assert(game.placement.confirm())
+	await physics_frame
+	var saved_round: Dictionary = store.load_state()
+	var saved_items: Array = saved_round.get("placedItems", [])
+	assert(saved_items.size() == 1 and int(saved_items[0].blueprint.get("paidPrice", -1)) == lamp_price, "paid price must survive save round trip")
 
 	game.queue_free()
 	await process_frame

@@ -3147,7 +3147,7 @@ static func get_item_price(bp: Dictionary) -> int:
 		"cat_pine_bed":
 			return 880
 		"cat_stone_fireplace":
-			return 1280
+			return 1600
 	var cat := str(bp.get("catalogCategory", ""))
 	var req_count := 0
 	var quest: Variant = bp.get("quest", {})
