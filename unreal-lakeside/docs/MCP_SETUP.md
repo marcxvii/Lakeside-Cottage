@@ -4,7 +4,7 @@
 
 ## 结论摘要
 
-官方 MCP 服务已在编辑器内实际运行并通过全部操作测试。服务地址为 http://127.0.0.1:8000/mcp，仅绑定本机回环。测试覆盖读取场景对象、创建测试地图、生成测试对象、修改材质参数、修改灯光属性、保存场景、运行 PIE、编辑器截图和测试清理。全部通过，测试地图和测试对象已删除。
+官方 MCP 服务已在编辑器内实际运行并通过全部操作测试。服务地址为 http://127.0.0.1:8090/mcp（2026-12-22 由原 `8000` 统一迁移至空闲端口 `8090`，避开本机 `oa-web` Umi dev server 冲突），仅绑定本机回环。测试覆盖读取场景对象、创建测试地图、生成测试对象、修改材质参数、修改灯光属性、保存场景、运行 PIE、编辑器截图和测试清理。全部通过，测试地图和测试对象已删除。
 
 当前会话通过本机 HTTP 直连执行了上述测试，因为 OpenCode 的全局 MCP 配置在会话启动时加载。新增配置对后续会话和重启后的 OpenCode 生效。这一点在 Agent 接入一节说明，不冒充当前会话已原生加载。
 
@@ -21,10 +21,10 @@
 启动命令如下。在仓库根目录执行，先启动编辑器再连 Agent。编辑器窗口会在桌面打开，这是官方 MCP 必须运行在编辑器进程内的正常行为。
 
 ```powershell
-& 'D:\ue5.9\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe' 'D:\Lakeside-Cottage\unreal-lakeside\LakesideCottageUE.uproject' -ModelContextProtocolPort=8000
+& 'D:\ue5.9\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe' 'D:\Lakeside-Cottage\unreal-lakeside\LakesideCottageUE.uproject' -ModelContextProtocolPort=8090
 ```
 
-服务随编辑器自动启动并绑定 8000 端口。编辑器冷启动阶段会运行一段慢任务，期间工具调用会返回等待提示，这是官方的流控行为，等任务结束重试即可，通常一分钟内恢复。
+服务随编辑器自动启动并绑定 8090 端口。编辑器冷启动阶段会运行一段慢任务，期间工具调用会返回等待提示，这是官方的流控行为，等任务结束重试即可，通常一分钟内恢复。
 
 关闭编辑器优先用 MCP 的 ExitEditor 工具正常退出，不要直接结束进程，以免测试地图等资产来不及落盘。
 
@@ -32,13 +32,13 @@
 
 当前使用的 Agent 是 OpenCode。它支持两种接入方式。编辑器内 Unreal Assistant 面板可以连接 OpenCode，终端方式则是把 MCP 服务地址写进 OpenCode 配置。本轮采用终端方式，因为它已实测连通，面板方式留作可选路径。
 
-OpenCode 全局配置文件为用户目录下 .config 文件夹中的 opencode.json。本轮已备份原文件并新增 unreal-mcp 条目，类型为 remote，地址为 http://127.0.0.1:8000/mcp，关闭 OAuth，因为本机服务无鉴权。原有 chrome-devtools 和 browse 条目保持不变，JSON 校验通过。备份文件名为 opencode.json.bak-20261221-214348。
+OpenCode 全局配置文件为用户目录下 .config 文件夹中的 opencode.json。本轮已备份原文件并新增 unreal-mcp 条目，类型为 remote，地址为 http://127.0.0.1:8090/mcp（2026-12-22 由 8000 迁移至 8090），关闭 OAuth，因为本机服务无鉴权。原有 chrome-devtools 和 browse 条目保持不变，JSON 校验通过。备份文件名为 opencode.json.bak-20261221-214348。
 
 OpenCode 在会话启动时加载 MCP 配置。本轮新增条目需要重启 OpenCode 或在新会话中才会出现在原生工具列表中。重启前可用本工程的 `Tools/mcp_test.py` 通过同一地址直连，协议路径和原生接入完全相同。
 
 Codex 也已在本机检测到并完成接入。配置文件为用户目录下 .codex 文件夹中的 config.toml。本轮已备份并追加 unreal-mcp 服务条目，指向同一地址，原有条目保持不变，TOML 校验通过。备份文件名为 config.toml.bak-20261221-214348。Codex 重启后可使用该服务。
 
-Antigravity 已完成接入（2026-12-22）：核对官方 `agy-customizations/docs/mcp_servers.md` 的 Streamable HTTP 规范后，已备份原配置（`mcp_config.json.bak-20261222-114116`）并在 `~/.gemini/config/mcp_config.json` 追加 `"unreal-mcp": { "url": "http://127.0.0.1:8000/mcp" }`，原有 `browse` 与 `chrome-devtools` 保持不变，JSON 校验通过。同时在 `unreal-lakeside/AGENTS.md` 写入目录级 UE 5.9 开发与 MCP 规则；重启 Antigravity（或新会话重连 MCP）后即可原生加载。注意：启动编辑器前需确认本机 `8000` 端口未被其他 dev server 占用（如 `oa-web` 的 `node.exe`）。
+Antigravity 已完成接入（2026-12-22）：核对官方 `agy-customizations/docs/mcp_servers.md` 的 Streamable HTTP 规范后，已在 `~/.gemini/config/mcp_config.json` 配置 `"unreal-mcp": { "url": "http://127.0.0.1:8090/mcp" }`（与 OpenCode、Codex 统一使用空闲端口 `8090`），原有 `browse` 与 `chrome-devtools` 保持不变，JSON 校验通过。同时在 `unreal-lakeside/AGENTS.md` 写入目录级 UE 5.9 开发与 MCP 规则；启动编辑器后在 Antigravity `... > MCP Servers` 刷新重连或新开会话即可原生加载。
 
 ## 工具面
 

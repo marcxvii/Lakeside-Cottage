@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Save SceneCaptureToolset Lit-mode PNGs for named CineCameraActors.
 
-Usage (system Python; editor running with MCP on :8000):
+Usage (system Python; editor running with MCP on :8090):
   python Tools/capture_shots.py outdir hero_day:Cam_HeroExterior interior:Cam_Interior
 Each arg after outdir is label:CameraActorLabel. Writes <outdir>/<label>.png
 (1920x1080) by decoding the MCP image content returned by Capture.

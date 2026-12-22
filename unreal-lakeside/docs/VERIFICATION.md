@@ -15,7 +15,7 @@
 ## 正式开发启动（2026-12-21）
 
 - 编辑器启动命令（仓库根目录执行，必须带工程文件）：
-  `& 'D:\ue5.9\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe' 'D:\Lakeside-Cottage\unreal-lakeside\LakesideCottageUE.uproject' -ModelContextProtocolPort=8000`
+  `& 'D:\ue5.9\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe' 'D:\Lakeside-Cottage\unreal-lakeside\LakesideCottageUE.uproject' -ModelContextProtocolPort=8090`
 - 坑（实测发生并已恢复）：裸启动 `UnrealEditor.exe` 不带工程时，编辑器使用 AppData 伪工程（`C:/Users/markx/AppData/Local/UnrealEngine/5.9/`，`unreal.Paths.project_dir()` 实测），MCP 能连通但导入资产不落仓库。用 MCP 的 ExitEditor 正常退出后按上面命令重启，在仓库工程内重跑导入与建景脚本，全部落盘到 `Content/`。
 - 技能加载：经 `ToolsetRegistry.AgentSkillToolset.ListSkills/GetSkills` 实测加载 PlacingActors、DefaultOutdoorLighting、MaterialBasics 三个官方 Agent Skills（路径分别为 `/EditorToolset/Python/editor_toolset/skills/placing_actors_PY.PlacingActorsSkill` 等）。要点已应用：物理物贴地、光照只改组件属性、材质先找现成再建新材质。
 - Rotator 坑：UE Python 的 `unreal.Rotator(roll, pitch, yaw)` 位置参数顺序是 roll 在前（实测 `Rotator(10,20,30)` 得到 roll=10, pitch=20, yaw=30）。本工程所有 Rotator 已改用关键字参数，见 `Tools/build_lakeside_v1.py`。

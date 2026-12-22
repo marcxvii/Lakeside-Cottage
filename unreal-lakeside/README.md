@@ -19,7 +19,7 @@ UE 5.9.0 已装机并完成第一版湖景场景（2026-12-21）：`Content/Maps
 0. 前置条件（缺一不可，`build_lakeside_v1.py` 预检会直接中止并列明缺失项）：
    - 运行 `python Tools/fetch_cc0_assets.py` 备好 `Assets/SourceCC0/`（见下「资产准备」）；
    - Fab 免费包 Modular Rural Cabins 已加入库并安装到 `Content/Modular_Rural_Cabin/`（接受 Fab EULA 须由制作人在编辑器 Fab 页签完成，自动化不能代点；该目录已由 `.gitignore` 排除、不进 Git，换机器需重装）。
-1. UnrealEditor 打开 `LakesideCottageUE.uproject`（MCP 端口 8000）。
+1. UnrealEditor 打开 `LakesideCottageUE.uproject`（MCP 端口 8090）。
 2. MCP Python 通道依次执行 `Tools/import_cc0.py`、`Tools/build_lakeside_v1.py`。
 3. 截图：`python Tools/capture_shots.py docs/verification hero_day:Cam_HeroExterior ...`；黄昏状态先执行 `Tools/apply_dusk.py`（临时量，不落盘）。
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Direct HTTP smoke client for the official Unreal MCP server (UE 5.9).
 
-Usage (system Python; editor must be running with MCP on :8000):
+Usage (system Python; editor must be running with MCP on :8090):
   python Tools/mcp_test.py discovery
   python Tools/mcp_test.py call <Toolset.Tool> '<json arguments>'
 
@@ -15,7 +15,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-URL = "http://127.0.0.1:8000/mcp"
+URL = "http://127.0.0.1:8090/mcp"
 ROOT = Path(__file__).resolve().parent
 
 

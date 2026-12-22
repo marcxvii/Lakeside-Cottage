@@ -9,13 +9,13 @@
 - **架构路线**：新玩法优先走 **C++ 核心逻辑 + 蓝图/UMG 薄壳表现**，不要用纯蓝图堆积复杂状态机
 
 ## 2. 官方 Unreal MCP 启动与接入
-- **服务地址**：`http://127.0.0.1:8000/mcp`（Streamable HTTP，仅本机回环；已写入 Antigravity 全局 `~/.gemini/config/mcp_config.json` 的 `unreal-mcp`）
+- **服务地址**：`http://127.0.0.1:8090/mcp`（Streamable HTTP，仅本机回环；已写入 Antigravity 全局 `~/.gemini/config/mcp_config.json` 的 `unreal-mcp`）
 - **必带工程参数启动**（禁止裸启动 `UnrealEditor.exe`，否则会落入 AppData 伪工程）：
   ```powershell
-  & 'D:\ue5.9\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe' 'D:\Lakeside-Cottage\unreal-lakeside\LakesideCottageUE.uproject' -ModelContextProtocolPort=8000
+  & 'D:\ue5.9\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe' 'D:\Lakeside-Cottage\unreal-lakeside\LakesideCottageUE.uproject' -ModelContextProtocolPort=8090
   ```
 - **启动后核查**：
-  1. 确认端口 `8000` 未被其他本地服务占用（如 Umi dev server 等）。
+  1. 确认端口 `8090` 未被其他本地服务占用（原默认 `8000` 与 `oa-web` 的 Umi dev server 冲突，现已统一切换至 `8090`）。
   2. 先通过 Python 复核 `unreal.Paths.project_dir()` 指向 `D:/Lakeside-Cottage/unreal-lakeside/`。
   3. 关闭编辑器优先调用 MCP 的 `ExitEditor`，不要直接强杀进程。
 - **工具搜索模式约定**：
