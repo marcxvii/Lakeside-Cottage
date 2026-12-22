@@ -38,7 +38,7 @@ OpenCode 在会话启动时加载 MCP 配置。本轮新增条目需要重启 Op
 
 Codex 也已在本机检测到并完成接入。配置文件为用户目录下 .codex 文件夹中的 config.toml。本轮已备份并追加 unreal-mcp 服务条目，指向同一地址，原有条目保持不变，TOML 校验通过。备份文件名为 config.toml.bak-20261221-214348。Codex 重启后可使用该服务。
 
-Antigravity 已检测到安装在本机，但本轮未修改其配置。原因是尚未核实其 MCP 配置文件格式，直接写入有损坏现有配置的风险。正式开发如需 Antigravity，先核对官方配置说明再追加条目。
+Antigravity 已完成接入（2026-12-22）：核对官方 `agy-customizations/docs/mcp_servers.md` 的 Streamable HTTP 规范后，已备份原配置（`mcp_config.json.bak-20261222-114116`）并在 `~/.gemini/config/mcp_config.json` 追加 `"unreal-mcp": { "url": "http://127.0.0.1:8000/mcp" }`，原有 `browse` 与 `chrome-devtools` 保持不变，JSON 校验通过。同时在 `unreal-lakeside/AGENTS.md` 写入目录级 UE 5.9 开发与 MCP 规则；重启 Antigravity（或新会话重连 MCP）后即可原生加载。注意：启动编辑器前需确认本机 `8000` 端口未被其他 dev server 占用（如 `oa-web` 的 `node.exe`）。
 
 ## 工具面
 
