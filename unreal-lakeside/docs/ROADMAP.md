@@ -17,7 +17,9 @@
 
 - [ ] **M1 — 湖畔徒步环线与自然环境升级**
   - [ ] 用真实高差地形 + `Water` 插件替换单平面湖面与平地草皮，补齐木栈道与岸边碎石滩
-  - [ ] 用 `PCG` 图驱动写实松林、灌木、倒木、草丛与岩石散布，打通 2–3 分钟可环绕步行的徒步小路
+  - [ ] 通过 `FabToolset` 引入免费 **Quixel Megascans**（木石地面 PBR、苔石、倒木、碎石、翻新用污渍 Decals）与 **Quixel Megaplants**（开启 `ProceduralVegetationEditor` + `Nanite Foliage`）
+  - [ ] 用 `PCG` 图驱动写实森林、灌木、倒木、草丛与岩石散布，打通 2–3 分钟可环绕步行的徒步小路
+  - [ ] **实验性试点**：小范围验证 UE 5.9 `DynamicWind`（给徒步角色挂 Push Capsule 实时拨开草木），通过 `PerfToolset` 确认 RTX 5060 8GB 帧率与稳定性（不稳则回退轻量 WPO 风吹）
   - [ ] 固化白天 / 黄昏 / 蓝调暮夜 3 套可切换光影状态（保证无 `AEM_MANUAL` 黑屏问题）
   - [ ] 按 10 张参考图检查主住宅尺度、大面观景玻璃与室内外冷暖对比
 

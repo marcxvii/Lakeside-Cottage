@@ -29,7 +29,7 @@ python 'D:\ue5.9\UE_5.9\Engine\Extras\AgentTools\ue_trace_top.py' <trace.utrace>
 
 ## 3. 真实 GPU 截图与性能口径（分开记录）
 - **视觉验收图**：优先用 MCP `SceneCaptureToolset.Capture`（Lit 模式，1920×1080 离屏干净图）；禁止用带工具栏的 `CaptureEditorImage` 冒充验收图。每次截完必须**实际打开 PNG 用肉眼检查**穿模、悬浮、漏光、边缘、倒影与全部可见文字。
-- **性能数据**：用 `PerfToolset`（`GpuProfilerToolset`、`StatsToolset`、`MemoryToolset`）取真实 GPU/内存数值，并明确区分「后台节流估算 FPS」和「前台 PIE 实测绝对 FPS」，不混淆口径。
+- **性能数据与热点定位**：`PerfToolset`（`GpuProfilerToolset`、`CsvProfilerToolset`、`StatsToolset`、`MemoryToolset`，已通过 `AllToolsets` 启用）用于抓取 GPU Pass 帧树、帧耗时与进程内存；要定位到**具体重资产/重材质/DrawCall** 时，配合控制台统计（`stat scenerendering` / `memreport`）与 `Unreal Insights` `.utrace` + `ue_trace_top.py` 交叉分析。明确区分「后台节流估算 FPS」和「前台 PIE 实测绝对 FPS」，不混淆口径。
 
 ## 4. 交付与 Git 边界检查
 1. 核查 `git status`：第三方 Fab 包（如 `Content/Modular_Rural_Cabin/`）、`Content/CC0Import/`、`Intermediate/`、`Saved/`、`Binaries/`、`DerivedDataCache/` 必须被 `.gitignore` 排除，不得进 Git。

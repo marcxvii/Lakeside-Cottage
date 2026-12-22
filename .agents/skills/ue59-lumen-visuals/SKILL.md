@@ -20,7 +20,13 @@ description: UE 5.9 写实湖畔自然环境与室内光影打磨指南（RTX 50
 4. **空间尺度**：起居室避免逼仄小黑屋，保持开阔挑高感与通透观景面；窗前不要放遮挡湖景的家具。
 
 ## 3. 自然环境（徒步核心体验）
-- **真实模型优先**：禁止用基础几何体圆锥树/方块沙发冒充成品；缺合格家具资产时宁可保持干净建筑构图并列清单补 Fab/Poly Haven。
+- **真实资产优先（2026-11-05 起 Quixel Megascans 在 Fab 永久免费）**：
+  - 首选 `FabToolset` 搜索并导入 **Quixel Megascans**（木石 PBR、苔石、倒木，以及翻新玩法专用的水渍/霉斑/泥印/青苔 **Decals**）。
+  - 森林与灌木优先在 M1 引入 **Quixel Megaplants**（需启用 `ProceduralVegetationEditor` 插件 + Project Settings 开启 `Nanite Foliage`），享受原生 Nanite 植被细节。
+  - 禁止用基础几何体圆锥树/方块沙发冒充成品；第三方 Fab 大包务必保持 `.gitignore` 排除，接受 Fab EULA 须制作人本人点击。
+- **Dynamic Wind（UE 5.9 极早期实验性功能 · 须试点兜底）**：
+  - `Engine/Plugins/Experimental/DynamicWind`（被 PVE 依赖）支持 Nanite Skinning GPU 骨骼解算与角色 **Push Capsule 推进胶囊体**实时拨草。
+  - **禁止一上来全图硬上**：先在 M1 小片徒步草地验证，配合 `PerfToolset` 核查显存/帧率与稳定性；若出现崩溃、闪屏或掉帧超预算，立即回退传统轻量 WPO 风吹材质。
 - **PCG 散布原则**：用模块化子图分离采样、坡度/高度过滤与实例生成，暴露确定性 `Seed`，优先使用 Static Mesh Instancing 而非大量独立 Actor；严禁挡住主视野和徒步步道。
 - **Water 插件湖岸**：结合真实高差地形做出岸边缓坡、碎石滩、倒木与伸入水面的木栈道，确保岸线过渡自然无漂浮。
 - **渲染瘦身参考**：需要排查显存/帧率/冗余着色器时，同步读取 UE 5.9 官方 `D:\ue5.9\UE_5.9\Engine\Extras\AgentTools\Skills\unreal-trim\SKILL.md`。
