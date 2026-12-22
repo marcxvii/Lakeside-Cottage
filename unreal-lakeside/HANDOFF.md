@@ -49,7 +49,7 @@
 |---|---|---|
 | **Env** | UE 5.9 + VS BuildTools + SM6 + MCP `8090` + 文档/技能迁移 | **已完成** |
 | **M0** | C++ 工程骨架 + EnhancedInput 第一人称徒步 + 门/灯交互 | **下一步（待开干）** |
-| **M1** | 湖岸真实高差地形 + Water + Megascans/Megaplants/PCG + DynamicWind 试点 | 未开始 |
+| **M1** | 海岸飞机降落点 + 徒步 Reveal 动线 + Megascans/Megaplants/PCG + DynamicWind 试点 | 未开始 |
 | **M2** | 翻新六动词（清理/污渍 Decal/修补/刷漆/搬运/家具摆放） | 未开始 |
 | **M3** | 极简经济 `¥` + 原子存档 + 老顾首单 + Horizon Beacon 亮灯 | 未开始 |
 | **M4** | 简洁现代 UI（HUD + 手机 + 窗前电脑 Lakeside OS） | 未开始 |

@@ -15,10 +15,11 @@
   - [ ] 实现通用交互接口与首批实体：可开关木门（同步碰撞 + 室内外低通隔音）、开关暖灯、可坐下观景椅
   - [ ] 补完 `Lakeside_Main.umap` 前台 1080p PIE 帧率基准测试并记录到 `docs/VERIFICATION.md`
 
-- [ ] **M1 — 湖畔徒步环线与自然环境升级**
-  - [ ] 用真实高差地形 + `Water` 插件替换单平面湖面与平地草皮，补齐木栈道与岸边碎石滩
-  - [ ] 通过 `FabToolset` 引入免费 **Quixel Megascans**（木石地面 PBR、苔石、倒木、碎石、翻新用污渍 Decals）与 **Quixel Megaplants**（开启 `ProceduralVegetationEditor` + `Nanite Foliage`）
-  - [ ] 用 `PCG` 图驱动写实森林、灌木、倒木、草丛与岩石散布，打通 2–3 分钟可环绕步行的徒步小路
+- [ ] **M1 — 海岛抵达徒步动线与自然环境升级**
+  - [ ] 规划海湖小岛地形（预留 World Partition 扩展至海滨小镇的骨架）：**先做精 M1 核心带**（海岸私人飞机降落点 → 120–220m 海岸林间徒步动线 → 高处豁口 Reveal → 自家湖景小屋 → 老顾棚屋/栈桥）
+  - [ ] 通过 `FabToolset` 搜索并引入免费 **Quixel Megascans**（木石 PBR、礁石/苔石、倒木、碎石、翻新用污渍 Decals）、**Quixel Megaplants**（开启 `ProceduralVegetationEditor` + `Nanite Foliage`）以及免费小型私人飞机/水上飞机资产（无合适免费包时先建停靠坪与浮标并标注待补）
+  - [ ] 用 `Water` 插件打造海岸浅滩、内湖与跨溪木栈道，用 `PCG` 图驱动写实森林、灌木、倒木、草丛与岩石散布
+  - [ ] 制作开场 **3–4 行黑屏短文字演绎** + 海岸出生（背对私人飞机）+ 无痕路标/岸灯/炊烟指引（绝不用刺眼大箭头）+ 手机老顾问候
   - [ ] **实验性试点**：小范围验证 UE 5.9 `DynamicWind`（给徒步角色挂 Push Capsule 实时拨开草木），通过 `PerfToolset` 确认 RTX 5060 8GB 帧率与稳定性（不稳则回退轻量 WPO 风吹）
   - [ ] 固化白天 / 黄昏 / 蓝调暮夜 3 套可切换光影状态（保证无 `AEM_MANUAL` 黑屏问题）
   - [ ] 按 10 张参考图检查主住宅尺度、大面观景玻璃与室内外冷暖对比
