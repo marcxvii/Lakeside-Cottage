@@ -259,6 +259,7 @@ void ALakesideCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 	PlayerInputComponent->BindKey(EKeys::M, IE_Pressed, this, &ALakesideCharacter::HandlePhone);
 	PlayerInputComponent->BindKey(EKeys::F, IE_Pressed, this, &ALakesideCharacter::HandleComputer);
 	PlayerInputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &ALakesideCharacter::HandleReply);
+	PlayerInputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ALakesideCharacter::HandleEscape);
 
 	// Direct lightweight bindings for M2 renovation tools & placement controls
 	PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ALakesideCharacter::HandlePrimaryStart);
@@ -349,6 +350,12 @@ void ALakesideCharacter::HandleReply()
 {
 	auto* PC = Cast<APlayerController>(GetController());
 	if (auto* HUD = PC ? Cast<ALakesideHUD>(PC->GetHUD()) : nullptr) HUD->Respond();
+}
+
+void ALakesideCharacter::HandleEscape()
+{
+	auto* PC = Cast<APlayerController>(GetController());
+	if (auto* HUD = PC ? Cast<ALakesideHUD>(PC->GetHUD()) : nullptr) HUD->CloseDevice();
 }
 
 void ALakesideCharacter::HandleInteract()

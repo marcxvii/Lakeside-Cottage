@@ -191,6 +191,7 @@ private:
 	void HandlePhone();
 	void HandleComputer();
 	void HandleReply();
+	void HandleEscape();
 	bool DeviceOpen() const;
 	void HandleJumpStart();
 	void HandleJumpEnd();

@@ -10,10 +10,13 @@
 class SWidget;
 class STextBlock;
 class SBorder;
+class SBox;
+class SVerticalBox;
 class ALakesideCharacter;
 class ULakesideCommissionSubsystem;
 class ULakesideInteractComponent;
 class ULakesideRenovationSubsystem;
+class ULakesideSaveGameSubsystem;
 class ULakesideWalletSubsystem;
 
 /**
@@ -31,10 +34,27 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
 	void DismissOpeningIntro();
 
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
 	void ToggleDevice(bool bComputer);
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
+	void CloseDevice();
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
 	void Respond();
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
 	void SwitchList();
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|HUD")
 	bool IsDeviceOpen() const { return bDeviceOpen; }
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|HUD")
+	bool IsDesktopOpen() const { return bDeviceOpen && bDesktop; }
+
+	/** Lakeside OS page: 0 mail, 1 commission, 2 furniture shop, 3 finance. */
+	UFUNCTION(BlueprintPure, Category = "Lakeside|HUD")
+	int32 GetOsPageIndex() const { return OsPage; }
 
 	UFUNCTION(BlueprintPure, Category = "Lakeside|HUD")
 	bool IsOpeningIntroVisible() const { return bOpeningIntroActive; }
@@ -51,12 +71,16 @@ private:
 	void RefreshGuide();
 	bool NearComputer() const;
 	TSharedPtr<SBorder> Device;
+	TSharedPtr<SBox> DeviceBox;
+	TSharedPtr<SVerticalBox> SidebarBox;
+	TArray<TSharedPtr<STextBlock>> OsPageLabels;
 	TSharedPtr<STextBlock> Messages;
 	TSharedPtr<STextBlock> Checklist;
 	TSharedPtr<STextBlock> DeviceTitle;
 	TSharedPtr<STextBlock> DeviceHint;
 	bool bDeviceOpen = false;
 	bool bDesktop = false;
+	int32 OsPage = 0;
 	FString Conversation = TEXT("下飞机了吧？顺着岸边的灯往松林里走。");
 	bool bReplied = false;
 	bool bSeededCommissionConversation = false;
@@ -68,6 +92,8 @@ private:
 	bool IsCommissionAcceptedOrDelivered() const;
 	ELakesideCommissionState GetCommissionState() const;
 	int32 GetWalletBalance() const;
+	int32 GetToolLevel() const;
+	int32 GetOwnedFurnitureCount() const;
 	void SeedConversationFromCommission();
 	void CheckArrivalLandmarks();
 	void HideNote();
@@ -116,6 +142,7 @@ private:
 	TWeakObjectPtr<ULakesideRenovationSubsystem> BoundRenovationSubsystem;
 	TWeakObjectPtr<ULakesideWalletSubsystem> BoundWalletSubsystem;
 	TWeakObjectPtr<ULakesideCommissionSubsystem> BoundCommissionSubsystem;
+	TWeakObjectPtr<ULakesideSaveGameSubsystem> BoundSaveSubsystem;
 
 	FTimerHandle BindRetryTimer;
 	FTimerHandle IntroTimer;
