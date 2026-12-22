@@ -6,7 +6,10 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "LakesideCottageUE.h"
 #include "Materials/MaterialInterface.h"
+#include "Core/LakesideSaveGameSubsystem.h"
+#include "Economy/LakesideWalletSubsystem.h"
 #include "Player/LakesideCharacter.h"
 #include "Renovation/LakesideDirtActor.h"
 #include "Renovation/LakesidePlacedFurnitureActor.h"
@@ -22,6 +25,7 @@ void ULakesidePlacementComponent::BeginPlay()
 {
 	Super::BeginPlay();
 	OwnerCharacter = Cast<ALakesideCharacter>(GetOwner());
+	RestoreSavedFurniture();
 }
 
 void ULakesidePlacementComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -293,6 +297,19 @@ bool ULakesidePlacementComponent::TryPlaceCurrentItem()
 	}
 
 	const FLakesideFurnitureItem Item = GetCurrentItem();
+
+	// Charge the wallet before anything is spawned. Money only moves on success,
+	// and undo or pickup refunds the exact paid price.
+	ULakesideWalletSubsystem* Wallet = World->GetSubsystem<ULakesideWalletSubsystem>();
+	if (Wallet && !Wallet->CanAfford(Item.Price))
+	{
+		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
+		{
+			Sub->EmitToast(FText::Format(FText::FromString(TEXT("钱不够，{0} 要 ¥{1}")), Item.DisplayName, FText::AsNumber(Item.Price)), 3.0f);
+		}
+		return false;
+	}
+
 	UStaticMesh* Mesh = !Item.MeshPath.IsEmpty() ? LoadObject<UStaticMesh>(nullptr, *Item.MeshPath) : nullptr;
 	if (!Mesh)
 	{
@@ -315,12 +332,22 @@ bool ULakesidePlacementComponent::TryPlaceCurrentItem()
 	}
 	Placed->InitializeFurniture(Item.Id, Item.DisplayName, Item.Price, Mesh, UseScale, Item.Tint);
 	UndoStack.Add(Placed);
+	if (Wallet && !Wallet->Spend(Item.Price))
+	{
+		UndoStack.RemoveAll([Placed](const TWeakObjectPtr<ALakesidePlacedFurnitureActor>& Ptr)
+		{
+			return !Ptr.IsValid() || Ptr.Get() == Placed;
+		});
+		Placed->Destroy();
+		return false;
+	}
+	SyncFurnitureToSave();
 
 	if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
 	{
 		Sub->SpawnBurstParticles(CurrentPlaceLocation + FVector(0.0f, 0.0f, 8.0f), FVector::UpVector, FLinearColor(0.86f, 0.78f, 0.62f, 1.0f), 6, 125.0f, 2.2f);
 		Sub->NotifyFurniturePlaced(GetPlacedCount());
-		Sub->EmitToast(FText::Format(FText::FromString(TEXT("已放好{0}，按 Z 撤销")), Item.DisplayName), 2.4f);
+		Sub->EmitToast(FText::Format(FText::FromString(TEXT("已放好{0}，花了 ¥{1}")), Item.DisplayName, FText::AsNumber(Item.Price)), 2.4f);
 	}
 	return true;
 }
@@ -343,6 +370,11 @@ bool ULakesidePlacementComponent::UndoLastPlacement()
 
 	if (UWorld* World = GetWorld())
 	{
+		if (ULakesideWalletSubsystem* Wallet = World->GetSubsystem<ULakesideWalletSubsystem>())
+		{
+			Wallet->Earn(Price);
+		}
+		SyncFurnitureToSave();
 		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
 		{
 			Sub->NotifyFurniturePlaced(GetPlacedCount());
@@ -368,6 +400,11 @@ bool ULakesidePlacementComponent::RemoveFurniture(ALakesidePlacedFurnitureActor*
 
 	if (UWorld* World = GetWorld())
 	{
+		if (ULakesideWalletSubsystem* Wallet = World->GetSubsystem<ULakesideWalletSubsystem>())
+		{
+			Wallet->Earn(Price);
+		}
+		SyncFurnitureToSave();
 		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
 		{
 			Sub->NotifyFurniturePlaced(GetPlacedCount());
@@ -388,6 +425,107 @@ int32 ULakesidePlacementComponent::GetPlacedCount() const
 		}
 	}
 	return Count;
+}
+
+TArray<FLakesideSavedFurniture> ULakesidePlacementComponent::GetPlacedFurnitureRecords() const
+{
+	TArray<FLakesideSavedFurniture> Records;
+	for (const TWeakObjectPtr<ALakesidePlacedFurnitureActor>& Ptr : UndoStack)
+	{
+		if (ALakesidePlacedFurnitureActor* Actor = Ptr.Get())
+		{
+			FLakesideSavedFurniture Record;
+			Record.Id = Actor->GetFurnitureId();
+			Record.PaidPrice = Actor->GetPaidPrice();
+			Record.Location = Actor->GetActorLocation();
+			Record.Rotation = Actor->GetActorRotation();
+			Records.Add(Record);
+		}
+	}
+	return Records;
+}
+
+void ULakesidePlacementComponent::SyncFurnitureToSave()
+{
+	UWorld* World = GetWorld();
+	ULakesideSaveGameSubsystem* SaveSub = World ? World->GetSubsystem<ULakesideSaveGameSubsystem>() : nullptr;
+	if (SaveSub)
+	{
+		SaveSub->SyncFurnitureRecords(GetPlacedFurnitureRecords());
+	}
+}
+
+bool ULakesidePlacementComponent::RestoreSavedFurniture()
+{
+	if (bRestoreAttempted)
+	{
+		return false;
+	}
+	bRestoreAttempted = true;
+
+	UWorld* World = GetWorld();
+	ULakesideSaveGameSubsystem* SaveSub = World ? World->GetSubsystem<ULakesideSaveGameSubsystem>() : nullptr;
+	ULakesideRenovationSubsystem* RenoSub = World ? World->GetSubsystem<ULakesideRenovationSubsystem>() : nullptr;
+	if (!SaveSub || !RenoSub || SaveSub->GetFurnitureRecords().Num() == 0)
+	{
+		return false;
+	}
+
+	bool bRefundedUnknown = false;
+	for (const FLakesideSavedFurniture& Record : SaveSub->GetFurnitureRecords())
+	{
+		const FLakesideFurnitureItem* Found = nullptr;
+		for (const FLakesideFurnitureItem& Item : RenoSub->GetFurnitureCatalog())
+		{
+			if (Item.Id == Record.Id)
+			{
+				Found = &Item;
+				break;
+			}
+		}
+		if (!Found)
+		{
+			// Catalog entry was renamed or removed after purchase: refund the
+			// exact paid price instead of silently deleting the furniture.
+			UE_LOG(LogLakeside, Warning, TEXT("Placement: unknown furniture id %s, refunding ¥%d"), *Record.Id.ToString(), Record.PaidPrice);
+			bRefundedUnknown = true;
+			if (ULakesideWalletSubsystem* Wallet = World->GetSubsystem<ULakesideWalletSubsystem>())
+			{
+				Wallet->Earn(Record.PaidPrice);
+			}
+			continue;
+		}
+
+		UStaticMesh* Mesh = !Found->MeshPath.IsEmpty() ? LoadObject<UStaticMesh>(nullptr, *Found->MeshPath) : nullptr;
+		if (!Mesh)
+		{
+			Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		}
+		const FVector UseScale = (Mesh && Mesh->GetName().Contains(TEXT("Cube")))
+			? FVector(Found->CollisionExtent.X * 2.0f / 100.0f, Found->CollisionExtent.Y * 2.0f / 100.0f, Found->CollisionExtent.Z * 2.0f / 100.0f)
+			: Found->Scale;
+
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ALakesidePlacedFurnitureActor* Placed = World->SpawnActor<ALakesidePlacedFurnitureActor>(
+			ALakesidePlacedFurnitureActor::StaticClass(), Record.Location, Record.Rotation, Params);
+		if (!Placed)
+		{
+			continue;
+		}
+		Placed->InitializeFurniture(Found->Id, Found->DisplayName, Record.PaidPrice, Mesh, UseScale, Found->Tint);
+		UndoStack.Add(Placed);
+	}
+
+	if (bRefundedUnknown)
+	{
+		SyncFurnitureToSave();
+	}
+	if (UndoStack.Num() > 0)
+	{
+		RenoSub->NotifyFurniturePlaced(GetPlacedCount());
+	}
+	return UndoStack.Num() > 0;
 }
 
 void ULakesidePlacementComponent::PruneInvalidPlaced()

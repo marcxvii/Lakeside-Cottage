@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/LakesideSaveGame.h"
 #include "Core/LakesideTimeOfDaySubsystem.h"
 #include "GameFramework/HUD.h"
 #include "Renovation/LakesideRenovationTypes.h"
@@ -10,8 +11,10 @@ class SWidget;
 class STextBlock;
 class SBorder;
 class ALakesideCharacter;
+class ULakesideCommissionSubsystem;
 class ULakesideInteractComponent;
 class ULakesideRenovationSubsystem;
+class ULakesideWalletSubsystem;
 
 /**
  * Minimal Slate-based HUD:
@@ -56,12 +59,16 @@ private:
 	bool bDesktop = false;
 	FString Conversation = TEXT("下飞机了吧？顺着岸边的灯往松林里走。");
 	bool bReplied = false;
-	bool bAccepted = false;
+	bool bSeededCommissionConversation = false;
 	bool bNearDesk = false;
 	bool bAtShed = false;
 	bool bShowShed = false;
 	void BuildSlateHUD();
 	void RemoveSlateHUD();
+	bool IsCommissionAcceptedOrDelivered() const;
+	ELakesideCommissionState GetCommissionState() const;
+	int32 GetWalletBalance() const;
+	void SeedConversationFromCommission();
 	void CheckArrivalLandmarks();
 	void HideNote();
 	void HideTimeBadge();
@@ -82,6 +89,12 @@ private:
 	UFUNCTION()
 	void HandleRenovationToast(FText Message, float DurationSeconds);
 
+	UFUNCTION()
+	void HandleBalanceChanged(int32 NewBalance);
+
+	UFUNCTION()
+	void HandleCommissionStateChanged(ELakesideCommissionState NewState);
+
 	TSharedPtr<SWidget> RootOverlay;
 	TSharedPtr<SBorder> PromptPill;
 	TSharedPtr<STextBlock> PromptLabel;
@@ -101,6 +114,8 @@ private:
 	TWeakObjectPtr<ULakesideInteractComponent> BoundInteractComp;
 	TWeakObjectPtr<ULakesideTimeOfDaySubsystem> BoundTimeSubsystem;
 	TWeakObjectPtr<ULakesideRenovationSubsystem> BoundRenovationSubsystem;
+	TWeakObjectPtr<ULakesideWalletSubsystem> BoundWalletSubsystem;
+	TWeakObjectPtr<ULakesideCommissionSubsystem> BoundCommissionSubsystem;
 
 	FTimerHandle BindRetryTimer;
 	FTimerHandle IntroTimer;

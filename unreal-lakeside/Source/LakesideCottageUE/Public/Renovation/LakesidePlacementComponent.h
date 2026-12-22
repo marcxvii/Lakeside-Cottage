@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Core/LakesideSaveGame.h"
 #include "Renovation/LakesideRenovationTypes.h"
 #include "LakesidePlacementComponent.generated.h"
 
@@ -51,6 +52,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Furniture")
 	int32 GetPlacedCount() const;
 
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Furniture")
+	TArray<FLakesideSavedFurniture> GetPlacedFurnitureRecords() const;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lakeside|Furniture")
 	float PlacementReach = 450.0f;
 
@@ -64,6 +68,8 @@ protected:
 private:
 	void EnsurePreviewActor();
 	void DestroyPreviewActor();
+	bool RestoreSavedFurniture();
+	void SyncFurnitureToSave();
 	void RefreshPreviewMesh();
 	void UpdatePreviewTransform();
 	void PruneInvalidPlaced();
@@ -85,6 +91,7 @@ private:
 	int32 SelectedIndex = 0;
 	float PreviewYaw = 0.0f;
 	bool bIsActive = false;
+	bool bRestoreAttempted = false;
 	bool bHasValidSurface = false;
 	bool bCurrentPlacementValid = false;
 	FVector CurrentPlaceLocation = FVector::ZeroVector;

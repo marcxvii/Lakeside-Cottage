@@ -353,6 +353,33 @@ void ALakesideTrashActor::DepositIntoBin(const FVector& BinTargetLocation)
 	SetActorTickEnabled(true);
 }
 
+void ALakesideTrashActor::SetClearedInstant()
+{
+	if (bIsCleared)
+	{
+		return;
+	}
+	if (ALakesideCharacter* Char = HoldingCharacter.Get())
+	{
+		if (Char->GetHeldTrash() == this)
+		{
+			Char->SetHeldTrash(nullptr);
+		}
+	}
+	bIsHeld = false;
+	bIsThrown = false;
+	bIsDepositing = false;
+	bIsCleared = true;
+	SetActorHiddenInGame(true);
+	SetActorEnableCollision(false);
+	if (TrashMesh)
+	{
+		TrashMesh->SetSimulatePhysics(false);
+		TrashMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	SetActorTickEnabled(false);
+}
+
 void ALakesideTrashActor::ResetTrashState()
 {
 	if (ALakesideCharacter* Char = HoldingCharacter.Get())

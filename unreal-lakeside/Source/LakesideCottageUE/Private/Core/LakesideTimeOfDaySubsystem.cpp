@@ -3,6 +3,7 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Core/LakesideSaveGameSubsystem.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/PointLight.h"
@@ -116,6 +117,10 @@ void ULakesideTimeOfDaySubsystem::ApplyPresetInternal(ELakesideTimePreset Preset
 
 	CurrentPreset = Preset;
 	const FLakesideLightPresetValues Values = GetPresetValues(Preset);
+	// The far-shore shed lamp is the Horizon Beacon: it stays dark until the
+	// commission is delivered, whatever the time preset does to other lamps.
+	ULakesideSaveGameSubsystem* SaveSub = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+	const bool bBeaconLit = SaveSub && SaveSub->IsBeaconLit();
 
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
@@ -165,9 +170,15 @@ void ULakesideTimeOfDaySubsystem::ApplyPresetInternal(ELakesideTimePreset Preset
 		{
 			if (UPointLightComponent* LampComp = Actor->FindComponentByClass<UPointLightComponent>())
 			{
-				const float BaseIntensity = Label.StartsWith(TEXT("TrailLamp_Light_")) ? 3.0f
-					: (Label.StartsWith(TEXT("ShedLight_")) ? 12.0f : 9.0f);
-				LampComp->SetIntensity(BaseIntensity * Values.WarmLampMultiplier);
+				if (Label.StartsWith(TEXT("ShedLight_")))
+				{
+					LampComp->SetIntensity(bBeaconLit ? 12.0f * FMath::Max(Values.WarmLampMultiplier, 0.55f) : 0.0f);
+				}
+				else
+				{
+					const float BaseIntensity = Label.StartsWith(TEXT("TrailLamp_Light_")) ? 3.0f : 9.0f;
+					LampComp->SetIntensity(BaseIntensity * Values.WarmLampMultiplier);
+				}
 			}
 		}
 	}

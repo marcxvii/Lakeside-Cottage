@@ -5,7 +5,9 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/LakesideHUD.h"
+#include "Core/LakesideSaveGameSubsystem.h"
 #include "Core/LakesideTimeOfDaySubsystem.h"
+#include "Economy/LakesideWalletSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -716,21 +718,42 @@ FText ALakesideCharacter::GetCurrentPaintName() const
 	return FText::FromString(TEXT("暖米白"));
 }
 
+int32 ALakesideCharacter::GetSaveToolLevel() const
+{
+	UWorld* World = GetWorld();
+	ULakesideSaveGameSubsystem* Sub = World ? World->GetSubsystem<ULakesideSaveGameSubsystem>() : nullptr;
+	return Sub ? Sub->GetToolLevel() : 1;
+}
+
+float ALakesideCharacter::GetToolSpeedMultiplier() const
+{
+	return GetSaveToolLevel() >= 2 ? 1.4f : 1.0f;
+}
+
+float ALakesideCharacter::GetHammerCooldownSeconds() const
+{
+	return GetSaveToolLevel() >= 2 ? 0.16f : 0.24f;
+}
+
 FText ALakesideCharacter::GetToolDetailText() const
 {
+	const bool bTier2 = GetSaveToolLevel() >= 2;
 	switch (CurrentTool)
 	{
 	case ELakesideTool::Mop:
-		return FText::FromString(TEXT("按住左键擦掉污渍"));
+		return FText::FromString(bTier2 ? TEXT("按住左键擦掉污渍\n二级拖把，擦得更快") : TEXT("按住左键擦掉污渍"));
 	case ELakesideTool::Hammer:
-		return FText::FromString(TEXT("点击左键钉牢木板"));
+		return FText::FromString(bTier2 ? TEXT("点击左键钉牢木板\n二级锤子，敲得更快") : TEXT("点击左键钉牢木板"));
 	case ELakesideTool::Roller:
 		return FText::Format(FText::FromString(TEXT("当前用的是{0}，按 C 换色")), GetCurrentPaintName());
 	case ELakesideTool::Furniture:
 		if (PlacementComponent)
 		{
 			const FLakesideFurnitureItem Item = PlacementComponent->GetCurrentItem();
-			return FText::Format(FText::FromString(TEXT("摆放{0}\n按 Q 或 R 旋转，按 Tab 换家具\n按 Z 撤销")), Item.DisplayName);
+			UWorld* World = GetWorld();
+			ULakesideWalletSubsystem* Wallet = World ? World->GetSubsystem<ULakesideWalletSubsystem>() : nullptr;
+			const int32 Balance = Wallet ? Wallet->GetBalance() : 0;
+			return FText::Format(FText::FromString(TEXT("摆放{0}，¥{1}\n余额 ¥{2}\n按 Q 或 R 旋转，按 Tab 换家具")), Item.DisplayName, FText::AsNumber(Item.Price), FText::AsNumber(Balance));
 		}
 		return FText::FromString(TEXT("摆放模式"));
 	default:
@@ -822,7 +845,7 @@ void ALakesideCharacter::HandlePrimaryStart()
 		{
 			return;
 		}
-		HammerCooldown = 0.24f;
+		HammerCooldown = GetHammerCooldownSeconds();
 		ToolSwingPhase = 1.0f;
 		FHitResult Hit;
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(LakesideHammer), false, this);
@@ -954,7 +977,7 @@ void ALakesideCharacter::UpdateToolAction(float DeltaTime)
 		{
 			if (ALakesideDirtActor* Dirt = Cast<ALakesideDirtActor>(Hit.GetActor()))
 			{
-				Dirt->Scrub(DeltaTime);
+				Dirt->Scrub(DeltaTime, GetToolSpeedMultiplier());
 			}
 		}
 	}

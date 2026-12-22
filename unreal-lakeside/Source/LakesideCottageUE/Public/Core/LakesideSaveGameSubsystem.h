@@ -1,0 +1,96 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Core/LakesideSaveGame.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "LakesideSaveGameSubsystem.generated.h"
+
+/**
+ * Owns the single ULakesideSaveGame payload and persists it atomically:
+ * the slot is written to a temp file first, then moved over the final file,
+ * so a crash mid-write can never corrupt the last good save.
+ * A different slot can be selected with -LakesideSave=<name> (used by QA runs).
+ */
+UCLASS()
+class LAKESIDECOTTAGEUE_API ULakesideSaveGameSubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	bool SaveToDisk();
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	bool LoadFromDisk();
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	void ResetSaveData();
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	int32 GetBalance() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	void SetBalance(int32 NewBalance, bool bSave = true);
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	int32 GetToolLevel() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	void SetToolLevel(int32 NewLevel, bool bSave = true);
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	ELakesideCommissionState GetCommissionState() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	void SetCommissionState(ELakesideCommissionState NewState, int32 BasePayout = 0, int32 BonusPayout = 0, bool bSave = true);
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	bool IsBeaconLit() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	void SetBeaconLit(bool bLit, bool bSave = true);
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	int32 GetLastBasePayout() const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	int32 GetLastBonusPayout() const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	const TArray<FLakesideSavedFurniture>& GetFurnitureRecords() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	void SyncFurnitureRecords(const TArray<FLakesideSavedFurniture>& Records);
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	const TArray<FName>& GetCompletedTargets() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	void SetCompletedTargets(const TArray<FName>& Targets, bool bSave = true);
+
+	/** Turns the far-shore shed lamp and window glow on or off. Returns true when both actors were found. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	bool ApplyBeaconState();
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	FString GetSlotName() const { return SlotName; }
+
+private:
+	void EnsureData();
+	void QuarantineCorruptSave(const FString& FinalPath);
+	FString GetFinalSavePath() const;
+	FString GetTempSavePath() const;
+	FString ResolveSlotName() const;
+	void RetryApplyBeacon();
+
+	UPROPERTY()
+	TObjectPtr<ULakesideSaveGame> SaveData;
+
+	FString SlotName = TEXT("LakesideSave01");
+
+	FTimerHandle BeaconRetryTimer;
+	int32 BeaconRetryCount = 0;
+};

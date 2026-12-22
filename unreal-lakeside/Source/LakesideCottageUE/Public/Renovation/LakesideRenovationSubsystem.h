@@ -100,6 +100,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
 	const TArray<FLakesideFurnitureItem>& GetFurnitureCatalog() const { return FurnitureCatalog; }
 
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	bool AreShedErrandsDone() const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	bool AreHomeErrandsDone() const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	int32 GetShedRemainingCount() const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	int32 GetHomeRemainingCount() const;
+
+	/** Writes the labels of all completed renovation targets into the save payload. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void PersistCompletedTargets();
+
 	UPROPERTY(BlueprintAssignable, Category = "Lakeside|Renovation")
 	FOnRenovationStatsChanged OnStatsChanged;
 
@@ -118,6 +134,7 @@ public:
 private:
 	void InitDefaults();
 	void CheckDirtMilestones();
+	void ApplySavedProgressTo(AActor* Actor);
 
 	TArray<TWeakObjectPtr<ALakesideTrashActor>> TrashActors;
 	TArray<TWeakObjectPtr<ALakesideDirtActor>> DirtActors;
@@ -132,4 +149,6 @@ private:
 	TArray<FErrand> Errands;
 	bool bDirtChainClearTriggered = false;
 	bool bDirtHintTriggered = false;
+	/** Preview helpers must never write progress into the real save slot. */
+	bool bPersistSuppressedForPreview = false;
 };

@@ -1,0 +1,365 @@
+#include "Core/LakesideSaveGameSubsystem.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "EngineUtils.h"
+#include "Engine/PointLight.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
+#include "HAL/FileManagerGeneric.h"
+#include "Kismet/GameplayStatics.h"
+#include "LakesideCottageUE.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Crc.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "TimerManager.h"
+
+namespace
+{
+	// On-disk layout: magic "LKSC" + version + payload size + payload CRC32 +
+	// SaveGame payload. The header lets LoadFromDisk reject truncated or
+	// corrupted files BEFORE handing bytes to the object deserializer, which
+	// asserts (and crashes the editor) on garbage input.
+	constexpr const char* SaveMagic = "LKSC";
+	constexpr uint32 SaveFormatVersion = 1;
+	constexpr int32 SaveHeaderBytes = 16;
+
+	FString SanitizeSlotName(const FString& Raw)
+	{
+		FString Clean = Raw;
+		Clean.ReplaceInline(TEXT("\\"), TEXT("_"), ESearchCase::CaseSensitive);
+		Clean.ReplaceInline(TEXT("/"), TEXT("_"), ESearchCase::CaseSensitive);
+		Clean.ReplaceInline(TEXT(":"), TEXT("_"), ESearchCase::CaseSensitive);
+		Clean.TrimStartAndEndInline();
+		return Clean.IsEmpty() ? FString(TEXT("LakesideSave01")) : Clean;
+	}
+}
+
+void ULakesideSaveGameSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	SlotName = ResolveSlotName();
+	EnsureData();
+	LoadFromDisk();
+	UE_LOG(LogLakeside, Log, TEXT("SaveGameSubsystem: slot=%s balance=%d toolLevel=%d commission=%d beacon=%d"),
+		*SlotName, GetBalance(), GetToolLevel(), (int32)GetCommissionState(), IsBeaconLit() ? 1 : 0);
+}
+
+void ULakesideSaveGameSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	if (!ApplyBeaconState())
+	{
+		BeaconRetryCount = 0;
+		InWorld.GetTimerManager().SetTimer(BeaconRetryTimer, this, &ULakesideSaveGameSubsystem::RetryApplyBeacon, 0.6f, true);
+	}
+}
+
+void ULakesideSaveGameSubsystem::RetryApplyBeacon()
+{
+	UWorld* World = GetWorld();
+	if (!World || ApplyBeaconState() || ++BeaconRetryCount >= 8)
+	{
+		if (World)
+		{
+			World->GetTimerManager().ClearTimer(BeaconRetryTimer);
+		}
+		if (!ApplyBeaconState())
+		{
+			UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: Horizon Beacon actors (ShedLight_Main / Shed_WindowGlow) not found after retries"));
+		}
+	}
+}
+
+void ULakesideSaveGameSubsystem::EnsureData()
+{
+	if (!SaveData)
+	{
+		SaveData = NewObject<ULakesideSaveGame>(this, TEXT("LakesideSaveData"));
+	}
+}
+
+FString ULakesideSaveGameSubsystem::ResolveSlotName() const
+{
+	FString Value;
+	if (FParse::Value(FCommandLine::Get(), TEXT("LakesideSave="), Value))
+	{
+		return SanitizeSlotName(Value);
+	}
+	return TEXT("LakesideSave01");
+}
+
+FString ULakesideSaveGameSubsystem::GetFinalSavePath() const
+{
+	return FPaths::ProjectSavedDir() / TEXT("SaveGames") / (SlotName + TEXT(".sav"));
+}
+
+FString ULakesideSaveGameSubsystem::GetTempSavePath() const
+{
+	return FPaths::ProjectSavedDir() / TEXT("SaveGames") / (SlotName + TEXT(".tmp"));
+}
+
+bool ULakesideSaveGameSubsystem::SaveToDisk()
+{
+	EnsureData();
+	TArray<uint8> Payload;
+	if (!UGameplayStatics::SaveGameToMemory(SaveData, Payload) || Payload.Num() == 0)
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: SaveGameToMemory failed"));
+		return false;
+	}
+
+	TArray<uint8> Bytes;
+	Bytes.SetNumUninitialized(SaveHeaderBytes + Payload.Num());
+	FMemory::Memcpy(Bytes.GetData(), SaveMagic, 4);
+	*reinterpret_cast<uint32*>(Bytes.GetData() + 4) = SaveFormatVersion;
+	*reinterpret_cast<uint32*>(Bytes.GetData() + 8) = static_cast<uint32>(Payload.Num());
+	*reinterpret_cast<uint32*>(Bytes.GetData() + 12) = FCrc::MemCrc32(Payload.GetData(), Payload.Num());
+	FMemory::Memcpy(Bytes.GetData() + SaveHeaderBytes, Payload.GetData(), Payload.Num());
+
+	const FString Dir = FPaths::ProjectSavedDir() / TEXT("SaveGames");
+	IFileManager& FM = IFileManager::Get();
+	FM.MakeDirectory(*Dir, true);
+
+	const FString TempPath = GetTempSavePath();
+	const FString FinalPath = GetFinalSavePath();
+	if (!FFileHelper::SaveArrayToFile(Bytes, *TempPath))
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: writing temp save failed: %s"), *TempPath);
+		return false;
+	}
+	if (!FM.Move(*FinalPath, *TempPath, true, true))
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: atomic move failed: %s"), *FinalPath);
+		FM.Delete(*TempPath);
+		return false;
+	}
+	return true;
+}
+
+bool ULakesideSaveGameSubsystem::LoadFromDisk()
+{
+	EnsureData();
+	const FString FinalPath = GetFinalSavePath();
+	if (!IFileManager::Get().FileExists(*FinalPath))
+	{
+		return false;
+	}
+
+	TArray<uint8> Bytes;
+	if (!FFileHelper::LoadFileToArray(Bytes, *FinalPath) || Bytes.Num() == 0)
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: reading save failed, keeping defaults: %s"), *FinalPath);
+		QuarantineCorruptSave(FinalPath);
+		return false;
+	}
+
+	const bool bHeaderValid = Bytes.Num() >= SaveHeaderBytes
+		&& FMemory::Memcmp(Bytes.GetData(), SaveMagic, 4) == 0
+		&& *reinterpret_cast<const uint32*>(Bytes.GetData() + 4) == SaveFormatVersion
+		&& *reinterpret_cast<const uint32*>(Bytes.GetData() + 8) == static_cast<uint32>(Bytes.Num() - SaveHeaderBytes)
+		&& *reinterpret_cast<const uint32*>(Bytes.GetData() + 12) == FCrc::MemCrc32(Bytes.GetData() + SaveHeaderBytes, Bytes.Num() - SaveHeaderBytes);
+	if (!bHeaderValid)
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: save header check failed, keeping defaults: %s"), *FinalPath);
+		QuarantineCorruptSave(FinalPath);
+		return false;
+	}
+
+	TArray<uint8> Payload;
+	Payload.SetNumUninitialized(Bytes.Num() - SaveHeaderBytes);
+	FMemory::Memcpy(Payload.GetData(), Bytes.GetData() + SaveHeaderBytes, Payload.Num());
+
+	USaveGame* Loaded = UGameplayStatics::LoadGameFromMemory(Payload);
+	ULakesideSaveGame* Typed = Cast<ULakesideSaveGame>(Loaded);
+	if (!Typed)
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: save is not a Lakeside save, keeping defaults: %s"), *FinalPath);
+		QuarantineCorruptSave(FinalPath);
+		return false;
+	}
+
+	// Keep our own instance (referenced by UPROPERTY) and copy the payload into it.
+	SaveData->Balance = FMath::Max(0, Typed->Balance);
+	SaveData->ToolLevel = FMath::Clamp(Typed->ToolLevel, 1, 2);
+	SaveData->CommissionState = Typed->CommissionState;
+	SaveData->bBeaconLit = Typed->bBeaconLit;
+	SaveData->LastBasePayout = Typed->LastBasePayout;
+	SaveData->LastBonusPayout = Typed->LastBonusPayout;
+	SaveData->Furniture = Typed->Furniture;
+	SaveData->CompletedTargets = Typed->CompletedTargets;
+	return true;
+}
+
+void ULakesideSaveGameSubsystem::QuarantineCorruptSave(const FString& FinalPath)
+{
+	// Move an unreadable save aside instead of letting the next successful
+	// write silently overwrite it, so the original bytes stay recoverable.
+	const FString CorruptPath = FPaths::ProjectSavedDir() / TEXT("SaveGames") / (SlotName + TEXT(".corrupt"));
+	if (IFileManager::Get().Move(*CorruptPath, *FinalPath, true, false))
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: corrupt save quarantined to %s"), *CorruptPath);
+	}
+}
+
+void ULakesideSaveGameSubsystem::ResetSaveData()
+{
+	EnsureData();
+	SaveData->Balance = 160;
+	SaveData->ToolLevel = 1;
+	SaveData->CommissionState = ELakesideCommissionState::NotAccepted;
+	SaveData->bBeaconLit = false;
+	SaveData->LastBasePayout = 0;
+	SaveData->LastBonusPayout = 0;
+	SaveData->Furniture.Reset();
+	SaveData->CompletedTargets.Reset();
+	SaveToDisk();
+	UE_LOG(LogLakeside, Log, TEXT("SaveGameSubsystem: save reset (slot=%s)"), *SlotName);
+}
+
+int32 ULakesideSaveGameSubsystem::GetBalance() const
+{
+	return SaveData ? SaveData->Balance : 160;
+}
+
+void ULakesideSaveGameSubsystem::SetBalance(int32 NewBalance, bool bSave)
+{
+	EnsureData();
+	SaveData->Balance = FMath::Max(0, NewBalance);
+	if (bSave)
+	{
+		SaveToDisk();
+	}
+}
+
+int32 ULakesideSaveGameSubsystem::GetToolLevel() const
+{
+	return SaveData ? FMath::Max(1, SaveData->ToolLevel) : 1;
+}
+
+void ULakesideSaveGameSubsystem::SetToolLevel(int32 NewLevel, bool bSave)
+{
+	EnsureData();
+	SaveData->ToolLevel = FMath::Clamp(NewLevel, 1, 2);
+	if (bSave)
+	{
+		SaveToDisk();
+	}
+}
+
+ELakesideCommissionState ULakesideSaveGameSubsystem::GetCommissionState() const
+{
+	return SaveData ? SaveData->CommissionState : ELakesideCommissionState::NotAccepted;
+}
+
+void ULakesideSaveGameSubsystem::SetCommissionState(ELakesideCommissionState NewState, int32 BasePayout, int32 BonusPayout, bool bSave)
+{
+	EnsureData();
+	SaveData->CommissionState = NewState;
+	if (BasePayout > 0)
+	{
+		SaveData->LastBasePayout = BasePayout;
+	}
+	if (BonusPayout > 0 || NewState == ELakesideCommissionState::Delivered)
+	{
+		SaveData->LastBonusPayout = BonusPayout;
+	}
+	if (bSave)
+	{
+		SaveToDisk();
+	}
+}
+
+bool ULakesideSaveGameSubsystem::IsBeaconLit() const
+{
+	return SaveData && SaveData->bBeaconLit;
+}
+
+void ULakesideSaveGameSubsystem::SetBeaconLit(bool bLit, bool bSave)
+{
+	EnsureData();
+	SaveData->bBeaconLit = bLit;
+	if (bSave)
+	{
+		SaveToDisk();
+	}
+}
+
+int32 ULakesideSaveGameSubsystem::GetLastBasePayout() const
+{
+	return SaveData ? SaveData->LastBasePayout : 0;
+}
+
+int32 ULakesideSaveGameSubsystem::GetLastBonusPayout() const
+{
+	return SaveData ? SaveData->LastBonusPayout : 0;
+}
+
+const TArray<FLakesideSavedFurniture>& ULakesideSaveGameSubsystem::GetFurnitureRecords() const
+{
+	static const TArray<FLakesideSavedFurniture> Empty;
+	return SaveData ? SaveData->Furniture : Empty;
+}
+
+void ULakesideSaveGameSubsystem::SyncFurnitureRecords(const TArray<FLakesideSavedFurniture>& Records)
+{
+	EnsureData();
+	SaveData->Furniture = Records;
+	SaveToDisk();
+}
+
+const TArray<FName>& ULakesideSaveGameSubsystem::GetCompletedTargets() const
+{
+	static const TArray<FName> Empty;
+	return SaveData ? SaveData->CompletedTargets : Empty;
+}
+
+void ULakesideSaveGameSubsystem::SetCompletedTargets(const TArray<FName>& Targets, bool bSave)
+{
+	EnsureData();
+	SaveData->CompletedTargets = Targets;
+	if (bSave)
+	{
+		SaveToDisk();
+	}
+}
+
+bool ULakesideSaveGameSubsystem::ApplyBeaconState()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	const bool bLit = IsBeaconLit();
+	bool bFoundLight = false;
+	bool bFoundGlow = false;
+
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+		const FString Label = Actor->GetActorNameOrLabel();
+		if (Label == TEXT("ShedLight_Main"))
+		{
+			if (UPointLightComponent* Lamp = Actor->FindComponentByClass<UPointLightComponent>())
+			{
+				Lamp->SetVisibility(bLit, true);
+				Lamp->SetIntensity(bLit ? 26.0f : 0.0f);
+				Lamp->MarkRenderStateDirty();
+				bFoundLight = true;
+			}
+		}
+		else if (Label == TEXT("Shed_WindowGlow"))
+		{
+			Actor->SetActorHiddenInGame(!bLit);
+			bFoundGlow = true;
+		}
+	}
+
+	return bFoundLight && bFoundGlow;
+}

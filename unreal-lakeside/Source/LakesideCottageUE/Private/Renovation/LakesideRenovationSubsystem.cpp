@@ -11,8 +11,18 @@
 #include "Renovation/LakesideInstallSlotActor.h"
 #include "Renovation/LakesidePaintWallActor.h"
 #include "Renovation/LakesideRepairSpotActor.h"
+#include "Core/LakesideSaveGameSubsystem.h"
+#include "EngineUtils.h"
 #include "Renovation/LakesideTrashActor.h"
 #include "TimerManager.h"
+
+namespace
+{
+	ULakesideSaveGameSubsystem* GetSaveSubsystem(UWorld* World)
+	{
+		return World ? World->GetSubsystem<ULakesideSaveGameSubsystem>() : nullptr;
+	}
+}
 
 void ULakesideRenovationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -92,6 +102,7 @@ void ULakesideRenovationSubsystem::RegisterTrash(ALakesideTrashActor* Actor)
 	if (IsValid(Actor))
 	{
 		TrashActors.AddUnique(Actor);
+		ApplySavedProgressTo(Actor);
 		RefreshAndBroadcastStats();
 	}
 }
@@ -108,6 +119,7 @@ void ULakesideRenovationSubsystem::UnregisterTrash(ALakesideTrashActor* Actor)
 void ULakesideRenovationSubsystem::NotifyTrashCleared(ALakesideTrashActor* Actor)
 {
 	RefreshAndBroadcastStats();
+	PersistCompletedTargets();
 	EmitToast(FText::FromString(TEXT("垃圾已入筐")), 2.2f);
 }
 
@@ -116,6 +128,7 @@ void ULakesideRenovationSubsystem::RegisterDirt(ALakesideDirtActor* Actor)
 	if (IsValid(Actor))
 	{
 		DirtActors.AddUnique(Actor);
+		ApplySavedProgressTo(Actor);
 		RefreshAndBroadcastStats();
 	}
 }
@@ -133,6 +146,7 @@ void ULakesideRenovationSubsystem::NotifyDirtCleaned(ALakesideDirtActor* Actor)
 {
 	RefreshAndBroadcastStats();
 	CheckDirtMilestones();
+	PersistCompletedTargets();
 }
 
 void ULakesideRenovationSubsystem::CheckDirtMilestones()
@@ -211,6 +225,7 @@ void ULakesideRenovationSubsystem::RegisterRepairSpot(ALakesideRepairSpotActor* 
 	if (IsValid(Actor))
 	{
 		RepairActors.AddUnique(Actor);
+		ApplySavedProgressTo(Actor);
 		RefreshAndBroadcastStats();
 	}
 }
@@ -227,6 +242,7 @@ void ULakesideRenovationSubsystem::UnregisterRepairSpot(ALakesideRepairSpotActor
 void ULakesideRenovationSubsystem::NotifyRepairCompleted(ALakesideRepairSpotActor* Actor)
 {
 	RefreshAndBroadcastStats();
+	PersistCompletedTargets();
 	EmitToast(FText::FromString(TEXT("损坏处已修好")), 2.6f);
 }
 
@@ -235,6 +251,7 @@ void ULakesideRenovationSubsystem::RegisterPaintWall(ALakesidePaintWallActor* Ac
 	if (IsValid(Actor))
 	{
 		PaintWallActors.AddUnique(Actor);
+		ApplySavedProgressTo(Actor);
 		RefreshAndBroadcastStats();
 	}
 }
@@ -251,6 +268,7 @@ void ULakesideRenovationSubsystem::UnregisterPaintWall(ALakesidePaintWallActor* 
 void ULakesideRenovationSubsystem::NotifyWallPainted(ALakesidePaintWallActor* Actor)
 {
 	RefreshAndBroadcastStats();
+	PersistCompletedTargets();
 	EmitToast(FText::FromString(TEXT("这面墙已刷匀")), 2.6f);
 }
 
@@ -259,6 +277,7 @@ void ULakesideRenovationSubsystem::RegisterCarrySlot(ALakesideInstallSlotActor* 
 	if (IsValid(Actor))
 	{
 		CarrySlotActors.AddUnique(Actor);
+		ApplySavedProgressTo(Actor);
 		RefreshAndBroadcastStats();
 	}
 }
@@ -275,6 +294,7 @@ void ULakesideRenovationSubsystem::UnregisterCarrySlot(ALakesideInstallSlotActor
 void ULakesideRenovationSubsystem::NotifyCarryInstalled(ALakesideInstallSlotActor* Actor)
 {
 	RefreshAndBroadcastStats();
+	PersistCompletedTargets();
 	EmitToast(FText::FromString(TEXT("大件已就位")), 2.6f);
 }
 
@@ -454,8 +474,199 @@ void ULakesideRenovationSubsystem::SpawnBurstParticles(const FVector& Origin, co
 	}
 }
 
+bool ULakesideRenovationSubsystem::AreShedErrandsDone() const
+{
+	bool bHasShed = false;
+	for (const FErrand& Errand : Errands)
+	{
+		if (Errand.bShed)
+		{
+			bHasShed = true;
+			if (!Errand.bDone)
+			{
+				return false;
+			}
+		}
+	}
+	return bHasShed;
+}
+
+bool ULakesideRenovationSubsystem::AreHomeErrandsDone() const
+{
+	bool bHasHome = false;
+	for (const FErrand& Errand : Errands)
+	{
+		if (!Errand.bShed)
+		{
+			bHasHome = true;
+			if (!Errand.bDone)
+			{
+				return false;
+			}
+		}
+	}
+	return bHasHome;
+}
+
+int32 ULakesideRenovationSubsystem::GetShedRemainingCount() const
+{
+	int32 Count = 0;
+	for (const FErrand& Errand : Errands)
+	{
+		if (Errand.bShed && !Errand.bDone)
+		{
+			Count++;
+		}
+	}
+	return Count;
+}
+
+int32 ULakesideRenovationSubsystem::GetHomeRemainingCount() const
+{
+	int32 Count = 0;
+	for (const FErrand& Errand : Errands)
+	{
+		if (!Errand.bShed && !Errand.bDone)
+		{
+			Count++;
+		}
+	}
+	return Count;
+}
+
+void ULakesideRenovationSubsystem::PersistCompletedTargets()
+{
+	if (bPersistSuppressedForPreview)
+	{
+		return;
+	}
+	ULakesideSaveGameSubsystem* SaveSub = GetSaveSubsystem(GetWorld());
+	if (!SaveSub)
+	{
+		return;
+	}
+
+	TArray<FName> Done;
+	TMap<FName, bool> RegisteredState;
+	const auto AddIfDone = [&Done, &RegisteredState](AActor* Actor, bool bDone)
+	{
+		if (IsValid(Actor))
+		{
+			const FName Label(*Actor->GetActorNameOrLabel());
+			RegisteredState.Add(Label, bDone);
+			if (bDone)
+			{
+				Done.AddUnique(Label);
+			}
+		}
+	};
+
+	for (const TWeakObjectPtr<ALakesideTrashActor>& Ptr : TrashActors)
+	{
+		if (ALakesideTrashActor* Actor = Ptr.Get())
+		{
+			AddIfDone(Actor, Actor->IsCleared());
+		}
+	}
+	for (const TWeakObjectPtr<ALakesideDirtActor>& Ptr : DirtActors)
+	{
+		if (ALakesideDirtActor* Actor = Ptr.Get())
+		{
+			AddIfDone(Actor, Actor->IsCleaned());
+		}
+	}
+	for (const TWeakObjectPtr<ALakesideRepairSpotActor>& Ptr : RepairActors)
+	{
+		if (ALakesideRepairSpotActor* Actor = Ptr.Get())
+		{
+			AddIfDone(Actor, Actor->IsRepaired());
+		}
+	}
+	for (const TWeakObjectPtr<ALakesidePaintWallActor>& Ptr : PaintWallActors)
+	{
+		if (ALakesidePaintWallActor* Actor = Ptr.Get())
+		{
+			AddIfDone(Actor, Actor->IsFullyPainted());
+		}
+	}
+	for (const TWeakObjectPtr<ALakesideInstallSlotActor>& Ptr : CarrySlotActors)
+	{
+		if (ALakesideInstallSlotActor* Actor = Ptr.Get())
+		{
+			AddIfDone(Actor, Actor->IsOccupied());
+		}
+	}
+
+	// Keep saved labels whose actor has not registered yet (partial registration
+	// must not erase progress), but drop labels of registered incomplete actors.
+	for (const FName& SavedLabel : SaveSub->GetCompletedTargets())
+	{
+		if (!RegisteredState.Contains(SavedLabel))
+		{
+			Done.AddUnique(SavedLabel);
+		}
+	}
+
+	SaveSub->SetCompletedTargets(Done, true);
+}
+
+void ULakesideRenovationSubsystem::ApplySavedProgressTo(AActor* Actor)
+{
+	if (!IsValid(Actor))
+	{
+		return;
+	}
+	ULakesideSaveGameSubsystem* SaveSub = GetSaveSubsystem(GetWorld());
+	if (!SaveSub)
+	{
+		return;
+	}
+	const FName Label(*Actor->GetActorNameOrLabel());
+	if (!SaveSub->GetCompletedTargets().Contains(Label))
+	{
+		return;
+	}
+
+	if (ALakesideTrashActor* Trash = Cast<ALakesideTrashActor>(Actor))
+	{
+		Trash->SetClearedInstant();
+	}
+	else if (ALakesideDirtActor* Dirt = Cast<ALakesideDirtActor>(Actor))
+	{
+		Dirt->SetCleanedInstant(true);
+	}
+	else if (ALakesideRepairSpotActor* Repair = Cast<ALakesideRepairSpotActor>(Actor))
+	{
+		Repair->SetRepairedInstant(true);
+	}
+	else if (ALakesidePaintWallActor* Wall = Cast<ALakesidePaintWallActor>(Actor))
+	{
+		const FLinearColor Color = PaintSwatches.IsValidIndex(2) ? PaintSwatches[2].Color : FLinearColor(0.11f, 0.24f, 0.14f, 1.0f);
+		Wall->PaintWholeWallInstant(Color, true);
+	}
+	else if (ALakesideInstallSlotActor* Slot = Cast<ALakesideInstallSlotActor>(Actor))
+	{
+		UWorld* World = GetWorld();
+		if (World)
+		{
+			for (TActorIterator<ALakesideCarryItemActor> It(World); It; ++It)
+			{
+				ALakesideCarryItemActor* Item = *It;
+				if (IsValid(Item) && Item->CarryTag == Slot->ExpectedCarryTag)
+				{
+					Item->SnapInstallToSlot(Slot, true);
+					break;
+				}
+			}
+		}
+	}
+}
+
 void ULakesideRenovationSubsystem::CompleteAllForPreview()
 {
+	// Preview completion (including the animated trash deposits that notify
+	// later) must never be persisted into the player's save slot.
+	bPersistSuppressedForPreview = true;
 	bDirtChainClearTriggered = true;
 	bDirtHintTriggered = false;
 
@@ -496,6 +707,7 @@ void ULakesideRenovationSubsystem::CompleteAllForPreview()
 
 void ULakesideRenovationSubsystem::ResetAllForPreview()
 {
+	bPersistSuppressedForPreview = false;
 	bDirtChainClearTriggered = false;
 	bDirtHintTriggered = false;
 

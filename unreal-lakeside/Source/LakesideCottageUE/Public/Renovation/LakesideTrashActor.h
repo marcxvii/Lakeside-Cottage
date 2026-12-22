@@ -41,6 +41,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
 	void ResetTrashState();
 
+	/** Instantly marks this trash as cleared without the deposit animation (save restore). */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void SetClearedInstant();
+
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
 	bool IsCleared() const { return bIsCleared; }
 

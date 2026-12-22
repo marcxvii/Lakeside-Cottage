@@ -210,6 +210,9 @@ private:
 	void HandleUndoFurniture();
 	void HandleRemoveFurniture();
 
+	float GetToolSpeedMultiplier() const;
+	float GetHammerCooldownSeconds() const;
+	int32 GetSaveToolLevel() const;
 	void UpdateToolAction(float DeltaTime);
 	void UpdateToolVisuals(float DeltaTime);
 	void RefreshToolVisualGeometry();

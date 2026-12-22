@@ -1,4 +1,6 @@
 #include "Core/LakesideHUD.h"
+#include "Economy/LakesideCommissionSubsystem.h"
+#include "Economy/LakesideWalletSubsystem.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -47,6 +49,19 @@ void ALakesideHUD::BeginPlay()
 		HandleRenovationStatsChanged(RenoSub->GetStats());
 	}
 
+	if (ULakesideWalletSubsystem* WalletSub = World->GetSubsystem<ULakesideWalletSubsystem>())
+	{
+		BoundWalletSubsystem = WalletSub;
+		WalletSub->OnBalanceChanged.AddDynamic(this, &ALakesideHUD::HandleBalanceChanged);
+	}
+
+	if (ULakesideCommissionSubsystem* CommissionSub = World->GetSubsystem<ULakesideCommissionSubsystem>())
+	{
+		BoundCommissionSubsystem = CommissionSub;
+		CommissionSub->OnCommissionStateChanged.AddDynamic(this, &ALakesideHUD::HandleCommissionStateChanged);
+		SeedConversationFromCommission();
+	}
+
 	// Opening curtain is started in TryBindToPawn() once the pawn is guaranteed valid,
 	// so movement/look/gravity lock cleanly from the very first frame.
 	World->GetTimerManager().SetTimer(
@@ -82,6 +97,18 @@ void ALakesideHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		RenoSub->OnToast.RemoveDynamic(this, &ALakesideHUD::HandleRenovationToast);
 	}
 	BoundRenovationSubsystem.Reset();
+
+	if (ULakesideWalletSubsystem* WalletSub = BoundWalletSubsystem.Get())
+	{
+		WalletSub->OnBalanceChanged.RemoveDynamic(this, &ALakesideHUD::HandleBalanceChanged);
+	}
+	BoundWalletSubsystem.Reset();
+
+	if (ULakesideCommissionSubsystem* CommissionSub = BoundCommissionSubsystem.Get())
+	{
+		CommissionSub->OnCommissionStateChanged.RemoveDynamic(this, &ALakesideHUD::HandleCommissionStateChanged);
+	}
+	BoundCommissionSubsystem.Reset();
 
 	if (ALakesideCharacter* Char = BoundCharacter.Get())
 	{
@@ -558,6 +585,66 @@ void ALakesideHUD::HandleRenovationStatsChanged(const FLakesideRenovationStats& 
 	RefreshGuide();
 }
 
+ELakesideCommissionState ALakesideHUD::GetCommissionState() const
+{
+	return BoundCommissionSubsystem.IsValid()
+		? BoundCommissionSubsystem.Get()->GetState()
+		: ELakesideCommissionState::NotAccepted;
+}
+
+bool ALakesideHUD::IsCommissionAcceptedOrDelivered() const
+{
+	return GetCommissionState() != ELakesideCommissionState::NotAccepted;
+}
+
+int32 ALakesideHUD::GetWalletBalance() const
+{
+	return BoundWalletSubsystem.IsValid() ? BoundWalletSubsystem.Get()->GetBalance() : 0;
+}
+
+void ALakesideHUD::SeedConversationFromCommission()
+{
+	if (bSeededCommissionConversation)
+	{
+		return;
+	}
+	const ELakesideCommissionState State = GetCommissionState();
+	if (State == ELakesideCommissionState::NotAccepted)
+	{
+		return;
+	}
+	bSeededCommissionConversation = true;
+	bReplied = true;
+	Conversation += TEXT("\n\n我\n棚子的事交给我。\n\n老顾\n谢了！从小屋往湖边的栈桥走，棚子就在岸边。");
+	if (State == ELakesideCommissionState::Delivered)
+	{
+		Conversation += TEXT("\n\n我\n棚屋收拾好了，你过去看看。\n\n老顾\n工钱给你转过去了。湖对面的灯我给你留着。");
+	}
+}
+
+void ALakesideHUD::HandleBalanceChanged(int32 NewBalance)
+{
+	if (ALakesideCharacter* Char = BoundCharacter.Get())
+	{
+		HandleToolChanged(Char->GetCurrentTool(), Char->GetToolDetailText());
+	}
+	RefreshGuide();
+}
+
+void ALakesideHUD::HandleCommissionStateChanged(ELakesideCommissionState NewState)
+{
+	if (NewState == ELakesideCommissionState::Accepted)
+	{
+		bSeededCommissionConversation = true;
+		bReplied = true;
+	}
+	else if (NewState == ELakesideCommissionState::Delivered)
+	{
+		SeedConversationFromCommission();
+	}
+	RefreshGuide();
+}
+
 bool ALakesideHUD::NearComputer() const
 {
 	const auto* PC = GetOwningPlayerController();
@@ -586,7 +673,7 @@ void ALakesideHUD::ToggleDevice(bool bComputer)
 
 void ALakesideHUD::SwitchList()
 {
-	if (!bDeviceOpen || bDesktop || (!bAccepted && !bAtShed)) return;
+	if (!bDeviceOpen || bDesktop || (!IsCommissionAcceptedOrDelivered() && !bAtShed)) return;
 	bShowShed = !bShowShed;
 	RefreshGuide();
 }
@@ -594,15 +681,30 @@ void ALakesideHUD::SwitchList()
 void ALakesideHUD::Respond()
 {
 	if (!bDeviceOpen) return;
+	auto* Commission = BoundCommissionSubsystem.Get();
 	if (bDesktop)
 	{
-		const auto* Reno = BoundRenovationSubsystem.Get();
-		if (!Reno || !Reno->GetErrands().ContainsByPredicate([](const auto& Task){ return Task.bShed && !Task.bDone; })) return;
-		if (bAccepted) return;
-		bAccepted = true;
-		Conversation += TEXT("\n\n我\n棚子的事交给我。\n\n老顾\n谢了！从小屋往湖边的栈桥走，棚子就在岸边。");
+		if (!Commission) return;
+		const ELakesideCommissionState State = Commission->GetState();
+		if (State == ELakesideCommissionState::NotAccepted)
+		{
+			if (Commission->AcceptCommission())
+			{
+				bSeededCommissionConversation = true;
+				bReplied = true;
+				Conversation += TEXT("\n\n我\n棚子的事交给我。\n\n老顾\n谢了！从小屋往湖边的栈桥走，棚子就在岸边。");
+			}
+		}
+		else if (State == ELakesideCommissionState::Accepted)
+		{
+			if (Commission->DeliverCommission())
+			{
+				bSeededCommissionConversation = true;
+				Conversation += TEXT("\n\n我\n棚屋收拾好了，你过去看看。\n\n老顾\n工钱给你转过去了。湖对面的灯我给你留着。");
+			}
+		}
 	}
-	else if (!bAccepted && !bReplied)
+	else if (!IsCommissionAcceptedOrDelivered() && !bReplied)
 	{
 		bReplied = true;
 		Conversation += TEXT("\n\n我\n落地了，别惦记。\n\n老顾\n还有件事想请你帮忙，邮件发你了。书房在卧室隔壁。");
@@ -629,8 +731,16 @@ void ALakesideHUD::RefreshGuide()
 		if (!Task.bDone) ++Remaining;
 	}
 
+	const ELakesideCommissionState CommissionState = GetCommissionState();
+	const bool bAccepted = CommissionState == ELakesideCommissionState::Accepted;
+	const bool bDelivered = CommissionState == ELakesideCommissionState::Delivered;
+
 	FString Guide = TEXT("沿碎石路走到湖边的小屋");
-	if (bWork || bSentPorchNote)
+	if (bDelivered && !bDeviceOpen)
+	{
+		Guide = TEXT("老顾的棚屋已交房\n推窗看湖对岸，灯还亮着");
+	}
+	else if (bWork || bSentPorchNote)
 	{
 		Guide = bWork ? TEXT("修整栈桥边的棚屋") : TEXT("收拾小屋");
 		if (Remaining)
@@ -650,19 +760,47 @@ void ALakesideHUD::RefreshGuide()
 			}
 			Guide += FString::Printf(TEXT("，还剩 %d 件事\n%s\n%s"),Remaining,*Next,*Instruction);
 		}
-		else Guide = bWork ? TEXT("棚屋已修好") : (bAccepted ? TEXT("小屋收拾好了") : TEXT("小屋收拾好了，去书房看老顾的邮件"));
+		else Guide = bWork ? TEXT("棚屋已修好") : (bAccepted || bDelivered ? TEXT("小屋收拾好了") : TEXT("小屋收拾好了，去书房看老顾的邮件"));
 	}
-	if (bAccepted && !bAtShed && Remaining == 0 && Reno->GetStats().GetCompletedTasks() < Reno->GetStats().GetTotalTasks()) Guide += TEXT("\n去湖边的栈桥找棚屋");
+	if (bAccepted && !bAtShed && Reno->AreShedErrandsDone() && !bNearDesk) Guide += TEXT("\n回书房使用电脑交房");
 	Guide += bNearDesk ? TEXT("\n按 F 使用电脑") : TEXT("\n按 M 查看手机");
 	ProgressLabel->SetText(FText::FromString(Guide));
 	ProgressCard->SetVisibility(bDeviceOpen ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
 	if (!bDeviceOpen) return;
 
 	FString Mail = TEXT("还记得咱俩钓鱼时躲雨的那间棚屋吗？门口有块板松了，地上全是泥。你有空帮我收拾一下吗？");
+	FString MailBody = Mail;
+	auto* Commission = BoundCommissionSubsystem.Get();
+	if (CommissionState == ELakesideCommissionState::Delivered)
+	{
+		MailBody = FString::Printf(TEXT("棚屋已经收拾好了，谢谢你。下回我带鱼竿。\n\n基础工钱 ¥%d"), Commission ? Commission->GetLastBasePayout() : 0);
+		if (Commission && Commission->GetLastBonusPayout() > 0)
+		{
+			MailBody += FString::Printf(TEXT("\n讲究奖金 ¥%d"), Commission->GetLastBonusPayout());
+		}
+	}
+	else if (CommissionState == ELakesideCommissionState::Accepted)
+	{
+		if (Reno->AreShedErrandsDone())
+		{
+			MailBody = Reno->AreHomeErrandsDone()
+				? TEXT("棚屋收拾好了\n小屋也收拾好了\n讲究奖金 ¥300 一起付")
+				: FString::Printf(TEXT("棚屋收拾好了\n小屋还剩 %d 件\n现在交房拿 ¥1,200\n收拾完小屋再交房，多拿 ¥300"), Reno->GetHomeRemainingCount());
+		}
+		else
+		{
+			MailBody = Mail + TEXT("\n\n你已答应帮老顾修棚屋\n\n基础工钱 ¥1,200\n小屋和棚屋都收拾利索再交房，多付 ¥300");
+		}
+	}
+	else
+	{
+		MailBody = Mail + TEXT("\n\n基础工钱 ¥1,200\n小屋和棚屋都收拾利索再交房，多付 ¥300");
+	}
+	const FString BalanceLine = FString::Printf(TEXT("余额 ¥%d\n\n"), GetWalletBalance());
 	DeviceTitle->SetText(FText::FromString(bDesktop ? TEXT("老顾的邮件") : TEXT("老顾")));
 	Messages->SetWrapTextAt(bDesktop ? 640.f : 400.f);
 	DeviceTitle->SetColorAndOpacity(FSlateColor(bDesktop ? FLinearColor(.56f,.79f,1.f) : FLinearColor(.64f,.89f,.77f)));
-	Messages->SetText(FText::FromString(bDesktop ? (Remaining == 0 ? TEXT("棚屋已经收拾好了，谢谢你。下回我带鱼竿。") : bAccepted ? Mail + TEXT("\n\n你已答应帮老顾修棚屋") : Mail) : Conversation));
+	Messages->SetText(FText::FromString(bDesktop ? BalanceLine + MailBody : BalanceLine + Conversation));
 	FString List;
 	if (bSentPorchNote || bWork)
 	{
@@ -672,10 +810,11 @@ void ALakesideHUD::RefreshGuide()
 	}
 	Checklist->SetText(FText::FromString(List));
 	FString Hint;
-	if (bDesktop && !bAccepted && Remaining > 0) Hint = TEXT("按回车答应老顾\n");
-	if (!bDesktop && (bAccepted || bAtShed))
+	if (bDesktop && CommissionState == ELakesideCommissionState::NotAccepted) Hint = TEXT("按回车答应老顾\n");
+	else if (bDesktop && CommissionState == ELakesideCommissionState::Accepted && Reno->AreShedErrandsDone()) Hint = TEXT("按回车交房\n");
+	if (!bDesktop && (IsCommissionAcceptedOrDelivered() || bAtShed))
 		Hint = bShowShed ? TEXT("按 Tab 查看小屋清单\n") : TEXT("按 Tab 查看棚屋清单\n");
-	if (!bDesktop && !bReplied && !bAccepted) Hint += TEXT("按回车给老顾报个平安\n");
+	if (!bDesktop && !bReplied && CommissionState == ELakesideCommissionState::NotAccepted) Hint += TEXT("按回车给老顾报个平安\n");
 	Hint += bDesktop ? TEXT("按 F 离开电脑") : TEXT("按 M 收起手机");
 	DeviceHint->SetText(FText::FromString(Hint));
 }
