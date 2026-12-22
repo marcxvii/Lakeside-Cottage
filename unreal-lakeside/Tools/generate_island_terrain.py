@@ -264,8 +264,10 @@ def build_obj_and_meta(out_dir: Path):
                 b = row0 + i + 2
                 c = row1 + i + 2
                 d = row1 + i + 1
-                f.write(f"f {a}/{a}/{a} {b}/{b}/{b} {c}/{c}/{c}\n")
-                f.write(f"f {a}/{a}/{a} {c}/{c}/{c} {d}/{d}/{d}\n")
+                # Flipping y -> -y mirrors handedness across XZ, so reverse winding
+                # to (a, c, b) and (a, d, c) so geometric face normals point +Z (upward).
+                f.write(f"f {a}/{a}/{a} {c}/{c}/{c} {b}/{b}/{b}\n")
+                f.write(f"f {a}/{a}/{a} {d}/{d}/{d} {c}/{c}/{c}\n")
 
     # Deterministic vegetation/rock/lamp scatter avoiding trail, lake, cabins, and Reveal sightline
     rng = random.Random(20261222)

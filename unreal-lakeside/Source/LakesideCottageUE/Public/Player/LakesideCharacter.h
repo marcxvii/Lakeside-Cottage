@@ -50,6 +50,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Player")
 	void ToggleSeat(ALakesideSeatActor* Seat);
 
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Player")
+	void SetOpeningIntroLocked(bool bLocked);
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Player")
+	bool IsOpeningIntroLocked() const { return bOpeningIntroLocked; }
+
 	UPROPERTY(BlueprintAssignable, Category = "Lakeside|Audio")
 	FOnLakesideFootstep OnFootstep;
 
@@ -160,6 +166,7 @@ private:
 	FRotator PreSeatRotation = FRotator::ZeroRotator;
 
 	bool bIsSprinting = false;
+	bool bOpeningIntroLocked = false;
 	float BobPhase = 0.0f;
 	float PrevBobSin = 0.0f;
 	float CurrentBobWeight = 0.0f;

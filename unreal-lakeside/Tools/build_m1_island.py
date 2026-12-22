@@ -208,8 +208,8 @@ def build_island_terrain_material():
     matte_rgh.set_editor_property("r", 0.94)
     mel.connect_material_property(matte_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
 
-    mel.recompile_material(mat)
-    mat.set_editor_property("two_sided", True)
+    # Single-sided terrain so inverted winding is never masked visually
+    mat.set_editor_property("two_sided", False)
     mel.recompile_material(mat)
     eal.save_asset(path)
     return mat
@@ -286,8 +286,8 @@ def build_ocean_water_material():
     mel.connect_material_expressions(alpha, "", soft_n, "Alpha")
     mel.connect_material_property(soft_n, "", unreal.MaterialProperty.MP_NORMAL)
 
-    mel.recompile_material(mat)
-    mat.set_editor_property("two_sided", True)
+    # Single-sided terrain so inverted winding is never masked visually
+    mat.set_editor_property("two_sided", False)
     mel.recompile_material(mat)
     eal.save_asset(path)
     return mat
@@ -329,8 +329,8 @@ def build_trail_material():
     rgh.set_editor_property("r", 0.95)
     mel.connect_material_property(rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
 
-    mel.recompile_material(mat)
-    mat.set_editor_property("two_sided", True)
+    # Single-sided terrain so inverted winding is never masked visually
+    mat.set_editor_property("two_sided", False)
     mel.recompile_material(mat)
     eal.save_asset(path)
     return mat
@@ -350,12 +350,31 @@ def import_terrain_mesh():
     mesh = unreal.load_asset(asset_path)
     if not mesh:
         raise RuntimeError(f"Failed to import {OBJ_PATH} -> {asset_path}")
-    # Enable complex-as-simple collision so the player walks smoothly on slopes
+    # Disable Nanite on the 54k-tri terrain mesh so CTF_USE_COMPLEX_AS_SIMPLE uses
+    # the exact full-resolution terrain triangles (not a 453-vert fallback mesh!).
+    ses = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    try:
+        ns = mesh.get_editor_property("nanite_settings")
+        ns.enabled = False
+        ns.fallback_target = unreal.NaniteFallbackTarget.PERCENT_TRIANGLES
+        ns.fallback_percent_triangles = 1.0
+        ns.fallback_relative_error = 0.0
+        ses.set_nanite_settings(mesh, ns, True)
+    except Exception as e:
+        log(f"WARN: could not update nanite_settings on SM_IslandTerrain: {e}")
     bs = mesh.get_editor_property("body_setup")
     if bs:
         bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+        try:
+            bs.set_editor_property("double_sided_geometry", False)
+        except Exception:
+            pass
+    try:
+        mesh.post_edit_change()
+    except Exception:
+        pass
     eal.save_asset(asset_path)
-    log(f"Imported SM_IslandTerrain bounds={mesh.get_bounding_box()}")
+    log(f"Imported SM_IslandTerrain bounds={mesh.get_bounding_box()} verts={mesh.get_num_vertices(0)} tris={mesh.get_num_triangles(0)} nanite={mesh.get_editor_property('nanite_settings').enabled}")
     return mesh
 
 
@@ -451,7 +470,9 @@ def spawn_mesh(mesh_path_or_obj, label, loc, rot=None, scale=None, mat=None, no_
     if mat:
         smc.set_material(0, mat)
     if no_collision:
+        smc.set_collision_profile_name("NoCollision")
         smc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+        smc.set_collision_response_to_all_channels(unreal.CollisionResponseType.ECR_IGNORE)
     return a
 
 
@@ -531,12 +552,12 @@ def main():
     else:
         log("WARN: Cessna 172 asset not found")
 
-    # 3. Gravel trail ribbons along hiked path
+    # 3. Gravel trail ribbons along hiked path (trail_samples already includes +3cm over island_height)
     for i, (tx, ty, tz, pitch, yaw) in enumerate(META["trail_samples"]):
         spawn_mesh(
             "/Engine/BasicShapes/Plane",
             f"Trail_Seg_{i}",
-            unreal.Vector(tx, ty, tz + 4.0),
+            unreal.Vector(tx, ty, tz - 1.0),
             rot=unreal.Rotator(roll=0.0, pitch=pitch, yaw=yaw),
             scale=unreal.Vector(5.4, 3.2, 1.0),
             mat=m_trail,
@@ -744,14 +765,27 @@ def main():
         log(f"Placed 24 Quixel Megaplants Bulrush SkeletalMeshes on lakeshore")
 
     # 8. Move PlayerStart to Coastal Arrival Spawn (facing trail, plane behind player)
+    # Snap strictly using a downward line trace against M1_IslandTerrain so capsule lands flush!
     sp_x, sp_y, sp_z = META["spawn_pos"]
     p1_x, p1_y, p1_z = META["trail_points"][1]
+    ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+    ew = ues.get_editor_world()
+    if ew:
+        h_sp = unreal.SystemLibrary.line_trace_single(
+            ew, unreal.Vector(sp_x, sp_y, sp_z + 2000.0), unreal.Vector(sp_x, sp_y, sp_z - 2000.0),
+            unreal.TraceTypeQuery.ECC_VISIBILITY, True, [],
+            unreal.DrawDebugTrace.NONE, True
+        )
+        if h_sp:
+            sp_z = h_sp.to_tuple()[5].z
+            log(f"PlayerStart ground trace hit Z={sp_z:.2f} actor={h_sp.to_tuple()[9].get_actor_label()}")
     by_label = {a.get_actor_label(): a for a in eas.get_all_level_actors()}
     if "PlayerStart_Main" in by_label:
         ps = by_label["PlayerStart_Main"]
-        ps.set_actor_location(unreal.Vector(sp_x, sp_y, sp_z + 96.0), False, False)
-        ps.set_actor_rotation(look_at(unreal.Vector(sp_x, sp_y, sp_z + 96.0),
-                                      unreal.Vector(p1_x, p1_y, p1_z + 100.0)), False)
+        ps.set_actor_location(unreal.Vector(sp_x, sp_y, sp_z + 92.0), False, False)
+        # Keep pitch & roll strictly 0 so the first-person camera starts level!
+        spawn_yaw = look_at(unreal.Vector(sp_x, sp_y, sp_z), unreal.Vector(p1_x, p1_y, sp_z)).yaw
+        ps.set_actor_rotation(unreal.Rotator(roll=0.0, pitch=0.0, yaw=spawn_yaw), False)
 
     # 9. Balanced daytime lighting (NO AEM_MANUAL exposure lock! Use Color keyword args!)
     if "Sun_Main" in by_label:

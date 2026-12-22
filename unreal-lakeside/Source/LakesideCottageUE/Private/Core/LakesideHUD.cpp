@@ -37,24 +37,8 @@ void ALakesideHUD::BeginPlay()
 		TimeSub->OnTimePresetChanged.AddDynamic(this, &ALakesideHUD::HandleTimePresetChanged);
 	}
 
-	// Play brief opening black-card lines when starting at the coastal plane arrival zone.
-	if (APlayerController* PC = GetOwningPlayerController())
-	{
-		if (APawn* Pawn = PC->GetPawn())
-		{
-			if (Pawn->GetActorLocation().X < -10000.0f)
-			{
-				bOpeningIntroActive = true;
-				if (IntroCurtain.IsValid())
-				{
-					IntroCurtain->SetVisibility(EVisibility::Visible);
-				}
-				World->GetTimerManager().SetTimer(
-					IntroTimer, this, &ALakesideHUD::AutoDismissIntro, 5.5f, false);
-			}
-		}
-	}
-
+	// Opening curtain is started in TryBindToPawn() once the pawn is guaranteed valid,
+	// so movement/look/gravity lock cleanly from the very first frame.
 	World->GetTimerManager().SetTimer(
 		LandmarkTimer, this, &ALakesideHUD::CheckArrivalLandmarks, 0.75f, true);
 }
@@ -82,6 +66,18 @@ void ALakesideHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 	BoundTimeSubsystem.Reset();
 
+	if (bOpeningIntroActive)
+	{
+		bOpeningIntroActive = false;
+		if (APlayerController* PC = GetOwningPlayerController())
+		{
+			if (ALakesideCharacter* Char = Cast<ALakesideCharacter>(PC->GetPawn()))
+			{
+				Char->SetOpeningIntroLocked(false);
+			}
+		}
+	}
+
 	RemoveSlateHUD();
 	Super::EndPlay(EndPlayReason);
 }
@@ -93,9 +89,17 @@ void ALakesideHUD::DismissOpeningIntro()
 		return;
 	}
 	bOpeningIntroActive = false;
+	bOpeningIntroFinished = true;
 	if (IntroCurtain.IsValid())
 	{
 		IntroCurtain->SetVisibility(EVisibility::Collapsed);
+	}
+	if (APlayerController* PC = GetOwningPlayerController())
+	{
+		if (ALakesideCharacter* Char = Cast<ALakesideCharacter>(PC->GetPawn()))
+		{
+			Char->SetOpeningIntroLocked(false);
+		}
 	}
 	if (UWorld* World = GetWorld())
 	{
@@ -215,6 +219,18 @@ void ALakesideHUD::TryBindToPawn()
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(BindRetryTimer);
+
+		if (!bOpeningIntroFinished && !bOpeningIntroActive && Char->GetActorLocation().X < -10000.0f)
+		{
+			bOpeningIntroActive = true;
+			Char->SetOpeningIntroLocked(true);
+			if (IntroCurtain.IsValid())
+			{
+				IntroCurtain->SetVisibility(EVisibility::Visible);
+			}
+			World->GetTimerManager().SetTimer(
+				IntroTimer, this, &ALakesideHUD::AutoDismissIntro, 5.5f, false);
+		}
 	}
 }
 
@@ -301,7 +317,7 @@ void ALakesideHUD::BuildSlateHUD()
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(0.015f, 0.018f, 0.025f, 0.96f))
+			.BorderBackgroundColor(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f))
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.0f, 0.0f, 0.0f, 12.0f)).HAlign(HAlign_Center)

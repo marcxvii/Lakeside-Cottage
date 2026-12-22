@@ -209,7 +209,7 @@ void ALakesideCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 
 void ALakesideCharacter::HandleMove(const FInputActionValue& Value)
 {
-	if (!Controller || CurrentSeat.IsValid())
+	if (!Controller || CurrentSeat.IsValid() || bOpeningIntroLocked)
 	{
 		return;
 	}
@@ -227,7 +227,7 @@ void ALakesideCharacter::HandleMove(const FInputActionValue& Value)
 
 void ALakesideCharacter::HandleLook(const FInputActionValue& Value)
 {
-	if (!Controller)
+	if (!Controller || bOpeningIntroLocked)
 	{
 		return;
 	}
@@ -363,10 +363,46 @@ void ALakesideCharacter::ToggleSeat(ALakesideSeatActor* Seat)
 	UE_LOG(LogLakeside, Log, TEXT("Sat down at seat %s"), *Seat->GetActorNameOrLabel());
 }
 
+void ALakesideCharacter::SetOpeningIntroLocked(bool bLocked)
+{
+	if (bOpeningIntroLocked == bLocked)
+	{
+		return;
+	}
+	bOpeningIntroLocked = bLocked;
+
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (bOpeningIntroLocked)
+	{
+		if (MoveComp)
+		{
+			MoveComp->StopMovementImmediately();
+			MoveComp->DisableMovement();
+		}
+		BobPhase = 0.0f;
+		PrevBobSin = 0.0f;
+		CurrentBobWeight = 0.0f;
+		if (FirstPersonCamera)
+		{
+			FirstPersonCamera->SetRelativeLocation(FVector(0.0f, 0.0f, BaseCameraOffsetZ));
+		}
+	}
+	else if (!CurrentSeat.IsValid() && MoveComp)
+	{
+		MoveComp->SetMovementMode(MOVE_Walking);
+	}
+}
+
 void ALakesideCharacter::UpdateHeadBobAndFootsteps(float DeltaTime)
 {
 	if (!FirstPersonCamera)
 	{
+		return;
+	}
+
+	if (bOpeningIntroLocked)
+	{
+		FirstPersonCamera->SetRelativeLocation(FVector(0.0f, 0.0f, BaseCameraOffsetZ));
 		return;
 	}
 

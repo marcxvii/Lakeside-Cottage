@@ -70,6 +70,7 @@ private:
 	FTimerHandle LandmarkTimer;
 
 	bool bOpeningIntroActive = false;
+	bool bOpeningIntroFinished = false;
 	bool bSentCoastNote = false;
 	bool bSentRevealNote = false;
 	bool bSentPorchNote = false;
