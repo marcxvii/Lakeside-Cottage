@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概览
 
-**玩家文案必读**：[玩法蓝图的玩家文案规范](docs/REBOOT_BLUEPRINT.md#玩家文案)。面向成人玩家，参考 GTA 式任务指引，中文直白口语化。少用标点，短提示默认不加句号，禁用间隔号。任务写动作，人物说人话，留给玩家自己感受。
+**玩家文案必读**：[UE 5.9 权威蓝图的玩家文案规范](unreal-lakeside/docs/UE5_BLUEPRINT.md#3-玩家文案硬门禁所有-agent-必读)。面向成人玩家，参考 GTA 式任务指引，中文直白口语化。少用标点，短提示默认不加句号，禁用间隔号。任务写动作，人物说人话，留给玩家自己感受。
 
 Lakeside Cottage 是一款面向成年玩家的第一人称、写实风格、慢节奏 3D **徒步观景与房屋翻新生活模拟**游戏（写实自然徒步 + 《房产达人》式翻新 + 轻度生活剧情 + `Horizon Beacon` 远景亮灯）。仓库目录分工：
 
@@ -13,7 +13,7 @@ Lakeside Cottage 是一款面向成年玩家的第一人称、写实风格、慢
 - **`src/` — 旧版 Three.js/Vite 原型**，仅作历史参考，不要主动改动。
 - **`website/`** — 静态官网页面，从 `./version.json` 读取发布版本。
 - **`docs/references/interior_vision/`** — 10 张制作人精选室内外视觉基准图（UE 5.9 同样沿用）。
-- **`docs/REBOOT_BLUEPRINT.md` / `docs/HANDOFF.md` / `docs/HISTORY.md`** — Godot 时期蓝图与交接历史，仅作追溯对照；**UE 5.9 开发一律以 `unreal-lakeside/` 下文档为准**。
+- **`docs/archive/`** — Godot 时期旧蓝图与交接历史归档（`REBOOT_BLUEPRINT.md`、`HANDOFF.md`、`HISTORY.md` 等），仅作追溯对照；**UE 5.9 开发一律以 `unreal-lakeside/` 下文档为准**。
 
 ## 自动接力（每个新会话 / 新 Agent 先做）
 

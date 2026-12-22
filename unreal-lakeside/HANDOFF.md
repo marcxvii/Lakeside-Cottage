@@ -19,8 +19,12 @@
    - 实现 `ILakesideInteractable` 接口 + `ALakesideDoorActor`（平滑开合+真实关碰撞）+ `ALakesideLightActor`（开关暖灯）。
    - 在 `Lakeside_Main.umap` 中配置默认 `GameMode` 并验证可正常进屋、开门走出门廊、开关暖灯。
    - 用 `SceneCaptureToolset.Capture` 拍出干净实机截图，并用 `ue_log_digest.py` 检查日志无致命报错。
-3. **本轮收尾必须做**：
-   - 用通俗中文向制作人汇报：改了什么、怎么双击/按 ▶ 试玩、实际截图与发现的限制。
+3. **M0 完成判据（Definition of Done）**：
+   - `RunUBT.bat LakesideCottageUEEditor Win64 Development` 编译 **`0 Error`**；
+   - `Lakeside_Main.umap` 中点击 Play 可第一人称正常行走、慢跑、环视、按 `E` 开关门（碰撞同步）与开关暖灯；
+   - 至少 2 张 `SceneCaptureToolset.Capture` 1920×1080 离屏截图肉眼核查无黑屏/穿模/悬浮，且 `ue_log_digest.py` 无 Fatal/Error。
+4. **本轮收尾必须做**：
+   - 用通俗中文向制作人汇报：改了什么、怎么双击/按 ▶ 试玩、实际截图与发现的限制（提醒制作人顺便反馈前台 1080p Play 真实帧率）。
    - 更新本文件与 [docs/ROADMAP.md](./docs/ROADMAP.md)，执行门禁审查后自动 `git add -A`、`git commit`、`git push`。
 
 ---

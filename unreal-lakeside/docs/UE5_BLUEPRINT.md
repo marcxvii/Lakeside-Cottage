@@ -49,16 +49,27 @@
 5. **搬运（重物）**：双手搬运大件安装位（保留分量感，无限时压迫）。
 6. **家具摆放**：射线吸附、旋转（45°/15°）、非法重叠红绿高亮提示、撤销（`Z`/`Ctrl+Z`）、收起按实付价全额退款。
 
-### 2.3 极简经济与个人成长（15% 权重）
-- 单货币 `¥`：委托基础报酬 + 客户讲究奖金 + 二级工具升级。
-- 首单前即可逛家居商城建立欲望，家具价格梯度参考 `¥160–¥1,600`（旗舰件如毛石壁炉需要做完两单攒钱解锁）。
-- 取消摆放/收起按实付价全额退款，杜绝误操作损失。
+### 2.3 极简经济、数值锚点与个人成长（15% 权重）
+- **单货币 `¥`**，零复杂金融/贷款/多货币：
+  - **首单（老顾栈桥棚屋）**：基础报酬 **`¥1,200`** + 全部讲究达成奖金 **`¥300`**（最高 `¥1,500`）+ 二级工具升级（拖把/修补锤提速）。
+  - **第二单（栈桥照明修复）**：三处灯座修复，报酬 **`¥650`**。
+  - **家具商店价格梯度**：**`¥160–¥1,600`**（旗舰件如毛石壁炉 **`¥1,600`**，需完成两单攒钱解锁，保证首单前看得到欲望、首单后买得起 3–5 件氛围家具但买不空商店）。
+  - **零误操作损失**：取消摆放或收起家具一律**按实付价全额退款**；免费赠品不按目录价变现。
+  - **自由沙盒开关**：主菜单保留「自由沙盒」独立存档（免预算、全图鉴与房型自由装修，不污染主线）。
 
-### 2.4 轻度生活剧情与设备分工（10% 权重）
-- **人物**：现代社会正常成年人熟人口吻（老顾、阿远等），无废土惊悚、无煽情旁白。
-- **手机**：外出随身工具（电话、短信、当前委托进度、余额、相册）。
-- **家用电脑（Lakeside OS）**：窗前实体书桌坐下使用（委托大厅自主接单、家居商城、房产照片墙、个人财务、装修作品集 Before/After、邮件与手机短信共享数据）。
-- **Horizon Beacon**：交付后客户真实入住，对岸建筑永久亮起暖灯与湖面反光。
+### 2.4 开局前 5 分钟体验流（FTUE 定稿）
+核心原则：**先让玩家喜欢这个地方，再让玩家愿意为它劳动**（无强制倒计时、无教程关卡）：
+1. **初到湖畔**：出生在湖畔林间小路上，前方树林豁开露出现实感湖景住宅、湖水与远山。标题简洁淡入后立刻交还控制权，不弹任务/商店/大段文字。
+2. **认识自己的家**：自己推门进屋，看到略显破旧的木屋与窗外湖光；购房文件、钥匙与老顾的问候来电（未接转短信）自然交代处境。
+3. **第一次亲手改善生活**：清少量垃圾、擦净观景窗（湖景瞬间清晰）、修一处明显损坏、恢复暖灯照明。
+4. **打开窗前书桌电脑**：坐下使用 **Lakeside OS**，看到第一份委托（老顾棚屋）、暂时买不起的心仪家具（建立赚钱欲望）以及后续可解锁的理想房型照片墙。玩家自己决定何时出门接单。
+5. **归家高潮（自愿）**：交房后回自家推窗远眺，对岸老顾棚屋已永久亮起暖灯与湖面反光（`Horizon Beacon`），收到轻松自然的入住问候，同时呈现下一单与未购家具的期待。
+
+### 2.5 轻度生活剧情与设备分工（10% 权重）
+- **人物**：现代社会正常成年人熟人口吻（老顾、阿远、宁婶等），无废土惊悚、无煽情旁白。
+- **随身手机**：外出随身工具（电话、短信、当前委托进度、余额、最近一组 Before/After 相册）。
+- **家用电脑（Lakeside OS）**：窗前实体书桌坐下使用，退出平滑站起（委托大厅自主接单、家居商城、房产照片墙标后续开放不做假按钮、个人财务、装修作品集 Before/After、邮件与手机短信共享数据）。
+- **Horizon Beacon**：交付后客户真实入住，对岸建筑永久亮起暖灯与湖面反光，存档稳定持久化。
 
 ---
 
@@ -72,32 +83,55 @@
 
 ---
 
-## 4. 干净 C++ 模块架构（`Source/LakesideCottageUE/`）
+## 4. 干净工程目录约定（`unreal-lakeside/`）
 
-保持极简单主模块（先不做过度拆分的多 Module 工程，避免编译和依赖复杂度）：
+保持极简单一主模块（M6 通过前不拆多 Module 工程）：
 
 ```text
-unreal-lakeside/Source/LakesideCottageUE/
-├── LakesideCottageUE.Build.cs        # Core, Engine, InputCore, EnhancedInput, UMG, Slate, SlateCore
-├── Public/ & Private/
-│   ├── Core/                         # GameMode, GameInstance, SaveGameSubsystem (原子存档), TimeOfDaySubsystem
-│   ├── Player/                       # FirstPersonCharacter (徒步/微晃/脚步声/视角), InteractComponent (射线+高亮)
-│   ├── Interaction/                  # InteractableInterface, DoorActor, LightActor, SeatActor, ComputerDeskActor
-│   ├── Renovation/                   # DirtDecalActor, TrashActor, RepairSpotActor, PaintableWallActor, PlacementComponent
-│   ├── Economy/                      # CommissionDataAsset, CommissionSubsystem, WalletSubsystem, FurnitureCatalog
-│   └── UI/                           # MinimalHUDWidget, PhoneWidget, ComputerWidget (C++ ViewModel 基类)
+unreal-lakeside/
+├── Source/LakesideCottageUE/
+│   ├── LakesideCottageUE.Build.cs    # Core, Engine, InputCore, EnhancedInput, UMG, Slate, SlateCore
+│   └── Public/ & Private/
+│       ├── Core/                     # GameMode, GameInstance, SaveGameSubsystem (原子存档), TimeOfDaySubsystem
+│       ├── Player/                   # FirstPersonCharacter (徒步/微晃/脚步声), InteractComponent (射线+高亮)
+│       ├── Interaction/              # InteractableInterface, DoorActor, LightActor, SeatActor, ComputerDeskActor
+│       ├── Renovation/               # DirtDecalActor, TrashActor, RepairSpotActor, PaintableWallActor, PlacementComponent
+│       ├── Economy/                  # CommissionDataAsset, CommissionSubsystem, WalletSubsystem, FurnitureCatalog
+│       └── UI/                       # MinimalHUDWidget, PhoneWidget, ComputerWidget (C++ ViewModel 基类)
+├── Content/
+│   ├── Maps/                         # 自有地图（如 Lakeside_Main.umap）
+│   ├── Blueprints/                   # 极薄表现蓝图（BP_LakesideCharacter 等）与 UMG 布局（WBP_*）
+│   ├── Input/                        # EnhancedInput IA_* / IMC_* 资产
+│   ├── Materials/                    # 自建主材质与动态材质实例（M_* / MI_*）
+│   ├── Audio/                        # CC0 自然拟音与低通隔音 Submix/SoundMix
+│   ├── Data/                         # 委托与家具 DataAsset
+│   ├── PCG/                          # PCG 散布图
+│   ├── Modular_Rural_Cabin/          # [本地忽略] 第三方 Fab 包
+│   └── CC0Import/                    # [本地忽略] 可再生导入缓存
 ```
 
 ---
 
 ## 5. 视觉与空间基准
 
-- **空间尺度与室内审美**：必须阅读 [../docs/references/interior_vision/README.md](../../docs/references/interior_vision/README.md)（10 张制作人精选参考图）与 [SCENE_DESIGN.md](./SCENE_DESIGN.md)。核心要素：宽敞有呼吸感的挑高空间、大面积落地观景窗框住湖泊森林远山、原木+毛石+浅色织物+焦糖皮革、室内外冷暖强反差。
+- **空间尺度与室内审美**：必须阅读 [../../docs/references/interior_vision/README.md](../../docs/references/interior_vision/README.md)（10 张制作人精选参考图）与 [SCENE_DESIGN.md](./SCENE_DESIGN.md)。核心要素：宽敞有呼吸感的挑高空间、大面积落地观景窗框住湖泊森林远山、原木+毛石+浅色织物+焦糖皮革、室内外冷暖强反差。
 - **硬件与帧率红线**：RTX 5060 Laptop 8GB / `1920×1080` 目标 **白天 ≥60 FPS、黄昏 ≥45 FPS**；纹理池 `2500MB`；默认 `D3D12 + SM6 + Nanite + 软件 Lumen + TSR`。
 
 ---
 
-## 6. 验证与交付纪律
+## 6. 验证、协作边界与 M6 验收标准
 
-- **自动化 ≠ 体验通过**：每次重要改动需同时提供 **编译/无头校验结果** + **真实 GPU 截图（`SceneCaptureToolset.Capture` 离屏 Lit 模式）**；主观好玩与否由制作人前台 PIE 试玩拍板。
+- **制作人只需要做的 3 件事**（其余全部由 Agent 自动闭环）：
+  1. 新窗口说「继续」，或随时提想要的体验与画面感受；
+  2. 首次使用 Fab 免费资产时，在编辑器 Fab 页签亲自点同意 EULA / 加入库；
+  3. 关键节点前台点 ▶（PIE）试玩并给主观体感反馈。
+- **M6 30 分钟垂直切片 7 问 Go/No-Go**（须制作人实机回答全部通过后再扩新地图与更多房型）：
+  1. 进游戏后是否很快知道自己可以做什么？
+  2. 徒步、清理和装修操作本身是否舒适解压？
+  3. 翻新前后的对比变化是否足够明显？
+  4. 完成委托后是否有真实的成就感？
+  5. 是否愿意主动用赚来的钱改善自己的住宅？
+  6. 湖畔风景是否足以让人主动停下脚步？
+  7. 完成第一单后是否真的想再接一单？
+- **自动化 ≠ 体验通过**：每次重要改动需同时提供 **编译/无头校验结果** + **真实 GPU 截图（`SceneCaptureToolset.Capture` 离屏 Lit 模式）** + `ue_log_digest.py` 检查结果。
 - **每轮收尾更新接力棒**：同步更新 [HANDOFF.md](../HANDOFF.md) 和 [ROADMAP.md](./ROADMAP.md)，通过门禁审查后自动 `git add -A`、`git commit`、`git push`。
