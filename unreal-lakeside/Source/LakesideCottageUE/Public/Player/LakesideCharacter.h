@@ -72,6 +72,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lakeside|Input")
 	TObjectPtr<UInputAction> JumpAction;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lakeside|Input")
+	TObjectPtr<UInputAction> TimeCycleAction;
+
 	/** Movement speeds (cm/s) tuned for calm lakeside hiking. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lakeside|Movement")
 	float WalkSpeed = 280.0f;
@@ -122,6 +125,7 @@ private:
 	void HandleInteract();
 	void HandleJumpStart();
 	void HandleJumpEnd();
+	void HandleCycleTime();
 
 	void UpdateHeadBobAndFootsteps(float DeltaTime);
 	ELakesideFootstepSurface DetectGroundSurface() const;
@@ -147,6 +151,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> RuntimeJumpAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> RuntimeTimeCycleAction;
 
 	TWeakObjectPtr<ALakesideSeatActor> CurrentSeat;
 	FVector PreSeatLocation = FVector::ZeroVector;

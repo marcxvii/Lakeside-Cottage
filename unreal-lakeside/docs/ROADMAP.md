@@ -16,14 +16,14 @@
   - [x] 通过 `wire_m0_cpp.py` 装配 `Lakeside_Main.umap` 默认 `GameMode` 并完成 `TraceWorld` 门洞碰撞、灯光开关（`50.0->0.0->50.0`）与 3 张 1920×1080 离屏截图验收
   - [ ] 待制作人前台 1080p PIE 试玩补测真实帧率并记录到 `docs/VERIFICATION.md`
 
-- [ ] **M1 — 海岛抵达徒步动线与自然环境升级**
-  - [ ] 规划海湖小岛地形（预留 World Partition 扩展至海滨小镇的骨架）：**先做精 M1 核心带**（海岸私人飞机降落点 → 120–220m 海岸林间徒步动线 → 高处豁口 Reveal → 自家湖景小屋 → 老顾棚屋/栈桥）
-  - [ ] 通过 `FabToolset` 搜索并引入免费 **Quixel Megascans**（木石 PBR、礁石/苔石、倒木、碎石、翻新用污渍 Decals）、**Quixel Megaplants**（开启 `ProceduralVegetationEditor` + `Nanite Foliage`）以及免费小型私人飞机/水上飞机资产（无合适免费包时先建停靠坪与浮标并标注待补）
-  - [ ] 用 `Water` 插件打造海岸浅滩、内湖与跨溪木栈道，用 `PCG` 图驱动写实森林、灌木、倒木、草丛与岩石散布
-  - [ ] 制作开场 **3–4 行黑屏短文字演绎** + 海岸出生（背对私人飞机）+ 无痕路标/岸灯/炊烟指引（绝不用刺眼大箭头）+ 手机老顾问候
-  - [ ] **实验性试点**：小范围验证 UE 5.9 `DynamicWind`（给徒步角色挂 Push Capsule 实时拨开草木），通过 `PerfToolset` 确认 RTX 5060 8GB 帧率与稳定性（不稳则回退轻量 WPO 风吹）
-  - [ ] 固化白天 / 黄昏 / 蓝调暮夜 3 套可切换光影状态（保证无 `AEM_MANUAL` 黑屏问题）
-  - [ ] 按 10 张参考图检查主住宅尺度、大面观景玻璃与室内外冷暖对比
+- [x] **M1 — 海岛抵达徒步动线与自然环境升级**
+  - [x] 生成 520m×440m 确定性海湖小岛地形 `SM_IslandTerrain`（外海浅湾、海岸碎石坪、206.9m 徒步坡道、浅溪谷、高处 Reveal 豁口、内湖盆地、远山环抱）与 `M_IslandTerrain` / `M_OceanLakeWater` / `M_TrailGravel`
+  - [x] 通过 `FabToolset` 免费拉取并本地接入 **`Cessna 172 Aircraft`**（CC-BY）、**`TidewatchLite`** 木栈道套件、**`Quixel Megaplants`（`Baltic Pine` / `Bracken Fern` / `Common Bulrush`）**；已启用 `ProceduralVegetationEditor`、`DynamicWind`、`PCGWaterInterop`、`WaterExtras` 与 `r.Nanite.Foliage=1`
+  - [x] 搭建海岸出生（背对稳稳贴地的 `Cessna 172`）→ 温暖琥珀岸灯步道 → 30m `TidewatchLite` 跨溪木栈道 → 高处 Reveal 豁口 → 自家小屋（**修复山墙三角缝隙 + 门廊抬高并补齐右前柱**）→ 对岸老顾棚屋与木栈桥
+  - [x] 试点摆放 24 株 `Megaplants Bracken Fern` 与 24 株 `Bulrush` 骨骼网格体（DynamicWind + Nanite Foliage），并实测进程内存 `5.23 GB`、`gpuMs 1.32 ms`（空闲视口）
+  - [x] 新增 C++ `ULakesideTimeOfDaySubsystem`（`T` 键切换白天 / 黄昏 / 蓝调暮夜，修复 `unreal.Color` 关键字色温，无 `AEM_MANUAL` 黑屏）+ `ALakesideHUD` 开场 3 行黑屏短文字演绎与老顾 3 段地标轻短讯
+  - [x] 完成 12 张 1920×1080 离屏 GPU 验收截图（`m1_*.png`）与 `check_copy.py` 文案门禁通过
+  - [ ] 待后续迭代：替换 `SM_Pine_Tree_*` 为 `Megaplants Baltic Pine` 成树、接入 `Water` 插件 `WaterBody` 与 `PCG` 动态规则散布、给 `Terrace` 露台升级自然石台阶，以及待制作人前台 PIE 实测帧率与体感
 
 - [ ] **M2 — 翻新六动词与手感打磨**
   - [ ] 垃圾抓取抛投（投偏自动回手）

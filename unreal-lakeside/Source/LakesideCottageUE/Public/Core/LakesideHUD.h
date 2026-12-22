@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/LakesideTimeOfDaySubsystem.h"
 #include "GameFramework/HUD.h"
 #include "LakesideHUD.generated.h"
 
@@ -10,13 +11,25 @@ class SBorder;
 class ULakesideInteractComponent;
 
 /**
- * Minimal Slate-based HUD (center micro-dot + short action prompt with native CJK fallback).
- * Driven purely by delegates from ULakesideInteractComponent (no Tick polling).
+ * Minimal Slate-based HUD:
+ * - Center micro-dot + short action prompt (delegate-driven from ULakesideInteractComponent)
+ * - Opening 3-line black-card text fade-in on new coastal arrival
+ * - Subtle transient note for Lao Gu trail SMS and time-of-day cycling
  */
 UCLASS()
 class LAKESIDECOTTAGEUE_API ALakesideHUD : public AHUD
 {
 	GENERATED_BODY()
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
+	void DismissOpeningIntro();
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|HUD")
+	bool IsOpeningIntroVisible() const { return bOpeningIntroActive; }
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
+	void ShowNote(const FText& Text, float DurationSeconds = 4.5f);
 
 protected:
 	virtual void BeginPlay() override;
@@ -26,14 +39,38 @@ private:
 	void TryBindToPawn();
 	void BuildSlateHUD();
 	void RemoveSlateHUD();
+	void CheckArrivalLandmarks();
+	void HideNote();
+	void HideTimeBadge();
+	void AutoDismissIntro();
 
 	UFUNCTION()
 	void HandlePromptChanged(bool bHasPrompt, FText PromptText);
+
+	UFUNCTION()
+	void HandleTimePresetChanged(ELakesideTimePreset NewPreset, FText DisplayName);
 
 	TSharedPtr<SWidget> RootOverlay;
 	TSharedPtr<SBorder> PromptPill;
 	TSharedPtr<STextBlock> PromptLabel;
 
+	TSharedPtr<SBorder> IntroCurtain;
+	TSharedPtr<SBorder> NoteCard;
+	TSharedPtr<STextBlock> NoteLabel;
+	TSharedPtr<SBorder> TimeBadge;
+	TSharedPtr<STextBlock> TimeBadgeLabel;
+
 	TWeakObjectPtr<ULakesideInteractComponent> BoundInteractComp;
+	TWeakObjectPtr<ULakesideTimeOfDaySubsystem> BoundTimeSubsystem;
+
 	FTimerHandle BindRetryTimer;
+	FTimerHandle IntroTimer;
+	FTimerHandle NoteTimer;
+	FTimerHandle TimeBadgeTimer;
+	FTimerHandle LandmarkTimer;
+
+	bool bOpeningIntroActive = false;
+	bool bSentCoastNote = false;
+	bool bSentRevealNote = false;
+	bool bSentPorchNote = false;
 };

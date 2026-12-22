@@ -1,6 +1,7 @@
 #include "Core/LakesideHUD.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/LakesideCharacter.h"
 #include "Player/LakesideInteractComponent.h"
@@ -8,6 +9,7 @@
 #include "TimerManager.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -17,14 +19,44 @@ void ALakesideHUD::BeginPlay()
 	BuildSlateHUD();
 	TryBindToPawn();
 
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
 	if (!BoundInteractComp.IsValid())
 	{
-		if (UWorld* World = GetWorld())
+		World->GetTimerManager().SetTimer(
+			BindRetryTimer, this, &ALakesideHUD::TryBindToPawn, 0.2f, true);
+	}
+
+	if (ULakesideTimeOfDaySubsystem* TimeSub = World->GetSubsystem<ULakesideTimeOfDaySubsystem>())
+	{
+		BoundTimeSubsystem = TimeSub;
+		TimeSub->OnTimePresetChanged.AddDynamic(this, &ALakesideHUD::HandleTimePresetChanged);
+	}
+
+	// Play brief opening black-card lines when starting at the coastal plane arrival zone.
+	if (APlayerController* PC = GetOwningPlayerController())
+	{
+		if (APawn* Pawn = PC->GetPawn())
 		{
-			World->GetTimerManager().SetTimer(
-				BindRetryTimer, this, &ALakesideHUD::TryBindToPawn, 0.2f, true);
+			if (Pawn->GetActorLocation().X < -10000.0f)
+			{
+				bOpeningIntroActive = true;
+				if (IntroCurtain.IsValid())
+				{
+					IntroCurtain->SetVisibility(EVisibility::Visible);
+				}
+				World->GetTimerManager().SetTimer(
+					IntroTimer, this, &ALakesideHUD::AutoDismissIntro, 5.5f, false);
+			}
 		}
 	}
+
+	World->GetTimerManager().SetTimer(
+		LandmarkTimer, this, &ALakesideHUD::CheckArrivalLandmarks, 0.75f, true);
 }
 
 void ALakesideHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -32,6 +64,10 @@ void ALakesideHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(BindRetryTimer);
+		World->GetTimerManager().ClearTimer(IntroTimer);
+		World->GetTimerManager().ClearTimer(NoteTimer);
+		World->GetTimerManager().ClearTimer(TimeBadgeTimer);
+		World->GetTimerManager().ClearTimer(LandmarkTimer);
 	}
 
 	if (ULakesideInteractComponent* Comp = BoundInteractComp.Get())
@@ -40,8 +76,111 @@ void ALakesideHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 	BoundInteractComp.Reset();
 
+	if (ULakesideTimeOfDaySubsystem* TimeSub = BoundTimeSubsystem.Get())
+	{
+		TimeSub->OnTimePresetChanged.RemoveDynamic(this, &ALakesideHUD::HandleTimePresetChanged);
+	}
+	BoundTimeSubsystem.Reset();
+
 	RemoveSlateHUD();
 	Super::EndPlay(EndPlayReason);
+}
+
+void ALakesideHUD::DismissOpeningIntro()
+{
+	if (!bOpeningIntroActive)
+	{
+		return;
+	}
+	bOpeningIntroActive = false;
+	if (IntroCurtain.IsValid())
+	{
+		IntroCurtain->SetVisibility(EVisibility::Collapsed);
+	}
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(IntroTimer);
+	}
+	if (!bSentCoastNote)
+	{
+		bSentCoastNote = true;
+		ShowNote(FText::FromString(TEXT("老顾：飞机停稳了就沿着岸灯往松林里走，我在湖边等你")), 6.0f);
+	}
+}
+
+void ALakesideHUD::AutoDismissIntro()
+{
+	DismissOpeningIntro();
+}
+
+void ALakesideHUD::ShowNote(const FText& Text, float DurationSeconds)
+{
+	if (!NoteCard.IsValid() || !NoteLabel.IsValid())
+	{
+		return;
+	}
+	NoteLabel->SetText(Text);
+	NoteCard->SetVisibility(EVisibility::HitTestInvisible);
+
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(NoteTimer);
+		World->GetTimerManager().SetTimer(
+			NoteTimer, this, &ALakesideHUD::HideNote, FMath::Max(1.5f, DurationSeconds), false);
+	}
+}
+
+void ALakesideHUD::HideNote()
+{
+	if (NoteCard.IsValid())
+	{
+		NoteCard->SetVisibility(EVisibility::Collapsed);
+	}
+}
+
+void ALakesideHUD::HideTimeBadge()
+{
+	if (TimeBadge.IsValid())
+	{
+		TimeBadge->SetVisibility(EVisibility::Collapsed);
+	}
+}
+
+void ALakesideHUD::CheckArrivalLandmarks()
+{
+	if (bOpeningIntroActive)
+	{
+		return;
+	}
+
+	APlayerController* PC = GetOwningPlayerController();
+	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	if (!IsValid(Pawn))
+	{
+		return;
+	}
+
+	const FVector Loc = Pawn->GetActorLocation();
+
+	if (!bSentCoastNote && Loc.X < -10000.0f)
+	{
+		bSentCoastNote = true;
+		ShowNote(FText::FromString(TEXT("老顾：飞机停稳了就沿着岸灯往松林里走，我在湖边等你")), 6.0f);
+		return;
+	}
+
+	if (!bSentRevealNote && Loc.X > -6500.0f && Loc.X < -3200.0f && FMath::Abs(Loc.Y) < 4000.0f)
+	{
+		bSentRevealNote = true;
+		ShowNote(FText::FromString(TEXT("老顾：高处正好能望见内湖和你的小屋，下坡就到")), 5.5f);
+		return;
+	}
+
+	if (!bSentPorchNote && Loc.Size2D() < 1100.0f)
+	{
+		bSentPorchNote = true;
+		ShowNote(FText::FromString(TEXT("老顾：推门进去看看，收拾完来栈桥棚屋找我")), 5.5f);
+	}
 }
 
 void ALakesideHUD::TryBindToPawn()
@@ -118,6 +257,82 @@ void ALakesideHUD::BuildSlateHUD()
 				.ColorAndOpacity(FSlateColor(FLinearColor(0.96f, 0.96f, 0.94f, 1.0f)))
 				.Text(FText::GetEmpty())
 			]
+		]
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Bottom)
+		.Padding(FMargin(32.0f, 0.0f, 0.0f, 32.0f))
+		[
+			SAssignNew(NoteCard, SBorder)
+			.Visibility(EVisibility::Collapsed)
+			.Padding(FMargin(16.0f, 10.0f))
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor(0.04f, 0.05f, 0.07f, 0.72f))
+			[
+				SAssignNew(NoteLabel, STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 15))
+				.ColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.94f, 0.90f, 1.0f)))
+				.Text(FText::GetEmpty())
+			]
+		]
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Bottom)
+		.Padding(FMargin(0.0f, 0.0f, 32.0f, 32.0f))
+		[
+			SAssignNew(TimeBadge, SBorder)
+			.Visibility(EVisibility::Collapsed)
+			.Padding(FMargin(12.0f, 6.0f))
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor(0.04f, 0.05f, 0.07f, 0.64f))
+			[
+				SAssignNew(TimeBadgeLabel, STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 14))
+				.ColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.94f, 0.90f, 1.0f)))
+				.Text(FText::GetEmpty())
+			]
+		]
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		[
+			SAssignNew(IntroCurtain, SBorder)
+			.Visibility(EVisibility::Collapsed)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor(0.015f, 0.018f, 0.025f, 0.96f))
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.0f, 0.0f, 0.0f, 12.0f)).HAlign(HAlign_Center)
+				[
+					SNew(STextBlock)
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 20))
+					.ColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.91f, 0.87f, 1.0f)))
+					.Text(FText::FromString(TEXT("在城市连轴转了几年，是时候停下来喘口气")))
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.0f, 0.0f, 0.0f, 12.0f)).HAlign(HAlign_Center)
+				[
+					SNew(STextBlock)
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 20))
+					.ColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.91f, 0.87f, 1.0f)))
+					.Text(FText::FromString(TEXT("老顾在海边的这座小岛上留了一栋木屋给你")))
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.0f, 0.0f, 0.0f, 28.0f)).HAlign(HAlign_Center)
+				[
+					SNew(STextBlock)
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 20))
+					.ColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.91f, 0.87f, 1.0f)))
+					.Text(FText::FromString(TEXT("顺着碎石小路往高处走，到了就给我发消息")))
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+				[
+					SNew(STextBlock)
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
+					.ColorAndOpacity(FSlateColor(FLinearColor(0.65f, 0.66f, 0.68f, 1.0f)))
+					.Text(FText::FromString(TEXT("按空格或 E 开始")))
+				]
+			]
 		];
 
 	Viewport->AddViewportWidgetContent(RootOverlay.ToSharedRef(), 10);
@@ -140,6 +355,11 @@ void ALakesideHUD::RemoveSlateHUD()
 	RootOverlay.Reset();
 	PromptPill.Reset();
 	PromptLabel.Reset();
+	IntroCurtain.Reset();
+	NoteCard.Reset();
+	NoteLabel.Reset();
+	TimeBadge.Reset();
+	TimeBadgeLabel.Reset();
 }
 
 void ALakesideHUD::HandlePromptChanged(bool bHasPrompt, FText PromptText)
@@ -151,4 +371,22 @@ void ALakesideHUD::HandlePromptChanged(bool bHasPrompt, FText PromptText)
 
 	PromptLabel->SetText(PromptText);
 	PromptPill->SetVisibility(bHasPrompt ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+}
+
+void ALakesideHUD::HandleTimePresetChanged(ELakesideTimePreset NewPreset, FText DisplayName)
+{
+	if (!TimeBadge.IsValid() || !TimeBadgeLabel.IsValid())
+	{
+		return;
+	}
+
+	TimeBadgeLabel->SetText(DisplayName);
+	TimeBadge->SetVisibility(EVisibility::HitTestInvisible);
+
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(TimeBadgeTimer);
+		World->GetTimerManager().SetTimer(
+			TimeBadgeTimer, this, &ALakesideHUD::HideTimeBadge, 2.2f, false);
+	}
 }

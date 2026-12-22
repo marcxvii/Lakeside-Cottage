@@ -7,23 +7,22 @@
 
 ## 一、下一条任务（新窗口说“继续”直接开干）
 
-**当前目标：完成 `M1` — 海岛抵达徒步动线与自然环境升级**
+**当前目标：完成 `M2` — 翻新六动词与手感打磨**
 
 1. **开场 10 秒自检**：
    - 运行 `python unreal-lakeside/Tools/check_env.py`，确认 UE 5.9、VS 2022 Build Tools、Win11 SDK、`NetFx SDK 4.8`、`unreal-mcp :8090` 状态（若编辑器未开，运行根目录 `Open-UE-Editor.cmd`）。
-   - 加载 `.agents/skills/ue59-lumen-visuals/SKILL.md` 与 `.agents/skills/ue59-mcp-workflow/SKILL.md`。
-2. **本轮要交付的东西**（按 [UE5_BLUEPRINT.md](./docs/UE5_BLUEPRINT.md) §2.4 落实开局 8 分钟体验流）：
-   - 规划海湖小岛地形骨架（预留 World Partition 扩展至海滨小镇），**先做精 M1 核心带**：海岸私人飞机降落点 → 120–220m 海岸林间徒步动线 → 高处观景豁口 Reveal → 自家湖景小屋 → 老顾棚屋/栈桥。
-   - 通过 `FabToolset` 搜索并核价引入免费 **Quixel Megascans**（木石 PBR、礁石/苔石、倒木、碎石、翻新用污渍 Decals）、**Quixel Megaplants**（开启 `ProceduralVegetationEditor` + `Nanite Foliage`）及免费私人飞机/水上飞机资产（若需 Fab EULA，先提示制作人本人点击）。
-   - 用 `Water` 插件替换单平面湖水，用 `PCG` 驱动森林/灌木/倒木/岩石散布，并同步修复现有小屋门廊屋顶悬空梁与山墙三角缝隙。
-   - 小范围试点 UE 5.9 `DynamicWind`（角色 Push Capsule 实时拨开草木），用 `PerfToolset` 核查 RTX 5060 8GB 帧成本（异常则回退轻量 WPO 风吹）。
-   - 固化白天 / 黄昏 / 蓝调暮夜 3 套无 `AEM_MANUAL` 黑屏问题的光影预设。
-3. **M1 完成判据（Definition of Done）**：
-   - 海岸出生回头可见飞机/停靠坪，沿步道 1.5–2.5 分钟徒步可在高处豁口完整 Reveal 自家小屋与内湖；
-   - `SceneCaptureToolset.Capture` 1920×1080 离屏实拍涵盖海岸降落点、林间步道、豁口 Reveal、自家小屋（白天/黄昏）；
-   - `PerfToolset` 帧成本与显存可控，`ue_log_digest.py` 无新增 Fatal/Error。
+   - 加载 `.agents/skills/ue59-cpp-build/SKILL.md` 与 `.agents/skills/game-feel/SKILL.md`。
+2. **本轮要交付的东西**（按 [UE5_BLUEPRINT.md](./docs/UE5_BLUEPRINT.md) §2.2 落实翻新核心手感）：
+   - 实现 **垃圾抓取抛投**（投偏自动回手，零卡关）与 **污渍 Decal 扫擦消融**（`≥90%` 自动连锁全清，末段柔和引导）；
+   - 实现 **损坏点锤击分步修补**（2–3 击递升 Feedback + 粒子钩子）与 **墙面滚筒动态材质刷漆**（`C` 键切色）；
+   - 实现 **大件搬运安装** 与 **家具射线摆放**（旋转、合法性红绿高亮、撤销、全额退款）；
+   - 同步把自家小屋内和老顾棚屋前布置首批可交互翻新物件（垃圾/污渍/损坏点），并顺便把 M1 遗留的 **Terrace 露台阶梯视觉升级 & Megaplants Baltic Pine 成树替换** 视余量一并收口。
+3. **M2 完成判据（Definition of Done）**：
+   - 玩家能在自家小屋完成清理垃圾、擦净污渍、修补损坏点、刷漆换色与家具摆放撤销；
+   - `Build.bat LakesideCottageUEEditor Win64 Development` 0 Error 编译通过；
+   - 离屏 `SceneCaptureToolset.Capture` 1920×1080 实拍展示翻新前后显著反差，文案硬门禁通过。
 4. **本轮收尾必须做**：
-   - 用通俗中文向制作人汇报：改了什么、怎么双击/按 ▶ 试玩、实际截图与发现的限制（提醒制作人顺便反馈前台 1080p Play 真实帧率）。
+   - 用通俗中文向制作人汇报：改了什么、怎么双击/按 ▶ 试玩、实际截图与发现的限制（提醒制作人反馈前台 1080p Play 帧率与 M1 徒步体感）。
    - 更新本文件与 [docs/ROADMAP.md](./docs/ROADMAP.md)，执行门禁审查后自动 `git add -A`、`git commit`、`git push`。
 
 ---
@@ -37,8 +36,9 @@
 | **C++ 工具链** | **就绪** | VS 2022 Build Tools `17.14.38010.16`（MSVC `14.44.35230.0`）+ Win11 SDK `10.0.26100.0` + **`.NET Framework 4.8 SDK`** + `UnrealEditor-LakesideCottageUE.dll` 编译 `0 Error` |
 | **官方 MCP** | **就绪** | 统一空闲端口 **`http://127.0.0.1:8090/mcp`**（Antigravity / OpenCode / Codex 全对齐） |
 | **快捷启动** | **就绪** | 根目录双击 [Open-UE-Editor.cmd](../Open-UE-Editor.cmd) 一键启动带 `.uproject` 与 `8090` 端口的编辑器 |
-| **已有场景** | **可用底座** | `Content/Maps/Lakeside_Main.umap`（已接入 `ALakesideGameMode`、`Door_Front`/`Door_Back`、`Switch_Interior`/`Switch_Porch`、`Seat_TerraceBench`、`M_SwitchPlate`；见 `docs/verification/m0_*.png`） |
-| **待制作人补测** | 待办 | 前台 1080p Play（PIE）真实帧率实测与 M0 步行/开关门/开关灯/坐下观景体感反馈 |
+| **已有场景** | **M1 海岛可用** | `Content/Maps/Lakeside_Main.umap`（海岸 `Cessna 172` 降落点 → 206.9m 海岸林间碎石步道 + `TidewatchLite` 跨溪木栈道 → 高处 Reveal 豁口 → 自家小屋【已封山墙并对齐门廊加右柱】+ 内湖 + 对岸老顾棚屋与栈桥 + Quixel Megaplants 蕨类/芦苇试点；支持 `T` 键切换白天/黄昏/蓝调暮夜） |
+| **本地 Fab 资产** | **已就绪（Git 忽略）** | `Cessna 172 Aircraft`（CC-BY）、`TidewatchLite` 木栈道套件、`Megaplants: Baltic Pine / Bracken Fern / Common Bulrush`、`Modular_Rural_Cabin`；`ProceduralVegetationEditor` + `DynamicWind` + `r.Nanite.Foliage=1` 已启用 |
+| **待制作人补测** | 待办 | 前台 1080p Play（PIE）真实帧率实测、从海岸徒步走到小屋的节奏体感，以及 `T` 键切换白天/黄昏/蓝调暮夜观感 |
 
 ---
 
@@ -48,8 +48,8 @@
 |---|---|---|
 | **Env** | UE 5.9 + VS BuildTools + SM6 + MCP `8090` + 文档/技能迁移 | **已完成** |
 | **M0** | C++ 工程骨架 + EnhancedInput 第一人称徒步 + 门/灯/座椅交互 | **已完成**（待制作人前台 PIE 试玩补测 FPS） |
-| **M1** | 海岸飞机降落点 + 徒步 Reveal 动线 + Megascans/Megaplants/PCG + DynamicWind 试点 | **下一步（待开干）** |
-| **M2** | 翻新六动词（清理/污渍 Decal/修补/刷漆/搬运/家具摆放） | 未开始 |
+| **M1** | 海岸飞机降落点 + 徒步 Reveal 动线 + Megaplants/木栈道 + DynamicWind 试点 + 3 时段光影 | **已完成**（待制作人前台 PIE 试玩补测 FPS 与徒步体感；`Megaplants Baltic Pine` 成树待 M2 替换） |
+| **M2** | 翻新六动词（清理/污渍 Decal/修补/刷漆/搬运/家具摆放） | **下一步（待开干）** |
 | **M3** | 极简经济 `¥` + 原子存档 + 老顾首单 + Horizon Beacon 亮灯 | 未开始 |
 | **M4** | 简洁现代 UI（HUD + 手机 + 窗前电脑 Lakeside OS） | 未开始 |
 | **M5** | 真实 CC0 自然声学（低通隔音）+ 微动态粒子 + 审美收口 | 未开始 |

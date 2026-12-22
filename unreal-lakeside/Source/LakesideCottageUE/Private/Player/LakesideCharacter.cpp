@@ -2,6 +2,8 @@
 #include "Camera/CameraComponent.h"
 #include "CollisionQueryParams.h"
 #include "Components/CapsuleComponent.h"
+#include "Core/LakesideHUD.h"
+#include "Core/LakesideTimeOfDaySubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EnhancedInputComponent.h"
@@ -101,6 +103,12 @@ void ALakesideCharacter::EnsureInputAssets()
 		RuntimeJumpAction->ValueType = EInputActionValueType::Boolean;
 		JumpAction = RuntimeJumpAction;
 	}
+	if (!TimeCycleAction)
+	{
+		RuntimeTimeCycleAction = NewObject<UInputAction>(this, TEXT("IA_RuntimeTimeCycle"));
+		RuntimeTimeCycleAction->ValueType = EInputActionValueType::Boolean;
+		TimeCycleAction = RuntimeTimeCycleAction;
+	}
 
 	if (!DefaultMappingContext)
 	{
@@ -153,6 +161,7 @@ void ALakesideCharacter::EnsureInputAssets()
 		RuntimeMappingContext->MapKey(SprintAction, EKeys::LeftShift);
 		RuntimeMappingContext->MapKey(InteractAction, EKeys::E);
 		RuntimeMappingContext->MapKey(JumpAction, EKeys::SpaceBar);
+		RuntimeMappingContext->MapKey(TimeCycleAction, EKeys::T);
 
 		DefaultMappingContext = RuntimeMappingContext;
 	}
@@ -190,6 +199,7 @@ void ALakesideCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		EIC->BindAction(InteractAction, ETriggerEvent::Started, this, &ALakesideCharacter::HandleInteract);
 		EIC->BindAction(JumpAction, ETriggerEvent::Started, this, &ALakesideCharacter::HandleJumpStart);
 		EIC->BindAction(JumpAction, ETriggerEvent::Completed, this, &ALakesideCharacter::HandleJumpEnd);
+		EIC->BindAction(TimeCycleAction, ETriggerEvent::Started, this, &ALakesideCharacter::HandleCycleTime);
 	}
 	else
 	{
@@ -247,6 +257,17 @@ void ALakesideCharacter::HandleSprintEnd()
 
 void ALakesideCharacter::HandleInteract()
 {
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		if (ALakesideHUD* HUD = Cast<ALakesideHUD>(PC->GetHUD()))
+		{
+			if (HUD->IsOpeningIntroVisible())
+			{
+				HUD->DismissOpeningIntro();
+				return;
+			}
+		}
+	}
 	if (InteractComponent)
 	{
 		InteractComponent->TryInteract();
@@ -255,6 +276,17 @@ void ALakesideCharacter::HandleInteract()
 
 void ALakesideCharacter::HandleJumpStart()
 {
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		if (ALakesideHUD* HUD = Cast<ALakesideHUD>(PC->GetHUD()))
+		{
+			if (HUD->IsOpeningIntroVisible())
+			{
+				HUD->DismissOpeningIntro();
+				return;
+			}
+		}
+	}
 	if (CurrentSeat.IsValid())
 	{
 		ToggleSeat(CurrentSeat.Get());
@@ -266,6 +298,17 @@ void ALakesideCharacter::HandleJumpStart()
 void ALakesideCharacter::HandleJumpEnd()
 {
 	StopJumping();
+}
+
+void ALakesideCharacter::HandleCycleTime()
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideTimeOfDaySubsystem* TimeSub = World->GetSubsystem<ULakesideTimeOfDaySubsystem>())
+		{
+			TimeSub->CyclePreset();
+		}
+	}
 }
 
 void ALakesideCharacter::ToggleSeat(ALakesideSeatActor* Seat)
