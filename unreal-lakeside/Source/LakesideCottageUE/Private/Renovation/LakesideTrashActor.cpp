@@ -1,0 +1,383 @@
+#include "Renovation/LakesideTrashActor.h"
+#include "Camera/CameraComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Player/LakesideCharacter.h"
+#include "Renovation/LakesideRenovationSubsystem.h"
+
+ALakesideTrashActor::ALakesideTrashActor()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
+
+	TrashMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TrashMesh"));
+	SetRootComponent(TrashMesh);
+	TrashMesh->SetMobility(EComponentMobility::Movable);
+	TrashMesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+	TrashMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	TrashMesh->SetGenerateOverlapEvents(true);
+	TrashMesh->SetSimulatePhysics(false);
+
+	ItemLabel = FText::FromString(TEXT("废弃纸箱"));
+}
+
+void ALakesideTrashActor::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	ApplyDefaultAppearance();
+}
+
+void ALakesideTrashActor::BeginPlay()
+{
+	Super::BeginPlay();
+	InitialTransform = GetActorTransform();
+	ApplyDefaultAppearance();
+
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
+		{
+			Sub->RegisterTrash(this);
+		}
+	}
+}
+
+void ALakesideTrashActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
+		{
+			Sub->UnregisterTrash(this);
+		}
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void ALakesideTrashActor::ApplyDefaultAppearance()
+{
+	if (!TrashMesh)
+	{
+		return;
+	}
+	if (!TrashMesh->GetStaticMesh())
+	{
+		if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+		{
+			TrashMesh->SetStaticMesh(Cube);
+		}
+	}
+	TrashMesh->SetWorldScale3D(BaseScale);
+	if (UMaterialInterface* BaseMat = ULakesideRenovationSubsystem::LoadSolidMaterial())
+	{
+		if (UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(BaseMat, this))
+		{
+			MID->SetVectorParameterValue(TEXT("Color"), TrashColor);
+			MID->SetScalarParameterValue(TEXT("Roughness"), 0.80f);
+			TrashMesh->SetMaterial(0, MID);
+		}
+	}
+}
+
+void ALakesideTrashActor::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	if (bIsDepositing)
+	{
+		DepositAlpha = FMath::Min(1.0f, DepositAlpha + DeltaTime * 3.8f);
+		const float Smooth = FMath::InterpEaseOut(0.0f, 1.0f, DepositAlpha, 2.0f);
+		const FVector Loc = FMath::Lerp(DepositStartLoc, DepositTargetLoc, Smooth) + FVector(0.0f, 0.0f, FMath::Sin(Smooth * PI) * 28.0f);
+		SetActorLocation(Loc, false, nullptr, ETeleportType::TeleportPhysics);
+		SetActorScale3D(BaseScale * FMath::Max(0.02f, 1.0f - Smooth));
+
+		if (DepositAlpha >= 1.0f)
+		{
+			bIsDepositing = false;
+			bIsCleared = true;
+			SetActorHiddenInGame(true);
+			SetActorEnableCollision(false);
+			SetActorTickEnabled(false);
+
+			if (UWorld* World = GetWorld())
+			{
+				if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
+				{
+					Sub->SpawnBurstParticles(DepositTargetLoc, FVector::UpVector, FLinearColor(0.86f, 0.80f, 0.62f, 1.0f), 6, 150.0f, 2.6f);
+					Sub->NotifyTrashCleared(this);
+				}
+			}
+		}
+		return;
+	}
+
+	if (bIsHeld)
+	{
+		ALakesideCharacter* Char = HoldingCharacter.Get();
+		if (!IsValid(Char) || !Char->GetFirstPersonCamera())
+		{
+			Drop();
+			return;
+		}
+		HeldBobTime += DeltaTime * 2.2f;
+		const UCameraComponent* Cam = Char->GetFirstPersonCamera();
+		const FVector TargetLoc = Cam->GetComponentLocation()
+			+ Cam->GetForwardVector() * 88.0f
+			+ Cam->GetRightVector() * 24.0f
+			- Cam->GetUpVector() * (22.0f + FMath::Sin(HeldBobTime) * 1.4f);
+		SetActorLocation(FMath::VInterpTo(GetActorLocation(), TargetLoc, DeltaTime, 16.0f));
+		SetActorRotation(FMath::RInterpTo(GetActorRotation(), Cam->GetComponentRotation() + FRotator(8.0f, 20.0f, 0.0f), DeltaTime, 12.0f));
+		return;
+	}
+
+	if (bIsThrown)
+	{
+		ThrownElapsed += DeltaTime;
+		const float Speed = TrashMesh ? TrashMesh->GetPhysicsLinearVelocity().Size() : 0.0f;
+		const bool bOutOfBounds = GetActorLocation().Z < -300.0f;
+		const bool bSettledMissed = ThrownElapsed > 1.45f && Speed < 22.0f;
+		const bool bTimeout = ThrownElapsed > 3.2f;
+
+		if (bOutOfBounds || bSettledMissed || bTimeout)
+		{
+			ReturnToHand();
+		}
+		return;
+	}
+
+	SetActorTickEnabled(false);
+}
+
+FText ALakesideTrashActor::GetInteractPrompt_Implementation(ALakesideCharacter* Interactor) const
+{
+	if (bIsCleared || bIsDepositing)
+	{
+		return FText::GetEmpty();
+	}
+	if (bIsHeld)
+	{
+		return FText::FromString(TEXT("左键抛入筐  E 放下"));
+	}
+	return FText::Format(FText::FromString(TEXT("E 拾取{0}")), ItemLabel);
+}
+
+bool ALakesideTrashActor::CanInteract_Implementation(ALakesideCharacter* Interactor) const
+{
+	if (bIsCleared || bIsDepositing || !IsValid(Interactor))
+	{
+		return false;
+	}
+	if (Interactor->GetHeldTrash() && Interactor->GetHeldTrash() != this)
+	{
+		return false;
+	}
+	return !Interactor->GetCarriedItem();
+}
+
+void ALakesideTrashActor::Interact_Implementation(ALakesideCharacter* Interactor)
+{
+	if (!IsValid(Interactor))
+	{
+		return;
+	}
+	if (bIsHeld)
+	{
+		Drop();
+	}
+	else
+	{
+		Grab(Interactor);
+	}
+}
+
+void ALakesideTrashActor::Grab(ALakesideCharacter* Interactor)
+{
+	if (!IsValid(Interactor) || bIsCleared || bIsDepositing)
+	{
+		return;
+	}
+	bIsHeld = true;
+	bIsThrown = false;
+	ThrownElapsed = 0.0f;
+	HeldBobTime = 0.0f;
+	HoldingCharacter = Interactor;
+
+	if (TrashMesh)
+	{
+		TrashMesh->SetSimulatePhysics(false);
+		TrashMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		TrashMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		TrashMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+	}
+
+	Interactor->SetHeldTrash(this);
+	SetActorTickEnabled(true);
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
+		{
+			Sub->EmitToast(FText::FromString(TEXT("左键抛进废料筐，偏了会自动回手")), 2.6f);
+		}
+	}
+}
+
+void ALakesideTrashActor::Drop(const FVector& Impulse)
+{
+	if (ALakesideCharacter* Char = HoldingCharacter.Get())
+	{
+		if (Char->GetHeldTrash() == this)
+		{
+			Char->SetHeldTrash(nullptr);
+		}
+	}
+	bIsHeld = false;
+	bIsThrown = false;
+	if (TrashMesh)
+	{
+		TrashMesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+		TrashMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		TrashMesh->SetGenerateOverlapEvents(true);
+		TrashMesh->SetSimulatePhysics(true);
+		if (!Impulse.IsNearlyZero())
+		{
+			TrashMesh->AddImpulse(Impulse, NAME_None, true);
+		}
+	}
+	SetActorTickEnabled(false);
+}
+
+void ALakesideTrashActor::ThrowFromCamera(ALakesideCharacter* Interactor, float ThrowSpeed)
+{
+	if (!IsValid(Interactor) || !bIsHeld)
+	{
+		return;
+	}
+	UCameraComponent* Cam = Interactor->GetFirstPersonCamera();
+	if (!Cam)
+	{
+		return;
+	}
+
+	HoldingCharacter = Interactor;
+	Interactor->SetHeldTrash(nullptr);
+	bIsHeld = false;
+	bIsThrown = true;
+	ThrownElapsed = 0.0f;
+
+	if (TrashMesh)
+	{
+		const FVector CamLoc = Cam->GetComponentLocation();
+		FVector SpawnLoc = CamLoc + Cam->GetForwardVector() * 68.0f;
+		if (UWorld* World = GetWorld())
+		{
+			FHitResult WallHit;
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(LakesideTrashThrow), false, this);
+			Params.AddIgnoredActor(Interactor);
+			if (World->LineTraceSingleByChannel(WallHit, CamLoc, SpawnLoc, ECC_Visibility, Params))
+			{
+				SpawnLoc = WallHit.ImpactPoint - Cam->GetForwardVector() * 18.0f;
+			}
+		}
+		SetActorLocation(SpawnLoc, false, nullptr, ETeleportType::TeleportPhysics);
+		TrashMesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+		TrashMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		TrashMesh->SetGenerateOverlapEvents(true);
+		TrashMesh->SetSimulatePhysics(true);
+		const FVector Vel = (Cam->GetForwardVector() + FVector(0.0f, 0.0f, 0.24f)).GetSafeNormal() * ThrowSpeed;
+		TrashMesh->SetPhysicsLinearVelocity(Vel);
+		TrashMesh->SetPhysicsAngularVelocityInDegrees(FVector(FMath::FRandRange(-140.0f, 140.0f), FMath::FRandRange(-140.0f, 140.0f), 0.0f));
+	}
+	SetActorTickEnabled(true);
+}
+
+void ALakesideTrashActor::ReturnToHand()
+{
+	ALakesideCharacter* Char = HoldingCharacter.Get();
+	if (!IsValid(Char) || bIsCleared || bIsDepositing)
+	{
+		bIsThrown = false;
+		SetActorTickEnabled(false);
+		return;
+	}
+	// If player is already holding another trash item or heavy prop, safely return this piece to its start spot.
+	if (Char->GetHeldTrash() || Char->GetCarriedItem())
+	{
+		bIsThrown = false;
+		SetActorTransform(InitialTransform, false, nullptr, ETeleportType::TeleportPhysics);
+		if (TrashMesh)
+		{
+			TrashMesh->SetSimulatePhysics(false);
+			TrashMesh->SetPhysicsLinearVelocity(FVector::ZeroVector);
+		}
+		SetActorTickEnabled(false);
+		return;
+	}
+	Grab(Char);
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
+		{
+			Sub->EmitToast(FText::FromString(TEXT("没投进筐，已回到手边")), 2.0f);
+		}
+	}
+}
+
+void ALakesideTrashActor::DepositIntoBin(const FVector& BinTargetLocation)
+{
+	if (bIsCleared || bIsDepositing)
+	{
+		return;
+	}
+	if (ALakesideCharacter* Char = HoldingCharacter.Get())
+	{
+		if (Char->GetHeldTrash() == this)
+		{
+			Char->SetHeldTrash(nullptr);
+		}
+	}
+	bIsHeld = false;
+	bIsThrown = false;
+	bIsDepositing = true;
+	DepositAlpha = 0.0f;
+	DepositStartLoc = GetActorLocation();
+	DepositTargetLoc = BinTargetLocation;
+
+	if (TrashMesh)
+	{
+		TrashMesh->SetSimulatePhysics(false);
+		TrashMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	SetActorTickEnabled(true);
+}
+
+void ALakesideTrashActor::ResetTrashState()
+{
+	if (ALakesideCharacter* Char = HoldingCharacter.Get())
+	{
+		if (Char->GetHeldTrash() == this)
+		{
+			Char->SetHeldTrash(nullptr);
+		}
+	}
+	bIsHeld = false;
+	bIsThrown = false;
+	bIsDepositing = false;
+	bIsCleared = false;
+	ThrownElapsed = 0.0f;
+	DepositAlpha = 0.0f;
+	SetActorHiddenInGame(false);
+	SetActorEnableCollision(true);
+	SetActorTransform(InitialTransform, false, nullptr, ETeleportType::TeleportPhysics);
+	SetActorScale3D(BaseScale);
+	if (TrashMesh)
+	{
+		TrashMesh->SetSimulatePhysics(false);
+		TrashMesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+		TrashMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		TrashMesh->SetGenerateOverlapEvents(true);
+	}
+	SetActorTickEnabled(false);
+}

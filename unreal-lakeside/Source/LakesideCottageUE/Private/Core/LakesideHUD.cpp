@@ -5,6 +5,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Player/LakesideCharacter.h"
 #include "Player/LakesideInteractComponent.h"
+#include "Renovation/LakesideRenovationSubsystem.h"
 #include "Styling/CoreStyle.h"
 #include "TimerManager.h"
 #include "Widgets/Layout/SBorder.h"
@@ -37,6 +38,14 @@ void ALakesideHUD::BeginPlay()
 		TimeSub->OnTimePresetChanged.AddDynamic(this, &ALakesideHUD::HandleTimePresetChanged);
 	}
 
+	if (ULakesideRenovationSubsystem* RenoSub = World->GetSubsystem<ULakesideRenovationSubsystem>())
+	{
+		BoundRenovationSubsystem = RenoSub;
+		RenoSub->OnStatsChanged.AddDynamic(this, &ALakesideHUD::HandleRenovationStatsChanged);
+		RenoSub->OnToast.AddDynamic(this, &ALakesideHUD::HandleRenovationToast);
+		HandleRenovationStatsChanged(RenoSub->GetStats());
+	}
+
 	// Opening curtain is started in TryBindToPawn() once the pawn is guaranteed valid,
 	// so movement/look/gravity lock cleanly from the very first frame.
 	World->GetTimerManager().SetTimer(
@@ -65,6 +74,19 @@ void ALakesideHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		TimeSub->OnTimePresetChanged.RemoveDynamic(this, &ALakesideHUD::HandleTimePresetChanged);
 	}
 	BoundTimeSubsystem.Reset();
+
+	if (ULakesideRenovationSubsystem* RenoSub = BoundRenovationSubsystem.Get())
+	{
+		RenoSub->OnStatsChanged.RemoveDynamic(this, &ALakesideHUD::HandleRenovationStatsChanged);
+		RenoSub->OnToast.RemoveDynamic(this, &ALakesideHUD::HandleRenovationToast);
+	}
+	BoundRenovationSubsystem.Reset();
+
+	if (ALakesideCharacter* Char = BoundCharacter.Get())
+	{
+		Char->OnToolChanged.RemoveDynamic(this, &ALakesideHUD::HandleToolChanged);
+	}
+	BoundCharacter.Reset();
 
 	if (bOpeningIntroActive)
 	{
@@ -216,6 +238,14 @@ void ALakesideHUD::TryBindToPawn()
 	InteractComp->OnPromptChanged.AddDynamic(this, &ALakesideHUD::HandlePromptChanged);
 	HandlePromptChanged(!InteractComp->GetFocusedPrompt().IsEmpty(), InteractComp->GetFocusedPrompt());
 
+	if (ALakesideCharacter* OldChar = BoundCharacter.Get())
+	{
+		OldChar->OnToolChanged.RemoveDynamic(this, &ALakesideHUD::HandleToolChanged);
+	}
+	BoundCharacter = Char;
+	Char->OnToolChanged.AddDynamic(this, &ALakesideHUD::HandleToolChanged);
+	HandleToolChanged(Char->GetCurrentTool(), Char->GetToolDetailText());
+
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(BindRetryTimer);
@@ -271,6 +301,40 @@ void ALakesideHUD::BuildSlateHUD()
 				SAssignNew(PromptLabel, STextBlock)
 				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 15))
 				.ColorAndOpacity(FSlateColor(FLinearColor(0.96f, 0.96f, 0.94f, 1.0f)))
+				.Text(FText::GetEmpty())
+			]
+		]
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Bottom)
+		.Padding(FMargin(0.0f, 0.0f, 0.0f, 34.0f))
+		[
+			SAssignNew(ToolPill, SBorder)
+			.Visibility(EVisibility::Collapsed)
+			.Padding(FMargin(16.0f, 8.0f))
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor(0.04f, 0.05f, 0.07f, 0.72f))
+			[
+				SAssignNew(ToolLabel, STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 14))
+				.ColorAndOpacity(FSlateColor(FLinearColor(0.96f, 0.95f, 0.91f, 1.0f)))
+				.Text(FText::GetEmpty())
+			]
+		]
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Top)
+		.Padding(FMargin(0.0f, 28.0f, 32.0f, 0.0f))
+		[
+			SAssignNew(ProgressCard, SBorder)
+			.Visibility(EVisibility::Collapsed)
+			.Padding(FMargin(14.0f, 8.0f))
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor(0.04f, 0.05f, 0.07f, 0.62f))
+			[
+				SAssignNew(ProgressLabel, STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 14))
+				.ColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.94f, 0.90f, 1.0f)))
 				.Text(FText::GetEmpty())
 			]
 		]
@@ -371,6 +435,10 @@ void ALakesideHUD::RemoveSlateHUD()
 	RootOverlay.Reset();
 	PromptPill.Reset();
 	PromptLabel.Reset();
+	ToolPill.Reset();
+	ToolLabel.Reset();
+	ProgressCard.Reset();
+	ProgressLabel.Reset();
 	IntroCurtain.Reset();
 	NoteCard.Reset();
 	NoteLabel.Reset();
@@ -405,4 +473,39 @@ void ALakesideHUD::HandleTimePresetChanged(ELakesideTimePreset NewPreset, FText 
 		World->GetTimerManager().SetTimer(
 			TimeBadgeTimer, this, &ALakesideHUD::HideTimeBadge, 2.2f, false);
 	}
+}
+
+void ALakesideHUD::HandleToolChanged(ELakesideTool NewTool, FText DetailText)
+{
+	if (!ToolPill.IsValid() || !ToolLabel.IsValid())
+	{
+		return;
+	}
+	const bool bShow = (NewTool != ELakesideTool::Hand) && !DetailText.IsEmpty();
+	ToolLabel->SetText(DetailText);
+	ToolPill->SetVisibility(bShow ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+}
+
+void ALakesideHUD::HandleRenovationStatsChanged(const FLakesideRenovationStats& Stats)
+{
+	if (!ProgressCard.IsValid() || !ProgressLabel.IsValid())
+	{
+		return;
+	}
+	if (!Stats.HasAnyTargets())
+	{
+		ProgressCard->SetVisibility(EVisibility::Collapsed);
+		return;
+	}
+	const FString Summary = FString::Printf(
+		TEXT("翻新进度 已完成 %d 共 %d 项"),
+		Stats.GetCompletedTasks(),
+		Stats.GetTotalTasks());
+	ProgressLabel->SetText(FText::FromString(Summary));
+	ProgressCard->SetVisibility(EVisibility::HitTestInvisible);
+}
+
+void ALakesideHUD::HandleRenovationToast(FText Message, float DurationSeconds)
+{
+	ShowNote(Message, DurationSeconds);
 }

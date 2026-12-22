@@ -1,0 +1,125 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Renovation/LakesideRenovationTypes.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "LakesideRenovationSubsystem.generated.h"
+
+class ALakesideCarryItemActor;
+class ALakesideDirtActor;
+class ALakesideInstallSlotActor;
+class ALakesidePaintWallActor;
+class ALakesideRepairSpotActor;
+class ALakesideTrashActor;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnRenovationStatsChanged, const FLakesideRenovationStats&, Stats);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnRenovationToast, FText, Message, float, DurationSeconds);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnFurnitureRefunded, FText, ItemName, int32, RefundAmount);
+
+/**
+ * Coordinates M2 renovation targets (trash, dirt decals, repair spots, paintable walls,
+ * heavy carry items, and placed furniture counts), enforcing >=90% dirt chain-clear and
+ * <=5 remaining gentle guidance.
+ */
+UCLASS()
+class LAKESIDECOTTAGEUE_API ULakesideRenovationSubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void RefreshAndBroadcastStats();
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	FLakesideRenovationStats GetStats() const { return CachedStats; }
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void RegisterTrash(ALakesideTrashActor* Actor);
+	void UnregisterTrash(ALakesideTrashActor* Actor);
+	void NotifyTrashCleared(ALakesideTrashActor* Actor);
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void RegisterDirt(ALakesideDirtActor* Actor);
+	void UnregisterDirt(ALakesideDirtActor* Actor);
+	void NotifyDirtCleaned(ALakesideDirtActor* Actor);
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void RegisterRepairSpot(ALakesideRepairSpotActor* Actor);
+	void UnregisterRepairSpot(ALakesideRepairSpotActor* Actor);
+	void NotifyRepairCompleted(ALakesideRepairSpotActor* Actor);
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void RegisterPaintWall(ALakesidePaintWallActor* Actor);
+	void UnregisterPaintWall(ALakesidePaintWallActor* Actor);
+	void NotifyWallPainted(ALakesidePaintWallActor* Actor);
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void RegisterCarrySlot(ALakesideInstallSlotActor* Actor);
+	void UnregisterCarrySlot(ALakesideInstallSlotActor* Actor);
+	void NotifyCarryInstalled(ALakesideInstallSlotActor* Actor);
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void NotifyFurniturePlaced(int32 NewPlacedCount);
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void NotifyFurnitureRefunded(const FText& ItemName, int32 Amount);
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void EmitToast(const FText& Message, float DurationSeconds = 3.2f);
+
+	/** Lightweight procedural particle burst (wood chips, water droplets, dust) using basic meshes. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void SpawnBurstParticles(const FVector& Origin, const FVector& Normal, const FLinearColor& Color, int32 Count = 8, float Speed = 180.0f, float ParticleSize = 3.2f);
+
+	/** Editor/automation helper: apply full clean/repaired/painted/installed state for before/after capture. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void CompleteAllForPreview();
+
+	/** Editor/automation helper: reset all renovation targets back to before state. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void ResetAllForPreview();
+
+	static UMaterialInterface* LoadSolidMaterial();
+	static UMaterialInterface* LoadDirtMaterial();
+	static UMaterialInterface* LoadPreviewMaterial();
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	const TArray<FLakesidePaintSwatch>& GetPaintSwatches() const { return PaintSwatches; }
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	const TArray<FLakesideFurnitureItem>& GetFurnitureCatalog() const { return FurnitureCatalog; }
+
+	UPROPERTY(BlueprintAssignable, Category = "Lakeside|Renovation")
+	FOnRenovationStatsChanged OnStatsChanged;
+
+	UPROPERTY(BlueprintAssignable, Category = "Lakeside|Renovation")
+	FOnRenovationToast OnToast;
+
+	UPROPERTY(BlueprintAssignable, Category = "Lakeside|Renovation")
+	FOnFurnitureRefunded OnFurnitureRefunded;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lakeside|Renovation", meta = (ClampMin = "0.5", ClampMax = "1.0"))
+	float DirtAutoClearThreshold = 0.90f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lakeside|Renovation", meta = (ClampMin = "1", ClampMax = "10"))
+	int32 DirtHintRemainingThreshold = 5;
+
+private:
+	void InitDefaults();
+	void CheckDirtMilestones();
+
+	TArray<TWeakObjectPtr<ALakesideTrashActor>> TrashActors;
+	TArray<TWeakObjectPtr<ALakesideDirtActor>> DirtActors;
+	TArray<TWeakObjectPtr<ALakesideRepairSpotActor>> RepairActors;
+	TArray<TWeakObjectPtr<ALakesidePaintWallActor>> PaintWallActors;
+	TArray<TWeakObjectPtr<ALakesideInstallSlotActor>> CarrySlotActors;
+
+	TArray<FLakesidePaintSwatch> PaintSwatches;
+	TArray<FLakesideFurnitureItem> FurnitureCatalog;
+
+	FLakesideRenovationStats CachedStats;
+	bool bDirtChainClearTriggered = false;
+	bool bDirtHintTriggered = false;
+};

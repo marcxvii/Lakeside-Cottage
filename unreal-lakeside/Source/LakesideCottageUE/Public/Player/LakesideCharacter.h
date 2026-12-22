@@ -2,14 +2,21 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "Renovation/LakesideRenovationTypes.h"
 #include "LakesideCharacter.generated.h"
 
+class ALakesideCarryItemActor;
 class ALakesideSeatActor;
+class ALakesideTrashActor;
 class UCameraComponent;
 class UInputAction;
 class UInputMappingContext;
 class ULakesideInteractComponent;
+class ULakesidePlacementComponent;
+class UMaterialInstanceDynamic;
+class USceneComponent;
 class USoundBase;
+class UStaticMeshComponent;
 struct FInputActionValue;
 
 UENUM(BlueprintType)
@@ -22,6 +29,7 @@ enum class ELakesideFootstepSurface : uint8
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLakesideFootstep, ELakesideFootstepSurface, Surface);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLakesideToolChanged, ELakesideTool, NewTool, FText, DetailText);
 
 /**
  * First-person hiking & renovation character (166cm eye height, EnhancedInput, gentle head bob,
@@ -45,7 +53,43 @@ public:
 	ULakesideInteractComponent* GetInteractComponent() const { return InteractComponent; }
 
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Player")
+	ULakesidePlacementComponent* GetPlacementComponent() const { return PlacementComponent; }
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Player")
 	ALakesideSeatActor* GetCurrentSeat() const { return CurrentSeat.Get(); }
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void SetCurrentTool(ELakesideTool NewTool);
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	ELakesideTool GetCurrentTool() const { return CurrentTool; }
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void CyclePaintColor();
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	FLinearColor GetCurrentPaintColor() const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	FText GetCurrentPaintName() const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	FText GetToolDetailText() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void SetHeldTrash(ALakesideTrashActor* Trash);
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	ALakesideTrashActor* GetHeldTrash() const { return HeldTrash.Get(); }
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void SetCarriedItem(ALakesideCarryItemActor* Item);
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	ALakesideCarryItemActor* GetCarriedItem() const { return CarriedItem.Get(); }
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Feel")
+	void TriggerCameraKick(float PitchDegrees, float DurationSeconds = 0.12f);
 
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Player")
 	void ToggleSeat(ALakesideSeatActor* Seat);
@@ -58,6 +102,9 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Lakeside|Audio")
 	FOnLakesideFootstep OnFootstep;
+
+	UPROPERTY(BlueprintAssignable, Category = "Lakeside|Renovation")
+	FOnLakesideToolChanged OnToolChanged;
 
 	/** Optional EnhancedInput assets; runtime fallback bindings are created automatically if unset. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lakeside|Input")
@@ -120,6 +167,18 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<ULakesideInteractComponent> InteractComponent;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<ULakesidePlacementComponent> PlacementComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<USceneComponent> ToolVisualPivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> ToolHandleMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> ToolHeadMesh;
+
 private:
 	void EnsureInputAssets();
 	void ApplyInputMapping();
@@ -132,6 +191,26 @@ private:
 	void HandleJumpStart();
 	void HandleJumpEnd();
 	void HandleCycleTime();
+
+	void HandlePrimaryStart();
+	void HandlePrimaryEnd();
+	void HandleToolHand();
+	void HandleToolMop();
+	void HandleToolHammer();
+	void HandleToolRoller();
+	void HandleToolFurniture();
+	void HandleCyclePaint();
+	void HandleRotateLeft();
+	void HandleRotateRight();
+	void HandleCycleFurniture();
+	void HandleUndoFurniture();
+	void HandleRemoveFurniture();
+
+	void UpdateToolAction(float DeltaTime);
+	void UpdateToolVisuals(float DeltaTime);
+	void RefreshToolVisualGeometry();
+	void UpdateMovementSpeedForCarry();
+	void UpdateCameraKick(float DeltaTime);
 
 	void UpdateHeadBobAndFootsteps(float DeltaTime);
 	ELakesideFootstepSurface DetectGroundSurface() const;
@@ -161,9 +240,27 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> RuntimeTimeCycleAction;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ToolHandleMID;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ToolHeadMID;
+
 	TWeakObjectPtr<ALakesideSeatActor> CurrentSeat;
+	TWeakObjectPtr<ALakesideTrashActor> HeldTrash;
+	TWeakObjectPtr<ALakesideCarryItemActor> CarriedItem;
 	FVector PreSeatLocation = FVector::ZeroVector;
 	FRotator PreSeatRotation = FRotator::ZeroRotator;
+
+	ELakesideTool CurrentTool = ELakesideTool::Hand;
+	int32 CurrentPaintIndex = 0;
+	bool bPrimaryHeld = false;
+	float ToolSwingPhase = 0.0f;
+	float HammerCooldown = 0.0f;
+	float CameraKickRemaining = 0.0f;
+	float CameraKickDuration = 0.12f;
+	float CameraKickPitch = 0.0f;
+	float CameraKickApplied = 0.0f;
 
 	bool bIsSprinting = false;
 	bool bOpeningIntroLocked = false;

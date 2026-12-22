@@ -1,0 +1,527 @@
+#include "Renovation/LakesideRenovationSubsystem.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
+#include "LakesideCottageUE.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Renovation/LakesideCarryItemActor.h"
+#include "Renovation/LakesideDirtActor.h"
+#include "Renovation/LakesideInstallSlotActor.h"
+#include "Renovation/LakesidePaintWallActor.h"
+#include "Renovation/LakesideRepairSpotActor.h"
+#include "Renovation/LakesideTrashActor.h"
+#include "TimerManager.h"
+
+void ULakesideRenovationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	InitDefaults();
+}
+
+void ULakesideRenovationSubsystem::InitDefaults()
+{
+	PaintSwatches.Empty();
+	PaintSwatches.Emplace(FText::FromString(TEXT("暖米白")), FLinearColor(0.58f, 0.52f, 0.42f, 1.0f));
+	PaintSwatches.Emplace(FText::FromString(TEXT("雾浅灰")), FLinearColor(0.32f, 0.35f, 0.38f, 1.0f));
+	PaintSwatches.Emplace(FText::FromString(TEXT("鼠尾草绿")), FLinearColor(0.11f, 0.24f, 0.14f, 1.0f));
+	PaintSwatches.Emplace(FText::FromString(TEXT("湖蓝灰")), FLinearColor(0.09f, 0.19f, 0.28f, 1.0f));
+	PaintSwatches.Emplace(FText::FromString(TEXT("原木暖褐")), FLinearColor(0.24f, 0.14f, 0.07f, 1.0f));
+
+	FurnitureCatalog.Empty();
+	{
+		FLakesideFurnitureItem Item;
+		Item.Id = TEXT("Stool_Round");
+		Item.DisplayName = FText::FromString(TEXT("原木圆凳"));
+		Item.Price = 160;
+		Item.MeshPath = TEXT("/Game/CC0Import/models/bar_chair_round_01/StaticMeshes/bar_chair_round_01.bar_chair_round_01");
+		Item.Scale = FVector(1.0f, 1.0f, 1.0f);
+		Item.CollisionExtent = FVector(22.0f, 22.0f, 32.0f);
+		Item.Tint = FLinearColor(0.78f, 0.64f, 0.46f, 1.0f);
+		FurnitureCatalog.Add(Item);
+	}
+	{
+		FLakesideFurnitureItem Item;
+		Item.Id = TEXT("Chair_Dining");
+		Item.DisplayName = FText::FromString(TEXT("餐椅"));
+		Item.Price = 240;
+		Item.MeshPath = TEXT("/Game/CC0Import/models/dining_chair_02/StaticMeshes/dining_chair_02.dining_chair_02");
+		Item.Scale = FVector(1.0f, 1.0f, 1.0f);
+		Item.CollisionExtent = FVector(26.0f, 26.0f, 42.0f);
+		Item.Tint = FLinearColor(0.76f, 0.66f, 0.52f, 1.0f);
+		FurnitureCatalog.Add(Item);
+	}
+	{
+		FLakesideFurnitureItem Item;
+		Item.Id = TEXT("Nightstand");
+		Item.DisplayName = FText::FromString(TEXT("胡桃木床头柜"));
+		Item.Price = 320;
+		Item.MeshPath = TEXT("/Game/CC0Import/models/ClassicNightstand_01/StaticMeshes/ClassicNightstand_01.ClassicNightstand_01");
+		Item.Scale = FVector(1.0f, 1.0f, 1.0f);
+		Item.CollisionExtent = FVector(26.0f, 24.0f, 30.0f);
+		Item.Tint = FLinearColor(0.55f, 0.39f, 0.25f, 1.0f);
+		FurnitureCatalog.Add(Item);
+	}
+	{
+		FLakesideFurnitureItem Item;
+		Item.Id = TEXT("CoffeeTable");
+		Item.DisplayName = FText::FromString(TEXT("实木茶几"));
+		Item.Price = 480;
+		Item.MeshPath = TEXT("/Game/CC0Import/models/modern_coffee_table_01/StaticMeshes/modern_coffee_table_01.modern_coffee_table_01");
+		Item.Scale = FVector(1.0f, 1.0f, 1.0f);
+		Item.CollisionExtent = FVector(52.0f, 34.0f, 22.0f);
+		Item.Tint = FLinearColor(0.68f, 0.54f, 0.38f, 1.0f);
+		FurnitureCatalog.Add(Item);
+	}
+	{
+		FLakesideFurnitureItem Item;
+		Item.Id = TEXT("LoungeChair");
+		Item.DisplayName = FText::FromString(TEXT("观景单人椅"));
+		Item.Price = 680;
+		Item.MeshPath = TEXT("/Game/CC0Import/models/mid_century_lounge_chair/StaticMeshes/mid_century_lounge_chair.mid_century_lounge_chair");
+		Item.Scale = FVector(1.0f, 1.0f, 1.0f);
+		Item.CollisionExtent = FVector(38.0f, 38.0f, 38.0f);
+		Item.Tint = FLinearColor(0.72f, 0.45f, 0.26f, 1.0f);
+		FurnitureCatalog.Add(Item);
+	}
+}
+
+void ULakesideRenovationSubsystem::RegisterTrash(ALakesideTrashActor* Actor)
+{
+	if (IsValid(Actor))
+	{
+		TrashActors.AddUnique(Actor);
+		RefreshAndBroadcastStats();
+	}
+}
+
+void ULakesideRenovationSubsystem::UnregisterTrash(ALakesideTrashActor* Actor)
+{
+	TrashActors.RemoveAll([Actor](const TWeakObjectPtr<ALakesideTrashActor>& Ptr)
+	{
+		return !Ptr.IsValid() || Ptr.Get() == Actor;
+	});
+	RefreshAndBroadcastStats();
+}
+
+void ULakesideRenovationSubsystem::NotifyTrashCleared(ALakesideTrashActor* Actor)
+{
+	RefreshAndBroadcastStats();
+	EmitToast(FText::FromString(TEXT("垃圾已入筐")), 2.2f);
+}
+
+void ULakesideRenovationSubsystem::RegisterDirt(ALakesideDirtActor* Actor)
+{
+	if (IsValid(Actor))
+	{
+		DirtActors.AddUnique(Actor);
+		RefreshAndBroadcastStats();
+	}
+}
+
+void ULakesideRenovationSubsystem::UnregisterDirt(ALakesideDirtActor* Actor)
+{
+	DirtActors.RemoveAll([Actor](const TWeakObjectPtr<ALakesideDirtActor>& Ptr)
+	{
+		return !Ptr.IsValid() || Ptr.Get() == Actor;
+	});
+	RefreshAndBroadcastStats();
+}
+
+void ULakesideRenovationSubsystem::NotifyDirtCleaned(ALakesideDirtActor* Actor)
+{
+	RefreshAndBroadcastStats();
+	CheckDirtMilestones();
+}
+
+void ULakesideRenovationSubsystem::CheckDirtMilestones()
+{
+	int32 Total = 0;
+	int32 Cleaned = 0;
+	TArray<ALakesideDirtActor*> Remaining;
+
+	for (const TWeakObjectPtr<ALakesideDirtActor>& Ptr : DirtActors)
+	{
+		if (ALakesideDirtActor* Dirt = Ptr.Get())
+		{
+			Total++;
+			if (Dirt->IsCleaned())
+			{
+				Cleaned++;
+			}
+			else
+			{
+				Remaining.Add(Dirt);
+			}
+		}
+	}
+
+	if (Total <= 0)
+	{
+		return;
+	}
+
+	const float Ratio = static_cast<float>(Cleaned) / static_cast<float>(Total);
+	if (!bDirtChainClearTriggered && Remaining.Num() > 0 && Ratio >= DirtAutoClearThreshold)
+	{
+		bDirtChainClearTriggered = true;
+		for (ALakesideDirtActor* Dirt : Remaining)
+		{
+			Dirt->SetCleanedInstant(true);
+		}
+		RefreshAndBroadcastStats();
+		EmitToast(FText::FromString(TEXT("污渍已全部清净")), 3.2f);
+		return;
+	}
+
+	if (Remaining.Num() == 0)
+	{
+		for (const TWeakObjectPtr<ALakesideDirtActor>& Ptr : DirtActors)
+		{
+			if (ALakesideDirtActor* Dirt = Ptr.Get())
+			{
+				Dirt->SetHintActive(false);
+			}
+		}
+		if (!bDirtChainClearTriggered)
+		{
+			bDirtChainClearTriggered = true;
+			EmitToast(FText::FromString(TEXT("污渍已全部清净")), 3.2f);
+		}
+		return;
+	}
+
+	if (Remaining.Num() <= DirtHintRemainingThreshold)
+	{
+		for (ALakesideDirtActor* Dirt : Remaining)
+		{
+			Dirt->SetHintActive(true);
+		}
+		if (!bDirtHintTriggered)
+		{
+			bDirtHintTriggered = true;
+			EmitToast(FText::FromString(TEXT("还剩几处污渍，留意地面微光")), 3.0f);
+		}
+	}
+}
+
+void ULakesideRenovationSubsystem::RegisterRepairSpot(ALakesideRepairSpotActor* Actor)
+{
+	if (IsValid(Actor))
+	{
+		RepairActors.AddUnique(Actor);
+		RefreshAndBroadcastStats();
+	}
+}
+
+void ULakesideRenovationSubsystem::UnregisterRepairSpot(ALakesideRepairSpotActor* Actor)
+{
+	RepairActors.RemoveAll([Actor](const TWeakObjectPtr<ALakesideRepairSpotActor>& Ptr)
+	{
+		return !Ptr.IsValid() || Ptr.Get() == Actor;
+	});
+	RefreshAndBroadcastStats();
+}
+
+void ULakesideRenovationSubsystem::NotifyRepairCompleted(ALakesideRepairSpotActor* Actor)
+{
+	RefreshAndBroadcastStats();
+	EmitToast(FText::FromString(TEXT("损坏处已修好")), 2.6f);
+}
+
+void ULakesideRenovationSubsystem::RegisterPaintWall(ALakesidePaintWallActor* Actor)
+{
+	if (IsValid(Actor))
+	{
+		PaintWallActors.AddUnique(Actor);
+		RefreshAndBroadcastStats();
+	}
+}
+
+void ULakesideRenovationSubsystem::UnregisterPaintWall(ALakesidePaintWallActor* Actor)
+{
+	PaintWallActors.RemoveAll([Actor](const TWeakObjectPtr<ALakesidePaintWallActor>& Ptr)
+	{
+		return !Ptr.IsValid() || Ptr.Get() == Actor;
+	});
+	RefreshAndBroadcastStats();
+}
+
+void ULakesideRenovationSubsystem::NotifyWallPainted(ALakesidePaintWallActor* Actor)
+{
+	RefreshAndBroadcastStats();
+	EmitToast(FText::FromString(TEXT("这面墙已刷匀")), 2.6f);
+}
+
+void ULakesideRenovationSubsystem::RegisterCarrySlot(ALakesideInstallSlotActor* Actor)
+{
+	if (IsValid(Actor))
+	{
+		CarrySlotActors.AddUnique(Actor);
+		RefreshAndBroadcastStats();
+	}
+}
+
+void ULakesideRenovationSubsystem::UnregisterCarrySlot(ALakesideInstallSlotActor* Actor)
+{
+	CarrySlotActors.RemoveAll([Actor](const TWeakObjectPtr<ALakesideInstallSlotActor>& Ptr)
+	{
+		return !Ptr.IsValid() || Ptr.Get() == Actor;
+	});
+	RefreshAndBroadcastStats();
+}
+
+void ULakesideRenovationSubsystem::NotifyCarryInstalled(ALakesideInstallSlotActor* Actor)
+{
+	RefreshAndBroadcastStats();
+	EmitToast(FText::FromString(TEXT("大件已就位")), 2.6f);
+}
+
+void ULakesideRenovationSubsystem::NotifyFurniturePlaced(int32 NewPlacedCount)
+{
+	CachedStats.FurniturePlaced = FMath::Max(0, NewPlacedCount);
+	OnStatsChanged.Broadcast(CachedStats);
+}
+
+void ULakesideRenovationSubsystem::NotifyFurnitureRefunded(const FText& ItemName, int32 Amount)
+{
+	OnFurnitureRefunded.Broadcast(ItemName, Amount);
+	EmitToast(FText::Format(FText::FromString(TEXT("已收起{0}，退回 ¥{1}")), ItemName, FText::AsNumber(Amount)), 2.8f);
+}
+
+void ULakesideRenovationSubsystem::EmitToast(const FText& Message, float DurationSeconds)
+{
+	OnToast.Broadcast(Message, DurationSeconds);
+}
+
+void ULakesideRenovationSubsystem::RefreshAndBroadcastStats()
+{
+	int32 SavedFurniture = CachedStats.FurniturePlaced;
+	CachedStats = FLakesideRenovationStats();
+	CachedStats.FurniturePlaced = SavedFurniture;
+
+	for (const TWeakObjectPtr<ALakesideTrashActor>& Ptr : TrashActors)
+	{
+		if (ALakesideTrashActor* Actor = Ptr.Get())
+		{
+			CachedStats.TrashTotal++;
+			if (Actor->IsCleared())
+			{
+				CachedStats.TrashCleared++;
+			}
+		}
+	}
+
+	for (const TWeakObjectPtr<ALakesideDirtActor>& Ptr : DirtActors)
+	{
+		if (ALakesideDirtActor* Actor = Ptr.Get())
+		{
+			CachedStats.DirtTotal++;
+			if (Actor->IsCleaned())
+			{
+				CachedStats.DirtCleaned++;
+			}
+		}
+	}
+
+	for (const TWeakObjectPtr<ALakesideRepairSpotActor>& Ptr : RepairActors)
+	{
+		if (ALakesideRepairSpotActor* Actor = Ptr.Get())
+		{
+			CachedStats.RepairsTotal++;
+			if (Actor->IsRepaired())
+			{
+				CachedStats.RepairsDone++;
+			}
+		}
+	}
+
+	for (const TWeakObjectPtr<ALakesidePaintWallActor>& Ptr : PaintWallActors)
+	{
+		if (ALakesidePaintWallActor* Actor = Ptr.Get())
+		{
+			CachedStats.WallsTotal++;
+			if (Actor->IsFullyPainted())
+			{
+				CachedStats.WallsPainted++;
+			}
+		}
+	}
+
+	for (const TWeakObjectPtr<ALakesideInstallSlotActor>& Ptr : CarrySlotActors)
+	{
+		if (ALakesideInstallSlotActor* Actor = Ptr.Get())
+		{
+			CachedStats.CarryTotal++;
+			if (Actor->IsOccupied())
+			{
+				CachedStats.CarryInstalled++;
+			}
+		}
+	}
+
+	OnStatsChanged.Broadcast(CachedStats);
+}
+
+UMaterialInterface* ULakesideRenovationSubsystem::LoadSolidMaterial()
+{
+	if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Reno_Solid.M_Reno_Solid")))
+	{
+		return Mat;
+	}
+	return LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+}
+
+UMaterialInterface* ULakesideRenovationSubsystem::LoadDirtMaterial()
+{
+	if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Reno_Dirt.M_Reno_Dirt")))
+	{
+		return Mat;
+	}
+	return LoadSolidMaterial();
+}
+
+UMaterialInterface* ULakesideRenovationSubsystem::LoadPreviewMaterial()
+{
+	if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Reno_Preview.M_Reno_Preview")))
+	{
+		return Mat;
+	}
+	return LoadSolidMaterial();
+}
+
+void ULakesideRenovationSubsystem::SpawnBurstParticles(const FVector& Origin, const FVector& Normal, const FLinearColor& Color, int32 Count, float Speed, float ParticleSize)
+{
+	UWorld* World = GetWorld();
+	if (!World || Count <= 0)
+	{
+		return;
+	}
+
+	UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UMaterialInterface* BaseMat = LoadSolidMaterial();
+	if (!CubeMesh || !BaseMat)
+	{
+		return;
+	}
+
+	const FVector SafeNormal = Normal.IsNearlyZero() ? FVector::UpVector : Normal.GetSafeNormal();
+	const int32 ClampedCount = FMath::Clamp(Count, 1, 14);
+
+	for (int32 i = 0; i < ClampedCount; ++i)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AStaticMeshActor* Chip = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Origin, FRotator(FMath::FRandRange(0.0f, 360.0f), FMath::FRandRange(0.0f, 360.0f), 0.0f), Params);
+		if (!Chip)
+		{
+			continue;
+		}
+		Chip->SetMobility(EComponentMobility::Movable);
+		UStaticMeshComponent* MC = Chip->GetStaticMeshComponent();
+		MC->SetStaticMesh(CubeMesh);
+		MC->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		MC->SetCollisionResponseToAllChannels(ECR_Ignore);
+		MC->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+		MC->SetCastShadow(false);
+
+		const float S = FMath::Max(0.015f, (ParticleSize * FMath::FRandRange(0.65f, 1.35f)) / 100.0f);
+		Chip->SetActorScale3D(FVector(S, S * 0.8f, S * 0.5f));
+
+		if (UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(BaseMat, Chip))
+		{
+			MID->SetVectorParameterValue(TEXT("Color"), Color);
+			MC->SetMaterial(0, MID);
+		}
+
+		MC->SetSimulatePhysics(true);
+		const FVector Dir = (SafeNormal + FMath::VRand() * 0.65f).GetSafeNormal();
+		MC->AddImpulse(Dir * Speed * FMath::FRandRange(0.6f, 1.2f), NAME_None, true);
+		Chip->SetLifeSpan(FMath::FRandRange(0.45f, 0.85f));
+	}
+}
+
+void ULakesideRenovationSubsystem::CompleteAllForPreview()
+{
+	bDirtChainClearTriggered = true;
+	bDirtHintTriggered = false;
+
+	for (const TWeakObjectPtr<ALakesideTrashActor>& Ptr : TrashActors)
+	{
+		if (ALakesideTrashActor* Actor = Ptr.Get())
+		{
+			Actor->DepositIntoBin(Actor->GetActorLocation());
+		}
+	}
+	for (const TWeakObjectPtr<ALakesideDirtActor>& Ptr : DirtActors)
+	{
+		if (ALakesideDirtActor* Actor = Ptr.Get())
+		{
+			Actor->SetCleanedInstant(true);
+		}
+	}
+	for (const TWeakObjectPtr<ALakesideRepairSpotActor>& Ptr : RepairActors)
+	{
+		if (ALakesideRepairSpotActor* Actor = Ptr.Get())
+		{
+			Actor->SetRepairedInstant(true);
+		}
+	}
+	if (PaintSwatches.Num() > 2)
+	{
+		for (const TWeakObjectPtr<ALakesidePaintWallActor>& Ptr : PaintWallActors)
+		{
+			if (ALakesidePaintWallActor* Actor = Ptr.Get())
+			{
+				Actor->PaintWholeWallInstant(PaintSwatches[2].Color, true);
+			}
+		}
+	}
+	RefreshAndBroadcastStats();
+	UE_LOG(LogLakeside, Log, TEXT("RenovationSubsystem: applied CompleteAllForPreview"));
+}
+
+void ULakesideRenovationSubsystem::ResetAllForPreview()
+{
+	bDirtChainClearTriggered = false;
+	bDirtHintTriggered = false;
+
+	for (const TWeakObjectPtr<ALakesideTrashActor>& Ptr : TrashActors)
+	{
+		if (ALakesideTrashActor* Actor = Ptr.Get())
+		{
+			Actor->ResetTrashState();
+		}
+	}
+	for (const TWeakObjectPtr<ALakesideDirtActor>& Ptr : DirtActors)
+	{
+		if (ALakesideDirtActor* Actor = Ptr.Get())
+		{
+			Actor->ResetDirtState();
+		}
+	}
+	for (const TWeakObjectPtr<ALakesideRepairSpotActor>& Ptr : RepairActors)
+	{
+		if (ALakesideRepairSpotActor* Actor = Ptr.Get())
+		{
+			Actor->ResetRepairState();
+		}
+	}
+	for (const TWeakObjectPtr<ALakesidePaintWallActor>& Ptr : PaintWallActors)
+	{
+		if (ALakesidePaintWallActor* Actor = Ptr.Get())
+		{
+			Actor->ResetWallState();
+		}
+	}
+	for (const TWeakObjectPtr<ALakesideInstallSlotActor>& Ptr : CarrySlotActors)
+	{
+		if (ALakesideInstallSlotActor* Actor = Ptr.Get())
+		{
+			Actor->ResetSlotState();
+		}
+	}
+	RefreshAndBroadcastStats();
+	UE_LOG(LogLakeside, Log, TEXT("RenovationSubsystem: applied ResetAllForPreview"));
+}

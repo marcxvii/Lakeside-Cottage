@@ -7,22 +7,22 @@
 
 ## 一、下一条任务（新窗口说“继续”直接开干）
 
-**当前目标：完成 `M2` — 翻新六动词与手感打磨**
+**当前目标：完成 `M3` — 极简经济 `¥`、原子存档与老顾首单闭环**
 
 1. **开场 10 秒自检**：
-   - 运行 `python unreal-lakeside/Tools/check_env.py`，确认 UE 5.9、VS 2022 Build Tools、Win11 SDK、`NetFx SDK 4.8`、`unreal-mcp :8090` 状态（若编辑器未开，运行根目录 `Open-UE-Editor.cmd`）。
-   - 加载 `.agents/skills/ue59-cpp-build/SKILL.md` 与 `.agents/skills/game-feel/SKILL.md`。
-2. **本轮要交付的东西**（按 [UE5_BLUEPRINT.md](./docs/UE5_BLUEPRINT.md) §2.2 落实翻新核心手感）：
-   - 实现 **垃圾抓取抛投**（投偏自动回手，零卡关）与 **污渍 Decal 扫擦消融**（`≥90%` 自动连锁全清，末段柔和引导）；
-   - 实现 **损坏点锤击分步修补**（2–3 击递升 Feedback + 粒子钩子）与 **墙面滚筒动态材质刷漆**（`C` 键切色）；
-   - 实现 **大件搬运安装** 与 **家具射线摆放**（旋转、合法性红绿高亮、撤销、全额退款）；
-   - 同步把自家小屋内和老顾棚屋前布置首批可交互翻新物件（垃圾/污渍/损坏点），并顺便把 M1 遗留的 **Terrace 露台阶梯视觉升级 & Megaplants Baltic Pine 成树替换** 视余量一并收口。
-3. **M2 完成判据（Definition of Done）**：
-   - 玩家能在自家小屋完成清理垃圾、擦净污渍、修补损坏点、刷漆换色与家具摆放撤销；
-   - `Build.bat LakesideCottageUEEditor Win64 Development` 0 Error 编译通过；
-   - 离屏 `SceneCaptureToolset.Capture` 1920×1080 实拍展示翻新前后显著反差，文案硬门禁通过。
+   - 运行 `python unreal-lakeside/Tools/check_env.py`，确认 UE 5.9、VS 2022 Build Tools、Win11 SDK、`NetFx SDK 4.8`、`unreal-mcp :8090` 状态。
+   - 加载 `.agents/skills/ue59-cpp-build/SKILL.md` 与 `.agents/skills/gd-economy-balance/SKILL.md`。
+2. **本轮要交付的东西**（按 [UE5_BLUEPRINT.md](./docs/UE5_BLUEPRINT.md) §2.3 落实闭环）：
+   - 实现 `ULakesideWalletSubsystem`（单货币 `¥`）与 `ULakesideSaveGameSubsystem`（原子写盘：余额、委托状态、家具布局与实付价、工具等级、远景亮灯 `Horizon Beacon`）；
+   - 完成 **老顾栈桥棚屋首单完整闭环**（接单 → 徒步抵达 → 清理翻新 → 交付验收 Before/After → 基础报酬 `¥1,200` + 讲究奖金 `¥300` + 二级工具升级）；
+   - 实现 **Horizon Beacon** 持久化亮灯（交付后对岸老顾棚屋永久亮起暖灯与湖面反光）；
+   - 顺手把 M2 露台翘板 `M2_Repair_Deck` 往东微调 45cm 完全避开户外木凳边缘，并将纸箱/废料袋替换为真实 CC0/Fab 模型。
+3. **M3 完成判据（Definition of Done）**：
+   - 存档重启后余额、已购家具、工具等级与对岸亮灯状态完全保留；
+   - 首单交付后能在自家小屋远眺亮起暖灯的老顾棚屋；
+   - `Build.bat LakesideCottageUEEditor Win64 Development` 0 Error 编译通过，离屏截图展示亮灯前后反差且文案硬门禁通过。
 4. **本轮收尾必须做**：
-   - 用通俗中文向制作人汇报：改了什么、怎么双击/按 ▶ 试玩、实际截图与发现的限制（提醒制作人反馈前台 1080p Play 帧率与 M1 徒步体感）。
+   - 用通俗中文向制作人汇报：改了什么、怎么双击/按 ▶ 试玩、实际截图与发现的限制。
    - 更新本文件与 [docs/ROADMAP.md](./docs/ROADMAP.md)，执行门禁审查后自动 `git add -A`、`git commit`、`git push`。
 
 ---
@@ -49,8 +49,8 @@
 | **Env** | UE 5.9 + VS BuildTools + SM6 + MCP `8090` + 文档/技能迁移 | **已完成** |
 | **M0** | C++ 工程骨架 + EnhancedInput 第一人称徒步 + 门/灯/座椅交互 | **已完成**（待制作人前台 PIE 试玩补测 FPS） |
 | **M1** | 海岸飞机降落点 + 徒步 Reveal 动线 + Megaplants/木栈道 + DynamicWind 试点 + 3 时段光影 | **已完成**（待制作人前台 PIE 试玩补测 FPS 与徒步体感；`Megaplants Baltic Pine` 成树待 M2 替换） |
-| **M2** | 翻新六动词（清理/污渍 Decal/修补/刷漆/搬运/家具摆放） | **下一步（待开干）** |
-| **M3** | 极简经济 `¥` + 原子存档 + 老顾首单 + Horizon Beacon 亮灯 | 未开始 |
+| **M2** | 翻新六动词（清理/污渍 Decal/修补/刷漆/搬运/家具摆放） | **已完成**（7 张 1920×1080 Before/Half/After 截图留档 `docs/verification/m2_renovation/`；待制作人前台 PIE 试玩体感） |
+| **M3** | 极简经济 `¥` + 原子存档 + 老顾首单 + Horizon Beacon 亮灯 | **下一步（待开干）** |
 | **M4** | 简洁现代 UI（HUD + 手机 + 窗前电脑 Lakeside OS） | 未开始 |
 | **M5** | 真实 CC0 自然声学（低通隔音）+ 微动态粒子 + 审美收口 | 未开始 |
 | **M6** | 30 分钟垂直切片制作人完整试玩验收（Go/No-Go） | 未开始 |

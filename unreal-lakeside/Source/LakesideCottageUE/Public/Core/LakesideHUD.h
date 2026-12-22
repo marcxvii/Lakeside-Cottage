@@ -3,12 +3,15 @@
 #include "CoreMinimal.h"
 #include "Core/LakesideTimeOfDaySubsystem.h"
 #include "GameFramework/HUD.h"
+#include "Renovation/LakesideRenovationTypes.h"
 #include "LakesideHUD.generated.h"
 
 class SWidget;
 class STextBlock;
 class SBorder;
+class ALakesideCharacter;
 class ULakesideInteractComponent;
+class ULakesideRenovationSubsystem;
 
 /**
  * Minimal Slate-based HUD:
@@ -50,9 +53,23 @@ private:
 	UFUNCTION()
 	void HandleTimePresetChanged(ELakesideTimePreset NewPreset, FText DisplayName);
 
+	UFUNCTION()
+	void HandleToolChanged(ELakesideTool NewTool, FText DetailText);
+
+	UFUNCTION()
+	void HandleRenovationStatsChanged(const FLakesideRenovationStats& Stats);
+
+	UFUNCTION()
+	void HandleRenovationToast(FText Message, float DurationSeconds);
+
 	TSharedPtr<SWidget> RootOverlay;
 	TSharedPtr<SBorder> PromptPill;
 	TSharedPtr<STextBlock> PromptLabel;
+
+	TSharedPtr<SBorder> ToolPill;
+	TSharedPtr<STextBlock> ToolLabel;
+	TSharedPtr<SBorder> ProgressCard;
+	TSharedPtr<STextBlock> ProgressLabel;
 
 	TSharedPtr<SBorder> IntroCurtain;
 	TSharedPtr<SBorder> NoteCard;
@@ -60,8 +77,10 @@ private:
 	TSharedPtr<SBorder> TimeBadge;
 	TSharedPtr<STextBlock> TimeBadgeLabel;
 
+	TWeakObjectPtr<ALakesideCharacter> BoundCharacter;
 	TWeakObjectPtr<ULakesideInteractComponent> BoundInteractComp;
 	TWeakObjectPtr<ULakesideTimeOfDaySubsystem> BoundTimeSubsystem;
+	TWeakObjectPtr<ULakesideRenovationSubsystem> BoundRenovationSubsystem;
 
 	FTimerHandle BindRetryTimer;
 	FTimerHandle IntroTimer;

@@ -1,0 +1,87 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Interaction/LakesideInteractable.h"
+#include "LakesideRepairSpotActor.generated.h"
+
+class USceneComponent;
+class UStaticMeshComponent;
+
+/**
+ * Multi-hit repair target (2-3 hammer strikes with escalating snap-back animation, subtle camera kick,
+ * and wood-chip particle bursts).
+ */
+UCLASS()
+class LAKESIDECOTTAGEUE_API ALakesideRepairSpotActor : public AActor, public ILakesideInteractable
+{
+	GENERATED_BODY()
+
+public:
+	ALakesideRepairSpotActor();
+
+	virtual void Tick(float DeltaTime) override;
+
+	// ILakesideInteractable
+	virtual FText GetInteractPrompt_Implementation(ALakesideCharacter* Interactor) const override;
+	virtual bool CanInteract_Implementation(ALakesideCharacter* Interactor) const override;
+	virtual void Interact_Implementation(ALakesideCharacter* Interactor) override;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	bool Strike(ALakesideCharacter* Interactor);
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void SetRepairedInstant(bool bSilent = false);
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void ResetRepairState();
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	bool IsRepaired() const { return bIsRepaired; }
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	int32 GetHitsDone() const { return HitsDone; }
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	int32 GetMaxHits() const { return MaxHits; }
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lakeside|Renovation")
+	FText SpotLabel;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lakeside|Renovation", meta = (ClampMin = "2", ClampMax = "4"))
+	int32 MaxHits = 3;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lakeside|Renovation")
+	FVector PlankSize = FVector(0.86f, 0.24f, 0.05f);
+
+protected:
+	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<USceneComponent> SceneRoot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<USceneComponent> VisualPivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> BrokenPlankA;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> BrokenPlankB;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> CrackAccent;
+
+private:
+	void ApplyDamagePose(float DamageRatio);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> PlankMID;
+
+	int32 HitsDone = 0;
+	bool bIsRepaired = false;
+	float BounceTimer = 0.0f;
+	bool bBouncing = false;
+};
