@@ -1,0 +1,60 @@
+{
+  "models": [
+    {
+      "id": "sofa_03",
+      "res": "1k",
+      "gltf": "Assets/SourceCC0/furniture/sofa_03/sofa_03_1k.gltf",
+      "license": "CC0",
+      "source": "https://polyhaven.com/a/sofa_03",
+      "files_downloaded": 5
+    },
+    {
+      "id": "modern_coffee_table_01",
+      "res": "1k",
+      "gltf": "Assets/SourceCC0/furniture/modern_coffee_table_01/modern_coffee_table_01_1k.gltf",
+      "license": "CC0",
+      "source": "https://polyhaven.com/a/modern_coffee_table_01",
+      "files_downloaded": 5
+    },
+    {
+      "id": "dining_chair_02",
+      "res": "1k",
+      "gltf": "Assets/SourceCC0/furniture/dining_chair_02/dining_chair_02_1k.gltf",
+      "license": "CC0",
+      "source": "https://polyhaven.com/a/dining_chair_02",
+      "files_downloaded": 5
+    },
+    {
+      "id": "bar_chair_round_01",
+      "res": "1k",
+      "gltf": "Assets/SourceCC0/furniture/bar_chair_round_01/bar_chair_round_01_1k.gltf",
+      "license": "CC0",
+      "source": "https://polyhaven.com/a/bar_chair_round_01",
+      "files_downloaded": 5
+    },
+    {
+      "id": "modern_wooden_cabinet",
+      "res": "1k",
+      "gltf": "Assets/SourceCC0/furniture/modern_wooden_cabinet/modern_wooden_cabinet_1k.gltf",
+      "license": "CC0",
+      "source": "https://polyhaven.com/a/modern_wooden_cabinet",
+      "files_downloaded": 5
+    },
+    {
+      "id": "mid_century_lounge_chair",
+      "res": "1k",
+      "gltf": "Assets/SourceCC0/furniture/mid_century_lounge_chair/mid_century_lounge_chair_1k.gltf",
+      "license": "CC0",
+      "source": "https://polyhaven.com/a/mid_century_lounge_chair",
+      "files_downloaded": 5
+    },
+    {
+      "id": "ClassicNightstand_01",
+      "res": "1k",
+      "gltf": "Assets/SourceCC0/furniture/ClassicNightstand_01/ClassicNightstand_01_1k.gltf",
+      "license": "CC0",
+      "source": "https://polyhaven.com/a/ClassicNightstand_01",
+      "files_downloaded": 5
+    }
+  ]
+}

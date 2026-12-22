@@ -32,6 +32,7 @@ Assets/SourceCC0/**/*.hdr
 Assets/SourceCC0/**/*.exr
 Assets/SourceCC0/**/*.glb
 Assets/SourceCC0/**/*.gltf
+Assets/SourceCC0/**/*.bin
 Assets/SourceCC0/**/*.fbx
 Assets/SourceCC0/**/*.obj
 Assets/SourceCC0/**/*.zip

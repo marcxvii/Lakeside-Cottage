@@ -1016,9 +1016,9 @@ def build_lodge(m: dict):
     box("Kit_Ctr_North", -45.0, 540.0, 122.0, 127.0, 424.0, 76.0, m["counter"])
     box("Kit_Cooktop", -145.0, 538.0, 127.0, 128.5, 76.0, 54.0, m["steel_black"], collision=False)
     box("Kit_Hood", -145.0, 548.0, 208.0, 325.0, 82.0, 46.0, m["dark_slat"], collision=False)
-    #     Tall brushed-steel refrigerator & oven tower on NE corner
-    box("Kit_Fridge", 295.0, 532.0, FLOOR_Z, 242.0, 92.0, 82.0, m["steel_brushed"])
-    box("Kit_FridgeHandle", 248.0, 488.0, 118.0, 198.0, 3.0, 3.0, m["steel_black"], collision=False)
+    #     Tall brushed-steel refrigerator placed cleanly beside North counter (clear of Door_Back!)
+    box("Kit_Fridge", 216.0, 532.0, FLOOR_Z, 242.0, 92.0, 78.0, m["steel_brushed"])
+    box("Kit_FridgeHandle", 174.0, 492.0, 118.0, 198.0, 3.0, 3.0, m["steel_black"], collision=False)
     #     West lake-window counter with recessed sink + gooseneck faucet
     box("Kit_Cab_West", -362.0, 430.0, FLOOR_Z, 122.0, 72.0, 280.0, m["oak"])
     box("Kit_Ctr_West", -362.0, 430.0, 122.0, 127.0, 76.0, 284.0, m["counter"])
@@ -1147,12 +1147,12 @@ def build_lodge(m: dict):
             df.set_editor_property("start_open", True)
             df.set_open(True, True)
         db = spawn_cpp("LakesideDoorActor", "Door_Back",
-                       unreal.Vector(ew_x, 495.0 - door_w * 0.5, door_z),
-                       unreal.Rotator(roll=0.0, pitch=0.0, yaw=180.0))
+                       unreal.Vector(ew_x + 10.0, 495.0 + door_w * 0.5, door_z),
+                       unreal.Rotator(roll=0.0, pitch=0.0, yaw=0.0))
         if db:
             db.get_door_mesh().set_static_mesh(door_mesh)
             db.set_editor_property("closed_yaw", 0.0)
-            db.set_editor_property("open_yaw", 95.0)
+            db.set_editor_property("open_yaw", -92.0)
             db.set_editor_property("start_open", False)
             db.set_open(False, True)
 
