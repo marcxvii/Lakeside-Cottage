@@ -57,6 +57,38 @@ void ALakesideCarryItemActor::BeginPlay()
 	Super::BeginPlay();
 	InitialTransform = GetActorTransform();
 	OnConstruction(InitialTransform);
+	if (ActorHasTag(TEXT("M2_Carry_Firewood")))
+	{
+		// Keep the carry volume as a single invisible interaction target.
+		ItemMesh->SetVisibility(false);
+		ItemMesh->SetCastShadow(false);
+		auto* Steel = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Lodge_SteelBlack.M_Lodge_SteelBlack"));
+		auto* Wood = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Lodge_WoodExt.M_Lodge_WoodExt"));
+		auto* LogMesh = LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+		auto Part = [&](FVector Center, FVector Size, bool bLog = false)
+		{
+			auto* Piece = NewObject<UStaticMeshComponent>(this);
+			Piece->SetupAttachment(SceneRoot);
+			Piece->SetStaticMesh(bLog ? LogMesh : static_cast<UStaticMesh*>(ItemMesh->GetStaticMesh()));
+			Piece->SetMaterial(0,bLog ? Wood : Steel);
+			Piece->SetRelativeLocation(Center);
+			if (bLog) Piece->SetRelativeRotation(FRotator(0,0,90));
+			Piece->SetRelativeScale3D(Size/100.);
+			Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Piece->RegisterComponent();
+		};
+		Part({0,0,2},{66,36,4});
+		for (double X : {-31.,31.})
+		{
+			for (double Y : {-16.,16.}) Part({X,Y,23},{3,3,40});
+			Part({X,0,42},{3,35,3});
+		}
+		for (int Row=0; Row<3; ++Row)
+		{
+			for (int I=0; I<5-Row; ++I)
+				Part({(I-2+Row*.5)*11,0,9.5+Row*9.6},{10.9,10.9,39.-I%3*2},true);
+		}
+	}
 }
 
 void ALakesideCarryItemActor::Tick(float DeltaTime)
@@ -165,7 +197,7 @@ void ALakesideCarryItemActor::PickUp(ALakesideCharacter* Interactor)
 	{
 		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
 		{
-			Sub->EmitToast(FText::FromString(TEXT("搬到壁炉旁的安装位按 E 放下")), 2.8f);
+			Sub->EmitToast(FText::FromString(TEXT("搬到壁炉右边，对准地上的标记按 E")), 2.8f);
 		}
 	}
 }

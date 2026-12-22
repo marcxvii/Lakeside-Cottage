@@ -36,6 +36,32 @@ void ALakesideDoorActor::OnConstruction(const FTransform& Transform)
 void ALakesideDoorActor::BeginPlay()
 {
 	Super::BeginPlay();
+	if (ActorHasTag(TEXT("OakDoor")) && DoorMesh)
+	{
+		const double Width = DoorMesh->GetRelativeScale3D().Y * 100;
+		const double Height = DoorMesh->GetRelativeScale3D().Z * 100;
+		auto* Black = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Lodge_SteelBlack.M_Lodge_SteelBlack"));
+		auto* Brass = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Lodge_Brass.M_Lodge_Brass"));
+		auto Detail = [&](FVector Center, FVector Size, UMaterialInterface* Finish)
+		{
+			auto* Part = NewObject<UStaticMeshComponent>(this);
+			Part->SetupAttachment(DoorPivot);
+			Part->SetStaticMesh(DoorMesh->GetStaticMesh());
+			Part->SetMaterial(0,Finish);
+			Part->SetRelativeLocation(Center);
+			Part->SetRelativeScale3D(Size/100.);
+			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Part->RegisterComponent();
+		};
+		for (double Side : {-1.,1.})
+		{
+			Detail({Side*2.3,-Width+16,Height/2},{.35,3,Height},Black);
+			Detail({Side*2.3,-Width+19,Height/2},{.35,.7,Height},Brass);
+			Detail({Side*2.8,-Width+9,99},{1.2,5,22},Black);
+			Detail({Side*5,-Width+9,105},{4,2,2},Brass);
+			Detail({Side*7,-Width+15,105},{2,14,2},Brass);
+		}
+	}
 	bIsOpen = bStartOpen;
 	CurrentYaw = bIsOpen ? OpenYaw : ClosedYaw;
 	TargetYaw = CurrentYaw;

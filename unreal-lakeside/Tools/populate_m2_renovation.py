@@ -65,6 +65,7 @@ def spawn_m2_actor(cls_name: str, label: str, loc: tuple, yaw: float = 0.0):
     if actor is None:
         raise RuntimeError(f"Failed to spawn {cls_name} as {label}")
     actor.set_actor_label(label)
+    actor.set_editor_property("tags", [unreal.Name(label)])
     return actor
 
 
@@ -100,7 +101,7 @@ def main():
     clear_previous_m2()
 
     # 1. Trash bin + 3 trash items near front entry
-    bin_a = spawn_m2_actor("LakesideTrashBinActor", "M2_TrashBin_Living", (-285.0, -32.0, FLOOR_Z))
+    bin_a = spawn_m2_actor("LakesideTrashBinActor", "M2_TrashBin_Living", (-340.0, 215.0, FLOOR_Z))
     for comp in bin_a.get_components_by_class(unreal.StaticMeshComponent):
         nm = comp.get_name()
         if "Rim" in nm:
@@ -109,9 +110,9 @@ def main():
             apply_mid(comp, mat_solid, (0.04, 0.045, 0.05), rough=0.62)
 
     trash_defs = [
-        ("M2_Trash_Box1", (-342.0, -92.0, FLOOR_Z + 11.0), 18.0, "旧纸箱", (0.22, 0.13, 0.06), (0.30, 0.24, 0.22)),
-        ("M2_Trash_Box2", (-298.0, -168.0, FLOOR_Z + 10.0), -26.0, "拆封木箱", (0.14, 0.08, 0.03), (0.28, 0.26, 0.18)),
-        ("M2_Trash_Bag", (-358.0, 20.0, FLOOR_Z + 10.0), 42.0, "废料袋", (0.035, 0.04, 0.045), (0.24, 0.24, 0.20)),
+        ("M2_Trash_Box1", (-310.0, -168.0, FLOOR_Z + 11.0), 18.0, "旧纸箱", (0.22, 0.13, 0.06), (0.30, 0.24, 0.22)),
+        ("M2_Trash_Box2", (-258.0, -148.0, FLOOR_Z + 9.0), -26.0, "拆封木箱", (0.14, 0.08, 0.03), (0.28, 0.26, 0.18)),
+        ("M2_Trash_Bag", (-365.0, 26.0, FLOOR_Z + 10.0), 42.0, "废料袋", (0.035, 0.04, 0.045), (0.24, 0.24, 0.20)),
     ]
     for lbl, loc, yaw, item_lbl, rgb, sc in trash_defs:
         a = spawn_m2_actor("LakesideTrashActor", lbl, loc, yaw=yaw)
@@ -126,8 +127,8 @@ def main():
     # 2. Dirt stain patches (interior + porch + Lao Gu's shed)
     dirt_defs = [
         ("M2_Dirt_Entry", (-312.0, -112.0, FLOOR_Z), (50.0, 42.0, 12.0), (0.06, 0.035, 0.018)),
-        ("M2_Dirt_Living", (-182.0, -212.0, FLOOR_Z), (48.0, 42.0, 12.0), (0.07, 0.04, 0.02)),
-        ("M2_Dirt_Dining", (-232.0, 122.0, FLOOR_Z), (52.0, 44.0, 12.0), (0.055, 0.032, 0.016)),
+        ("M2_Dirt_Living", (-222.0, -217.0, FLOOR_Z + 2.0), (48.0, 42.0, 12.0), (0.07, 0.04, 0.02)),
+        ("M2_Dirt_Dining", (-178.0, 266.0, FLOOR_Z), (52.0, 44.0, 12.0), (0.055, 0.032, 0.016)),
         ("M2_Dirt_Porch", (-540.0, -120.0, FLOOR_Z), (58.0, 50.0, 12.0), (0.05, 0.028, 0.014)),
     ]
     for lbl, loc, ext, rgb in dirt_defs:
@@ -155,13 +156,13 @@ def main():
     wall.call_method("RebuildWallStrips")
 
     # 5. Heavy carry firewood rack + matching install slot beside stone fireplace
-    slot = spawn_m2_actor("LakesideInstallSlotActor", "M2_CarrySlot_Firewood", (-58.0, -515.0, FLOOR_Z), yaw=0.0)
+    slot = spawn_m2_actor("LakesideInstallSlotActor", "M2_CarrySlot_Firewood", (-22.0, -528.0, FLOOR_Z), yaw=0.0)
     slot.set_editor_property("ExpectedCarryTag", "FirewoodRack")
     slot.set_editor_property("SlotLabel", "壁炉旁安装位")
     for comp in slot.get_components_by_class(unreal.StaticMeshComponent):
         apply_mid(comp, mat_solid, (0.06, 0.28, 0.16), rough=0.65)
 
-    carry = spawn_m2_actor("LakesideCarryItemActor", "M2_Carry_Firewood", (-32.0, -345.0, FLOOR_Z), yaw=15.0)
+    carry = spawn_m2_actor("LakesideCarryItemActor", "M2_Carry_Firewood", (-5.0, 238.0, FLOOR_Z), yaw=15.0)
     carry.set_editor_property("CarryTag", "FirewoodRack")
     carry.set_editor_property("ItemLabel", "柴火木架")
     carry.set_editor_property("ItemScale", unreal.Vector(0.66, 0.42, 0.44))

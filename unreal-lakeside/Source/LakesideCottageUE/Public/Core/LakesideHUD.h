@@ -28,6 +28,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
 	void DismissOpeningIntro();
 
+	void ToggleDevice(bool bComputer);
+	void Respond();
+	void SwitchList();
+	bool IsDeviceOpen() const { return bDeviceOpen; }
+
 	UFUNCTION(BlueprintPure, Category = "Lakeside|HUD")
 	bool IsOpeningIntroVisible() const { return bOpeningIntroActive; }
 
@@ -40,6 +45,21 @@ protected:
 
 private:
 	void TryBindToPawn();
+	void RefreshGuide();
+	bool NearComputer() const;
+	TSharedPtr<SBorder> Device;
+	TSharedPtr<STextBlock> Messages;
+	TSharedPtr<STextBlock> Checklist;
+	TSharedPtr<STextBlock> DeviceTitle;
+	TSharedPtr<STextBlock> DeviceHint;
+	bool bDeviceOpen = false;
+	bool bDesktop = false;
+	FString Conversation = TEXT("下飞机了吧？顺着岸边的灯往松林里走。");
+	bool bReplied = false;
+	bool bAccepted = false;
+	bool bNearDesk = false;
+	bool bAtShed = false;
+	bool bShowShed = false;
 	void BuildSlateHUD();
 	void RemoveSlateHUD();
 	void CheckArrivalLandmarks();

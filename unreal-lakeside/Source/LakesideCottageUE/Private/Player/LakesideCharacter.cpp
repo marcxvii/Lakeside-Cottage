@@ -60,11 +60,13 @@ ALakesideCharacter::ALakesideCharacter()
 	ToolHandleMesh->SetupAttachment(ToolVisualPivot);
 	ToolHandleMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ToolHandleMesh->SetCastShadow(false);
+	ToolHandleMesh->bDisallowNanite = true;
 
 	ToolHeadMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ToolHeadMesh"));
 	ToolHeadMesh->SetupAttachment(ToolVisualPivot);
 	ToolHeadMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ToolHeadMesh->SetCastShadow(false);
+	ToolHeadMesh->bDisallowNanite = true;
 
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationYaw = true;
@@ -252,6 +254,10 @@ void ALakesideCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		UE_LOG(LogLakeside, Error, TEXT("LakesideCharacter requires EnhancedInputComponent."));
 	}
 
+	PlayerInputComponent->BindKey(EKeys::M, IE_Pressed, this, &ALakesideCharacter::HandlePhone);
+	PlayerInputComponent->BindKey(EKeys::F, IE_Pressed, this, &ALakesideCharacter::HandleComputer);
+	PlayerInputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &ALakesideCharacter::HandleReply);
+
 	// Direct lightweight bindings for M2 renovation tools & placement controls
 	PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ALakesideCharacter::HandlePrimaryStart);
 	PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Released, this, &ALakesideCharacter::HandlePrimaryEnd);
@@ -310,8 +316,42 @@ void ALakesideCharacter::HandleSprintEnd()
 	UpdateMovementSpeedForCarry();
 }
 
+bool ALakesideCharacter::DeviceOpen() const
+{
+	auto* PC = Cast<APlayerController>(GetController());
+	auto* HUD = PC ? Cast<ALakesideHUD>(PC->GetHUD()) : nullptr;
+	return HUD && HUD->IsDeviceOpen();
+}
+
+void ALakesideCharacter::HandlePhone()
+{
+	auto* PC = Cast<APlayerController>(GetController());
+	if (auto* HUD = PC ? Cast<ALakesideHUD>(PC->GetHUD()) : nullptr)
+	{
+		HandlePrimaryEnd();
+		HUD->ToggleDevice(false);
+	}
+}
+
+void ALakesideCharacter::HandleComputer()
+{
+	auto* PC = Cast<APlayerController>(GetController());
+	if (auto* HUD = PC ? Cast<ALakesideHUD>(PC->GetHUD()) : nullptr)
+	{
+		HandlePrimaryEnd();
+		HUD->ToggleDevice(true);
+	}
+}
+
+void ALakesideCharacter::HandleReply()
+{
+	auto* PC = Cast<APlayerController>(GetController());
+	if (auto* HUD = PC ? Cast<ALakesideHUD>(PC->GetHUD()) : nullptr) HUD->Respond();
+}
+
 void ALakesideCharacter::HandleInteract()
 {
+	if (DeviceOpen()) return;
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
 		if (ALakesideHUD* HUD = Cast<ALakesideHUD>(PC->GetHUD()))
@@ -355,6 +395,7 @@ void ALakesideCharacter::HandleInteract()
 
 void ALakesideCharacter::HandleJumpStart()
 {
+	if (DeviceOpen()) return;
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
 		if (ALakesideHUD* HUD = Cast<ALakesideHUD>(PC->GetHUD()))
@@ -381,6 +422,7 @@ void ALakesideCharacter::HandleJumpEnd()
 
 void ALakesideCharacter::HandleCycleTime()
 {
+	if (DeviceOpen()) return;
 	if (UWorld* World = GetWorld())
 	{
 		if (ULakesideTimeOfDaySubsystem* TimeSub = World->GetSubsystem<ULakesideTimeOfDaySubsystem>())
@@ -679,16 +721,16 @@ FText ALakesideCharacter::GetToolDetailText() const
 	switch (CurrentTool)
 	{
 	case ELakesideTool::Mop:
-		return FText::FromString(TEXT("拖把  按住左键擦污渍"));
+		return FText::FromString(TEXT("按住左键擦掉污渍"));
 	case ELakesideTool::Hammer:
-		return FText::FromString(TEXT("修补锤  左键敲紧损坏处"));
+		return FText::FromString(TEXT("点击左键钉牢木板"));
 	case ELakesideTool::Roller:
-		return FText::Format(FText::FromString(TEXT("滚筒 {0}  C 换色")), GetCurrentPaintName());
+		return FText::Format(FText::FromString(TEXT("当前用的是{0}，按 C 换色")), GetCurrentPaintName());
 	case ELakesideTool::Furniture:
 		if (PlacementComponent)
 		{
 			const FLakesideFurnitureItem Item = PlacementComponent->GetCurrentItem();
-			return FText::Format(FText::FromString(TEXT("摆放 {0}  Q R 旋转  Tab 切换  Z 撤销")), Item.DisplayName);
+			return FText::Format(FText::FromString(TEXT("摆放{0}\n按 Q 或 R 旋转，按 Tab 换家具\n按 Z 撤销")), Item.DisplayName);
 		}
 		return FText::FromString(TEXT("摆放模式"));
 	default:
@@ -699,11 +741,15 @@ FText ALakesideCharacter::GetToolDetailText() const
 void ALakesideCharacter::SetHeldTrash(ALakesideTrashActor* Trash)
 {
 	HeldTrash = Trash;
+	if (Trash) SetCurrentTool(ELakesideTool::Hand);
+	OnToolChanged.Broadcast(CurrentTool, GetToolDetailText());
 }
 
 void ALakesideCharacter::SetCarriedItem(ALakesideCarryItemActor* Item)
 {
 	CarriedItem = Item;
+	if (Item) SetCurrentTool(ELakesideTool::Hand);
+	OnToolChanged.Broadcast(CurrentTool, GetToolDetailText());
 	UpdateMovementSpeedForCarry();
 }
 
@@ -755,6 +801,7 @@ void ALakesideCharacter::UpdateCameraKick(float DeltaTime)
 
 void ALakesideCharacter::HandlePrimaryStart()
 {
+	if (DeviceOpen()) return;
 	if (bOpeningIntroLocked || CurrentSeat.IsValid())
 	{
 		return;
@@ -798,12 +845,13 @@ void ALakesideCharacter::HandlePrimaryEnd()
 	bPrimaryHeld = false;
 }
 
-void ALakesideCharacter::HandleToolHand() { if (!bOpeningIntroLocked && !CurrentSeat.IsValid()) SetCurrentTool(ELakesideTool::Hand); }
-void ALakesideCharacter::HandleToolMop() { if (!bOpeningIntroLocked && !CurrentSeat.IsValid()) SetCurrentTool(ELakesideTool::Mop); }
-void ALakesideCharacter::HandleToolHammer() { if (!bOpeningIntroLocked && !CurrentSeat.IsValid()) SetCurrentTool(ELakesideTool::Hammer); }
-void ALakesideCharacter::HandleToolRoller() { if (!bOpeningIntroLocked && !CurrentSeat.IsValid()) SetCurrentTool(ELakesideTool::Roller); }
+void ALakesideCharacter::HandleToolHand() { if (!DeviceOpen() && !bOpeningIntroLocked && !CurrentSeat.IsValid()) SetCurrentTool(ELakesideTool::Hand); }
+void ALakesideCharacter::HandleToolMop() { if (!DeviceOpen() && !bOpeningIntroLocked && !CurrentSeat.IsValid()) SetCurrentTool(ELakesideTool::Mop); }
+void ALakesideCharacter::HandleToolHammer() { if (!DeviceOpen() && !bOpeningIntroLocked && !CurrentSeat.IsValid()) SetCurrentTool(ELakesideTool::Hammer); }
+void ALakesideCharacter::HandleToolRoller() { if (!DeviceOpen() && !bOpeningIntroLocked && !CurrentSeat.IsValid()) SetCurrentTool(ELakesideTool::Roller); }
 void ALakesideCharacter::HandleToolFurniture()
 {
+	if (DeviceOpen()) return;
 	if (bOpeningIntroLocked || CurrentSeat.IsValid())
 	{
 		return;
@@ -813,6 +861,7 @@ void ALakesideCharacter::HandleToolFurniture()
 
 void ALakesideCharacter::HandleCyclePaint()
 {
+	if (DeviceOpen()) return;
 	if (bOpeningIntroLocked || CurrentSeat.IsValid())
 	{
 		return;
@@ -822,6 +871,7 @@ void ALakesideCharacter::HandleCyclePaint()
 
 void ALakesideCharacter::HandleRotateLeft()
 {
+	if (DeviceOpen()) return;
 	if (!bOpeningIntroLocked && !CurrentSeat.IsValid() && CurrentTool == ELakesideTool::Furniture && PlacementComponent)
 	{
 		PlacementComponent->RotatePreview(bIsSprinting ? -15.0f : -45.0f);
@@ -830,6 +880,7 @@ void ALakesideCharacter::HandleRotateLeft()
 
 void ALakesideCharacter::HandleRotateRight()
 {
+	if (DeviceOpen()) return;
 	if (!bOpeningIntroLocked && !CurrentSeat.IsValid() && CurrentTool == ELakesideTool::Furniture && PlacementComponent)
 	{
 		PlacementComponent->RotatePreview(bIsSprinting ? 15.0f : 45.0f);
@@ -838,6 +889,12 @@ void ALakesideCharacter::HandleRotateRight()
 
 void ALakesideCharacter::HandleCycleFurniture()
 {
+	if (DeviceOpen())
+	{
+		auto* PC = Cast<APlayerController>(GetController());
+		if (auto* HUD = PC ? Cast<ALakesideHUD>(PC->GetHUD()) : nullptr) HUD->SwitchList();
+		return;
+	}
 	if (!bOpeningIntroLocked && !CurrentSeat.IsValid() && CurrentTool == ELakesideTool::Furniture && PlacementComponent)
 	{
 		PlacementComponent->CycleItem(1);
@@ -847,6 +904,7 @@ void ALakesideCharacter::HandleCycleFurniture()
 
 void ALakesideCharacter::HandleUndoFurniture()
 {
+	if (DeviceOpen()) return;
 	if (!bOpeningIntroLocked && !CurrentSeat.IsValid() && PlacementComponent)
 	{
 		PlacementComponent->UndoLastPlacement();
@@ -855,6 +913,7 @@ void ALakesideCharacter::HandleUndoFurniture()
 
 void ALakesideCharacter::HandleRemoveFurniture()
 {
+	if (DeviceOpen()) return;
 	if (bOpeningIntroLocked || CurrentSeat.IsValid() || !FirstPersonCamera || !GetWorld() || !PlacementComponent)
 	{
 		return;
@@ -926,6 +985,37 @@ void ALakesideCharacter::RefreshToolVisualGeometry()
 		return;
 	}
 
+	// Imported Fab meshes retain their authored material slots. The two mop parts
+	// share the original scene origin and must receive the same transform.
+	const bool bMop = CurrentTool == ELakesideTool::Mop;
+	const bool bHammer = CurrentTool == ELakesideTool::Hammer;
+	const TCHAR* Path = bMop ? TEXT("/Game/Fab/LakeTools/Mop/Mop/StaticMeshes/Object_6.Object_6")
+		: bHammer ? TEXT("/Game/Fab/LakeTools/Hammer/Hammer/StaticMeshes/Hammer.Hammer")
+		: TEXT("/Game/Fab/LakeTools/Roller/Roller/StaticMeshes/Roller.Roller");
+	UStaticMesh* Body = LoadObject<UStaticMesh>(nullptr, Path, nullptr, LOAD_NoWarn);
+	UStaticMesh* Pad = bMop ? LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Fab/LakeTools/Mop/Mop/StaticMeshes/Object_4.Object_4"), nullptr, LOAD_NoWarn) : nullptr;
+	if (Body && (!bMop || Pad))
+	{
+		const FTransform Pose = bMop ? FTransform(FRotator(-49,180,0), FVector(56,-9,-22), FVector(.68))
+			: bHammer ? FTransform(FRotator(0,-32,-90), FVector(0,0,3))
+			: FTransform(FRotator(8,75,0), FVector(2,0,-5), FVector(.82));
+		ToolHandleMesh->EmptyOverrideMaterials();
+		ToolHandleMesh->SetStaticMesh(Body);
+		ToolHandleMesh->SetRelativeTransform(Pose);
+		ToolHeadMesh->SetVisibility(bMop);
+		if (bMop)
+		{
+			ToolHeadMesh->EmptyOverrideMaterials();
+			ToolHeadMesh->SetStaticMesh(Pad);
+			ToolHeadMesh->SetRelativeTransform(Pose);
+		}
+		return;
+	}
+	UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	ToolHandleMesh->SetStaticMesh(Cylinder);
+	ToolHeadMesh->SetStaticMesh(Cylinder);
+	ToolHandleMesh->SetMaterial(0,ToolHandleMID);
+	ToolHeadMesh->SetMaterial(0,ToolHeadMID);
 	if (CurrentTool == ELakesideTool::Mop)
 	{
 		ToolHandleMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 0.0f));

@@ -32,6 +32,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
 	void RefreshAndBroadcastStats();
 
+	struct FErrand
+	{
+		FString Action;
+		FString Hint;
+		bool bDone;
+		bool bShed;
+	};
+	const TArray<FErrand>& GetErrands() const { return Errands; }
+
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
 	FLakesideRenovationStats GetStats() const { return CachedStats; }
 
@@ -120,6 +129,7 @@ private:
 	TArray<FLakesideFurnitureItem> FurnitureCatalog;
 
 	FLakesideRenovationStats CachedStats;
+	TArray<FErrand> Errands;
 	bool bDirtChainClearTriggered = false;
 	bool bDirtHintTriggered = false;
 };

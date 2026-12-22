@@ -120,6 +120,8 @@ void ULakesidePlacementComponent::EnsurePreviewActor()
 	PreviewMeshComp->SetMobility(EComponentMobility::Movable);
 	PreviewMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	PreviewMeshComp->SetCastShadow(false);
+	// Only the translucent placement ghost needs the conventional mesh path.
+	PreviewMeshComp->bDisallowNanite = true;
 	PreviewMeshComp->RegisterComponent();
 
 	if (UMaterialInterface* BaseMat = ULakesideRenovationSubsystem::LoadPreviewMaterial())
@@ -190,7 +192,7 @@ void ULakesidePlacementComponent::UpdatePreviewTransform()
 	Params.AddIgnoredActor(PreviewActor);
 	const bool bHit = World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params);
 
-	if (!bHit)
+	if (!bHit || !PreviewMeshComp->GetStaticMesh())
 	{
 		bHasValidSurface = false;
 		bCurrentPlacementValid = false;
@@ -198,7 +200,14 @@ void ULakesidePlacementComponent::UpdatePreviewTransform()
 		return;
 	}
 
-	bHasValidSurface = Hit.ImpactNormal.Z > 0.85f;
+	// The catalogue contains floor furniture only. Reject props, seat cushions
+	// and narrow ledges even when the initial trace hits an upward normal.
+	const AActor* Surface = Hit.GetActor();
+	const FString Label = Surface ? Surface->GetActorNameOrLabel() : FString();
+	bHasValidSurface = Hit.ImpactNormal.Z > 0.98f && Surface &&
+		(Surface->ActorHasTag(TEXT("FurnitureSurface")) || Label == TEXT("Lodge_Floor") ||
+		 Label == TEXT("Lodge_Deck_West") || Label == TEXT("Lodge_Deck_South") ||
+		 Label == TEXT("M1_IslandTerrain") || Label == TEXT("Shed_Floor") || Label.EndsWith(TEXT("_Rug")));
 	FVector Snapped = Hit.ImpactPoint;
 	if (GridSnapSize > 1.0f)
 	{
@@ -207,7 +216,6 @@ void ULakesidePlacementComponent::UpdatePreviewTransform()
 	}
 	CurrentPlaceLocation = Snapped;
 
-	const FLakesideFurnitureItem Item = GetCurrentItem();
 	const FRotator Rot(0.0f, PreviewYaw, 0.0f);
 	float MinZOffset = 0.0f;
 	if (UStaticMesh* Mesh = PreviewMeshComp->GetStaticMesh())
@@ -221,15 +229,29 @@ void ULakesidePlacementComponent::UpdatePreviewTransform()
 	bool bBlocked = !bHasValidSurface;
 	if (!bBlocked)
 	{
-		FVector CheckExt = Item.CollisionExtent;
-		CheckExt.Z = FMath::Max(12.0f, CheckExt.Z - 4.0f);
-		const FVector CheckCenter = Snapped + FVector(0.0f, 0.0f, CheckExt.Z + 6.0f);
+		const FBox Local = PreviewMeshComp->GetStaticMesh()->GetBoundingBox();
+		const FVector Scale = PreviewMeshComp->GetComponentScale();
+		FVector CheckExt = Local.GetExtent() * Scale;
+		const FVector CheckCenter = PreviewMeshComp->GetComponentTransform().TransformPosition(Local.GetCenter());
+		CheckExt.Z = FMath::Max(0.1, CheckExt.Z - 0.8);
+		// Check the snapped footprint, including off-centre pivots and rotated corners.
+		for (double X : {-0.93, 0.93})
+		{
+			for (double Y : {-0.93, 0.93})
+			{
+				FVector Corner = CheckCenter + Rot.RotateVector(FVector(CheckExt.X*X, CheckExt.Y*Y, 0));
+				Corner.Z = Snapped.Z;
+				FHitResult Support;
+				if (!World->LineTraceSingleByChannel(Support, Corner + FVector(0,0,3), Corner - FVector(0,0,3), ECC_Visibility, Params)
+					|| Support.ImpactNormal.Z < 0.85) bBlocked = true;
+			}
+		}
 		TArray<FOverlapResult> Overlaps;
 		FCollisionObjectQueryParams ObjParams;
 		ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
 		ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
 		ObjParams.AddObjectTypesToQuery(ECC_Pawn);
-		FCollisionQueryParams OverParams(SCENE_QUERY_STAT(LakesidePlacementOverlap), false, OwnerCharacter);
+		FCollisionQueryParams OverParams(SCENE_QUERY_STAT(LakesidePlacementOverlap), false);
 		OverParams.AddIgnoredActor(PreviewActor);
 		if (World->OverlapMultiByObjectType(Overlaps, CheckCenter, Rot.Quaternion(), ObjParams, FCollisionShape::MakeBox(CheckExt), OverParams))
 		{
@@ -238,11 +260,6 @@ void ULakesidePlacementComponent::UpdatePreviewTransform()
 				if (AActor* OverActor = Res.GetActor())
 				{
 					if (OverActor->IsA<ALakesideDirtActor>())
-					{
-						continue;
-					}
-					const FString Label = OverActor->GetActorNameOrLabel();
-					if (Label.Contains(TEXT("Floor")) || Label.Contains(TEXT("Deck")) || Label.Contains(TEXT("Terrain")) || Label.Contains(TEXT("Plinth")) || Label.Contains(TEXT("Step")))
 					{
 						continue;
 					}
@@ -264,6 +281,7 @@ void ULakesidePlacementComponent::UpdatePreviewTransform()
 
 bool ULakesidePlacementComponent::TryPlaceCurrentItem()
 {
+	if (bIsActive) UpdatePreviewTransform();
 	if (!bIsActive || !bCurrentPlacementValid)
 	{
 		return false;
@@ -302,7 +320,7 @@ bool ULakesidePlacementComponent::TryPlaceCurrentItem()
 	{
 		Sub->SpawnBurstParticles(CurrentPlaceLocation + FVector(0.0f, 0.0f, 8.0f), FVector::UpVector, FLinearColor(0.86f, 0.78f, 0.62f, 1.0f), 6, 125.0f, 2.2f);
 		Sub->NotifyFurniturePlaced(GetPlacedCount());
-		Sub->EmitToast(FText::Format(FText::FromString(TEXT("已放置{0}  Z 撤销")), Item.DisplayName), 2.4f);
+		Sub->EmitToast(FText::Format(FText::FromString(TEXT("已放好{0}，按 Z 撤销")), Item.DisplayName), 2.4f);
 	}
 	return true;
 }

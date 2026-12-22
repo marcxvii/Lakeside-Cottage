@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run M2 renovation population & Before/Half/After 1920x1080 offscreen captures via UE 5.9 MCP.
+"""Run M2 Before/Half/After 1920x1080 offscreen captures via UE 5.9 MCP.
 
 Editor must be running with -ModelContextProtocolPort=8090.
 """
@@ -55,13 +55,20 @@ def main() -> int:
         s = json.dumps(u, ensure_ascii=False)
         return "running a slow task" in s
 
-    # 1. Verify project dir & run populate_m2_renovation.py
+    # 1. Check the saved map without rebuilding gameplay actors.
     exec_py(r'''
 import unreal
 p = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()).replace("\\", "/")
 print("PROJECT_DIR=", p)
 assert "unreal-lakeside" in p, f"Bad project dir: {p}"
-exec(open(r"D:/Lakeside-Cottage/unreal-lakeside/Tools/populate_m2_renovation.py", encoding="utf-8").read(), {"__name__": "__main__"})
+world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+if not world or world.get_name() != "Lakeside_Main" or unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages():
+    raise RuntimeError("Verification requires a clean Lakeside_Main")
+for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors():
+    label = a.get_actor_label()
+    if label.startswith("M2_") and not a.actor_has_tag(label):
+        raise RuntimeError(f"Missing task tag: {label}")
+
 ''')
 
     # 2. Helper to capture a list of (filename, camera_label)

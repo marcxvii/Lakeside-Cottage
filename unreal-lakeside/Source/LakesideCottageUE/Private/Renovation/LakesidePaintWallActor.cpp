@@ -119,9 +119,9 @@ FText ALakesidePaintWallActor::GetInteractPrompt_Implementation(ALakesideCharact
 	{
 		if (bFullyPainted)
 		{
-			return FText::Format(FText::FromString(TEXT("按住左键重刷{0}  C 换色")), Interactor->GetCurrentPaintName());
+			return FText::Format(FText::FromString(TEXT("按住左键重新刷上{0}")), Interactor->GetCurrentPaintName());
 		}
-		return FText::Format(FText::FromString(TEXT("按住左键刷漆{0}  C 换色")), Interactor->GetCurrentPaintName());
+		return FText::Format(FText::FromString(TEXT("按住左键刷上{0}")), Interactor->GetCurrentPaintName());
 	}
 	return FText::FromString(TEXT("E 换滚筒刷墙"));
 }

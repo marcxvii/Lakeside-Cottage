@@ -323,7 +323,7 @@ def build_island_terrain_material():
     mel.connect_material_expressions(wpos, "", mask_xy, "")
 
     uv_scale = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -1280, 40)
-    uv_scale.set_editor_property("r", 0.0024)
+    uv_scale.set_editor_property("r", 0.0045)
     uv = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -1100, -40)
     mel.connect_material_expressions(mask_xy, "", uv, "A")
     mel.connect_material_expressions(uv_scale, "", uv, "B")
@@ -344,6 +344,9 @@ def build_island_terrain_material():
     r_alb = sample("rock", "albedo", -860, 80)
     r_nor = sample("rock", "nor_gl", -860, 280, normal=True)
 
+    for gravel in (r_alb, r_nor):
+        gravel.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_BIAS)
+        gravel.set_editor_property("const_mip_value", -1)
     sand_set = "terrain_sand" if tex_cc0("terrain_sand", "albedo") else "rock"
     s_alb = sample(sand_set, "albedo", -860, 540)
 
@@ -419,6 +422,35 @@ def build_island_terrain_material():
     mel.connect_material_expressions(lerp_rg, "", lerp_sand, "B")
     mel.connect_material_expressions(shore_sat, "", lerp_sand, "Alpha")
 
+    # Paint the trail on the terrain itself. The distance field joins at bends,
+    # ends at the steps and skips the boardwalk crossing.
+    points = META["trail_points"] + [[-790, -110, 0]]
+    trail = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, -420, -920)
+    inputs = []
+    for name in ("XY", "Grain"):
+        pin = unreal.CustomInput()
+        pin.set_editor_property("input_name", name)
+        inputs.append(pin)
+    trail.set_editor_property("inputs", inputs)
+    trail.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+    code = ["float d = 1e10;"]
+    for i, (a, b) in enumerate(zip(points, points[1:])):
+        if i == 3:
+            continue
+        code.append(f"{{float2 p=XY-float2({a[0]}, {a[1]}); "
+                    f"float2 v=float2({b[0]-a[0]}, {b[1]-a[1]}); "
+                    "float2 q=p-v*saturate(dot(p,v)/dot(v,v)); d=min(d,dot(q,q));}")
+    code.append("return 1-smoothstep(84,137,sqrt(d)+45*(Grain-0.4));")
+    trail.set_editor_property("code", " ".join(code))
+    assert mel.connect_material_expressions(mask_xy, "", trail, "XY")
+    assert mel.connect_material_expressions(g_alb, "R", trail, "Grain")
+    grass = mel.create_material_expression(mat, unreal.MaterialExpressionOneMinus, -510, -820)
+    mel.connect_material_expressions(trail, "", grass, "")
+    cover = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -360, -720)
+    mel.connect_material_expressions(grass, "", cover, "A")
+    mel.connect_material_expressions(slope_sat, "", cover, "B")
+    mel.connect_material_expressions(cover, "", lerp_rg, "Alpha")
+
     # Macro noise color richness
     noise = mel.create_material_expression(mat, unreal.MaterialExpressionNoise, -460, -640)
     noise.set_editor_property("scale", 0.00042)
@@ -442,7 +474,7 @@ def build_island_terrain_material():
     lerp_nor = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -240, 120)
     mel.connect_material_expressions(r_nor, "", lerp_nor, "A")
     mel.connect_material_expressions(g_nor, "", lerp_nor, "B")
-    mel.connect_material_expressions(slope_sat, "", lerp_nor, "Alpha")
+    mel.connect_material_expressions(cover, "", lerp_nor, "Alpha")
     mel.connect_material_property(lerp_nor, "", unreal.MaterialProperty.MP_NORMAL)
 
     matte_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -240, 320)
@@ -1242,18 +1274,6 @@ def build_world_and_forest(m: dict, terrain_mesh):
                 spawn_mesh(bw_pile, f"CoastJetty_Pile_{k}", unreal.Vector(jx, jy, WATER_Z - 72.0),
                            rot=unreal.Rotator(roll=0.0, pitch=0.0, yaw=180.0),
                            scale=unreal.Vector(1.0, 1.3, 1.0))
-
-    # 3. Narrow cozy gravel trail hugging the dense pine forest floor
-    for i, (tx, ty, tz, pitch, yaw) in enumerate(META["trail_samples"]):
-        spawn_mesh(
-            "/Engine/BasicShapes/Plane",
-            f"Trail_Seg_{i}",
-            unreal.Vector(tx, ty, tz - 1.0),
-            rot=unreal.Rotator(roll=0.0, pitch=pitch, yaw=yaw),
-            scale=unreal.Vector(4.9, 2.55, 1.0),
-            mat=m["trail"],
-            no_collision=True,
-        )
 
     # 4. TidewatchLite Boardwalk across the pine ravine (segment 3: P3 -> P4)
     p3, p4 = META["trail_points"][3], META["trail_points"][4]

@@ -10,6 +10,7 @@
 #include "TimerManager.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
@@ -88,6 +89,14 @@ void ALakesideHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 	BoundCharacter.Reset();
 
+	if (bDeviceOpen)
+	{
+		if (APlayerController* PC = GetOwningPlayerController())
+		{
+			PC->SetIgnoreMoveInput(false);
+			PC->SetIgnoreLookInput(false);
+		}
+	}
 	if (bOpeningIntroActive)
 	{
 		bOpeningIntroActive = false;
@@ -130,7 +139,8 @@ void ALakesideHUD::DismissOpeningIntro()
 	if (!bSentCoastNote)
 	{
 		bSentCoastNote = true;
-		ShowNote(FText::FromString(TEXT("老顾：飞机停稳了就沿着岸灯往松林里走，我在湖边等你")), 6.0f);
+		RefreshGuide();
+		ShowNote(FText::FromString(TEXT("老顾发来一条短信，按 M 查看")), 6.0f);
 	}
 }
 
@@ -187,25 +197,38 @@ void ALakesideHUD::CheckArrivalLandmarks()
 	}
 
 	const FVector Loc = Pawn->GetActorLocation();
+	const bool bDesk = NearComputer();
+	const bool bShed = FVector::Dist2D(Loc, FVector(-2600,6200,0)) < 650;
+	if (bNearDesk != bDesk || bAtShed != bShed)
+	{
+		bNearDesk = bDesk;
+		bAtShed = bShed;
+		RefreshGuide();
+	}
 
 	if (!bSentCoastNote && Loc.X < -10000.0f)
 	{
 		bSentCoastNote = true;
-		ShowNote(FText::FromString(TEXT("老顾：飞机停稳了就沿着岸灯往松林里走，我在湖边等你")), 6.0f);
+		RefreshGuide();
+		ShowNote(FText::FromString(TEXT("老顾发来一条短信，按 M 查看")), 6.0f);
 		return;
 	}
 
-	if (!bSentRevealNote && Loc.X > -6500.0f && Loc.X < -3200.0f && FMath::Abs(Loc.Y) < 4000.0f)
+	if (!bSentPorchNote && !bSentRevealNote && Loc.X > -6500.0f && Loc.X < -3200.0f && FMath::Abs(Loc.Y) < 5500.0f)
 	{
 		bSentRevealNote = true;
-		ShowNote(FText::FromString(TEXT("老顾：高处正好能望见内湖和你的小屋，下坡就到")), 5.5f);
+		Conversation += TEXT("\n过了木桥就往坡下走，湖边那栋就是。");
+		RefreshGuide();
+		ShowNote(FText::FromString(TEXT("老顾发来了去小屋的路线")), 5.5f);
 		return;
 	}
 
 	if (!bSentPorchNote && Loc.Size2D() < 1100.0f)
 	{
 		bSentPorchNote = true;
-		ShowNote(FText::FromString(TEXT("老顾：推门进去看看，收拾完来栈桥棚屋找我")), 5.5f);
+		Conversation += TEXT("\n屋里有几个旧箱子，扔进餐桌旁的筐里就行。拖把和锤子都给你留了。");
+		RefreshGuide();
+		ShowNote(FText::FromString(TEXT("老顾发来了收拾小屋的清单")), 5.5f);
 	}
 }
 
@@ -376,6 +399,35 @@ void ALakesideHUD::BuildSlateHUD()
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Fill)
 		[
+			SAssignNew(Device, SBorder)
+			.Visibility(EVisibility::Collapsed)
+			.HAlign(HAlign_Center).VAlign(VAlign_Center)
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor(0.005f,0.012f,0.016f,0.58f))
+			[
+				SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+				[
+				SNew(SBorder).Padding(24)
+				.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+				.BorderBackgroundColor(FLinearColor(0.017f,0.038f,0.044f,0.98f))
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[ SAssignNew(DeviceTitle,STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",20))
+						.ColorAndOpacity(FLinearColor(.64f,.89f,.77f)) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0,14)
+					[ SAssignNew(Messages,STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",14)).WrapTextAt(520).LineHeightPercentage(1.12f) ]
+					+ SVerticalBox::Slot().AutoHeight()
+					[ SAssignNew(Checklist,STextBlock).LineHeightPercentage(1.18f).Font(FCoreStyle::GetDefaultFontStyle("Regular",13)) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0,14,0,0)
+					[ SAssignNew(DeviceHint,STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",14))
+						.ColorAndOpacity(FLinearColor(.96f,.75f,.46f)) ]
+				]
+				]
+			]
+		]
+		+ SOverlay::Slot()
+		[
 			SAssignNew(IntroCurtain, SBorder)
 			.Visibility(EVisibility::Collapsed)
 			.HAlign(HAlign_Center)
@@ -389,21 +441,21 @@ void ALakesideHUD::BuildSlateHUD()
 					SNew(STextBlock)
 					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 20))
 					.ColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.91f, 0.87f, 1.0f)))
-					.Text(FText::FromString(TEXT("在城市连轴转了几年，是时候停下来喘口气")))
+					.Text(FText::FromString(TEXT("老顾给你留了把钥匙")))
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.0f, 0.0f, 0.0f, 12.0f)).HAlign(HAlign_Center)
 				[
 					SNew(STextBlock)
 					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 20))
 					.ColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.91f, 0.87f, 1.0f)))
-					.Text(FText::FromString(TEXT("老顾在海边的这座小岛上留了一栋木屋给你")))
+					.Text(FText::FromString(TEXT("他那栋空了半年的小屋就在湖边")))
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.0f, 0.0f, 0.0f, 28.0f)).HAlign(HAlign_Center)
 				[
 					SNew(STextBlock)
 					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 20))
 					.ColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.91f, 0.87f, 1.0f)))
-					.Text(FText::FromString(TEXT("顺着碎石小路往高处走，到了就给我发消息")))
+					.Text(FText::FromString(TEXT("沿碎石路穿过松林，过了栈桥就能看见湖")))
 				]
 				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 				[
@@ -439,6 +491,11 @@ void ALakesideHUD::RemoveSlateHUD()
 	ToolLabel.Reset();
 	ProgressCard.Reset();
 	ProgressLabel.Reset();
+	Device.Reset();
+	DeviceTitle.Reset();
+	DeviceHint.Reset();
+	Messages.Reset();
+	Checklist.Reset();
 	IntroCurtain.Reset();
 	NoteCard.Reset();
 	NoteLabel.Reset();
@@ -482,6 +539,7 @@ void ALakesideHUD::HandleToolChanged(ELakesideTool NewTool, FText DetailText)
 		return;
 	}
 	const bool bShow = (NewTool != ELakesideTool::Hand) && !DetailText.IsEmpty();
+	RefreshGuide();
 	ToolLabel->SetText(DetailText);
 	ToolPill->SetVisibility(bShow ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
 }
@@ -497,12 +555,129 @@ void ALakesideHUD::HandleRenovationStatsChanged(const FLakesideRenovationStats& 
 		ProgressCard->SetVisibility(EVisibility::Collapsed);
 		return;
 	}
-	const FString Summary = FString::Printf(
-		TEXT("翻新进度 已完成 %d 共 %d 项"),
-		Stats.GetCompletedTasks(),
-		Stats.GetTotalTasks());
-	ProgressLabel->SetText(FText::FromString(Summary));
-	ProgressCard->SetVisibility(EVisibility::HitTestInvisible);
+	RefreshGuide();
+}
+
+bool ALakesideHUD::NearComputer() const
+{
+	const auto* PC = GetOwningPlayerController();
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	if (!Pawn) return false;
+	const FVector P = Pawn->GetActorLocation();
+	return P.X > 95 && P.X < 400 && P.Y > -132 && P.Y < 170 && P.Z > 35 && P.Z < 250;
+}
+
+void ALakesideHUD::ToggleDevice(bool bComputer)
+{
+	if (bOpeningIntroActive || !Device || (!bDeviceOpen && bComputer && !NearComputer())) return;
+	auto* PC = GetOwningPlayerController();
+	auto* Player = PC ? Cast<ALakesideCharacter>(PC->GetPawn()) : nullptr;
+	if (!Player) return;
+	if (bDeviceOpen && bComputer != bDesktop) return;
+	bDeviceOpen = !bDeviceOpen;
+	bDesktop = bComputer && bDeviceOpen;
+	bShowShed = bAtShed;
+	if (bDeviceOpen) HideNote();
+	PC->SetIgnoreMoveInput(bDeviceOpen);
+	PC->SetIgnoreLookInput(bDeviceOpen);
+	Device->SetVisibility(bDeviceOpen ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	RefreshGuide();
+}
+
+void ALakesideHUD::SwitchList()
+{
+	if (!bDeviceOpen || bDesktop || (!bAccepted && !bAtShed)) return;
+	bShowShed = !bShowShed;
+	RefreshGuide();
+}
+
+void ALakesideHUD::Respond()
+{
+	if (!bDeviceOpen) return;
+	if (bDesktop)
+	{
+		const auto* Reno = BoundRenovationSubsystem.Get();
+		if (!Reno || !Reno->GetErrands().ContainsByPredicate([](const auto& Task){ return Task.bShed && !Task.bDone; })) return;
+		if (bAccepted) return;
+		bAccepted = true;
+		Conversation += TEXT("\n\n我\n棚子的事交给我。\n\n老顾\n谢了！从小屋往湖边的栈桥走，棚子就在岸边。");
+	}
+	else if (!bAccepted && !bReplied)
+	{
+		bReplied = true;
+		Conversation += TEXT("\n\n我\n落地了，别惦记。\n\n老顾\n还有件事想请你帮忙，邮件发你了。书房在卧室隔壁。");
+	}
+	RefreshGuide();
+}
+
+void ALakesideHUD::RefreshGuide()
+{
+	auto* Reno = BoundRenovationSubsystem.Get();
+	if (!Reno || !ProgressLabel || !Device) return;
+	FString Pending, Done, Next, Instruction;
+	int32 Remaining = 0;
+	const bool bWork = bDesktop || (bDeviceOpen ? bShowShed : bAtShed);
+	for (const auto& Task : Reno->GetErrands())
+	{
+		if (Task.bShed != bWork) continue;
+		if (!Task.bDone && Next.IsEmpty())
+		{
+			Next = Task.Action;
+			Instruction = Task.Hint;
+		}
+		(Task.bDone ? Done : Pending) += TEXT("\n") + Task.Action;
+		if (!Task.bDone) ++Remaining;
+	}
+
+	FString Guide = TEXT("沿碎石路走到湖边的小屋");
+	if (bWork || bSentPorchNote)
+	{
+		Guide = bWork ? TEXT("修整栈桥边的棚屋") : TEXT("收拾小屋");
+		if (Remaining)
+		{
+			if (const ALakesideCharacter* Player = BoundCharacter.Get())
+			{
+				if (Player->GetHeldTrash())
+				{
+					Next = TEXT("走到餐桌旁的废料筐前");
+					Instruction = TEXT("对准筐按 E 放进去");
+				}
+				else if (Player->GetCarriedItem())
+				{
+					Next = TEXT("把柴火架搬到壁炉右边");
+					Instruction = TEXT("对准地上的标记按 E 放下");
+				}
+			}
+			Guide += FString::Printf(TEXT("，还剩 %d 件事\n%s\n%s"),Remaining,*Next,*Instruction);
+		}
+		else Guide = bWork ? TEXT("棚屋已修好") : (bAccepted ? TEXT("小屋收拾好了") : TEXT("小屋收拾好了，去书房看老顾的邮件"));
+	}
+	if (bAccepted && !bAtShed && Remaining == 0 && Reno->GetStats().GetCompletedTasks() < Reno->GetStats().GetTotalTasks()) Guide += TEXT("\n去湖边的栈桥找棚屋");
+	Guide += bNearDesk ? TEXT("\n按 F 使用电脑") : TEXT("\n按 M 查看手机");
+	ProgressLabel->SetText(FText::FromString(Guide));
+	ProgressCard->SetVisibility(bDeviceOpen ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+	if (!bDeviceOpen) return;
+
+	FString Mail = TEXT("还记得咱俩钓鱼时躲雨的那间棚屋吗？门口有块板松了，地上全是泥。你有空帮我收拾一下吗？");
+	DeviceTitle->SetText(FText::FromString(bDesktop ? TEXT("老顾的邮件") : TEXT("老顾")));
+	Messages->SetWrapTextAt(bDesktop ? 640.f : 400.f);
+	DeviceTitle->SetColorAndOpacity(FSlateColor(bDesktop ? FLinearColor(.56f,.79f,1.f) : FLinearColor(.64f,.89f,.77f)));
+	Messages->SetText(FText::FromString(bDesktop ? (Remaining == 0 ? TEXT("棚屋已经收拾好了，谢谢你。下回我带鱼竿。") : bAccepted ? Mail + TEXT("\n\n你已答应帮老顾修棚屋") : Mail) : Conversation));
+	FString List;
+	if (bSentPorchNote || bWork)
+	{
+		List = bWork ? TEXT("栈桥棚屋") : TEXT("收拾小屋");
+		List += Pending;
+		if (!Done.IsEmpty()) List += TEXT("\n\n已完成") + Done;
+	}
+	Checklist->SetText(FText::FromString(List));
+	FString Hint;
+	if (bDesktop && !bAccepted && Remaining > 0) Hint = TEXT("按回车答应老顾\n");
+	if (!bDesktop && (bAccepted || bAtShed))
+		Hint = bShowShed ? TEXT("按 Tab 查看小屋清单\n") : TEXT("按 Tab 查看棚屋清单\n");
+	if (!bDesktop && !bReplied && !bAccepted) Hint += TEXT("按回车给老顾报个平安\n");
+	Hint += bDesktop ? TEXT("按 F 离开电脑") : TEXT("按 M 收起手机");
+	DeviceHint->SetText(FText::FromString(Hint));
 }
 
 void ALakesideHUD::HandleRenovationToast(FText Message, float DurationSeconds)

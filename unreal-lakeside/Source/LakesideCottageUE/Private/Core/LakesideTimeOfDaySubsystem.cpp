@@ -62,7 +62,7 @@ namespace
 				FColor(218, 232, 255, 255),
 				0.0022f,
 				FLinearColor(0.52f, 0.65f, 0.80f, 1.0f),
-				0.65f
+				0.0f
 			};
 		}
 	}
@@ -125,7 +125,15 @@ void ULakesideTimeOfDaySubsystem::ApplyPresetInternal(ELakesideTimePreset Preset
 			continue;
 		}
 
-		const FString Label = Actor->GetActorNameOrLabel();
+		FString Label = Actor->GetActorNameOrLabel();
+		for (FName Tag : Actor->Tags)
+		{
+			if (Tag.ToString().StartsWith(TEXT("TrailLamp_Light_")) || Tag == TEXT("PorchLight") || Tag == TEXT("ShedLight_Main"))
+			{
+				Label = Tag.ToString();
+				break;
+			}
+		}
 		if (Label == TEXT("Sun_Main"))
 		{
 			Actor->SetActorRotation(Values.SunRotation);
@@ -157,8 +165,8 @@ void ULakesideTimeOfDaySubsystem::ApplyPresetInternal(ELakesideTimePreset Preset
 		{
 			if (UPointLightComponent* LampComp = Actor->FindComponentByClass<UPointLightComponent>())
 			{
-				const float BaseIntensity = Label.StartsWith(TEXT("TrailLamp_Light_")) ? 28.0f
-					: (Label.StartsWith(TEXT("ShedLight_")) ? 42.0f : 38.0f);
+				const float BaseIntensity = Label.StartsWith(TEXT("TrailLamp_Light_")) ? 3.0f
+					: (Label.StartsWith(TEXT("ShedLight_")) ? 12.0f : 9.0f);
 				LampComp->SetIntensity(BaseIntensity * Values.WarmLampMultiplier);
 			}
 		}

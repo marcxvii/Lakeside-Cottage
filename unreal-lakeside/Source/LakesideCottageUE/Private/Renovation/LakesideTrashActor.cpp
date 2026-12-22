@@ -159,7 +159,7 @@ FText ALakesideTrashActor::GetInteractPrompt_Implementation(ALakesideCharacter* 
 	}
 	if (bIsHeld)
 	{
-		return FText::FromString(TEXT("左键抛入筐  E 放下"));
+		return FText::FromString(TEXT("点击左键投进筐里，按 E 放下"));
 	}
 	return FText::Format(FText::FromString(TEXT("E 拾取{0}")), ItemLabel);
 }

@@ -188,6 +188,10 @@ private:
 	void HandleSprintStart();
 	void HandleSprintEnd();
 	void HandleInteract();
+	void HandlePhone();
+	void HandleComputer();
+	void HandleReply();
+	bool DeviceOpen() const;
 	void HandleJumpStart();
 	void HandleJumpEnd();
 	void HandleCycleTime();

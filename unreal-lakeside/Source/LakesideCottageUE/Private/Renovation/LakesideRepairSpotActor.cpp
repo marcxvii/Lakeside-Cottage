@@ -129,7 +129,7 @@ FText ALakesideRepairSpotActor::GetInteractPrompt_Implementation(ALakesideCharac
 	if (IsValid(Interactor) && Interactor->GetCurrentTool() == ELakesideTool::Hammer)
 	{
 		const int32 Left = FMath::Max(1, MaxHits - HitsDone);
-		return FText::Format(FText::FromString(TEXT("左键敲紧{0} 还差{1}下")), SpotLabel, FText::AsNumber(Left));
+		return FText::Format(FText::FromString(TEXT("点击左键钉牢{0}，还差{1}下")), SpotLabel, FText::AsNumber(Left));
 	}
 	return FText::Format(FText::FromString(TEXT("E 换锤子修补{0}")), SpotLabel);
 }

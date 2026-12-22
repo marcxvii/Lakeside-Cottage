@@ -35,7 +35,7 @@ void ULakesideRenovationSubsystem::InitDefaults()
 		Item.Id = TEXT("Stool_Round");
 		Item.DisplayName = FText::FromString(TEXT("原木圆凳"));
 		Item.Price = 160;
-		Item.MeshPath = TEXT("/Game/CC0Import/models/bar_chair_round_01/StaticMeshes/bar_chair_round_01.bar_chair_round_01");
+		Item.MeshPath = TEXT("/Game/CC0Import/furniture/bar_chair_round_01/bar_chair_round_01_1k/StaticMeshes/bar_chair_round_01_1k.bar_chair_round_01_1k");
 		Item.Scale = FVector(1.0f, 1.0f, 1.0f);
 		Item.CollisionExtent = FVector(22.0f, 22.0f, 32.0f);
 		Item.Tint = FLinearColor(0.78f, 0.64f, 0.46f, 1.0f);
@@ -46,7 +46,7 @@ void ULakesideRenovationSubsystem::InitDefaults()
 		Item.Id = TEXT("Chair_Dining");
 		Item.DisplayName = FText::FromString(TEXT("餐椅"));
 		Item.Price = 240;
-		Item.MeshPath = TEXT("/Game/CC0Import/models/dining_chair_02/StaticMeshes/dining_chair_02.dining_chair_02");
+		Item.MeshPath = TEXT("/Game/CC0Import/furniture/dining_chair_02/dining_chair_02_1k/StaticMeshes/dining_chair_02_1k.dining_chair_02_1k");
 		Item.Scale = FVector(1.0f, 1.0f, 1.0f);
 		Item.CollisionExtent = FVector(26.0f, 26.0f, 42.0f);
 		Item.Tint = FLinearColor(0.76f, 0.66f, 0.52f, 1.0f);
@@ -57,7 +57,7 @@ void ULakesideRenovationSubsystem::InitDefaults()
 		Item.Id = TEXT("Nightstand");
 		Item.DisplayName = FText::FromString(TEXT("胡桃木床头柜"));
 		Item.Price = 320;
-		Item.MeshPath = TEXT("/Game/CC0Import/models/ClassicNightstand_01/StaticMeshes/ClassicNightstand_01.ClassicNightstand_01");
+		Item.MeshPath = TEXT("/Game/CC0Import/furniture/ClassicNightstand_01/ClassicNightstand_01_1k/StaticMeshes/ClassicNightstand_01_1k.ClassicNightstand_01_1k");
 		Item.Scale = FVector(1.0f, 1.0f, 1.0f);
 		Item.CollisionExtent = FVector(26.0f, 24.0f, 30.0f);
 		Item.Tint = FLinearColor(0.55f, 0.39f, 0.25f, 1.0f);
@@ -68,7 +68,7 @@ void ULakesideRenovationSubsystem::InitDefaults()
 		Item.Id = TEXT("CoffeeTable");
 		Item.DisplayName = FText::FromString(TEXT("实木茶几"));
 		Item.Price = 480;
-		Item.MeshPath = TEXT("/Game/CC0Import/models/modern_coffee_table_01/StaticMeshes/modern_coffee_table_01.modern_coffee_table_01");
+		Item.MeshPath = TEXT("/Game/CC0Import/furniture/modern_coffee_table_01/modern_coffee_table_01_1k/StaticMeshes/modern_coffee_table_01_1k.modern_coffee_table_01_1k");
 		Item.Scale = FVector(1.0f, 1.0f, 1.0f);
 		Item.CollisionExtent = FVector(52.0f, 34.0f, 22.0f);
 		Item.Tint = FLinearColor(0.68f, 0.54f, 0.38f, 1.0f);
@@ -79,7 +79,7 @@ void ULakesideRenovationSubsystem::InitDefaults()
 		Item.Id = TEXT("LoungeChair");
 		Item.DisplayName = FText::FromString(TEXT("观景单人椅"));
 		Item.Price = 680;
-		Item.MeshPath = TEXT("/Game/CC0Import/models/mid_century_lounge_chair/StaticMeshes/mid_century_lounge_chair.mid_century_lounge_chair");
+		Item.MeshPath = TEXT("/Game/CC0Import/furniture/mid_century_lounge_chair/mid_century_lounge_chair_1k/StaticMeshes/mid_century_lounge_chair_1k.mid_century_lounge_chair_1k");
 		Item.Scale = FVector(1.0f, 1.0f, 1.0f);
 		Item.CollisionExtent = FVector(38.0f, 38.0f, 38.0f);
 		Item.Tint = FLinearColor(0.72f, 0.45f, 0.26f, 1.0f);
@@ -297,6 +297,7 @@ void ULakesideRenovationSubsystem::EmitToast(const FText& Message, float Duratio
 
 void ULakesideRenovationSubsystem::RefreshAndBroadcastStats()
 {
+	Errands.Reset();
 	int32 SavedFurniture = CachedStats.FurniturePlaced;
 	CachedStats = FLakesideRenovationStats();
 	CachedStats.FurniturePlaced = SavedFurniture;
@@ -306,6 +307,7 @@ void ULakesideRenovationSubsystem::RefreshAndBroadcastStats()
 		if (ALakesideTrashActor* Actor = Ptr.Get())
 		{
 			CachedStats.TrashTotal++;
+			Errands.Add(FErrand{FString::Printf(TEXT("把%s放进餐桌旁的废料筐"), *Actor->ItemLabel.ToString()), TEXT("对准物品按 E 拾取"), Actor->IsCleared(), false});
 			if (Actor->IsCleared())
 			{
 				CachedStats.TrashCleared++;
@@ -318,6 +320,11 @@ void ULakesideRenovationSubsystem::RefreshAndBroadcastStats()
 		if (ALakesideDirtActor* Actor = Ptr.Get())
 		{
 			CachedStats.DirtTotal++;
+			Errands.Add(FErrand{Actor->ActorHasTag("M2_Dirt_Shed") ? TEXT("擦掉棚屋门口的污渍") :
+				Actor->ActorHasTag("M2_Dirt_Entry") ? TEXT("擦净门口的地板") :
+				Actor->ActorHasTag("M2_Dirt_Dining") ? TEXT("擦净餐桌和岛台之间的地板") :
+				Actor->ActorHasTag("M2_Dirt_Porch") ? TEXT("擦净门廊的泥印") : TEXT("擦净客厅地毯上的污渍"),
+				TEXT("按 2 拿拖把，再按住左键"), Actor->IsCleaned(), Actor->ActorHasTag("M2_Dirt_Shed")});
 			if (Actor->IsCleaned())
 			{
 				CachedStats.DirtCleaned++;
@@ -330,6 +337,9 @@ void ULakesideRenovationSubsystem::RefreshAndBroadcastStats()
 		if (ALakesideRepairSpotActor* Actor = Ptr.Get())
 		{
 			CachedStats.RepairsTotal++;
+			Errands.Add(FErrand{Actor->ActorHasTag("M2_Repair_Shed") ? TEXT("钉牢棚屋门口的木板") :
+				Actor->ActorHasTag("M2_Repair_Deck") ? TEXT("钉牢门廊的木板") : TEXT("钉牢进门处的木板"),
+				TEXT("按 3 拿锤子，点击左键敲打"), Actor->IsRepaired(), Actor->ActorHasTag("M2_Repair_Shed")});
 			if (Actor->IsRepaired())
 			{
 				CachedStats.RepairsDone++;
@@ -342,6 +352,7 @@ void ULakesideRenovationSubsystem::RefreshAndBroadcastStats()
 		if (ALakesidePaintWallActor* Actor = Ptr.Get())
 		{
 			CachedStats.WallsTotal++;
+			Errands.Add(FErrand{TEXT("给卧室和书房之间的墙刷漆"), TEXT("按 4 拿滚筒，再按住左键"), Actor->IsFullyPainted(), false});
 			if (Actor->IsFullyPainted())
 			{
 				CachedStats.WallsPainted++;
@@ -354,6 +365,7 @@ void ULakesideRenovationSubsystem::RefreshAndBroadcastStats()
 		if (ALakesideInstallSlotActor* Actor = Ptr.Get())
 		{
 			CachedStats.CarryTotal++;
+			Errands.Add(FErrand{TEXT("把岛台旁的柴火架搬到壁炉右侧"), TEXT("对准柴火架按 E 搬起"), Actor->IsOccupied(), false});
 			if (Actor->IsOccupied())
 			{
 				CachedStats.CarryInstalled++;
