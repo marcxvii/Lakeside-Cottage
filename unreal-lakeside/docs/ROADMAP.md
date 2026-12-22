@@ -23,7 +23,8 @@
   - [x] 试点摆放 24 株 `Megaplants Bracken Fern` 与 24 株 `Bulrush` 骨骼网格体（DynamicWind + Nanite Foliage），并实测进程内存 `5.23 GB`、`gpuMs 1.32 ms`（空闲视口）
   - [x] 新增 C++ `ULakesideTimeOfDaySubsystem`（`T` 键切换白天 / 黄昏 / 蓝调暮夜，修复 `unreal.Color` 关键字色温，无 `AEM_MANUAL` 黑屏）+ `ALakesideHUD` 开场 3 行黑屏短文字演绎与老顾 3 段地标轻短讯
   - [x] 完成 12 张 1920×1080 离屏 GPU 验收截图（`m1_*.png`）与 `check_copy.py` 文案门禁通过
-  - [ ] 待后续迭代：替换 `SM_Pine_Tree_*` 为 `Megaplants Baltic Pine` 成树、接入 `Water` 插件 `WaterBody` 与 `PCG` 动态规则散布、给 `Terrace` 露台升级自然石台阶，以及待制作人前台 PIE 实测帧率与体感
+  - [x] **M1.5 制作人试玩反馈升级**：雕塑海岸出生点背后的新月形开阔海湾与登岸木栈道（修复 `Cessna 172` 黑机身，改为白蓝航空涂装）；森林加密至 1,767+ 棵满冠高松（自动过滤枯杆 `SM_Pine_Tree_04`）+ 16 株 `Megaplants Baltic Pine` + 55 株 `Bracken Fern` + 草丛灌木落木，修复暗部天空反光；将原 32 m² 破旧小屋升级为 **100.8 m² 现代北欧木石大宅**（悬挑无柱大露台 + 两级 18cm 缓坡宽台阶轻松步行上台、客厅毛石壁炉/餐厅/厨房岛台/木格栅卧室/双屏电脑房 5 大功能区，门扇与座椅精确贴地 Z=36cm 零穿模），留档 10 张 1920×1080 离屏截图至 `docs/verification/lodge_v2/`
+  - [ ] 待后续迭代：接入 `Water` 插件 `WaterBody` 与 `PCG` 动态规则散布、进一步引入写实室内家具 Fab 包替换精雕几何家具，以及待制作人前台 PIE 实测帧率与体感
 
 - [ ] **M2 — 翻新六动词与手感打磨**
   - [ ] 垃圾抓取抛投（投偏自动回手）

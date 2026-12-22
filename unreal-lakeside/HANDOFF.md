@@ -36,7 +36,7 @@
 | **C++ 工具链** | **就绪** | VS 2022 Build Tools `17.14.38010.16`（MSVC `14.44.35230.0`）+ Win11 SDK `10.0.26100.0` + **`.NET Framework 4.8 SDK`** + `UnrealEditor-LakesideCottageUE.dll` 编译 `0 Error` |
 | **官方 MCP** | **就绪** | 统一空闲端口 **`http://127.0.0.1:8090/mcp`**（Antigravity / OpenCode / Codex 全对齐） |
 | **快捷启动** | **就绪** | 根目录双击 [Open-UE-Editor.cmd](../Open-UE-Editor.cmd) 一键启动带 `.uproject` 与 `8090` 端口的编辑器 |
-| **已有场景** | **M1 海岛可用** | `Content/Maps/Lakeside_Main.umap`（海岸 `Cessna 172` 降落点 → 206.9m 海岸林间碎石步道 + `TidewatchLite` 跨溪木栈道 → 高处 Reveal 豁口 → 自家小屋【已封山墙并对齐门廊加右柱】+ 内湖 + 对岸老顾棚屋与栈桥 + Quixel Megaplants 蕨类/芦苇试点；支持 `T` 键切换白天/黄昏/蓝调暮夜） |
+| **已有场景** | **M1.5 大宅与密林升级完成** | `Content/Maps/Lakeside_Main.umap`（海岸新月形海湾与木栈道 → 白蓝涂装 `Cessna 172` 降落点 → 1,767+ 棵茂密高松 + 16 株 Quixel `Megaplants Baltic Pine` + 55 株 `Bracken Fern` 遮天蔽日森林步道 + `TidewatchLite` 跨溪木栈道 → 高处 Reveal 豁口 → **100.8 m² 现代北欧木石湖畔大宅**【双层挑高人字坡原木吊顶、无柱悬挑大露台、两级 18cm 缓坡宽台阶轻松走入，划分客厅/餐厅/厨房岛台/卧室套房/双屏电脑房 5 大功能区，门扇与座椅零穿模】+ 内湖 + 对岸老顾棚屋与栈桥；`T` 键切换白天/黄昏/蓝调暮夜） |
 | **本地 Fab 资产** | **已就绪（Git 忽略）** | `Cessna 172 Aircraft`（CC-BY）、`TidewatchLite` 木栈道套件、`Megaplants: Baltic Pine / Bracken Fern / Common Bulrush`、`Modular_Rural_Cabin`；`ProceduralVegetationEditor` + `DynamicWind` + `r.Nanite.Foliage=1` 已启用 |
 | **待制作人补测** | 待办 | 前台 1080p Play（PIE）真实帧率实测、从海岸徒步走到小屋的节奏体感，以及 `T` 键切换白天/黄昏/蓝调暮夜观感 |
 
