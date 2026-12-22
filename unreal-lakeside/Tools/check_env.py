@@ -35,6 +35,14 @@ def check_sdk() -> str:
     return f"OK ({', '.join(vers)})" if vers else "MISSING"
 
 
+def check_netfx_sdk() -> str:
+    netfx = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Windows Kits" / "NETFXSDK"
+    if not netfx.exists():
+        return "MISSING (install Microsoft.Net.Component.4.8.SDK via VS Installer)"
+    vers = sorted(p.name for p in netfx.iterdir() if (p / "Include" / "um").exists())
+    return f"OK ({', '.join(vers)})" if vers else "MISSING (Include/um not found)"
+
+
 def check_mcp() -> str:
     payload = json.dumps({
         "jsonrpc": "2.0",
@@ -76,6 +84,7 @@ def main() -> None:
         ("Project", f"OK ({UPROJECT})" if UPROJECT.exists() else "MISSING"),
         ("VS BuildTools", check_vs()),
         ("Windows SDK", check_sdk()),
+        ("NetFx SDK", check_netfx_sdk()),
         ("MCP :8090", check_mcp()),
         ("Git", check_git()),
     ]

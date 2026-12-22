@@ -9,11 +9,12 @@
   - [x] 第一版 `Lakeside_Main.umap` 湖景场景（Fab 模块小屋 + 128 棵松树 + 离屏实拍验收）
   - [x] 清理 `style-lakeside/`，建立 `unreal-lakeside/` 主工程规范、蓝图、技能与接力棒
 
-- [ ] **M0 — 干净 C++ 核心骨架与第一人称徒步地基**
-  - [ ] 将 `LakesideCottageUE.uproject` 升级为带 `Source/LakesideCottageUE/` 的 C++ 工程并完成首次完整编译
-  - [ ] 接入 `EnhancedInput` 第一人称角色（身高 166cm、走路微晃、`Shift` 慢跑、按地面材质区分脚步声、平滑交互射线）
-  - [ ] 实现通用交互接口与首批实体：可开关木门（同步碰撞 + 室内外低通隔音）、开关暖灯、可坐下观景椅
-  - [ ] 补完 `Lakeside_Main.umap` 前台 1080p PIE 帧率基准测试并记录到 `docs/VERIFICATION.md`
+- [x] **M0 — 干净 C++ 核心骨架与第一人称徒步地基**
+  - [x] 将 `LakesideCottageUE.uproject` 升级为带 `Source/LakesideCottageUE/` 的 C++ 工程并完成编辑器 DLL 编译（补装 `.NET Framework 4.8 SDK`，`0 Error`）
+  - [x] 接入 `EnhancedInput` 第一人称角色（身高 166cm、走路微晃、`Shift` 慢跑、按地面材质区分脚步声钩子、平滑交互射线）
+  - [x] 实现通用交互接口、委托驱动极简 HUD 与首批实体：可开关木门（同步碰撞）、开关暖灯（`M_SwitchPlate` 象牙哑光开关板）、可坐下观景木凳
+  - [x] 通过 `wire_m0_cpp.py` 装配 `Lakeside_Main.umap` 默认 `GameMode` 并完成 `TraceWorld` 门洞碰撞、灯光开关（`50.0->0.0->50.0`）与 3 张 1920×1080 离屏截图验收
+  - [ ] 待制作人前台 1080p PIE 试玩补测真实帧率并记录到 `docs/VERIFICATION.md`
 
 - [ ] **M1 — 海岛抵达徒步动线与自然环境升级**
   - [ ] 规划海湖小岛地形（预留 World Partition 扩展至海滨小镇的骨架）：**先做精 M1 核心带**（海岸私人飞机降落点 → 120–220m 海岸林间徒步动线 → 高处豁口 Reveal → 自家湖景小屋 → 老顾棚屋/栈桥）

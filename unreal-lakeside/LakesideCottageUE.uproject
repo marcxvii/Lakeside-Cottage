@@ -2,8 +2,17 @@
 	"FileVersion": 3,
 	"EngineAssociation": "5.9",
 	"Category": "Games",
-	"Description": "Lakeside Cottage UE 5.9 lakeside house quality validation (Blueprint-only prototype)",
-	"Modules": [],
+	"Description": "Lakeside Cottage UE 5.9 (C++ Core + Blueprint/UMG thin shell + Official Unreal MCP)",
+	"Modules": [
+		{
+			"Name": "LakesideCottageUE",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"AdditionalDependencies": [
+				"Engine"
+			]
+		}
+	],
 	"Plugins": [
 		{
 			"Name": "PythonScriptPlugin",
