@@ -1,34 +1,52 @@
-# Lakeside Cottage — UE 5.9 (`unreal-lakeside/`) 开发与 MCP 规则
+# Lakeside Cottage — UE 5.9 (`unreal-lakeside/`) 主项目开发指南
 
-本文件仅作用于 `unreal-lakeside/` 目录。产品方向与玩家文案红线仍以仓库根目录 [AGENTS.md](../AGENTS.md) 与 [docs/REBOOT_BLUEPRINT.md](../docs/REBOOT_BLUEPRINT.md) 为准。
+**玩家文案是验收第一道硬门禁。画面中出现 AI 式分隔符（间隔号、三角符号、竖线、斜杠、破折号）、拼接提示或生硬套话，一律不予验收、提交或推送。** 完整规则见 [docs/UE5_BLUEPRINT.md](./docs/UE5_BLUEPRINT.md#3-玩家文案硬门禁所有-agent-必读)。
+
+## 0. 自动接力与制作人协作契约（所有新 Agent 必读）
+- **唯一入口**：新窗口收到「**继续**」「**接着做**」时，依次阅读：
+  1. [HANDOFF.md](./HANDOFF.md)（直接执行其中「一、下一条任务」）
+  2. 本文件（`unreal-lakeside/AGENTS.md`）
+  3. [docs/UE5_BLUEPRINT.md](./docs/UE5_BLUEPRINT.md)（v3.0 徒步 + 装修唯一权威蓝图）
+  4. [docs/ROADMAP.md](./docs/ROADMAP.md)
+- **面向零技术背景制作人**：制作人只需规划愿景、表达感受与最终试玩拍板。Agent **不要抛出一堆技术选项**，直接按最佳方案落地、编译、截图、查日志、修问题；仅在需要制作人亲手点一下（如 Fab EULA 许可、前台 PIE 试玩体感）时用通俗大白话说明。
+- **收尾纪律**：每轮完成后更新 [HANDOFF.md](./HANDOFF.md) 与 [docs/ROADMAP.md](./docs/ROADMAP.md)，通过门禁审查后自动 `git add -A`、`git commit`、`git push` 并核对远程已同步。
 
 ## 1. 本机已就绪工具链（2026-12-22 核验）
 - **引擎**：Unreal Engine `5.9.0`（Changelist `61469031`），路径 `D:\ue5.9\UE_5.9\`
-- **C++ 编译环境**：VS 2022 Build Tools `17.14.38010.16`（MSVC `14.44.35230.0`，Windows 11 SDK `10.0.26100.0`，`.NET 4.8 Targeting Pack`），`UnrealBuildTool -Mode=ValidatePlatforms -Platforms=Win64` 已通过（`VALID`）
-- **渲染管线**：默认 RHI `DirectX 12`，目标着色器格式 `SM6`（`PCD3D_SM6`）已启用，Nanite 与软件 Lumen 可用；硬件基准 **RTX 5060 Laptop 8GB**，纹理池预算 `2500MB`
-- **架构路线**：新玩法优先走 **C++ 核心逻辑 + 蓝图/UMG 薄壳表现**，不要用纯蓝图堆积复杂状态机
+- **C++ 工具链**：VS 2022 Build Tools `17.14.38010.16`（MSVC `14.44.35230.0`，Windows 11 SDK `10.0.26100.0`，`.NET 4.8 Targeting Pack`），`UBT Win64 VALID`
+- **渲染管线**：默认 RHI `DirectX 12`，目标着色器格式 `SM6`（`PCD3D_SM6`），Nanite + 软件 Lumen + TSR；基准 **RTX 5060 Laptop 8GB**，纹理池 `2500MB`（`1080p` 目标白天 ≥60 FPS、黄昏 ≥45 FPS）
+- **架构路线**：**C++ Core（`Source/LakesideCottageUE/`）+ Blueprint/UMG 薄壳 + Official Unreal MCP（`8090`）**，零历史技术债
+- **一键自检**：`python unreal-lakeside/Tools/check_env.py`
+- **一键启动编辑器**：双击仓库根目录 [Open-UE-Editor.cmd](../Open-UE-Editor.cmd)
 
-## 2. 官方 Unreal MCP 启动与接入
-- **服务地址**：`http://127.0.0.1:8090/mcp`（Streamable HTTP，仅本机回环；已写入 Antigravity 全局 `~/.gemini/config/mcp_config.json` 的 `unreal-mcp`）
-- **必带工程参数启动**（禁止裸启动 `UnrealEditor.exe`，否则会落入 AppData 伪工程）：
+## 2. UE 5.9 Skills 按需路由表（严禁开场全读）
+
+仅在命中对应任务时读取该 `SKILL.md`（优先加载 1–2 个，不浪费上下文）：
+
+| 触发场景 | Skill 路径 / 名称 | 核心职责 |
+|---|---|---|
+| 新增/修改 C++、`.Build.cs`、`.Target.cs`、`.uproject` 或排查编译 | `ue59-cpp-build`（`../.agents/skills/ue59-cpp-build/SKILL.md`） | 内存/GC/头文件规范、分级 `RunUBT.bat` 编译阶梯 |
+| 通过 MCP 操作运行中的编辑器、Python 建景、Fab 下载 | `ue59-mcp-workflow`（`../.agents/skills/ue59-mcp-workflow/SKILL.md`） | 端口 `8090`、发现模式、`Rotator`/碰撞/属性红线 |
+| 调整光照、后处理、材质、Water、PCG 植被、复刻参考图氛围 | `ue59-lumen-visuals`（`../.agents/skills/ue59-lumen-visuals/SKILL.md`） | RTX 5060 Lumen/Nanite/SM6 调优与防黑屏规范 |
+| 制作 HUD、手机、窗前家用电脑（Lakeside OS）或改玩家文字 | `ue59-ui-umg`（`../.agents/skills/ue59-ui-umg/SKILL.md`） | C++ ViewModel + 委托驱动 UMG + 文案硬门禁 |
+| 无头运行、日志/崩溃分诊、离屏 GPU 截图、提交验收 | `ue59-qa-triage`（`../.agents/skills/ue59-qa-triage/SKILL.md`） | `-AgentMode`、`ue_log_digest.py`、`SceneCaptureToolset`、Git 边界 |
+| 深度编译诊断 / 无头运行 / 日志分诊 / 包体与着色器瘦身（UE 5.9 官方内置） | `D:\ue5.9\UE_5.9\Engine\Extras\AgentTools\Skills\` | `unreal-build-diagnosis`、`unreal-headless-run`、`unreal-log-triage`、`unreal-trim` |
+| 玩法改动前设计审查 / 经济平衡 / 剧情口吻 / 节奏规划 / 竞品分析 | `gd-design-review` / `gd-economy-balance` / `gd-narrative-design` / `gd-pacing-progression` / `gd-game-analysis` | 与引擎无关的通用策划 Skills（仍在 `../.agents/skills/`） |
+
+## 3. 官方 Unreal MCP 启动与红线
+- **固定地址**：`http://127.0.0.1:8090/mcp`（Streamable HTTP，避开 `8000` 冲突；Antigravity / OpenCode / Codex 全对齐）。
+- **必带工程参数启动**（禁止裸启动 `UnrealEditor.exe` 落入 AppData 伪工程）：
   ```powershell
   & 'D:\ue5.9\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe' 'D:\Lakeside-Cottage\unreal-lakeside\LakesideCottageUE.uproject' -ModelContextProtocolPort=8090
   ```
-- **启动后核查**：
-  1. 确认端口 `8090` 未被其他本地服务占用（原默认 `8000` 与 `oa-web` 的 Umi dev server 冲突，现已统一切换至 `8090`）。
-  2. 先通过 Python 复核 `unreal.Paths.project_dir()` 指向 `D:/Lakeside-Cottage/unreal-lakeside/`。
-  3. 关闭编辑器优先调用 MCP 的 `ExitEditor`，不要直接强杀进程。
-- **工具搜索模式约定**：
-  - `tools/list` 默认只暴露 4 个发现工具：`list_toolsets`、`describe_toolsets`、`describe_tools`、`call_tool`。
-  - 调用工具集内工具时必须**同时传入工具集名和工具名**（例如 `EditorToolset.LevelToolset` + `GetCurrentLevel`）。
-  - 建景前优先加载官方 Agent Skills：`PlacingActors`、`DefaultOutdoorLighting`、`MaterialBasics`。
-  - 正式操作优先级：MCP 原生工具 > `execute_python` 批量补充 > 命令行无头构建。
-
-## 3. 已踩坑红线（禁止重犯）
-1. **旋转参数顺序**：UE Python `unreal.Rotator(a, b, c)` 是 `(roll, pitch, yaw)`，一律改用关键字参数 `unreal.Rotator(roll=, pitch=, yaw=)`。
-2. **开关碰撞**：`PrimitiveComponent` 无 `collision_enabled` 属性，`SetVisibility` 不关碰撞；必须调用 `set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)`。
-3. **曝光黑屏**：`PostProcessVolume` 使用 `AEM_MANUAL` + bias 会导致编辑器/PIE 视口近黑（离屏截图却正常）；视口曝光默认保持自动直方图，调整前必须在视口客户端核验。
-4. **验收截图口径**：`EditorAppToolset.CaptureEditorImage` 含编辑器 UI，正式视觉验收优先用 `SceneCaptureToolset.Capture` 离屏 Lit 模式截图（并核查前台 PIE 真实 FPS）。
-5. **属性设置格式**：`ObjectToolset.SetProperties` 的 `values` 参数必须是 JSON 字符串，属性名使用反射原文（如 `Intensity`、`LightColor`、`OverrideMaterials`）；材质父级路径须带同名对象后缀。
-6. **资产授权与 Git 边界**：第三方 Fab 内容（如 `Content/Modular_Rural_Cabin/`）和可再生导入缓存（`Content/CC0Import/`）保持 `.gitignore` 排除，不得提交；接受 Fab EULA 必须由制作人本人点击。
-7. **删除已加载地图**：先卸载回 `Entry`，再删除资产并核对磁盘文件。
+- **已踩坑红线**：
+  1. 先复核 `unreal.Paths.project_dir()` 指向 `D:/Lakeside-Cottage/unreal-lakeside/`。
+  2. `unreal.Rotator(roll=, pitch=, yaw=)` 一律用关键字参数。
+  3. 关碰撞用 `set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)`，`SetVisibility` 不关碰撞。
+  4. `PostProcessVolume` 禁用 `AEM_MANUAL` + bias（会让视口近黑，离屏截图却正常）。
+  5. `ObjectToolset.SetProperties` 的 `values` 是 JSON 字符串；材质父级路径须带同名对象后缀。
+  6. 验收截图用 `SceneCaptureToolset.Capture` 离屏 Lit 模式，不用带 UI 的 `CaptureEditorImage`。
+  7. 关闭编辑器优先调 MCP `ExitEditor`；重链编辑器 DLL 前必须先关编辑器（或走 Live Coding）。
+  8. 第三方 Fab 包（`Content/Modular_Rural_Cabin/`）、`Content/CC0Import/`、`Intermediate/`、`Saved/`、`Binaries/`、`DerivedDataCache/` 严禁提交 Git；接受 Fab EULA 必须由制作人本人点击。
+  9. 二进制 `.uasset` / `.umap` 严禁用文本工具直接编辑。
+  10. 涉及 **3 个及以上代码脚本（`.h`/`.cpp`/`.py`）** 或核心底层改动，提交前必须执行 1 轮只读 `git diff` 审查（修完 `Critical/High` 再推）。

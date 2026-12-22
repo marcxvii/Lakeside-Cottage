@@ -8,14 +8,19 @@
 
 # Lakeside Cottage — 多 Agent 开发指南
 
-> **当前默认主开发目标**：**`godot-lakeside/`**（**Godot 4.8 stable** 标准版，Forward+，GDScript 2.0）。
-> 除非用户明确提到旧版 Three.js 网页原型（`src/`），否则**所有新功能开发、Bug 修复、美术/着色器升级与 UI 改动都必须直接针对 `godot-lakeside/` 进行**，不要再询问要修改哪个版本。
+> **当前唯一主开发目标（2026-12-22 起）**：**`unreal-lakeside/`**（**Unreal Engine 5.9**，C++ Core + Blueprint/UMG 薄壳 + Official Unreal MCP `:8090`）。
+> - **新窗口说「继续」「接着做」时**：直接读取 **[unreal-lakeside/HANDOFF.md](./unreal-lakeside/HANDOFF.md)**、[unreal-lakeside/AGENTS.md](./unreal-lakeside/AGENTS.md) 与 **[unreal-lakeside/docs/UE5_BLUEPRINT.md](./unreal-lakeside/docs/UE5_BLUEPRINT.md)**（徒步 + 装修 v3.0 权威蓝图），双击 **[Open-UE-Editor.cmd](./Open-UE-Editor.cmd)** 可一键拉起 UE 5.9 编辑器与 MCP `8090`。
+> - **`godot-lakeside/`**：已**冻结为定版参考原型**（保留完整历史代码与自动化回归工具供设计对照，除非制作人明确点名，否则不再往里加新功能）。
+> - **`src/`**：旧版 Three.js 网页原型，仅作历史参考。
+> - **`style-lakeside/`** 与 **`Play-StyleSlice.cmd`**：已按制作人决定删除（明确不走看火人风格化低模路线）。
 >
-> **引擎与发布约定**：
-> - **面向 Godot 4.8 最新特性开发**：优先充分利用 Godot 4.8 Forward+ 引擎的最新画质与性能能力（如 Vulkan 1.4、AgX/ACES 色调映射、VolumetricFog、SSAO/SSIL/SDFGI、Jolt 物理引擎、GPUParticles3D、MultiMeshInstance3D 等）持续提升游戏质感，无需为了兼容旧版 4.0–4.3 而妥协。
-> - **迭代自动提交推送（附带版本号 · 全量纳入未跟踪资产）**：每项任务（含单张任务卡）完成并通过相应验证后，**自动执行 `git add -A`、`git commit` 并 `git push` 推送到远程仓库**，并核对远程分支已包含本次提交，无需用户额外提醒或等待里程碑收尾；必须将所有新增/未接入版本管理的贴图、模型、`.import` / `.uid` 等资产一并纳入提交（忽略项由 `.gitignore` 过滤）；**凡涉及游戏版本更新（与官网实时同步），提交信息必须附带当前版本号**（如 `feat(v0.6.8): ...`）；提交与推送前须按下方《提交与推送前门禁》执行（触发时先审查、最多 1 轮修复；用户明确要求本次不提交/不推送时以用户指令为准）。
+> **迭代自动提交推送**：每项任务完成并通过相应验证后，自动执行 `git add -A`、`git commit` 并 `git push`（遵守各自目录的 `.gitignore` 与提交前审查门禁）。
 >
-> **产品愿景红线**：在设计任何新玩法、新地形或新 UI 之前，必须先阅读 [docs/REBOOT_BLUEPRINT.md](./docs/REBOOT_BLUEPRINT.md)（v3.0 唯一玩法权威文档）与 [VISION.md](./VISION.md)。核心定位：**《房产达人》系列 + 沉浸式风景模拟器 + 轻度生活剧情**（接取委托 → 清理翻新 → 交付获酬 → 购置家具改善自家 → 远景亮灯与归家观景）；冻结废土生存、夜晚防御与强制限时；在 P6 30 分钟垂直切片通过制作人试玩验收前，不扩充新地图与新家具数量。
+> **产品愿景红线**：核心定位为 **写实自然徒步 + 《房产达人》式房屋翻新 + 轻度生活剧情 + `Horizon Beacon` 远景亮灯**；彻底放弃废土生存、夜晚防御、燃料扣耗与黄昏施工限时；`unreal-lakeside/` 零历史技术债干净重起。
+
+---
+
+## 以下为已冻结的 Godot 4.8 参考原型说明（保留备查）
 
 ## 单人开发与试玩
 

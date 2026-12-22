@@ -6,25 +6,25 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **玩家文案必读**：[玩法蓝图的玩家文案规范](docs/REBOOT_BLUEPRINT.md#玩家文案)。面向成人玩家，参考 GTA 式任务指引，中文直白口语化。少用标点，短提示默认不加句号，禁用间隔号。任务写动作，人物说人话，留给玩家自己感受。
 
-Lakeside Cottage 是一款面向成年玩家的第一人称、写实风格、慢节奏 3D **房屋翻新与生活模拟**游戏（《房产达人》系列 + 沉浸式风景模拟器 + 轻度生活剧情）。仓库内有两套实现：
+Lakeside Cottage 是一款面向成年玩家的第一人称、写实风格、慢节奏 3D **徒步观景与房屋翻新生活模拟**游戏（写实自然徒步 + 《房产达人》式翻新 + 轻度生活剧情 + `Horizon Beacon` 远景亮灯）。仓库目录分工：
 
-- **`godot-lakeside/` — 当前唯一主开发工程**（Godot 4.8 stable，Forward+，GDScript 2.0）。所有新功能、Bug 修复、美术/着色器/UI 改动默认针对这里，除非用户明确要求改网页原型。
+- **`unreal-lakeside/` — 当前唯一主开发工程（2026-12-22 起）**（Unreal Engine 5.9，C++ Core + Blueprint/UMG 薄壳 + Official Unreal MCP 端口 `8090`）。新会话开场收到「继续」「接着做」时，**直接读取 `unreal-lakeside/HANDOFF.md`**、[`unreal-lakeside/AGENTS.md`](unreal-lakeside/AGENTS.md)、[`unreal-lakeside/docs/UE5_BLUEPRINT.md`](unreal-lakeside/docs/UE5_BLUEPRINT.md) 与 [`unreal-lakeside/docs/ROADMAP.md`](unreal-lakeside/docs/ROADMAP.md)。
+- **`godot-lakeside/` — 已冻结的参考原型**（Godot 4.8 stable），保留完整代码与验证脚本供设计对照，不再主动加新功能。
 - **`src/` — 旧版 Three.js/Vite 原型**，仅作历史参考，不要主动改动。
-- **`website/`** — 静态官网页面，从 `./version.json` 读取发布版本；由 GitHub Actions 在推送 `main` 后自动更新发布。
-- **`docs/REBOOT_BLUEPRINT.md` (v3.0) — 唯一玩法权威文档**。设计新玩法、内容、UI、关卡、经济或存档前必读；`VISION.md` 仅保留总览摘要，两者冲突时以蓝图 v3.0 为准。
-  - 核心循环：`接取委托 → 前往客户房屋 → 清理翻新 → 交付验收 → 获得收入 → 装修自己的家 → 解锁更多委托与风景`；核心情绪为宁静、自由、成就感、归属感。
-  - 极简经济与成长：完成委托获得现金收入（基础报酬 + 讲究奖金）与工具升级；按 `Tab` 在家具商店选购家具直接摆放改善自家小屋；主菜单保留「自由沙盒」开关（免预算、全图鉴、独立存档）。
-  - 核心特色 **Horizon Beacon**：每交付一单，客户真实入住并在自家湖畔远景永久亮起暖光与水面反光。
-  - **冻结范围（保留代码、隔离退出主线，不删除）**：废土生存主线、夜晚异常事件（`night_director.gd`）与防御机制、黄昏施工限时、灯油/燃料消耗与耳鸣惩罚；在 P6 30 分钟垂直切片通过制作人试玩验收前，冻结新增生态地图、扩充家具数量与复杂金融/房产交易系统。
-  - 路线图 P0–P6 与 P5 八条设计原则见 `ROADMAP.md` 与蓝图 §4；室内外空间与家装视觉基准见 `docs/references/interior_vision/README.md`。
-- **`AGENTS.md` / `godot-lakeside/AGENTS.md`** — 更详细的多人协作规范、资产来源与验证流程，改动前应先了解。
-- **`docs/HISTORY.md`** — 旧版 v2.0（M0–M5）历史归档，仅供追溯参考，**禁止**当作当前开发指令执行。
+- **`website/`** — 静态官网页面，从 `./version.json` 读取发布版本。
+- **`docs/references/interior_vision/`** — 10 张制作人精选室内外视觉基准图（UE 5.9 同样沿用）。
+- **`docs/REBOOT_BLUEPRINT.md` / `docs/HANDOFF.md` / `docs/HISTORY.md`** — Godot 时期蓝图与交接历史，仅作追溯对照；**UE 5.9 开发一律以 `unreal-lakeside/` 下文档为准**。
 
 ## 自动接力（每个新会话 / 新 Agent 先做）
 
-- **`docs/HANDOFF.md` 是当前任务的唯一入口**：新会话开场（用户说「接着做」「继续」等）先读 `docs/HANDOFF.md`，把其中的「下一条提示词」当作本轮任务直接执行；再读 `docs/REBOOT_BLUEPRINT.md` v3.0、`docs/references/interior_vision/README.md` 与 `ROADMAP.md`。
-- **收尾必须更新接力棒**：本轮完成并验收通过后，更新 `docs/HANDOFF.md` 与 `ROADMAP.md` 状态，按门禁审查后自动执行 `git add -A`、`git commit` 和 `git push` 并核对远程分支。
-- 若 `docs/HANDOFF.md` 缺失或过期，以 `ROADMAP.md` 中当前待推进的 P 阶段 + 蓝图 §4 为准并补写。
+- **`unreal-lakeside/HANDOFF.md` 是当前任务的唯一入口**：用户说「继续」「接着做」直接执行其中「一、下一条任务」。
+- **一键环境自检**：`python unreal-lakeside/Tools/check_env.py`
+- **一键启动 UE 5.9 编辑器（MCP 8090）**：双击根目录 `Open-UE-Editor.cmd`
+- **收尾必须更新接力棒**：每轮完成并验证后同步更新 `unreal-lakeside/HANDOFF.md` 与 `unreal-lakeside/docs/ROADMAP.md`，按门禁审查后自动 `git add -A`、`git commit` 和 `git push`。
+
+---
+
+## 以下为已冻结的 Godot 4.8 参考原型说明（保留备查）
 
 ## 常用命令
 
