@@ -40,27 +40,27 @@ void ALakesideHUD::BeginPlay()
 	if (ULakesideTimeOfDaySubsystem* TimeSub = World->GetSubsystem<ULakesideTimeOfDaySubsystem>())
 	{
 		BoundTimeSubsystem = TimeSub;
-		TimeSub->OnTimePresetChanged.AddDynamic(this, &ALakesideHUD::HandleTimePresetChanged);
+		TimeSub->OnTimePresetChanged.AddUniqueDynamic(this, &ALakesideHUD::HandleTimePresetChanged);
 	}
 
 	if (ULakesideRenovationSubsystem* RenoSub = World->GetSubsystem<ULakesideRenovationSubsystem>())
 	{
 		BoundRenovationSubsystem = RenoSub;
-		RenoSub->OnStatsChanged.AddDynamic(this, &ALakesideHUD::HandleRenovationStatsChanged);
-		RenoSub->OnToast.AddDynamic(this, &ALakesideHUD::HandleRenovationToast);
+		RenoSub->OnStatsChanged.AddUniqueDynamic(this, &ALakesideHUD::HandleRenovationStatsChanged);
+		RenoSub->OnToast.AddUniqueDynamic(this, &ALakesideHUD::HandleRenovationToast);
 		HandleRenovationStatsChanged(RenoSub->GetStats());
 	}
 
 	if (ULakesideWalletSubsystem* WalletSub = World->GetSubsystem<ULakesideWalletSubsystem>())
 	{
 		BoundWalletSubsystem = WalletSub;
-		WalletSub->OnBalanceChanged.AddDynamic(this, &ALakesideHUD::HandleBalanceChanged);
+		WalletSub->OnBalanceChanged.AddUniqueDynamic(this, &ALakesideHUD::HandleBalanceChanged);
 	}
 
 	if (ULakesideCommissionSubsystem* CommissionSub = World->GetSubsystem<ULakesideCommissionSubsystem>())
 	{
 		BoundCommissionSubsystem = CommissionSub;
-		CommissionSub->OnCommissionStateChanged.AddDynamic(this, &ALakesideHUD::HandleCommissionStateChanged);
+		CommissionSub->OnCommissionStateChanged.AddUniqueDynamic(this, &ALakesideHUD::HandleCommissionStateChanged);
 		SeedConversationFromCommission();
 	}
 
@@ -293,7 +293,7 @@ void ALakesideHUD::TryBindToPawn()
 	}
 
 	BoundInteractComp = InteractComp;
-	InteractComp->OnPromptChanged.AddDynamic(this, &ALakesideHUD::HandlePromptChanged);
+	InteractComp->OnPromptChanged.AddUniqueDynamic(this, &ALakesideHUD::HandlePromptChanged);
 	HandlePromptChanged(!InteractComp->GetFocusedPrompt().IsEmpty(), InteractComp->GetFocusedPrompt());
 
 	if (ALakesideCharacter* OldChar = BoundCharacter.Get())
@@ -301,7 +301,7 @@ void ALakesideHUD::TryBindToPawn()
 		OldChar->OnToolChanged.RemoveDynamic(this, &ALakesideHUD::HandleToolChanged);
 	}
 	BoundCharacter = Char;
-	Char->OnToolChanged.AddDynamic(this, &ALakesideHUD::HandleToolChanged);
+	Char->OnToolChanged.AddUniqueDynamic(this, &ALakesideHUD::HandleToolChanged);
 	HandleToolChanged(Char->GetCurrentTool(), Char->GetToolDetailText());
 
 	if (UWorld* World = GetWorld())
@@ -833,8 +833,8 @@ void ALakesideHUD::RefreshGuide()
 			if (ULakesideRenovationSubsystem* RenoSub = World->GetSubsystem<ULakesideRenovationSubsystem>())
 			{
 				BoundRenovationSubsystem = RenoSub;
-				RenoSub->OnStatsChanged.AddDynamic(this, &ALakesideHUD::HandleRenovationStatsChanged);
-				RenoSub->OnToast.AddDynamic(this, &ALakesideHUD::HandleRenovationToast);
+				RenoSub->OnStatsChanged.AddUniqueDynamic(this, &ALakesideHUD::HandleRenovationStatsChanged);
+				RenoSub->OnToast.AddUniqueDynamic(this, &ALakesideHUD::HandleRenovationToast);
 			}
 		}
 	}

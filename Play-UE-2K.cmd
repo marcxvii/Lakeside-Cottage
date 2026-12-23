@@ -6,6 +6,11 @@ set "PROJ=%~dp0unreal-lakeside\LakesideCottageUE.uproject"
 if not exist "%UE_EXE%" goto missing
 if not exist "%PROJ%" goto missing
 if not exist "%~dp0unreal-lakeside\Binaries\Win64\UnrealEditor-LakesideCottageUE.dll" goto missing
+rem Output window 2560x1440. Internal render height is set by the project
+rem AutoScreenPercentage curve (1440 display -> 1080 internal, TSR upscale),
+rem not by this file. If the picture looks soft, check the machine-local
+rem Saved\Config\WindowsEditor\GameUserSettings.ini window size first:
+rem a stale ResolutionSize there overrides the -ResX/-ResY intent.
 start "" "%UE_EXE%" "%PROJ%" -game -fullscreen -ResX=2560 -ResY=1440 -nosplash
 exit /b 0
 :missing

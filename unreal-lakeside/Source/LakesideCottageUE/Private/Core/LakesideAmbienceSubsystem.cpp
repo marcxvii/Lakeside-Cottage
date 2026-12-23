@@ -12,6 +12,8 @@
 #include "Math/RotationMatrix.h"
 #include "EngineUtils.h"
 #include "LakesideCottageUE.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -31,7 +33,8 @@ namespace
 				return Loc + FVector(0.0, 0.0, 18.0);
 			}
 		}
-		return FVector(-185.0, -556.0, 645.0);
+	UE_LOG(LogLakeside, Warning, TEXT("M5 Ambience: chimney anchor not found near (-185,-556,627); smoke origin falls back to hardcoded coordinates"));
+	return FVector(-185.0, -556.0, 645.0);
 	}
 
 	// Fireflies cluster along the boardwalk path, shoreline reeds and trail lamps
@@ -69,8 +72,24 @@ namespace
 	}
 }
 
+void ULakesideAmbienceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	// Headless QA: -LakesideDiag snapshots day vs blue-hour visibility (see DiagTicker).
+	if (FParse::Param(FCommandLine::Get(), TEXT("LakesideDiag")))
+	{
+		DiagTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ULakesideAmbienceSubsystem::DiagTicker));
+		UE_LOG(LogLakeside, Log, TEXT("M5 Ambience: -LakesideDiag sequence scheduled"));
+	}
+}
+
 void ULakesideAmbienceSubsystem::Deinitialize()
 {
+	if (DiagTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(DiagTickerHandle);
+		DiagTickerHandle.Reset();
+	}
 	auto Cleanup = [](TObjectPtr<UInstancedStaticMeshComponent>& Comp)
 	{
 		if (IsValid(Comp))
@@ -162,10 +181,12 @@ void ULakesideAmbienceSubsystem::BuildSeeds()
 		S.Phase = FMath::FRandRange(0.0f, 1.0f);
 		S.RiseCm = bFlame ? FMath::FRandRange(26.0f, 44.0f) : FMath::FRandRange(60.0f, 95.0f);
 		S.DriftCm = bFlame ? 5.0f : 10.0f;
-		S.BaseSize = bFlame ? FMath::FRandRange(15.0f, 23.0f) : FMath::FRandRange(1.5f, 2.6f);
+		S.BaseSize = bFlame ? FMath::FRandRange(10.0f, 16.0f) : FMath::FRandRange(1.5f, 2.6f);
 		S.Color = bFlame ? FLinearColor(1.0f, 0.44f, 0.10f, 1.0f) : FLinearColor(1.0f, 0.56f, 0.16f, 1.0f);
-		S.MaxOpacity = bFlame ? 0.72f : 0.95f;
-		S.Glow = bFlame ? 2.6f : 5.5f;
+		// Kept deliberately modest: 16 additive tongues overlap into one blob if
+		// opacity/glow/size stack up (first M5 pass read as an overexposed ball).
+		S.MaxOpacity = bFlame ? 0.48f : 0.85f;
+		S.Glow = bFlame ? 1.3f : 3.0f;
 		EmberSeeds.Add(S);
 	}
 
@@ -193,24 +214,18 @@ void ULakesideAmbienceSubsystem::BuildSeeds()
 		const FVector Loc = It->GetActorLocation();
 		if (It->ActorHasTag(TEXT("CABIN_Light_Fireplace")) || FVector::DistSquared(Loc, FVector(-185.0, -520.0, 95.0)) < FMath::Square(50.0))
 		{
-			UPointLightComponent* PL = It->FindComponentByClass<UPointLightComponent>();
-			if (PL)
+			// Only stop searching once a real light component is bound; a matching
+			// actor without one must not abort the scan (first pass broke here).
+			if (UPointLightComponent* PL = It->FindComponentByClass<UPointLightComponent>())
 			{
 				FireplaceLightComp = PL;
 				CachedFireBaseIntensity = FMath::Max(30.0f, PL->Intensity);
+				break;
 			}
-			break;
 		}
 	}
 
 	bSeedsBuilt = true;
-}
-
-static void ConfigurePuffISM(UInstancedStaticMeshComponent* ISM, UMaterialInterface* Mat, float CullCm)
-{
-	ISM->SetMaterial(0, Mat);
-	ISM->InstanceStartCullDistance = FMath::Max(1000.0f, CullCm * 0.85f);
-	ISM->InstanceEndCullDistance = CullCm;
 }
 
 UInstancedStaticMeshComponent* ULakesideAmbienceSubsystem::EnsurePuffISM()
@@ -228,10 +243,8 @@ UInstancedStaticMeshComponent* ULakesideAmbienceSubsystem::EnsurePuffISM()
 	ISM->SetCastShadow(false);
 	ISM->bCastDynamicShadow = false;
 	ISM->bAffectDynamicIndirectLighting = false;
-	ISM->InstanceStartCullDistance = 14000;
-	ISM->InstanceEndCullDistance = 17000;
-	ISM->NumCustomDataFloats = 2;
 	ISM->SetNumCustomDataFloats(2);
+	// Default puff cull range; Dust/Ember/Firefly override after creation in Tick.
 	ISM->InstanceStartCullDistance = 6000;
 	ISM->InstanceEndCullDistance = 9000;
 	ISM->RegisterComponentWithWorld(World);
@@ -274,6 +287,28 @@ float ULakesideAmbienceSubsystem::ComputeFireflyVisibility() const
 	return 0.0f;
 }
 
+float ULakesideAmbienceSubsystem::ComputeDaylightFactor() const
+{
+	UWorld* World = GetWorld();
+	const ULakesideTimeOfDaySubsystem* TimeSub = World ? World->GetSubsystem<ULakesideTimeOfDaySubsystem>() : nullptr;
+	const ELakesideTimePreset Preset = TimeSub ? TimeSub->GetCurrentPreset() : ELakesideTimePreset::Day;
+	if (Preset == ELakesideTimePreset::BlueHour)
+	{
+		return 0.40f;
+	}
+	if (Preset == ELakesideTimePreset::Dusk)
+	{
+		return 0.75f;
+	}
+	return 1.0f;
+}
+
+bool ULakesideAmbienceSubsystem::IsFireplaceLit() const
+{
+	const UPointLightComponent* Light = FireplaceLightComp.Get();
+	return !Light || Light->Intensity > 5.0f;
+}
+
 void ULakesideAmbienceSubsystem::RefreshTimeOfDayAccent()
 {
 	// Ambient lights can also change from save presets without input; evaluated each tick via ComputeFireflyVisibility
@@ -299,6 +334,9 @@ void ULakesideAmbienceSubsystem::PushInstancesToISM(UInstancedStaticMeshComponen
 	if (Current != Wanted)
 	{
 		ISM->ClearInstances();
+		// bWorldSpace=false: seed coordinates are world-space but this component
+		// sits at the world origin with identity transform, so local == world.
+		// If the component is ever attached/moved, this assumption breaks.
 		TArray<FTransform> Temp = Transforms;
 		ISM->AddInstances(Temp, false, false, false);
 		ISM->SetNumCustomDataFloats(2);
@@ -328,23 +366,51 @@ void ULakesideAmbienceSubsystem::Tick(float DeltaTime)
 
 	if (!bReady)
 	{
+		// Back off between failed attempts; each material/MID loads at most once
+		// (the first pass re-created all MIDs every frame and never retried Glow).
+		InitRetryTimerSec -= DeltaTime;
+		if (InitRetryTimerSec > 0.0f)
+		{
+			return;
+		}
 		if (!PuffMaterial)
 		{
 			PuffMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_M5_PuffSoft.M_M5_PuffSoft"));
+		}
+		if (!GlowMaterial)
+		{
 			GlowMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_M5_GlowAdd.M_M5_GlowAdd"));
 		}
 		if (!PuffMaterial || !GlowMaterial)
 		{
+			InitAttemptCount++;
+			InitRetryTimerSec = 2.0f;
+			if (InitAttemptCount == 1)
+			{
+				UE_LOG(LogLakeside, Warning, TEXT("M5 Ambience: particle materials missing (puff=%s, glow=%s); retrying every 2s"), PuffMaterial ? TEXT("ok") : TEXT("MISSING"), GlowMaterial ? TEXT("ok") : TEXT("MISSING"));
+			}
 			return;
 		}
-		SmokeMID = UMaterialInstanceDynamic::Create(PuffMaterial, this);
-		if (SmokeMID) SmokeMID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.80f, 0.79f, 0.78f, 1.0f));
-		DustMID = UMaterialInstanceDynamic::Create(PuffMaterial, this);
-		if (DustMID) DustMID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.0f, 0.86f, 0.58f, 1.0f));
-		EmberMID = UMaterialInstanceDynamic::Create(GlowMaterial, this);
-		if (EmberMID) EmberMID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.0f, 0.36f, 0.08f, 1.0f));
-		FireflyMID = UMaterialInstanceDynamic::Create(GlowMaterial, this);
-		if (FireflyMID) FireflyMID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.62f, 1.0f, 0.22f, 1.0f));
+		if (!SmokeMID)
+		{
+			SmokeMID = UMaterialInstanceDynamic::Create(PuffMaterial, this);
+			if (SmokeMID) SmokeMID->SetVectorParameterValue(TEXT("Tint"), SmokeTintCurrent);
+		}
+		if (!DustMID)
+		{
+			DustMID = UMaterialInstanceDynamic::Create(PuffMaterial, this);
+			if (DustMID) DustMID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.0f, 0.86f, 0.58f, 1.0f));
+		}
+		if (!EmberMID)
+		{
+			EmberMID = UMaterialInstanceDynamic::Create(GlowMaterial, this);
+			if (EmberMID) EmberMID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.0f, 0.36f, 0.08f, 1.0f));
+		}
+		if (!FireflyMID)
+		{
+			FireflyMID = UMaterialInstanceDynamic::Create(GlowMaterial, this);
+			if (FireflyMID) FireflyMID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.62f, 1.0f, 0.22f, 1.0f));
+		}
 
 		if (!SmokeISM)
 		{
@@ -382,11 +448,17 @@ void ULakesideAmbienceSubsystem::Tick(float DeltaTime)
 			}
 		}
 		BuildSeeds();
-		bReady = (IsValid(SmokeISM) && IsValid(DustISM) && IsValid(EmberISM) && IsValid(FireflyISM));
+		// Ready requires materials too: a null MID would leave an ISM material-less.
+		bReady = (IsValid(SmokeISM) && IsValid(DustISM) && IsValid(EmberISM) && IsValid(FireflyISM)
+			&& SmokeMID && DustMID && EmberMID && FireflyMID);
 		if (bReady)
 		{
 			UE_LOG(LogLakeside, Log, TEXT("M5 Ambience: micro-motion systems active (smoke=%d, dust=%d, embers/flames=%d, fireflies=%d)"),
 				SmokeSeeds.Num(), DustSeeds.Num(), EmberSeeds.Num(), FireflyCount);
+		}
+		else
+		{
+			InitRetryTimerSec = 2.0f;
 		}
 		return;
 	}
@@ -395,67 +467,59 @@ void ULakesideAmbienceSubsystem::Tick(float DeltaTime)
 	const float T = ElapsedSec;
 	const float Now = World->GetTimeSeconds();
 
-	// 1. Chimney smoke
+	// Camera location resolved once per tick (billboard math for ~190 instances).
+	if (APlayerController* PC = World->GetFirstPlayerController())
 	{
-		TArray<FTransform> Xf;
-		TArray<float> Op;
-		TArray<float> Gl;
-		Xf.Reserve(SmokeSeeds.Num());
-		Op.Reserve(SmokeSeeds.Num());
-		Gl.Reserve(SmokeSeeds.Num());
+		if (PC->PlayerCameraManager)
+		{
+			CachedCamLoc = PC->PlayerCameraManager->GetCameraLocation();
+		}
+	}
+
+	// 1. Chimney smoke (dims after sunset so unlit puffs stop glowing like light pillars)
+	{
+		TArray<FTransform>& Xf = ScratchTransforms;
+		TArray<float>& Op = ScratchOpacity;
+		TArray<float>& Gl = ScratchGlow;
+		Xf.Reset();
+		Op.Reset();
+		Gl.Reset();
+		const float Daylight = ComputeDaylightFactor();
 		for (const FPuffSeed& S : SmokeSeeds)
 		{
 			const float Life = FMath::Fmod(S.Phase + Now / S.PeriodSec, 1.0f);
 			// Smooth fade in (first 14%) and long soft fade out
 			const float FadeIn = FMath::Clamp(Life / 0.14f, 0.0f, 1.0f);
 			const float FadeOut = FMath::Pow(FMath::Max(0.0f, 1.0f - Life), 1.6f);
-			const float Alpha = S.MaxOpacity * FadeIn * FadeOut;
+			const float Alpha = S.MaxOpacity * FadeIn * FadeOut * Daylight;
 			const float Size = S.BaseSize * (0.55f + Life * 2.8f);
 			const float Sway = FMath::Sin(T * 0.55f + S.Phase * 12.0f) * (15.0f + Life * 35.0f);
-			FVector Pos = S.Origin + FVector(Sway - Life * S.DriftCm * 0.6f, Life * S.DriftCm * 0.5f + FMath::Cos(T * 0.4f + S.Phase * 9.0f) * 18.0f, Life * S.RiseCm);
-			Xf.Add(FTransform(FQuat::Identity, Pos, FVector(Size / 100.0f)));
+			const FVector Pos = S.Origin + FVector(Sway - Life * S.DriftCm * 0.6f, Life * S.DriftCm * 0.5f + FMath::Cos(T * 0.4f + S.Phase * 9.0f) * 18.0f, Life * S.RiseCm);
+			const FVector Normal = (CachedCamLoc - Pos).GetSafeNormal(UE_SMALL_NUMBER, FVector(0.0f, 1.0f, 0.2f));
+			Xf.Add(FTransform(FRotationMatrix::MakeFromZ(Normal).ToQuat(), Pos, FVector(Size / 100.0f)));
 			Op.Add(Alpha);
 			Gl.Add(S.Glow);
-		}
-		// Simpler: align plane's local Z (normal) to camera direction using LookAt style
-		for (int32 i = 0; i < Xf.Num(); ++i)
-		{
-			const FVector Pos = Xf[i].GetLocation();
-			FVector Normal = FVector(0.0f, 1.0f, 0.2f);
-			if (APlayerController* PC = World->GetFirstPlayerController())
-			{
-				if (PC->PlayerCameraManager)
-				{
-					Normal = (PC->PlayerCameraManager->GetCameraLocation() - Pos).GetSafeNormal();
-				}
-			}
-			const FQuat Q = FRotationMatrix::MakeFromZ(Normal).ToQuat();
-			Xf[i] = FTransform(Q, Pos, Xf[i].GetScale3D());
 		}
 		PushInstancesToISM(SmokeISM, Xf, Op, Gl);
 	}
 
 	// 2. Interior dust motes (tiny slow drifting warm specks)
 	{
-		TArray<FTransform> Xf;
-		TArray<float> Op;
-		TArray<float> Gl;
+		TArray<FTransform>& Xf = ScratchTransforms;
+		TArray<float>& Op = ScratchOpacity;
+		TArray<float>& Gl = ScratchGlow;
+		Xf.Reset();
+		Op.Reset();
+		Gl.Reset();
 		for (const FPuffSeed& S : DustSeeds)
 		{
 			const float Ang = T * (1.0f / S.PeriodSec) + S.Phase * UE_TWO_PI;
-			FVector Pos = S.Origin + FVector(
+			const FVector Pos = S.Origin + FVector(
 				FMath::Sin(Ang * 1.1f) * S.DriftCm,
 				FMath::Cos(Ang * 0.9f) * S.DriftCm,
 				FMath::Sin(Ang * 1.7f) * S.RiseCm);
 			const float Twinkle = 0.5f + 0.5f * FMath::Sin(Ang * 4.3f);
-			FVector Normal = FVector(0.0f, 1.0f, 0.0f);
-			if (APlayerController* PC = World->GetFirstPlayerController())
-			{
-				if (PC->PlayerCameraManager)
-				{
-					Normal = (PC->PlayerCameraManager->GetCameraLocation() - Pos).GetSafeNormal();
-				}
-			}
+			const FVector Normal = (CachedCamLoc - Pos).GetSafeNormal(UE_SMALL_NUMBER, FVector(0.0f, 1.0f, 0.0f));
 			Xf.Add(FTransform(FRotationMatrix::MakeFromZ(Normal).ToQuat(), Pos, FVector(S.BaseSize / 100.0f)));
 			Op.Add(S.MaxOpacity * (0.4f + 0.6f * Twinkle));
 			Gl.Add(S.Glow);
@@ -463,7 +527,7 @@ void ULakesideAmbienceSubsystem::Tick(float DeltaTime)
 		PushInstancesToISM(DustISM, Xf, Op, Gl);
 	}
 
-	// 3. Hearth flames and floating sparks (only render when player reasonably near home or interior)
+	// 3. Hearth flames and floating sparks (near home AND hearth lit; switch off hides flames)
 	{
 		bool bNearHome = true;
 		if (APlayerController* PC = World->GetFirstPlayerController())
@@ -473,10 +537,13 @@ void ULakesideAmbienceSubsystem::Tick(float DeltaTime)
 				bNearHome = (Pawn->GetActorLocation() - FVector(-185.0, -546.0, 56.0)).SizeSquared() < FMath::Square(6500.0f);
 			}
 		}
-		TArray<FTransform> Xf;
-		TArray<float> Op;
-		TArray<float> Gl;
-		if (bNearHome)
+		TArray<FTransform>& Xf = ScratchTransforms;
+		TArray<float>& Op = ScratchOpacity;
+		TArray<float>& Gl = ScratchGlow;
+		Xf.Reset();
+		Op.Reset();
+		Gl.Reset();
+		if (bNearHome && IsFireplaceLit())
 		{
 			for (const FPuffSeed& S : EmberSeeds)
 			{
@@ -487,14 +554,7 @@ void ULakesideAmbienceSubsystem::Tick(float DeltaTime)
 					: S.MaxOpacity * FMath::Pow(FMath::Max(0.0f, 1.0f - Life), 1.5f);
 				const float Size = bFlame ? S.BaseSize * (1.0f - Life * 0.55f) : S.BaseSize * (1.0f - Life * 0.5f);
 				const FVector Pos = S.Origin + FVector(FMath::Sin(Life * 9.0f + S.Phase * 20.0f) * S.DriftCm, FMath::Cos(Life * 7.0f + S.Phase * 11.0f) * S.DriftCm * 0.5f, Life * S.RiseCm);
-				FVector Normal = FVector(0.0f, 1.0f, 0.0f);
-				if (APlayerController* PC = World->GetFirstPlayerController())
-				{
-					if (PC->PlayerCameraManager)
-					{
-						Normal = (PC->PlayerCameraManager->GetCameraLocation() - Pos).GetSafeNormal();
-					}
-				}
+				const FVector Normal = (CachedCamLoc - Pos).GetSafeNormal(UE_SMALL_NUMBER, FVector(0.0f, 1.0f, 0.0f));
 				Xf.Add(FTransform(FRotationMatrix::MakeFromZ(Normal).ToQuat(), Pos, FVector(Size / 100.0f)));
 				Op.Add(Alpha);
 				Gl.Add(S.Glow);
@@ -506,46 +566,127 @@ void ULakesideAmbienceSubsystem::Tick(float DeltaTime)
 	// 4. Fireflies (dusk & blue hour)
 	{
 		const float Vis = ComputeFireflyVisibility();
-		TArray<FTransform> Xf;
-		TArray<float> Op;
-		TArray<float> Gl;
+		TArray<FTransform>& Xf = ScratchTransforms;
+		TArray<float>& Op = ScratchOpacity;
+		TArray<float>& Gl = ScratchGlow;
+		Xf.Reset();
+		Op.Reset();
+		Gl.Reset();
 		if (Vis > 0.01f)
 		{
 			for (const FFireflySeed& F : FireflySeeds)
 			{
 				const float Ang = T * F.Speed + F.Phase;
-				FVector Pos = F.Anchor + FVector(FMath::Cos(Ang) * F.Radius, FMath::Sin(Ang * 0.83f) * F.Radius, FMath::Sin(Ang * 1.4f) * 28.0f);
+				const FVector Pos = F.Anchor + FVector(FMath::Cos(Ang) * F.Radius, FMath::Sin(Ang * 0.83f) * F.Radius, FMath::Sin(Ang * 1.4f) * 28.0f);
 				const float Pulse = FMath::Pow(FMath::Max(0.0f, FMath::Sin(Ang * 2.1f + F.Phase)), 4.0f);
-				FVector Normal = FVector(0.0f, 1.0f, 0.0f);
-				if (APlayerController* PC = World->GetFirstPlayerController())
-				{
-					if (PC->PlayerCameraManager)
-					{
-						Normal = (PC->PlayerCameraManager->GetCameraLocation() - Pos).GetSafeNormal();
-					}
-				}
+				const FVector Normal = (CachedCamLoc - Pos).GetSafeNormal(UE_SMALL_NUMBER, FVector(0.0f, 1.0f, 0.0f));
 				Xf.Add(FTransform(FRotationMatrix::MakeFromZ(Normal).ToQuat(), Pos, FVector(0.085f, 0.085f, 0.085f)));
 				Op.Add(Vis * (0.25f + 0.75f * Pulse));
-				Gl.Add(5.5f);
+				Gl.Add(3.0f);
 			}
 		}
 		PushInstancesToISM(FireflyISM, Xf, Op, Gl);
 	}
 
-	// 5. Gentle fireplace light breathing (subtle, never strobing)
+	// 5. Gentle fireplace light breathing (subtle, never strobing) + smoke tint by preset
 	FlickerTimer -= DeltaTime;
-	if (FlickerTimer <= 0.0f && FireplaceLightComp.IsValid())
+	if (FlickerTimer <= 0.0f)
 	{
 		FlickerTimer = 0.12f;
-		UPointLightComponent* PL = FireplaceLightComp.Get();
-		// Respect lighting switches: if switch turns it off (intensity 0), keep quiet
-		if (PL->Intensity > 5.0f)
+		if (FireplaceLightComp.IsValid())
 		{
-			const float Wave = 0.92f + 0.05f * FMath::Sin(T * 5.3f) + 0.03f * FMath::Sin(T * 11.7f + 1.3f);
-			const float Base = FMath::Max(30.0f, CachedFireBaseIntensity);
-			PL->SetIntensity(Base * Wave);
+			UPointLightComponent* PL = FireplaceLightComp.Get();
+			// Respect lighting switches and time-of-day presets: off stays off, and an
+			// externally-set intensity far from our cached base is adopted as the new
+			// base instead of being overwritten back every 0.12s.
+			if (PL->Intensity > 5.0f)
+			{
+				if (PL->Intensity < 0.5f * CachedFireBaseIntensity || PL->Intensity > 1.6f * CachedFireBaseIntensity)
+				{
+					CachedFireBaseIntensity = PL->Intensity;
+				}
+				else
+				{
+					const float Wave = 0.92f + 0.05f * FMath::Sin(T * 5.3f) + 0.03f * FMath::Sin(T * 11.7f + 1.3f);
+					PL->SetIntensity(CachedFireBaseIntensity * Wave);
+				}
+			}
+		}
+		if (SmokeMID)
+		{
+			const float Daylight = ComputeDaylightFactor();
+			const FLinearColor NightTint(0.34f, 0.35f, 0.38f, 1.0f);
+			const FLinearColor DayTint(0.80f, 0.79f, 0.78f, 1.0f);
+			const FLinearColor TargetTint(
+				FMath::Lerp(NightTint.R, DayTint.R, Daylight),
+				FMath::Lerp(NightTint.G, DayTint.G, Daylight),
+				FMath::Lerp(NightTint.B, DayTint.B, Daylight),
+				1.0f);
+			SmokeTintCurrent = FLinearColor(
+				FMath::Lerp(SmokeTintCurrent.R, TargetTint.R, 0.25f),
+				FMath::Lerp(SmokeTintCurrent.G, TargetTint.G, 0.25f),
+				FMath::Lerp(SmokeTintCurrent.B, TargetTint.B, 0.25f),
+				1.0f);
+			SmokeMID->SetVectorParameterValue(TEXT("Tint"), SmokeTintCurrent);
 		}
 	}
+}
+
+bool ULakesideAmbienceSubsystem::DiagTicker(float DeltaTime)
+{
+	// -LakesideDiag sequence: day snapshot -> blue hour snapshot -> restore day.
+	DiagElapsedSec += DeltaTime;
+	switch (DiagStage)
+	{
+	case 0:
+		if (DiagElapsedSec >= 4.0f)
+		{
+			UE_LOG(LogLakeside, Log, TEXT("M5 AmbienceDiag stage0 day"));
+			RunAmbienceDiagnostics();
+			if (UWorld* World = GetWorld())
+			{
+				if (ULakesideTimeOfDaySubsystem* TimeSub = World->GetSubsystem<ULakesideTimeOfDaySubsystem>())
+				{
+					TimeSub->ApplyPreset(ELakesideTimePreset::BlueHour);
+				}
+			}
+			DiagStage = 1;
+			DiagElapsedSec = 0.0f;
+		}
+		break;
+	case 1:
+		if (DiagElapsedSec >= 3.0f)
+		{
+			UE_LOG(LogLakeside, Log, TEXT("M5 AmbienceDiag stage1 bluehour"));
+			RunAmbienceDiagnostics();
+			if (UWorld* World = GetWorld())
+			{
+				if (ULakesideTimeOfDaySubsystem* TimeSub = World->GetSubsystem<ULakesideTimeOfDaySubsystem>())
+				{
+					TimeSub->ApplyPreset(ELakesideTimePreset::Day);
+				}
+			}
+			DiagStage = 2;
+			DiagElapsedSec = 0.0f;
+		}
+		break;
+	case 2:
+		if (DiagElapsedSec >= 3.0f)
+		{
+			UE_LOG(LogLakeside, Log, TEXT("M5 AmbienceDiag stage2 day-restored"));
+			RunAmbienceDiagnostics();
+			if (DiagTickerHandle.IsValid())
+			{
+				FTSTicker::GetCoreTicker().RemoveTicker(DiagTickerHandle);
+				DiagTickerHandle.Reset();
+			}
+			return false;
+		}
+		break;
+	default:
+		break;
+	}
+	return true;
 }
 
 int32 ULakesideAmbienceSubsystem::GetActivePuffCount() const
@@ -560,12 +701,12 @@ int32 ULakesideAmbienceSubsystem::GetActivePuffCount() const
 FString ULakesideAmbienceSubsystem::RunAmbienceDiagnostics()
 {
 	const FString S = FString::Printf(
-		TEXT("AmbienceQA: ready=%d activePuffs=%d smoke=%d dust=%d embers=%d fireflies=%d(timeVis=%.2f)"),
+		TEXT("AmbienceQA: ready=%d activePuffs=%d smoke=%d dust=%d embers=%d fireflies=%d(timeVis=%.2f) fireLit=%d daylight=%.2f"),
 		bReady ? 1 : 0, GetActivePuffCount(),
 		IsValid(SmokeISM) ? SmokeISM->GetNumInstances() : 0,
 		IsValid(DustISM) ? DustISM->GetNumInstances() : 0,
 		IsValid(EmberISM) ? EmberISM->GetNumInstances() : 0,
-		IsValid(FireflyISM) ? FireflyISM->GetNumInstances() : 0, ComputeFireflyVisibility());
+		IsValid(FireflyISM) ? FireflyISM->GetNumInstances() : 0, ComputeFireflyVisibility(), IsFireplaceLit() ? 1 : 0, ComputeDaylightFactor());
 	UE_LOG(LogLakeside, Log, TEXT("%s"), *S);
 	return S;
 }

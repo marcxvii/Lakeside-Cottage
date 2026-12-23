@@ -19,7 +19,7 @@ Mint 湖景木屋由 Mint 生成模型后以 CC0 1.0 发布。文件事实为 18
 
 ## CC0 自然声学与拟音音效（M5，2026-12-23 核验）
 
-40 条 WAV（统一 32kHz 单声道 16-bit PCM，共约 7.7MB）全部由 `Tools/fetch_cc0_audio.py` 自动下载、转码并登记到 `Assets/SourceCC0/audio_manifest.json`（含来源页 URL、下载 URL、授权和 SHA256）。原始 WAV 留在本地不进 Git，导入 UE 后的 `Content/Audio/*.uasset` 随工程提交；换机可重跑 `python Tools/fetch_cc0_audio.py` 与 `python Tools/mcp_py.py Tools/import_cc0_audio.py` 恢复。
+38 条 WAV（统一 32kHz 单声道 16-bit PCM，共约 7.6MB；首轮的 2 条未接线循环床 `S_Tool_PaintLoop`/`S_Tool_ScrubLoop` 已删除且脚本不再生成）全部由 `Tools/fetch_cc0_audio.py` 自动下载、转码并登记到 `Assets/SourceCC0/audio_manifest.json`（含来源页 URL、下载 URL、每条 SHA256，以及每个来源的许可证证据：包内自带许可证/Readme 文件的记文件名与 SHA256 并引原句行，只有单文件来源的记 OpenGameArt 来源页许可证字段为 CC0、核验于 2026-12-23）。原始 WAV 留在本地不进 Git，导入 UE 后的 `Content/Audio/*.uasset` 随工程提交；换机可重跑 `python Tools/fetch_cc0_audio.py` 与 `python Tools/mcp_py.py Tools/import_cc0_audio.py` 恢复。
 
 | 来源包 | 来源页面 | 用途 | 授权 |
 | --- | --- | --- | --- |
@@ -27,7 +27,7 @@ Mint 湖景木屋由 Mint 生成模型后以 CC0 1.0 发布。文件事实为 18
 | Fireplace Sound Loop (`fire.wav`) | https://opengameart.org/content/fireplace-sound-loop | 室内炉火噼啪循环 | CC0 |
 | Crickets Ambient Noise loopable | https://opengameart.org/content/crickets-ambient-noise-loopable | 夜间虫鸣循环 | CC0 |
 | 100 CC0 wood metal SFX | https://opengameart.org/content/100-cc0-metal-and-wood-sfx | 木地板/木栈道脚步、木梁轻响、开关门、锤子敲击 | CC0 |
-| Various Sound Effects (`sounds_8`) | https://opengameart.org/content/various-sound-effects | 鸟鸣点缀、踩踏等自然细节 | CC0 |
+| Various Sound Effects (`sounds_8`) | https://opengameart.org/content/various-sound-effects | 擦洗摩擦一次性音效、灯具开关脆响 | CC0 |
 | Kenney Impact Sounds | https://kenney.nl/assets/impact-sounds | 擦洗、刷漆、搬放重物、碰撞拟音 | CC0 |
 | Kenney RPG Audio | https://kenney.nl/assets/rpg-audio | 金币结算、布料/物件拾取、UI 点击 | CC0 |
 

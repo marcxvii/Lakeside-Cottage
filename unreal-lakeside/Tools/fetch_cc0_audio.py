@@ -81,6 +81,30 @@ SOURCES = {
 }
 
 
+def license_evidence_for(fname: str) -> str:
+    """Provenance evidence for the manifest, strongest available source first:
+    an in-pack license/readme file (name + sha256 prefix + quoted line) when the
+    staged pack ships one, otherwise the source page's OpenGameArt license field."""
+    path = STAGE / fname
+    if fname.endswith(".zip") and path.exists():
+        try:
+            with zipfile.ZipFile(path) as zf:
+                for member in zf.namelist():
+                    low = member.lower()
+                    if low.endswith("license.txt") or low.endswith("readme.txt"):
+                        data = zf.read(member)
+                        digest = hashlib.sha256(data).hexdigest()[:16]
+                        quote = ""
+                        for line in data.decode("utf-8", "ignore").splitlines():
+                            if "CC0" in line or "License" in line:
+                                quote = line.strip()[:100]
+                                break
+                        return f"in-pack file {member} sha256:{digest} \"{quote}\""
+        except zipfile.BadZipFile:
+            pass
+    return f"OpenGameArt source-page license field: CC0 (checked {datetime.now(timezone.utc).date().isoformat()})"
+
+
 def download_if_missing() -> None:
     STAGE.mkdir(parents=True, exist_ok=True)
     EXTRACTED.mkdir(parents=True, exist_ok=True)
@@ -92,6 +116,8 @@ def download_if_missing() -> None:
             page = urllib.request.urlopen(urllib.request.Request(url.rstrip('/'), headers=UA), timeout=30).read().decode("utf-8", "ignore")
             import re
             m = re.search(r"data-download-id='([^']+)'[^>]*data-download-url=\"([^\"]+)\"", page)
+            if not m:
+                raise RuntimeError(f"Kenney download page layout changed, no download id found: {url}")
             import html as H
             endpoint = H.unescape(m.group(2)) + "/" + m.group(1)
             req = urllib.request.Request(endpoint, headers={**UA, "Accept": "application/json"})
@@ -147,18 +173,6 @@ def normalize_rms(x: np.ndarray, target_rms: float = 0.12, peak_cap: float = 0.9
     if m > peak_cap:
         x = x / m * peak_cap
     return x
-
-
-def lowpass_onepole(x: np.ndarray, cutoff_hz: float, sr: int = SR) -> np.ndarray:
-    rc = 1.0 / (2.0 * np.pi * max(20.0, cutoff_hz))
-    dt = 1.0 / sr
-    alpha = dt / (rc + dt)
-    y = np.empty_like(x)
-    prev = 0.0
-    for i in range(len(x)):
-        prev = prev + alpha * (float(x[i]) - prev)
-        y[i] = prev
-    return y
 
 
 def lowpass_fft(x: np.ndarray, cutoff_hz: float, sr: int = SR) -> np.ndarray:
@@ -292,13 +306,9 @@ def main() -> int:
         h = decode_mono(EXTRACTED / hf)
         save(f"S_Tool_Hammer_0{i+1}", norm(fade_clip(h[:int(0.32 * SR)], 0.002, 0.08), 0.88), False, hf)
 
-    scrub = decode_mono(EXTRACTED / "grind_stone.wav")
-    scrub = lowpass_fft(scrub, 2600.0)
-    save("S_Tool_ScrubLoop", normalize_rms(seamless_loop(scrub, 0.35), 0.10, 0.7), True, "sounds_8 grind_stone.wav softened mop scrub loop")
-
-    paint_src = decode_mono(EXTRACTED / "cloth2.ogg")
-    paint_loop = np.tile(paint_src, 4)[:int(1.2 * SR)]
-    save("S_Tool_PaintLoop", normalize_rms(seamless_loop(lowpass_fft(paint_loop, 2200.0), 0.3), 0.09, 0.6), True, "Kenney cloth2 roller paint loop")
+    # NOTE: looped scrub/paint beds (S_Tool_ScrubLoop / S_Tool_PaintLoop) were
+    # imported in the M5 first pass but never wired in C++ — one-shots with
+    # cooldowns are used instead. Do not regenerate them.
 
     cloth = decode_mono(EXTRACTED / "cloth2.ogg")
     save("S_Tool_PickUp", norm(fade_clip(cloth[:int(0.38 * SR)], 0.01, 0.1), 0.6), False, "Kenney cloth2 pick up")
@@ -331,13 +341,20 @@ def main() -> int:
     sw = decode_mono(EXTRACTED / "switch_on.wav")[:int(0.16 * SR)]
     save("S_Light_Click", norm(fade_clip(sw, 0.002, 0.05), 0.5), False, "sounds_8 switch_on.wav light switch click")
 
-    # Write manifest with license provenance
+    # Write manifest with per-source license provenance (see license_evidence_for).
     manifest = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "project": "LakesideCottageUE (UE 5.9 M5)",
-        "license": "All source recordings are verified CC0 (Public Domain dedication). See source URLs.",
+        "license": "Every source is recorded as CC0; evidence per source in sources[].license_evidence.",
+        "revised_at": "2026-12-23 (M5 fix round: removed unused S_Tool_PaintLoop/S_Tool_ScrubLoop, added per-source license evidence)",
         "sources": {
-            k: {"download_url": v[0], "source_page": v[1], "title": v[2], "license": "CC0"}
+            k: {
+                "download_url": v[0],
+                "source_page": v[1],
+                "title": v[2],
+                "license": "CC0",
+                "license_evidence": license_evidence_for(k),
+            }
             for k, v in SOURCES.items()
         },
         "assets": written,

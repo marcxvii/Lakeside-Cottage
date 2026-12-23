@@ -1165,6 +1165,13 @@ def build_lodge(m: dict):
             return None
         a = eas.spawn_actor_from_class(cls, loc, rot)
         a.set_actor_label(label)
+        if label in ("Door_Front", "Door_Back"):
+            # Packaged builds strip editor labels; the audio subsystem identifies
+            # exterior doors by this tag first (label/coordinate are fallbacks).
+            try:
+                a.tags = [unreal.Name("ExteriorDoor")]
+            except Exception as exc:
+                log(f"WARN: could not tag exterior door {label}: {exc}")
         return a
 
     if door_mesh:

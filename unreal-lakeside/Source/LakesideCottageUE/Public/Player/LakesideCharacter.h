@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "Player/LakesideFootstepTypes.h"
 #include "Renovation/LakesideRenovationTypes.h"
 #include "LakesideCharacter.generated.h"
 
@@ -18,15 +19,6 @@ class USceneComponent;
 class USoundBase;
 class UStaticMeshComponent;
 struct FInputActionValue;
-
-UENUM(BlueprintType)
-enum class ELakesideFootstepSurface : uint8
-{
-	Grass UMETA(DisplayName = "Grass"),
-	Wood UMETA(DisplayName = "Wood"),
-	Stone UMETA(DisplayName = "Stone"),
-	Water UMETA(DisplayName = "Water")
-};
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLakesideFootstep, ELakesideFootstepSurface, Surface);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLakesideToolChanged, ELakesideTool, NewTool, FText, DetailText);

@@ -2,16 +2,24 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
-#include "Player/LakesideCharacter.h"
+#include "Player/LakesideFootstepTypes.h"
+#include "Containers/Ticker.h"
 #include "LakesideAudioSubsystem.generated.h"
 
 class ALakesideDoorActor;
 class UAudioComponent;
+class UPointLightComponent;
 class USoundBase;
 
 /**
  * M5 Natural acoustics: CC0 ambient beds, spatial creek/lake/fireplace loops,
  * door-aware indoor low-pass occlusion, material footsteps, tool Foley and UI cues.
+ *
+ * All exterior loops share ONE occlusion curve (see UpdateAmbientMix): every
+ * component in OccludedLoops gets the same low-pass frequency per update, so
+ * spatial beds (surf, creek) muffle exactly like the 2D wind bed indoors.
+ * The fireplace loop is the only non-occluded bed; it follows the hearth
+ * light switch instead. Crickets are gated by the time-of-day preset.
  */
 UCLASS()
 class LAKESIDECOTTAGEUE_API ULakesideAudioSubsystem : public UTickableWorldSubsystem
@@ -27,7 +35,8 @@ public:
 	virtual bool IsTickable() const override;
 
 	// One-shot / continuous feedback (safe to call from C++ or Blueprints; never crashes if audio device is absent)
-	UFUNCTION(BlueprintCallable, Category = "Lakeside|Audio") void PlayFootstep(ELakesideFootstepSurface Surface, bool bSprint = false);
+	// PlayFootstep returns false when no sound played so callers can fall back to legacy sounds.
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Audio") bool PlayFootstep(ELakesideFootstepSurface Surface, bool bSprint = false);
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Audio") void PlayHammerHit(int32 HitNumber, bool bCompleted, FVector Location);
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Audio") void PlayScrubTick(FVector Location);
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Audio") void PlayPaintTick(FVector Location);
@@ -54,33 +63,41 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Audio") FVector GetFireplaceLocation() const { return FireplaceLocation; }
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Audio") FString RunAcousticDiagnostics();
 
-private:
-	USoundBase* LoadSound(const FString& ShortName) const;
-	USoundBase* PickRandomSound(const TArray<TObjectPtr<USoundBase>>& Arr) const;
+	// QA only: -1 = automatic (pawn position), 0..1 = forced indoor weight for headless checks.
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Audio") void SetForcedIndoorWeight(float Weight) { ForcedIndoorWeight = FMath::Clamp(Weight, -1.0f, 1.0f); }
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Audio") float GetForcedIndoorWeight() const { return ForcedIndoorWeight; }
 
-	UAudioComponent* SpawnLoop2D(USoundBase* Sound, float Volume, bool bSpatialize, FVector Location, float FalloffCm, bool bAttachToWorld = true);
+private:
+	// Cached sound lookup: each asset is loaded at most once; misses are remembered
+	// so a missing asset warns once instead of grinding LoadObject on every call.
+	USoundBase* LoadSound(const FString& ShortName);
+	USoundBase* PickRandomSound(const TArray<TObjectPtr<USoundBase>>& Arr) const;
+	void EnsureFootstepArray(TArray<TObjectPtr<USoundBase>>& Out, const TCHAR* Prefix);
+	void EnsureHammerSounds();
+	void EnsurePlankSounds();
+	bool IsFireplaceLit() const;
+	static float ReadLowPassHz(const UAudioComponent* Comp);
+
+	UAudioComponent* SpawnLoop2D(USoundBase* Sound, float Volume, bool bSpatialize, FVector Location, float FalloffCm);
 	UAudioComponent* PlayOneShot2D(USoundBase* Sound, float Volume, float Pitch = 1.0f);
 	UAudioComponent* PlayOneShotAt(USoundBase* Sound, FVector Location, float Volume, float FalloffCm = 1800.0f, float Pitch = 1.0f);
 
 	void ConfigureSpatial(UAudioComponent* Comp, bool bSpatialize, float FalloffCm);
-	void RefreshDoors();
+	void RefreshAnchors();
 	void UpdateOcclusion(float DeltaTime);
 	void UpdateAmbientMix(float DeltaTime);
 	void UpdateRandomOneShots(float DeltaTime);
-
-	UFUNCTION() void HandleDoorChanged(bool bIsOpen);
+	bool DiagTicker(float DeltaTime);
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAudioComponent>> AmbientLoops;
 
+	/** Every exterior bed (wind, surf points, creeks, crickets): one shared low-pass curve. */
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UAudioComponent>> WindLoops;
+	TArray<TObjectPtr<UAudioComponent>> OccludedLoops;
 
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UAudioComponent>> SurfLoops;
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UAudioComponent>> OutdoorSpatialLoops;
+	TObjectPtr<UAudioComponent> WindLoop;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> FireplaceLoop;
@@ -90,6 +107,10 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> CricketLoop;
+
+	UPROPERTY(Transient)
+	TMap<FString, TObjectPtr<USoundBase>> SoundCache;
+	TSet<FString> SoundMissNames;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USoundBase>> BirdSounds;
@@ -120,6 +141,10 @@ private:
 
 	/** Exterior doors only (Door_Front, Door_Back); interior room doors do not affect indoor sealing. */
 	TArray<TWeakObjectPtr<ALakesideDoorActor>> ExteriorDoors;
+	FString ExteriorDoorMatchSource = TEXT("none");
+
+	UPROPERTY(Transient)
+	TWeakObjectPtr<UPointLightComponent> FireplaceLightComp;
 
 	FVector FireplaceLocation = FVector(-185.0, -520.0, 95.0);
 
@@ -131,8 +156,18 @@ private:
 	float ScrubCooldown = 0.0f;
 	float PaintCooldown = 0.0f;
 	float AmbientMixTimer = 0.0f;
+	float InitRetryTimerSec = 0.0f;
+	float DoorRefreshTimerSec = 0.0f;
+	float CricketVolCurrent = 0.0f;
+	float ForcedIndoorWeight = -1.0f;
+	int32 InitAttemptCount = 0;
 	int32 FootstepCounter = 0;
 	int32 PlayedOneShotCount = 0;
 	bool bCachedIndoors = false;
 	bool bAudioInitialized = false;
+
+	// -LakesideDiag headless sequence state (inert unless the command-line flag is present)
+	float DiagElapsedSec = 0.0f;
+	int32 DiagStage = 0;
+	FTSTicker::FDelegateHandle DiagTickerHandle;
 };

@@ -617,18 +617,40 @@ ELakesideFootstepSurface ALakesideCharacter::DetectGroundSurface() const
 
 	if (const AActor* HitActor = Hit.GetActor())
 	{
-		const FString Label = HitActor->GetActorNameOrLabel().ToLower();
-		if (Label.Contains(TEXT("cabin")) || Label.Contains(TEXT("porch")) || Label.Contains(TEXT("deck")) || Label.Contains(TEXT("step")) || Label.Contains(TEXT("floor")) || Label.Contains(TEXT("bridge")) || Label.Contains(TEXT("boardwalk")))
+		// Explicit surface tags win when present (Surface_Wood / Surface_Stone / Surface_Water).
+		for (const FName& Tag : HitActor->Tags)
 		{
-			return ELakesideFootstepSurface::Wood;
+			const FString TagStr = Tag.ToString().ToLower();
+			if (TagStr.Contains(TEXT("surface_wood")))
+			{
+				return ELakesideFootstepSurface::Wood;
+			}
+			if (TagStr.Contains(TEXT("surface_stone")) || TagStr.Contains(TEXT("surface_rock")))
+			{
+				return ELakesideFootstepSurface::Stone;
+			}
+			if (TagStr.Contains(TEXT("surface_water")))
+			{
+				return ELakesideFootstepSurface::Water;
+			}
 		}
-		if (Label.Contains(TEXT("rock")) || Label.Contains(TEXT("stone")) || Label.Contains(TEXT("terrace")) || Label.Contains(TEXT("cliff")) || Label.Contains(TEXT("shed_floor")) || Label.Contains(TEXT("shore")) || Label.Contains(TEXT("gravel")))
+
+		// Label heuristics, most-specific first: "shed_floor" contains "floor", so the
+		// stone branch must run before the generic wood/floor branch or it is unreachable.
+		// NOTE: labels are editor/PIE data; in packaged builds this falls through to
+		// Grass unless surface tags or physical materials name the surface.
+		const FString Label = HitActor->GetActorNameOrLabel().ToLower();
+		if (Label.Contains(TEXT("shed_floor")) || Label.Contains(TEXT("shore")) || Label.Contains(TEXT("gravel")) || Label.Contains(TEXT("rock")) || Label.Contains(TEXT("stone")) || Label.Contains(TEXT("terrace")) || Label.Contains(TEXT("cliff")))
 		{
 			return ELakesideFootstepSurface::Stone;
 		}
 		if (Label.Contains(TEXT("lake")) || Label.Contains(TEXT("water")))
 		{
 			return ELakesideFootstepSurface::Water;
+		}
+		if (Label.Contains(TEXT("cabin")) || Label.Contains(TEXT("porch")) || Label.Contains(TEXT("deck")) || Label.Contains(TEXT("step")) || Label.Contains(TEXT("floor")) || Label.Contains(TEXT("bridge")) || Label.Contains(TEXT("boardwalk")))
+		{
+			return ELakesideFootstepSurface::Wood;
 		}
 	}
 
@@ -644,8 +666,12 @@ void ALakesideCharacter::TriggerFootstep()
 	{
 		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
 		{
-			Audio->PlayFootstep(Surface, bIsSprinting);
-			return;
+			// Only skip the legacy fallback when the subsystem actually played a sound;
+			// a missing asset must not silence footsteps entirely.
+			if (Audio->PlayFootstep(Surface, bIsSprinting))
+			{
+				return;
+			}
 		}
 	}
 	if (const TSoftObjectPtr<USoundBase>* SoundPtr = FootstepSounds.Find(Surface))
@@ -994,9 +1020,12 @@ void ALakesideCharacter::UpdateToolAction(float DeltaTime)
 			if (ALakesideDirtActor* Dirt = Cast<ALakesideDirtActor>(Hit.GetActor()))
 			{
 				Dirt->Scrub(DeltaTime, GetToolSpeedMultiplier());
-				if (ULakesideAudioSubsystem* Audio = GetWorld()->GetSubsystem<ULakesideAudioSubsystem>())
+				if (UWorld* World = GetWorld())
 				{
-					Audio->PlayScrubTick(Hit.ImpactPoint);
+					if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+					{
+						Audio->PlayScrubTick(Hit.ImpactPoint);
+					}
 				}
 			}
 		}
@@ -1009,9 +1038,12 @@ void ALakesideCharacter::UpdateToolAction(float DeltaTime)
 			if (ALakesidePaintWallActor* Wall = Cast<ALakesidePaintWallActor>(Hit.GetActor()))
 			{
 				Wall->PaintAtWorldPoint(Hit.ImpactPoint, GetCurrentPaintColor(), DeltaTime);
-				if (ULakesideAudioSubsystem* Audio = GetWorld()->GetSubsystem<ULakesideAudioSubsystem>())
+				if (UWorld* World = GetWorld())
 				{
-					Audio->PlayPaintTick(Hit.ImpactPoint);
+					if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+					{
+						Audio->PlayPaintTick(Hit.ImpactPoint);
+					}
 				}
 			}
 		}

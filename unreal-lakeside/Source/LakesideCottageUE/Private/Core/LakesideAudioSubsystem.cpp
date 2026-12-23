@@ -2,6 +2,8 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Core/LakesideTimeOfDaySubsystem.h"
 #include "Engine/World.h"
 #include "Engine/HitResult.h"
 #include "GameFramework/PlayerController.h"
@@ -10,6 +12,8 @@
 #include "Interaction/LakesideDoorActor.h"
 #include "Kismet/GameplayStatics.h"
 #include "LakesideCottageUE.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Sound/SoundBase.h"
 
 namespace
@@ -23,10 +27,22 @@ namespace
 void ULakesideAudioSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	// Headless QA: -LakesideDiag runs a timed outdoor -> forced-indoor -> outdoor
+	// diagnostic sequence so logs carry measured component parameters (see DiagTicker).
+	if (FParse::Param(FCommandLine::Get(), TEXT("LakesideDiag")))
+	{
+		DiagTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ULakesideAudioSubsystem::DiagTicker));
+		UE_LOG(LogLakeside, Log, TEXT("M5 Audio: -LakesideDiag sequence scheduled"));
+	}
 }
 
 void ULakesideAudioSubsystem::Deinitialize()
 {
+	if (DiagTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(DiagTickerHandle);
+		DiagTickerHandle.Reset();
+	}
 	for (UAudioComponent* Comp : AmbientLoops)
 	{
 		if (IsValid(Comp))
@@ -36,9 +52,18 @@ void ULakesideAudioSubsystem::Deinitialize()
 		}
 	}
 	AmbientLoops.Reset();
-	WindLoops.Reset();
-	SurfLoops.Reset();
-	OutdoorSpatialLoops.Reset();
+	OccludedLoops.Reset();
+	WindLoop = nullptr;
+	FireplaceLoop = nullptr;
+	CreekLoop = nullptr;
+	CricketLoop = nullptr;
+	SoundCache.Reset();
+	SoundMissNames.Reset();
+	BirdSounds.Reset();
+	CreakSounds.Reset();
+	TrackedDoors.Reset();
+	ExteriorDoors.Reset();
+	FireplaceLightComp = nullptr;
 	bAudioInitialized = false;
 	Super::Deinitialize();
 }
@@ -46,12 +71,42 @@ void ULakesideAudioSubsystem::Deinitialize()
 bool ULakesideAudioSubsystem::IsTickable() const
 {
 	UWorld* World = GetWorld();
-	return World && (World->IsGameWorld() || World->WorldType == EWorldType::PIE);
+	return World && (World->IsGameWorld() || World->WorldType == EWorldType::PIE) && !IsRunningDedicatedServer();
 }
 
-USoundBase* ULakesideAudioSubsystem::LoadSound(const FString& ShortName) const
+USoundBase* ULakesideAudioSubsystem::LoadSound(const FString& ShortName)
 {
-	return LoadObject<USoundBase>(nullptr, *(FString(AudioAssetPrefix) + ShortName + TEXT(".") + ShortName));
+	if (const TObjectPtr<USoundBase>* Found = SoundCache.Find(ShortName))
+	{
+		return *Found;
+	}
+	if (SoundMissNames.Contains(ShortName))
+	{
+		return nullptr;
+	}
+	USoundBase* Loaded = LoadObject<USoundBase>(nullptr, *(FString(AudioAssetPrefix) + ShortName + TEXT(".") + ShortName));
+	if (Loaded)
+	{
+		SoundCache.Add(ShortName, Loaded);
+	}
+	else
+	{
+		SoundMissNames.Add(ShortName);
+		UE_LOG(LogLakeside, Warning, TEXT("M5 Audio: sound asset not found, caching miss: %s"), *ShortName);
+	}
+	return Loaded;
+}
+
+bool ULakesideAudioSubsystem::IsFireplaceLit() const
+{
+	// No light found in the world: assume lit (legacy behaviour, flames stay on).
+	const UPointLightComponent* Light = FireplaceLightComp.Get();
+	return !Light || Light->Intensity > 5.0f;
+}
+
+float ULakesideAudioSubsystem::ReadLowPassHz(const UAudioComponent* Comp)
+{
+	return (Comp && IsValid(Comp)) ? Comp->LowPassFilterFrequency : 0.0f;
 }
 
 USoundBase* ULakesideAudioSubsystem::PickRandomSound(const TArray<TObjectPtr<USoundBase>>& Arr) const
@@ -83,7 +138,7 @@ void ULakesideAudioSubsystem::ConfigureSpatial(UAudioComponent* Comp, bool bSpat
 	Comp->SetAttenuationOverrides(Atten);
 }
 
-UAudioComponent* ULakesideAudioSubsystem::SpawnLoop2D(USoundBase* Sound, float Volume, bool bSpatialize, FVector Location, float FalloffCm, bool bAttachToWorld)
+UAudioComponent* ULakesideAudioSubsystem::SpawnLoop2D(USoundBase* Sound, float Volume, bool bSpatialize, FVector Location, float FalloffCm)
 {
 	UWorld* World = GetWorld();
 	if (!World || !Sound)
@@ -100,13 +155,18 @@ UAudioComponent* ULakesideAudioSubsystem::SpawnLoop2D(USoundBase* Sound, float V
 	if (bSpatialize)
 	{
 		ConfigureSpatial(Comp, true, FalloffCm);
-		// Spatialized exterior beds should still receive the door occlusion low-pass
-		Comp->SetLowPassFilterEnabled(true);
 	}
-	else
-	{
-		Comp->SetLowPassFilterEnabled(true);
-	}
+	// Every bed gets the low-pass stage; UpdateAmbientMix drives the frequency
+	// (fireplace is pinned back to 18000 Hz there because it is an indoor source).
+	// NB: UAudioComponent::SetLowPassFilterFrequency/Enabled only send commands
+	// to *active* sounds — they do not store the properties, and before Play()
+	// there is no active sound to receive them. Set the properties directly so
+	// voices created by Play() (and any later restart) inherit the filter, then
+	// also call the setters for already-active voices.
+	Comp->bEnableLowPassFilter = true;
+	Comp->LowPassFilterFrequency = 18000.0f;
+	Comp->SetLowPassFilterEnabled(true);
+	Comp->SetLowPassFilterFrequency(18000.0f);
 	Comp->Play();
 	AmbientLoops.Add(Comp);
 	return Comp;
@@ -139,10 +199,13 @@ UAudioComponent* ULakesideAudioSubsystem::PlayOneShotAt(USoundBase* Sound, FVect
 	return Comp;
 }
 
-void ULakesideAudioSubsystem::RefreshDoors()
+void ULakesideAudioSubsystem::RefreshAnchors()
 {
 	TrackedDoors.Reset();
 	ExteriorDoors.Reset();
+	ExteriorDoorMatchSource = TEXT("none");
+	int32 MatchPriority = 0; // 1=tag, 2=label, 3=coordinate fallback; keeps the strongest signal across doors
+
 	for (TActorIterator<ALakesideDoorActor> It(GetWorld()); It; ++It)
 	{
 		ALakesideDoorActor* Door = *It;
@@ -151,29 +214,82 @@ void ULakesideAudioSubsystem::RefreshDoors()
 			continue;
 		}
 		TrackedDoors.Add(Door);
-		Door->OnDoorStateChanged.AddUniqueDynamic(this, &ULakesideAudioSubsystem::HandleDoorChanged);
-		// Identify exterior shell doors by fixed lodge world positions so packaged builds (where
-		// editor labels are unavailable) also occlude correctly.
-		const FVector DoorLoc = Door->GetActorLocation();
-		const bool bFront = FVector::DistSquared(DoorLoc, FVector(-410.0, -72.0, 37.0)) < FMath::Square(80.0);
-		const bool bBack = FVector::DistSquared(DoorLoc, FVector(410.0, 544.0, 37.0)) < FMath::Square(80.0);
-		if (bFront || bBack)
+
+		// Exterior shell doors (Door_Front / Door_Back) by strongest available signal:
+		// actor tag (future map rebuilds) > editor label (PIE/editor) > world coordinate
+		// fallback (packaged builds strip labels). Interior room doors never seal the house.
+		int32 Priority = 0;
+		if (Door->ActorHasTag(TEXT("ExteriorDoor")))
+		{
+			Priority = 1;
+		}
+		else
+		{
+			const FString Label = Door->GetActorNameOrLabel().ToLower();
+			if (Label.Contains(TEXT("door_front")) || Label.Contains(TEXT("door_back")))
+			{
+				Priority = 2;
+			}
+			else
+			{
+				const FVector DoorLoc = Door->GetActorLocation();
+				const bool bFront = FVector::DistSquared(DoorLoc, FVector(-410.0, -72.0, 37.0)) < FMath::Square(80.0);
+				const bool bBack = FVector::DistSquared(DoorLoc, FVector(410.0, 544.0, 37.0)) < FMath::Square(80.0);
+				if (bFront || bBack)
+				{
+					Priority = 3;
+				}
+			}
+		}
+		if (Priority > 0)
 		{
 			ExteriorDoors.Add(Door);
+			if (MatchPriority == 0 || Priority < MatchPriority)
+			{
+				MatchPriority = Priority;
+			}
+		}
+	}
+	ExteriorDoorMatchSource = (MatchPriority == 1) ? TEXT("tag") : (MatchPriority == 2) ? TEXT("label") : (MatchPriority == 3) ? TEXT("coordinate") : TEXT("none");
+	if (ExteriorDoors.Num() > 0)
+	{
+		UE_LOG(LogLakeside, Log, TEXT("M5 Audio: tracked %d doors, exterior %d identified via %s"), TrackedDoors.Num(), ExteriorDoors.Num(), *ExteriorDoorMatchSource);
+		if (MatchPriority == 3)
+		{
+			UE_LOG(LogLakeside, Warning, TEXT("M5 Audio: exterior doors matched by world coordinates only; rebuild the map with ExteriorDoor tags or occlusion will silently break if doors move"));
+		}
+	}
+
+	// Fireplace light anchor (drives fireplace loop on/off): tag first, then the known hearth spot.
+	FireplaceLightComp = nullptr;
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+		const FVector Loc = Actor->GetActorLocation();
+		if (Actor->ActorHasTag(TEXT("CABIN_Light_Fireplace")) || FVector::DistSquared(Loc, FireplaceLocation) < FMath::Square(50.0))
+		{
+			if (UPointLightComponent* PL = Actor->FindComponentByClass<UPointLightComponent>())
+			{
+				FireplaceLightComp = PL;
+				break;
+			}
 		}
 	}
 }
 
-void ULakesideAudioSubsystem::HandleDoorChanged(bool bIsOpen)
-{
-	UE_LOG(LogLakeside, Verbose, TEXT("Door state changed (%s), occlusion will interpolate."), bIsOpen ? TEXT("open") : TEXT("closed"));
-}
-
 void ULakesideAudioSubsystem::UpdateOcclusion(float DeltaTime)
 {
-	if (ExteriorDoors.Num() == 0 && AmbientLoops.Num() == 0)
+	// Exterior doors may spawn late or sit >80cm from the fallback coordinates;
+	// keep retrying (throttled) until at least one exterior door is identified.
+	DoorRefreshTimerSec -= DeltaTime;
+	if (ExteriorDoors.Num() == 0 && DoorRefreshTimerSec <= 0.0f)
 	{
-		RefreshDoors();
+		RefreshAnchors();
+		DoorRefreshTimerSec = 1.0f;
 	}
 
 	float OpenSum = 0.0f;
@@ -200,10 +316,12 @@ void ULakesideAudioSubsystem::UpdateOcclusion(float DeltaTime)
 	}
 
 	// Target indoor factor: inside closed house = 1.0, inside with exterior door open = ~0.55, outside = 0.0
-	const float TargetIndoor = bCachedIndoors ? (1.0f - 0.45f * CachedDoorOpenFraction) : 0.0f;
+	// QA override (-LakesideDiag / SetForcedIndoorWeight) wins over pawn position when set.
+	const float TargetIndoor = (ForcedIndoorWeight >= 0.0f) ? ForcedIndoorWeight
+		: (bCachedIndoors ? (1.0f - 0.45f * CachedDoorOpenFraction) : 0.0f);
 	CurrentIndoorWeight = FMath::FInterpTo(CurrentIndoorWeight, TargetIndoor, DeltaTime, 3.2f);
-	// Smooth door opening curve so swing sounds gradually lift the muffle
-	CurrentAmbientCutoffHz = FMath::Lerp(18000.0f, 760.0f, FMath::Clamp(CurrentIndoorWeight, 0.0f, 1.0f));
+	// Single occlusion curve for every exterior loop (wind, surf, creek, crickets).
+	CurrentAmbientCutoffHz = FMath::Lerp(18000.0f, 650.0f, FMath::Clamp(CurrentIndoorWeight, 0.0f, 1.0f));
 }
 
 void ULakesideAudioSubsystem::UpdateAmbientMix(float DeltaTime)
@@ -216,44 +334,46 @@ void ULakesideAudioSubsystem::UpdateAmbientMix(float DeltaTime)
 	AmbientMixTimer = 0.08f;
 
 	const float Indoor = FMath::Clamp(CurrentIndoorWeight, 0.0f, 1.0f);
-	// Exterior 2D wind/surf beds get quiet and muffled indoors (never fully dead silent)
-	const float WindVol = FMath::Lerp(0.42f, 0.08f, Indoor);
-	for (UAudioComponent* Comp : WindLoops)
+
+	// One cutoff for every exterior bed — spatial surf/creek muffle exactly like
+	// the 2D wind bed. (Previously surf was set twice per update and the second
+	// creek loop was never registered, so most spatial beds barely muffled.)
+	for (UAudioComponent* Comp : OccludedLoops)
 	{
 		if (IsValid(Comp))
 		{
-			Comp->SetVolumeMultiplier(WindVol);
-			Comp->SetLowPassFilterFrequency(FMath::Lerp(18000.0f, 680.0f, Indoor));
+			Comp->LowPassFilterFrequency = CurrentAmbientCutoffHz;
+			Comp->SetLowPassFilterFrequency(CurrentAmbientCutoffHz);
 		}
 	}
 
-	for (UAudioComponent* Comp : SurfLoops)
+	// The 2D wind bed also ducks indoors (never fully silent).
+	if (IsValid(WindLoop))
 	{
-		if (IsValid(Comp))
-		{
-			Comp->SetLowPassFilterFrequency(FMath::Lerp(18000.0f, 600.0f, Indoor));
-		}
+		WindLoop->SetVolumeMultiplier(FMath::Lerp(0.42f, 0.08f, Indoor));
 	}
 
-	for (UAudioComponent* Comp : OutdoorSpatialLoops)
-	{
-		if (IsValid(Comp))
-		{
-			// Cutoff blend on top of attenuation gives believable closed-door insulation
-			const float K = 1.0f - 0.78f * Indoor;
-			Comp->SetLowPassFilterFrequency(FMath::Clamp(18000.0f * K, 550.0f, 18000.0f));
-		}
-	}
-
+	// Crickets are a night bed: silent by day, present at dusk/blue hour, ducked indoors.
 	if (IsValid(CricketLoop))
 	{
-		CricketLoop->SetVolumeMultiplier(FMath::Lerp(0.32f, 0.06f, Indoor));
-		CricketLoop->SetLowPassFilterFrequency(FMath::Lerp(18000.0f, 800.0f, Indoor));
+		const UWorld* World = GetWorld();
+		const ULakesideTimeOfDaySubsystem* TimeSub = World ? World->GetSubsystem<ULakesideTimeOfDaySubsystem>() : nullptr;
+		const ELakesideTimePreset Preset = TimeSub ? TimeSub->GetCurrentPreset() : ELakesideTimePreset::BlueHour;
+		const float BaseVol = (Preset == ELakesideTimePreset::Day) ? 0.0f : (Preset == ELakesideTimePreset::Dusk) ? 0.20f : 0.34f;
+		const float TargetVol = BaseVol * FMath::Lerp(1.0f, 0.25f, Indoor);
+		// UpdateAmbientMix is throttled to 0.08s steps; use that step (not the frame
+		// DeltaTime) so the 1.5/s smoothing rate means what it says.
+		CricketVolCurrent = FMath::FInterpTo(CricketVolCurrent, TargetVol, 0.08f, 1.5f);
+		CricketLoop->SetVolumeMultiplier(CricketVolCurrent);
 	}
+
 	if (IsValid(FireplaceLoop))
 	{
-		// Hearth stays warm and clear indoors, attenuated naturally outside
+		// Hearth stays warm and clear indoors, attenuated naturally outside;
+		// switching the hearth light off silences the crackle with the flames.
+		FireplaceLoop->LowPassFilterFrequency = 18000.0f;
 		FireplaceLoop->SetLowPassFilterFrequency(18000.0f);
+		FireplaceLoop->SetVolumeMultiplier(IsFireplaceLit() ? 0.62f : 0.0f);
 	}
 }
 
@@ -295,18 +415,25 @@ void ULakesideAudioSubsystem::Tick(float DeltaTime)
 {
 	if (!bAudioInitialized)
 	{
+		// Back off between failed attempts instead of grinding LoadObject every frame.
+		InitRetryTimerSec -= DeltaTime;
+		if (InitRetryTimerSec > 0.0f)
+		{
+			return;
+		}
 		if (TrackedDoors.Num() == 0)
 		{
-			RefreshDoors();
+			RefreshAnchors();
 		}
 		if (AmbientLoops.Num() == 0)
 		{
 			// 2D forest wind bed (muffles strongly with closed doors)
 			if (USoundBase* Wind = LoadSound(TEXT("S_Amb_WindForest")))
 			{
-				if (UAudioComponent* W = SpawnLoop2D(Wind, 0.42f, false, FVector::ZeroVector, 0.0f))
+				WindLoop = SpawnLoop2D(Wind, 0.42f, false, FVector::ZeroVector, 0.0f);
+				if (IsValid(WindLoop))
 				{
-					WindLoops.Add(W);
+					OccludedLoops.Add(WindLoop);
 				}
 			}
 			// Outdoor crackling fireplace loop at the hearth
@@ -331,25 +458,32 @@ void ULakesideAudioSubsystem::Tick(float DeltaTime)
 				{
 					if (UAudioComponent* C = SpawnLoop2D(S, P.Vol, true, P.Pos, P.Falloff))
 					{
-						SurfLoops.Add(C);
-						OutdoorSpatialLoops.Add(C);
+						OccludedLoops.Add(C);
 					}
 				}
 			}
 			// Creek stream by the timber boardwalk and creek valley floor
 			if (USoundBase* Creek = LoadSound(TEXT("S_Amb_CreekStream")))
 			{
-				if (UAudioComponent* C = SpawnLoop2D(Creek, 0.55f, true, FVector(-11200.0, -6320.0, 540.0), 3800.0))
+				CreekLoop = SpawnLoop2D(Creek, 0.55f, true, FVector(-11200.0, -6320.0, 540.0), 3800.0);
+				if (IsValid(CreekLoop))
 				{
-					CreekLoop = C;
-					OutdoorSpatialLoops.Add(C);
+					OccludedLoops.Add(CreekLoop);
 				}
-				SpawnLoop2D(Creek, 0.42f, true, FVector(-6700.0, -1400.0, -150.0), 3200.0);
+				// Second creek point must register too — unregistered loops never muffle.
+				if (UAudioComponent* C2 = SpawnLoop2D(Creek, 0.42f, true, FVector(-6700.0, -1400.0, -150.0), 3200.0))
+				{
+					OccludedLoops.Add(C2);
+				}
 			}
-			// Soft night crickets bed (subtle everywhere, quieter indoors)
+			// Night crickets bed (time-of-day gated in UpdateAmbientMix; starts silent)
 			if (USoundBase* Cr = LoadSound(TEXT("S_Amb_Crickets")))
 			{
-				CricketLoop = SpawnLoop2D(Cr, 0.32f, false, FVector::ZeroVector, 0.0f);
+				CricketLoop = SpawnLoop2D(Cr, 0.0f, false, FVector::ZeroVector, 0.0f);
+				if (IsValid(CricketLoop))
+				{
+					OccludedLoops.Add(CricketLoop);
+				}
 			}
 			for (int i = 1; i <= 4; ++i)
 			{
@@ -366,7 +500,16 @@ void ULakesideAudioSubsystem::Tick(float DeltaTime)
 		if (AmbientLoops.Num() > 0)
 		{
 			bAudioInitialized = true;
-			UE_LOG(LogLakeside, Log, TEXT("M5 Audio: initialized %d ambient loops (doors tracked: %d, exterior: %d)"), AmbientLoops.Num(), TrackedDoors.Num(), ExteriorDoors.Num());
+			UE_LOG(LogLakeside, Log, TEXT("M5 Audio: initialized %d ambient loops (occluded: %d, doors tracked: %d, exterior: %d via %s, fireplace light: %s)"), AmbientLoops.Num(), OccludedLoops.Num(), TrackedDoors.Num(), ExteriorDoors.Num(), *ExteriorDoorMatchSource, FireplaceLightComp.IsValid() ? TEXT("found") : TEXT("fallback-lit"));
+		}
+		else
+		{
+			InitAttemptCount++;
+			InitRetryTimerSec = 2.0f;
+			if (InitAttemptCount == 1)
+			{
+				UE_LOG(LogLakeside, Warning, TEXT("M5 Audio: no ambient loops started (all sound assets missing?); retrying every 2s"));
+			}
 		}
 		return;
 	}
@@ -391,23 +534,57 @@ int32 ULakesideAudioSubsystem::GetActiveAmbientLoopCount() const
 	return N;
 }
 
-void ULakesideAudioSubsystem::PlayFootstep(ELakesideFootstepSurface Surface, bool bSprint)
+void ULakesideAudioSubsystem::EnsureFootstepArray(TArray<TObjectPtr<USoundBase>>& Out, const TCHAR* Prefix)
 {
-	auto EnsureArr = [this](TArray<TObjectPtr<USoundBase>>& Out, const TCHAR* Prefix)
+	if (Out.Num() > 0)
 	{
-		if (Out.Num() > 0) return;
-		for (int i = 1; i <= 3; ++i)
+		return;
+	}
+	for (int i = 1; i <= 3; ++i)
+	{
+		if (USoundBase* S = LoadSound(FString(Prefix) + FString::FromInt(i)))
 		{
-			if (USoundBase* S = LoadSound(FString(Prefix) + FString::FromInt(i)))
-			{
-				Out.Add(S);
-			}
+			Out.Add(S);
 		}
-	};
-	EnsureArr(FootstepGrass, TEXT("S_Step_Grass_0"));
-	EnsureArr(FootstepWood, TEXT("S_Step_Wood_0"));
-	EnsureArr(FootstepStone, TEXT("S_Step_Stone_0"));
-	EnsureArr(FootstepWater, TEXT("S_Step_Water_0"));
+	}
+}
+
+void ULakesideAudioSubsystem::EnsureHammerSounds()
+{
+	if (HammerSounds.Num() > 0)
+	{
+		return;
+	}
+	for (int i = 1; i <= 3; ++i)
+	{
+		if (USoundBase* S = LoadSound(FString::Printf(TEXT("S_Tool_Hammer_0%d"), i)))
+		{
+			HammerSounds.Add(S);
+		}
+	}
+}
+
+void ULakesideAudioSubsystem::EnsurePlankSounds()
+{
+	if (PlankSounds.Num() > 0)
+	{
+		return;
+	}
+	for (int i = 1; i <= 3; ++i)
+	{
+		if (USoundBase* S = LoadSound(FString::Printf(TEXT("S_Tool_Plank_0%d"), i)))
+		{
+			PlankSounds.Add(S);
+		}
+	}
+}
+
+bool ULakesideAudioSubsystem::PlayFootstep(ELakesideFootstepSurface Surface, bool bSprint)
+{
+	EnsureFootstepArray(FootstepGrass, TEXT("S_Step_Grass_0"));
+	EnsureFootstepArray(FootstepWood, TEXT("S_Step_Wood_0"));
+	EnsureFootstepArray(FootstepStone, TEXT("S_Step_Stone_0"));
+	EnsureFootstepArray(FootstepWater, TEXT("S_Step_Water_0"));
 	USoundBase* S = nullptr;
 	switch (Surface)
 	{
@@ -416,38 +593,30 @@ void ULakesideAudioSubsystem::PlayFootstep(ELakesideFootstepSurface Surface, boo
 	case ELakesideFootstepSurface::Water: S = PickRandomSound(FootstepWater); break;
 	default: S = PickRandomSound(FootstepGrass); break;
 	}
+	if (!S)
+	{
+		return false;
+	}
 	FootstepCounter++;
-	// Footsteps are close to the player's ears: keep pitch/volume gentle
+	// Footsteps are close to the player's ears: keep pitch/volume gentle.
+	// Wood planks carry slight resonance.
 	const float Pitch = FMath::FRandRange(0.90f, 1.10f);
 	const float Vol = (bSprint ? 0.44f : 0.34f) * FMath::FRandRange(0.88f, 1.05f);
-	if (Surface == ELakesideFootstepSurface::Wood)
-	{
-		// Wood planks carry slight resonance
-		PlayOneShot2D(S, Vol * 1.05f, Pitch);
-	}
-	else
-	{
-		PlayOneShot2D(S, Vol, Pitch);
-	}
+	const float UseVol = (Surface == ELakesideFootstepSurface::Wood) ? Vol * 1.05f : Vol;
+	return IsValid(PlayOneShot2D(S, UseVol, Pitch));
 }
 
 void ULakesideAudioSubsystem::PlayHammerHit(int32 HitNumber, bool bCompleted, FVector Location)
 {
-	if (HammerSounds.Num() == 0)
-	{
-		for (int i = 1; i <= 3; ++i)
-		{
-			if (USoundBase* S = LoadSound(FString::Printf(TEXT("S_Tool_Hammer_0%d"), i)))
-			{
-				HammerSounds.Add(S);
-			}
-		}
-	}
+	EnsureHammerSounds();
 	// Rising pitch with successive strikes gives tactile repair progression
 	const float Pitch = bCompleted ? 1.12f : FMath::Clamp(0.92f + 0.07f * HitNumber, 0.9f, 1.15f);
 	PlayOneShotAt(PickRandomSound(HammerSounds), Location, 0.85f, 2000.0f, Pitch);
 	if (bCompleted)
 	{
+		// Plank completion cue must self-load: a hammer-first session (no carry/trash yet)
+		// previously played silence here because only other call sites loaded the array.
+		EnsurePlankSounds();
 		PlayOneShotAt(PickRandomSound(PlankSounds), Location, 0.6f, 2200.0f, 1.05f);
 	}
 }
@@ -496,16 +665,7 @@ void ULakesideAudioSubsystem::PlayTrashThrow(FVector Location)
 
 void ULakesideAudioSubsystem::PlayTrashBinDeposit(FVector Location)
 {
-	if (PlankSounds.Num() == 0)
-	{
-		for (int i = 1; i <= 3; ++i)
-		{
-			if (USoundBase* S = LoadSound(FString::Printf(TEXT("S_Tool_Plank_0%d"), i)))
-			{
-				PlankSounds.Add(S);
-			}
-		}
-	}
+	EnsurePlankSounds();
 	PlayOneShotAt(PickRandomSound(PlankSounds), Location, 0.62f, 1600.0f, FMath::FRandRange(0.85f, 0.98f));
 }
 
@@ -521,16 +681,7 @@ void ULakesideAudioSubsystem::PlayCarryDrop(FVector Location)
 
 void ULakesideAudioSubsystem::PlayCarryInstall(FVector Location)
 {
-	if (PlankSounds.Num() == 0)
-	{
-		for (int i = 1; i <= 3; ++i)
-		{
-			if (USoundBase* S = LoadSound(FString::Printf(TEXT("S_Tool_Plank_0%d"), i)))
-			{
-				PlankSounds.Add(S);
-			}
-		}
-	}
+	EnsurePlankSounds();
 	PlayOneShotAt(PickRandomSound(PlankSounds), Location, 0.8f, 2000.0f, 0.95f);
 }
 
@@ -562,13 +713,73 @@ void ULakesideAudioSubsystem::PlayDeviceToggle(bool bIsOpen)
 
 FString ULakesideAudioSubsystem::RunAcousticDiagnostics()
 {
-	// Force refresh occlusion state snapshot and report QA summary line
+	// Refresh the mix first so every reported frequency is the value actually
+	// set on the components in this frame (not just the formula's target).
 	UpdateOcclusion(0.5f);
+	UpdateAmbientMix(0.5f);
+	float OccludedMinHz = 0.0f;
+	float OccludedMaxHz = 0.0f;
+	for (const UAudioComponent* Comp : OccludedLoops)
+	{
+		const float Hz = ReadLowPassHz(Comp);
+		if (Hz > 0.0f)
+		{
+			OccludedMinHz = (OccludedMinHz == 0.0f) ? Hz : FMath::Min(OccludedMinHz, Hz);
+			OccludedMaxHz = FMath::Max(OccludedMaxHz, Hz);
+		}
+	}
 	const FString Summary = FString::Printf(
-		TEXT("AudioQA: loops=%d playing=%d initialized=%s doors=%d exterior=%d indoor=%d doorOpen=%.2f indoorWeight=%.2f lowPassHz=%.0f oneShots=%d footsteps=%d"),
+		TEXT("AudioQA: loops=%d playing=%d initialized=%s doors=%d exterior=%d extSource=%s indoor=%d forced=%.2f doorOpen=%.2f indoorWeight=%.2f formulaHz=%.0f occludedHz=[%.0f..%.0f] windHz=%.0f cricketHz=%.0f cricketVol=%.2f fireHz=%.0f fireLit=%d oneShots=%d footsteps=%d cache=%d miss=%d"),
 		AmbientLoops.Num(), GetActiveAmbientLoopCount(), bAudioInitialized ? TEXT("1") : TEXT("0"),
-		TrackedDoors.Num(), ExteriorDoors.Num(), bCachedIndoors ? 1 : 0, CachedDoorOpenFraction,
-		CurrentIndoorWeight, CurrentAmbientCutoffHz, PlayedOneShotCount, FootstepCounter);
+		TrackedDoors.Num(), ExteriorDoors.Num(), *ExteriorDoorMatchSource, bCachedIndoors ? 1 : 0, ForcedIndoorWeight, CachedDoorOpenFraction,
+		CurrentIndoorWeight, CurrentAmbientCutoffHz, OccludedMinHz, OccludedMaxHz,
+		ReadLowPassHz(WindLoop), ReadLowPassHz(CricketLoop), CricketVolCurrent, ReadLowPassHz(FireplaceLoop),
+		IsFireplaceLit() ? 1 : 0, PlayedOneShotCount, FootstepCounter, SoundCache.Num(), SoundMissNames.Num());
 	UE_LOG(LogLakeside, Log, TEXT("%s"), *Summary);
 	return Summary;
+}
+
+bool ULakesideAudioSubsystem::DiagTicker(float DeltaTime)
+{
+	// -LakesideDiag sequence: outdoor snapshot -> forced indoor -> indoor snapshot -> clear -> outdoor snapshot.
+	DiagElapsedSec += DeltaTime;
+	switch (DiagStage)
+	{
+	case 0:
+		if (DiagElapsedSec >= 4.0f)
+		{
+			UE_LOG(LogLakeside, Log, TEXT("M5 AudioDiag stage0 outdoor"));
+			RunAcousticDiagnostics();
+			SetForcedIndoorWeight(1.0f);
+			DiagStage = 1;
+			DiagElapsedSec = 0.0f;
+		}
+		break;
+	case 1:
+		if (DiagElapsedSec >= 3.0f)
+		{
+			UE_LOG(LogLakeside, Log, TEXT("M5 AudioDiag stage1 forced-indoor"));
+			RunAcousticDiagnostics();
+			SetForcedIndoorWeight(-1.0f);
+			DiagStage = 2;
+			DiagElapsedSec = 0.0f;
+		}
+		break;
+	case 2:
+		if (DiagElapsedSec >= 3.0f)
+		{
+			UE_LOG(LogLakeside, Log, TEXT("M5 AudioDiag stage2 outdoor-restored"));
+			RunAcousticDiagnostics();
+			if (DiagTickerHandle.IsValid())
+			{
+				FTSTicker::GetCoreTicker().RemoveTicker(DiagTickerHandle);
+				DiagTickerHandle.Reset();
+			}
+			return false;
+		}
+		break;
+	default:
+		break;
+	}
+	return true;
 }

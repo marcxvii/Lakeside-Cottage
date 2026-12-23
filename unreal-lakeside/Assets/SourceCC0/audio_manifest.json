@@ -1,49 +1,56 @@
 {
   "generated_at": "2026-12-22T16:23:27.726193+00:00",
   "project": "LakesideCottageUE (UE 5.9 M5)",
-  "license": "All source recordings are verified CC0 (Public Domain dedication). See source URLs.",
+  "license": "Every source is recorded as CC0; evidence per source in sources[].license_evidence.",
   "sources": {
     "australwaves_cc0_ambience_pack.zip": {
       "download_url": "https://opengameart.org/sites/default/files/australwaves_cc0_ambience_pack.zip",
       "source_page": "https://opengameart.org/content/cc0-nature-rain-water-ambiences-11-long-field-recordings-%C2%B7-52-min",
       "title": "AustralWaves CC0 Ambience Pack",
-      "license": "CC0"
+      "license": "CC0",
+      "license_evidence": "in-pack file AustralWaves_CC0_Ambience_Pack/README.txt sha256:a47708b07293802c \"AustralWaves — CC0 Nature & Ambience Starter Pack\""
     },
     "fireplace_loop.wav": {
       "download_url": "https://opengameart.org/sites/default/files/fire.wav",
       "source_page": "https://opengameart.org/content/fireplace-sound-loop",
       "title": "Fireplace Sound Loop (fire.wav)",
-      "license": "CC0"
+      "license": "CC0",
+      "license_evidence": "OpenGameArt source-page license field: CC0 (checked 2026-12-23)"
     },
     "crickets_1.mp3": {
       "download_url": "https://opengameart.org/sites/default/files/crickets_1.mp3",
       "source_page": "https://opengameart.org/content/crickets-ambient-noise-loopable",
       "title": "Crickets Ambient Noise loopable",
-      "license": "CC0"
+      "license": "CC0",
+      "license_evidence": "OpenGameArt source-page license field: CC0 (checked 2026-12-23)"
     },
     "kenney_impact-sounds.zip": {
       "download_url": "https://kenney.nl/media/pages/assets/impact-sounds/",
       "source_page": "https://kenney.nl/assets/impact-sounds",
       "title": "Kenney Impact Sounds",
-      "license": "CC0"
+      "license": "CC0",
+      "license_evidence": "in-pack file License.txt sha256:b49aa9c56b04528b \"License: (Creative Commons Zero, CC0)\""
     },
     "kenney_rpg-audio.zip": {
       "download_url": "https://kenney.nl/media/pages/assets/rpg-audio/",
       "source_page": "https://kenney.nl/assets/rpg-audio",
       "title": "Kenney RPG Audio",
-      "license": "CC0"
+      "license": "CC0",
+      "license_evidence": "in-pack file License.txt sha256:5735dfd72cb64cbb \"License (Creative Commons Zero, CC0)\""
     },
     "wood_metal_sfx.zip": {
       "download_url": "https://opengameart.org/sites/default/files/100-CC0-wood-metal-SFX.zip",
       "source_page": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
       "title": "100 CC0 wood metal SFX",
-      "license": "CC0"
+      "license": "CC0",
+      "license_evidence": "OpenGameArt source-page license field: CC0 (checked 2026-12-23)"
     },
     "sounds_8.zip": {
       "download_url": "https://opengameart.org/sites/default/files/sounds_8.zip",
       "source_page": "https://opengameart.org/content/various-sound-effects",
       "title": "Various Sound Effects (sounds_8)",
-      "license": "CC0"
+      "license": "CC0",
+      "license_evidence": "OpenGameArt source-page license field: CC0 (checked 2026-12-23)"
     }
   },
   "assets": [
@@ -282,24 +289,6 @@
       "note": "hammer_01.ogg"
     },
     {
-      "asset": "S_Tool_ScrubLoop",
-      "file": "S_Tool_ScrubLoop.wav",
-      "loop": true,
-      "duration_sec": 1.05,
-      "bytes": 67270,
-      "sha256": "dfcc92cc7200f9ac2418b814606453b96b69039e6007d81099c7a9f39727e4c0",
-      "note": "sounds_8 grind_stone.wav softened mop scrub loop"
-    },
-    {
-      "asset": "S_Tool_PaintLoop",
-      "file": "S_Tool_PaintLoop.wav",
-      "loop": true,
-      "duration_sec": 0.9,
-      "bytes": 57644,
-      "sha256": "a3d45c15d990caa908a29a1e20d2a967bd4339369a12bd64ed65d2a9aaec09cc",
-      "note": "Kenney cloth2 roller paint loop"
-    },
-    {
       "asset": "S_Tool_PickUp",
       "file": "S_Tool_PickUp.wav",
       "loop": false,
@@ -407,5 +396,6 @@
       "sha256": "c62f6a6bae8aaa8022180945912b7b6197465cfb6112ea28bb2c176f1a68afb5",
       "note": "sounds_8 switch_on.wav light switch click"
     }
-  ]
+  ],
+  "revised_at": "2026-12-23 (M5 fix round: removed unused S_Tool_PaintLoop/S_Tool_ScrubLoop, added per-source license evidence)"
 }

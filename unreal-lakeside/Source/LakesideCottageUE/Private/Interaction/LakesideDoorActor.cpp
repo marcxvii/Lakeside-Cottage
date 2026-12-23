@@ -131,11 +131,16 @@ void ALakesideDoorActor::SetOpen(bool bNewOpen, bool bInstant)
 		SetActorTickEnabled(true);
 	}
 
-	if (UWorld* World = GetWorld())
+	// Instant teleports (save restore / construction) must not play a swing sound
+	// even when the state value is rewritten to itself.
+	if (!bInstant)
 	{
-		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+		if (UWorld* World = GetWorld())
 		{
-			Audio->PlayDoorSound(bIsOpen, GetActorLocation());
+			if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+			{
+				Audio->PlayDoorSound(bIsOpen, GetActorLocation());
+			}
 		}
 	}
 	UE_LOG(LogLakeside, Log, TEXT("Door %s -> %s"), *GetActorNameOrLabel(), bIsOpen ? TEXT("Open") : TEXT("Closed"));

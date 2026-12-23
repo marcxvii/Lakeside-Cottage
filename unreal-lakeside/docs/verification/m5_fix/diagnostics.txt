@@ -1,0 +1,35 @@
+M5 fix round headless diagnostics (2026-12-23, final run)
+Run: UnrealEditor.exe LakesideCottageUE.uproject -game -AgentMode -LakesideDiag
+      -Seconds=25 -ExitTimeout=180 -ResX=2560 -ResY=1440 (exit_code 0, reason ok, 0 log errors)
+Sequence: outdoor snapshot -> forced indoor (audio) / blue hour (ambience) -> restored.
+Measured (component properties read back, not formula targets):
+- 11 occluded exterior loops: outdoor 18000Hz -> forced indoor ALL 650Hz -> restored 18000Hz.
+- Fireflies: day 0 instances, blue hour 48. Smoke daylight factor: day 1.00, blue hour 0.40.
+- Crickets: judge by the day-restored stage = 0.00. The first snapshot can show a small
+  decaying residue (0.04) because the ambience diag switches preset in the same frame
+  and cricket volume interpolates toward its target.
+- Embers read 0 in headless snapshots: spawn is >65m from the hearth (near-home gate).
+  Hearth-lit appearance is covered by hearth_day.jpg; the switch-off appearance was
+  NOT captured headless and remains for producer PIE confirmation.
+Warnings in the full log are editor-binary headless artifacts (EditorDataStorageUI etc.),
+none originate from the audio/ambience subsystems.
+
+[2026.12.23-06.48.40:537][  0]LogLakeside: M5 Ambience: -LakesideDiag sequence scheduled
+[2026.12.23-06.48.40:537][  0]LogLakeside: M5 Audio: -LakesideDiag sequence scheduled
+[2026.12.23-06.48.44:141][  0]LogLakeside: M5 Ambience: -LakesideDiag sequence scheduled
+[2026.12.23-06.48.44:141][  0]LogLakeside: M5 Audio: -LakesideDiag sequence scheduled
+[2026.12.23-06.48.49:365][  0]LogLakeside: M5 Audio: tracked 4 doors, exterior 2 identified via label
+[2026.12.23-06.48.49:380][  0]LogLakeside: M5 Audio: initialized 12 ambient loops (occluded: 11, doors tracked: 4, exterior: 2 via label, fireplace light: found)
+[2026.12.23-06.48.49:404][  0]LogLakeside: M5 Ambience: micro-motion systems active (smoke=36, dust=78, embers/flames=28, fireflies=48)
+[2026.12.23-06.48.53:393][164]LogLakeside: M5 AmbienceDiag stage0 day
+[2026.12.23-06.48.53:393][164]LogLakeside: AmbienceQA: ready=1 activePuffs=114 smoke=36 dust=78 embers=0 fireflies=0(timeVis=0.00) fireLit=1 daylight=1.00
+[2026.12.23-06.48.53:393][164]LogLakeside: M5 AudioDiag stage0 outdoor
+[2026.12.23-06.48.53:393][164]LogLakeside: AudioQA: loops=12 playing=12 initialized=1 doors=4 exterior=2 extSource=label indoor=0 forced=-1.00 doorOpen=0.00 indoorWeight=0.00 formulaHz=18000 occludedHz=[18000..18000] windHz=18000 cricketHz=18000 cricketVol=0.04 fireHz=18000 fireLit=1 oneShots=0 footsteps=0 cache=11 miss=0
+[2026.12.23-06.48.56:401][325]LogLakeside: M5 AmbienceDiag stage1 bluehour
+[2026.12.23-06.48.56:401][325]LogLakeside: AmbienceQA: ready=1 activePuffs=114 smoke=36 dust=78 embers=0 fireflies=48(timeVis=1.00) fireLit=1 daylight=0.40
+[2026.12.23-06.48.56:401][325]LogLakeside: M5 AudioDiag stage1 forced-indoor
+[2026.12.23-06.48.56:401][325]LogLakeside: AudioQA: loops=12 playing=12 initialized=1 doors=4 exterior=2 extSource=label indoor=0 forced=1.00 doorOpen=0.00 indoorWeight=1.00 formulaHz=650 occludedHz=[650..650] windHz=650 cricketHz=650 cricketVol=0.08 fireHz=18000 fireLit=1 oneShots=0 footsteps=0 cache=11 miss=0
+[2026.12.23-06.48.59:421][463]LogLakeside: M5 AmbienceDiag stage2 day-restored
+[2026.12.23-06.48.59:421][463]LogLakeside: AmbienceQA: ready=1 activePuffs=114 smoke=36 dust=78 embers=0 fireflies=0(timeVis=0.00) fireLit=1 daylight=1.00
+[2026.12.23-06.48.59:421][463]LogLakeside: M5 AudioDiag stage2 outdoor-restored
+[2026.12.23-06.48.59:421][463]LogLakeside: AudioQA: loops=12 playing=12 initialized=1 doors=4 exterior=2 extSource=label indoor=0 forced=-1.00 doorOpen=0.00 indoorWeight=0.00 formulaHz=18000 occludedHz=[18000..18000] windHz=18000 cricketHz=18000 cricketVol=0.00 fireHz=18000 fireLit=1 oneShots=1 footsteps=0 cache=11 miss=0

@@ -344,15 +344,16 @@ bool ULakesidePlacementComponent::TryPlaceCurrentItem()
 	}
 	SyncFurnitureToSave();
 
+	// Placement sound is gameplay feedback, not tied to toast/particles existing.
+	if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+	{
+		Audio->PlayFurniturePlace(CurrentPlaceLocation);
+	}
 	if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
 	{
 		Sub->SpawnBurstParticles(CurrentPlaceLocation + FVector(0.0f, 0.0f, 8.0f), FVector::UpVector, FLinearColor(0.86f, 0.78f, 0.62f, 1.0f), 6, 125.0f, 2.2f);
 		Sub->NotifyFurniturePlaced(GetPlacedCount());
 		Sub->EmitToast(FText::Format(FText::FromString(TEXT("已放好{0}，花了 ¥{1}")), Item.DisplayName, FText::AsNumber(Item.Price)), 2.4f);
-		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
-		{
-			Audio->PlayFurniturePlace(CurrentPlaceLocation);
-		}
 	}
 	return true;
 }
@@ -380,14 +381,14 @@ bool ULakesidePlacementComponent::UndoLastPlacement()
 			Wallet->Earn(Price);
 		}
 		SyncFurnitureToSave();
+		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+		{
+			Audio->PlayFurnitureRefund();
+		}
 		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
 		{
 			Sub->NotifyFurniturePlaced(GetPlacedCount());
 			Sub->NotifyFurnitureRefunded(Name, Price);
-			if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
-			{
-				Audio->PlayFurnitureRefund();
-			}
 		}
 	}
 	return true;
@@ -414,14 +415,14 @@ bool ULakesidePlacementComponent::RemoveFurniture(ALakesidePlacedFurnitureActor*
 			Wallet->Earn(Price);
 		}
 		SyncFurnitureToSave();
+		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+		{
+			Audio->PlayFurnitureRefund();
+		}
 		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
 		{
 			Sub->NotifyFurniturePlaced(GetPlacedCount());
 			Sub->NotifyFurnitureRefunded(Name, Price);
-			if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
-			{
-				Audio->PlayFurnitureRefund();
-			}
 		}
 	}
 	return true;

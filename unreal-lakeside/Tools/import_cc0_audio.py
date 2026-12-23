@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import unreal
 
-ROOT = Path("D:/Lakeside-Cottage/unreal-lakeside")
+ROOT = Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
 AUDIO_DIR = ROOT / "Assets" / "SourceCC0" / "audio"
 DEST_AUDIO = "/Game/Audio"
 DEST_MAT = "/Game/Materials"
@@ -38,12 +38,15 @@ for a in manifest["assets"]:
     sw.set_editor_property("looping", name in loop_assets)
     loop_ok.append(name)
 
-# Build soft particle materials from Gaussian alpha textures (shared builder script)
+# Build soft particle materials from Gaussian alpha textures (shared builder script).
+# Resolve via ROOT/project_dir, not __file__: mcp_py.py sends this file's content as a
+# string to execute_python, where __file__ is unreliable — and failing here would
+# strand the just-imported sounds unsaved (save loop is below).
 import runpy
-runpy.run_path(str(Path(__file__).resolve().parent / "build_m5_particle_materials.py"))
+runpy.run_path(str(ROOT / "Tools" / "build_m5_particle_materials.py"))
 
 # Save all imported sound waves
 for name in loop_ok:
     unreal.EditorAssetLibrary.save_loaded_asset(unreal.load_asset(f"{DEST_AUDIO}/{name}.{name}"), False)
 
-str({"imported": len(loop_ok), "missing": missing, "loop_count": len(loop_assets), "mats_built": True})
+print(json.dumps({"imported": len(loop_ok), "missing": missing, "loop_count": len(loop_assets), "mats_built": True}))
