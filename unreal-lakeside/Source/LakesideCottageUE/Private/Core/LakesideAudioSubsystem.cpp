@@ -4,6 +4,7 @@
 #include "Components/AudioComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Core/LakesideTimeOfDaySubsystem.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Engine/HitResult.h"
 #include "GameFramework/PlayerController.h"
@@ -749,6 +750,23 @@ bool ULakesideAudioSubsystem::DiagTicker(float DeltaTime)
 		if (DiagElapsedSec >= 4.0f)
 		{
 			UE_LOG(LogLakeside, Log, TEXT("M5 AudioDiag stage0 outdoor"));
+			// Resolution probe (diagnostic runs only): viewport size + effective
+			// screenshot at the current window size, so logs/screenshots prove how
+			// many pixels the scene actually renders at before TSR output.
+			if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
+			{
+				const FIntPoint ViewportSize = GEngine->GameViewport->Viewport->GetSizeXY();
+				IConsoleVariable* SPCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
+				IConsoleVariable* SGCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.ResolutionQuality"));
+				UE_LOG(LogLakeside, Log, TEXT("M5 DiagViewport: size=%dx%d r.ScreenPercentage=%s sg.ResolutionQuality=%s"),
+					ViewportSize.X, ViewportSize.Y,
+					SPCVar ? *SPCVar->GetString() : TEXT("n/a"),
+					SGCVar ? *SGCVar->GetString() : TEXT("n/a"));
+				GEngine->Exec(GetWorld(), TEXT("Shot"));
+				// Shot is a no-op in offscreen AgentMode runs; HighResShot renders
+				// through the scene renderer and writes a file we can inspect.
+				GEngine->Exec(GetWorld(), TEXT("HighResShot 3840x2160"));
+			}
 			RunAcousticDiagnostics();
 			SetForcedIndoorWeight(1.0f);
 			DiagStage = 1;
