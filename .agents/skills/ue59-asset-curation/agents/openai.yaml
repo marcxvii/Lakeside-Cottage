@@ -1,0 +1,4 @@
+interface:
+  display_name: "写实资产筛选"
+  short_description: "挑选替换模型、材质或道具时核对授权、尺度、风格与性能代价。"
+  default_prompt: "用 $ue59-asset-curation 评估棚屋纸箱和废料袋的候选模型。"

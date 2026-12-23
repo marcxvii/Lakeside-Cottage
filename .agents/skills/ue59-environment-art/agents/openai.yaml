@@ -1,0 +1,4 @@
+interface:
+  display_name: "湖畔环境美术"
+  short_description: "布置湖景住宅、棚屋或沿岸景观时，用参考图决定空间层次、材质与生活痕迹。"
+  default_prompt: "用 $ue59-environment-art 改善客厅与湖景的关系，保留现有走道。"

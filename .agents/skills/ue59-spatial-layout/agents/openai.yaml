@@ -1,0 +1,4 @@
+interface:
+  display_name: "家具落位与空间检查"
+  short_description: "摆放家具、修复悬空穿模、测量支撑面和旋转后净空时使用。"
+  default_prompt: "用 $ue59-spatial-layout 核对书桌落地、椅子收纳和进出空间。"

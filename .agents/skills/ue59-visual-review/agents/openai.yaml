@@ -1,0 +1,4 @@
+interface:
+  display_name: "实景画面复核"
+  short_description: "检查 UE 场景截图与改前改后差异，发现遮挡、材质、比例和玩家视角问题。"
+  default_prompt: "用 $ue59-visual-review 复核当前画面的空间关系和翻新效果。"

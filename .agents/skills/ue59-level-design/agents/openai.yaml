@@ -1,0 +1,4 @@
+interface:
+  display_name: "徒步路线与关卡设计"
+  short_description: "设计岛上路径、室内通行、任务引导与迷路恢复，按实际角色尺寸验证。"
+  default_prompt: "用 $ue59-level-design 检查从小屋到棚屋的路线和返程地标。"

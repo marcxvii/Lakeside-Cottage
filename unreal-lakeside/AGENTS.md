@@ -32,6 +32,11 @@
 
 | 触发场景 | Skill 路径 / 名称 | 核心职责 |
 |---|---|---|
+| 家具、道具摆放与穿模 | `ue59-spatial-layout` | 测支撑面、轴心、包围盒与实际接触 |
+| 室内外构图、生活感、空间分区 | `ue59-environment-art` | 对照十张参考图排主次 |
+| 徒步路线、门洞、迷路或卡关 | `ue59-level-design` | 实测净空、往返与顺序 |
+| 选择模型或替换占位物 | `ue59-asset-curation` | 核对授权、风格、尺度和成本 |
+| 检查截图、翻新对比、指出画面问题 | `ue59-visual-review` | 分辨可见问题与推测原因 |
 | 新增/修改 C++、`.Build.cs`、`.Target.cs`、`.uproject` 或排查编译 | `ue59-cpp-build`（`../.agents/skills/ue59-cpp-build/SKILL.md`） | 内存/GC/头文件规范、分级 `Build.bat` 编译阶梯 |
 | 通过 MCP 操作运行中的编辑器、Python 建景、Fab 下载 | `ue59-mcp-workflow`（`../.agents/skills/ue59-mcp-workflow/SKILL.md`） | 端口 `8090`、发现模式、`Rotator`/碰撞/属性红线 |
 | 调整光照、后处理、材质、Water、PCG 植被、复刻参考图氛围 | `ue59-lumen-visuals`（`../.agents/skills/ue59-lumen-visuals/SKILL.md`） | RTX 5060 Lumen/Nanite/SM6 调优与防黑屏规范 |
@@ -40,6 +45,8 @@
 | 深度编译诊断 / 无头运行 / 日志分诊 / 包体与着色器瘦身（UE 5.9 官方内置） | `D:\ue5.9\UE_5.9\Engine\Extras\AgentTools\Skills\` | `unreal-build-diagnosis`、`unreal-headless-run`、`unreal-log-triage`、`unreal-trim` |
 | 玩法改动前设计审查 / 经济平衡 / 剧情口吻 / 节奏规划 / 竞品分析 | `gd-design-review` / `gd-economy-balance` / `gd-narrative-design` / `gd-pacing-progression` / `gd-game-analysis` | 按 UE 当前实现核对的策划 Skills（仍在 `../.agents/skills/`） |
 | 交互手感与玩法闭环 | `game-feel`、`game-loop` | 实际操作反馈与节奏 |
+
+技能文件都在仓库根目录 `.agents/skills/<技能名>/SKILL.md`。先读与当前问题最接近的一份，到下一个步骤再切换。例如“客厅太挤”先测通行和家具间隙，通行没问题再检查构图，改后复核画面。只调曝光直接读光照技能。具体测量命令见[场景检查](docs/SCENE_CHECKS.md)。
 
 ## 3. 官方 Unreal MCP 启动与红线
 - **固定地址**：`http://127.0.0.1:8090/mcp`（Streamable HTTP，避开 `8000` 冲突；Antigravity / OpenCode / Codex 全对齐）。
