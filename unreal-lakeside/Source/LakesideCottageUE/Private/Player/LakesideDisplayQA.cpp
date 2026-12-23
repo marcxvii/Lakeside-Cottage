@@ -52,10 +52,91 @@ namespace LakesideDisplayQA
 		bool bBridgeProbe = false;
 		bool bLodgeShot = false;
 		bool bTrashShot = false;
+		bool bPerfSweep = false;
 		bool bTrashChecked = false;
 		bool bProbePlaced = false;
 		bool bWaitingForShot = false;
 		FKey Held;
+
+		bool TickPerfSweep(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			struct FSweepStage
+			{
+				const TCHAR* Name;
+				const TCHAR* Cmds;
+				bool bProfile;
+				bool bShot;
+			};
+			static const FSweepStage Stages[] = {
+				{TEXT("cur"),           TEXT(""), false, true},
+				{TEXT("rt12"),          TEXT("r.Shadow.RadiusThreshold 0.12"), false, false},
+				{TEXT("rt15_ds28"),     TEXT("r.Shadow.RadiusThreshold 0.15;r.Shadow.DistanceScale 0.28"), false, true},
+				{TEXT("rt12_ds30_n15"), TEXT("r.Shadow.RadiusThreshold 0.12;r.Shadow.DistanceScale 0.30;r.Nanite.MaxPixelsPerEdge 1.5"), false, true},
+				{TEXT("rt15_b4_n15"),   TEXT("r.Shadow.RadiusThreshold 0.15;r.Shadow.DistanceScale 0.28;r.Shadow.NaniteLODBias 4;r.Nanite.MaxPixelsPerEdge 1.5"), false, true},
+				{TEXT("cur_n2"),        TEXT("r.Shadow.RadiusThreshold 0.08;r.Shadow.DistanceScale 0.35;r.Shadow.NaniteLODBias 3;r.Nanite.MaxPixelsPerEdge 2.0"), false, false},
+			};
+			UWorld* World = PC->GetWorld();
+			if (!bProbePlaced)
+			{
+				const FVector2D Mid = FMath::Lerp(Trail[0], Trail[1], 0.55);
+				FHitResult Hit;
+				FCollisionQueryParams Params;
+				Params.AddIgnoredActor(Pawn);
+				const bool bHit = World->LineTraceSingleByChannel(Hit, FVector(Mid.X, Mid.Y, 1600.0), FVector(Mid.X, Mid.Y, 200.0), ECC_Visibility, Params);
+				const float HalfHeight = Pawn->GetSimpleCollisionHalfHeight();
+				const FVector Target = bHit ? (Hit.Location + FVector(0, 0, HalfHeight + 2.0)) : FVector(Mid.X, Mid.Y, 860.0);
+				Pawn->SetActorLocation(Target, false, nullptr, ETeleportType::TeleportPhysics);
+				PC->SetControlRotation(FVector(Trail[1] - Mid, 0).Rotation());
+				PC->ConsoleCommand(TEXT("r.ProfileGPU.ShowUI 0"));
+				PC->ConsoleCommand(TEXT("r.ProfileGPU.UnicodeOutput 0"));
+				PC->ConsoleCommand(TEXT("r.ProfileGPU.Sort 0"));
+				PC->ConsoleCommand(TEXT("r.ProfileGPU.ThresholdPercent 0.3"));
+				PC->ConsoleCommand(TEXT("r.ProfileGPU.ShowEmptyQueues 0"));
+				bProbePlaced = true;
+				ProbeStage = 0;
+				ProbeFrame = 0;
+				return true;
+			}
+			if (ProbeStage >= UE_ARRAY_COUNT(Stages)) return false;
+			const FSweepStage& S = Stages[ProbeStage];
+			if (ProbeFrame == 0)
+			{
+				if (S.Cmds && S.Cmds[0])
+				{
+					TArray<FString> Parts;
+					FString(S.Cmds).ParseIntoArray(Parts, TEXT(";"), true);
+					for (const FString& C : Parts) PC->ConsoleCommand(C);
+				}
+				UE_LOG(LogLakeside, Display, TEXT("PerfSweep stage=%s"), S.Name);
+			}
+			else if (ProbeFrame == 25)
+			{
+				CSV_EVENT_GLOBAL(TEXT("Sweep_%s_Start"), S.Name);
+			}
+			else if (ProbeFrame == 115)
+			{
+				CSV_EVENT_GLOBAL(TEXT("Sweep_%s_End"), S.Name);
+				if (S.bProfile)
+				{
+					UE_LOG(LogLakeside, Display, TEXT("PerfSweep ProfileGPU stage=%s"), S.Name);
+					PC->ConsoleCommand(TEXT("ProfileGPU"));
+				}
+			}
+			else if (ProbeFrame == 120 && S.bShot)
+			{
+				FScreenshotRequest::RequestScreenshot(true);
+				UE_LOG(LogLakeside, Display, TEXT("PerfSweep shot stage=%s"), S.Name);
+			}
+			else if (ProbeFrame == 132)
+			{
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				++ProbeStage;
+				ProbeFrame = 0;
+				return ProbeStage < UE_ARRAY_COUNT(Stages);
+			}
+			++ProbeFrame;
+			return true;
+		}
 
 		bool TickTrashShot(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
@@ -279,6 +360,10 @@ namespace LakesideDisplayQA
 				Key(Held, IE_Pressed);
 				return true;
 			}
+			if (bPerfSweep)
+			{
+				return TickPerfSweep(PC, Pawn);
+			}
 			if (bTrashShot)
 			{
 				return TickTrashShot(PC, Pawn);
@@ -396,6 +481,7 @@ namespace LakesideDisplayQA
 			Run.bBridgeProbe = FParse::Param(FCommandLine::Get(), TEXT("BridgeProbe"));
 			Run.bLodgeShot = FParse::Param(FCommandLine::Get(), TEXT("LodgeShot"));
 			Run.bTrashShot = FParse::Param(FCommandLine::Get(), TEXT("TrashShot"));
+			Run.bPerfSweep = FParse::Param(FCommandLine::Get(), TEXT("PerfSweep"));
 			if (Run.bProfileBridge)
 			{
 				if (APlayerController* PC = Run.Player.Get())

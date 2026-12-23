@@ -8,7 +8,8 @@
 - [x] 加入[窗口切换与徒步回归](DISPLAY_QA.md)，复核 UE 5.9 正式版的插件支持情况。玩法里程碑未推进。
 - [x] 分段复核松林和木桥的 GPU 耗时，完成原生 2K 阴影细节对照。木桥平均帧率未改善，保留默认设置。
 - [x] 查清木桥 GPU 双队列时间线：Epic 软件 Lumen 异步 Compute 队列（~20 ms）盖过 Graphics 队列吞掉阴影收益。已落地保留双面树叶透光与 SurfaceCache 图集的 High 档 Lumen 预算，完整徒步 900p **77.2 FPS** / 1440p **46.2 FPS**（`bias=2` 隔离试验 48.0）/ 2160p **44.1 FPS**，木桥与室内截图目视无退化。
-- [x] 制作人试玩确认新 Lumen 预算下无异常、植物自然、房间无闪烁。远树阴影细节（是否启用 `NaniteLODBias=2`）留待需要冲更高 2K 帧率时再定。
+- [x] **第四轮帧率红线达标优化（2026-12-23）**：原生 TAA + `Nanite.MaxPixelsPerEdge=1.5` + 阴影/Lumen 预算调优（保留松针透光与 4096 图集）。完整 80 秒徒步实测：1K **115.4 / 90.4 FPS**、2K **80.6 / 68.2 FPS**、4K **74.0 / 62.5 FPS**，全部超额达成目标；截图留档 `docs/verification/perf_target/`。
+- [ ] 待制作人试玩确认动态 TAA 观感（拖影/锐度）、远树阴影过渡与升级后的翻新道具手感。
 - [x] 资产打磨：翻新垃圾与废料筐升级为真实模型（`Cardboard_Box_Open_1`、`Wooden_Crate_1`、`Plastic_Trash_Bin_Bin` 与自绘扎口废料袋 `SM_TrashBag_Tied`），废料筐避开绿植垂叶，隔离桌面实测落地与拾取抛投复位全通，截图留档 `docs/verification/m5_props/`。
 
 ### 开发进度

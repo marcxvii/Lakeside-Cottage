@@ -20,6 +20,31 @@
 - `python -B unreal-lakeside/Tools/check_display.py 1440 --shadow-bias 2` 仅在测试进程覆盖 r.Shadow.NaniteLODBias。UE 5.9 引擎默认值为 1。调大后，Nanite 向阴影贴图绘制较粗的几何细节。脚本检查日志中的实际设置值。省略该参数测项目原配置。
 - 每段报告列出 GPU 时间、阴影深度、延迟光照、TSR、预深度、基础着色、Nanite 可见性和基础着色耗时，单位为毫秒。各项可能重叠，不能相加推算总耗时。绘制调用和图元数量取 RHI 全场景均值，不能据此单独归因给某棵树或某个材质。
 
+## 2026-12-23 第四轮 1K 90/60 与 2K/4K 60/45 达标优化
+
+制作人明确最低性能红线：**1K（1080p）日常 ≥90 FPS / 最低 ≥60 FPS**，**2K（1440p）/ 4K（2160p）日常 ≥60 FPS / 最低 ≥40–45 FPS**，同时保持高画质。
+
+先用 `-nullrhi` 审计地图：全场景仅 `Sun_Main` 投射动态阴影，共 2,401 个 Nanite ISM 阴影实例（1,766 棵松树至 150m、458 株灌木至 35m、177 块岩石倒木），DrawCalls 仅 ~325，GameThread 仅 ~3.3 ms，100% 为 GPU 瓶颈。分轮稳态 A/B 对照（RTX 5060 Laptop 8GB，隔离桌面）：
+
+- **第一轮桥面 1440p 10 档扫测（`sweep-1440-3fs2d7on`）**：原生 TSR 占 **4.56 ms**（Async Compute 1.51 ms + Graphics 2.53 ms），切换 **原生 TAA (`r.AntiAliasingMethod=2`)** 直接从 **41.9 → 50.4 FPS**（+8.5 FPS），画面锐度与 TSR 一致；叠加 `NaniteLODBias=3` + `RadiusThreshold=0.08` + `MaxCSMResolution=1024` 后 `ShadowDepths` **6.33 → 2.10 ms**，桥面达 **60.3 FPS**。
+- **第二轮桥面 1440p Lumen 探针扫测（`sweep2-1440-q1qp2sm3`）**：`ScreenProbeGather.DownsampleFactor=48` + `NumAdaptiveProbes=8` + `Reflections.DownsampleFactor=2`（**继续保留 `TwoSidedFoliageBackfaceDiffuse=1` 与 `SurfaceCache.AtlasSize=4096`**），桥面稳态 **66.0 FPS（1% Low 50.8）**，室内无噪点/斑驳。
+- **第三轮松林 1080p 阴影与 Nanite 扫测（`sweep3-1080-zfn6cirm`）**：`r.Shadow.RadiusThreshold=0.12` + `r.Shadow.DistanceScale=0.30` + `r.Nanite.MaxPixelsPerEdge=1.5`（**放弃 `NaniteLODBias=4`**，因截图发现远景松冠阴影略偏薄；保留 `bias=3`），松林稳态 **98.7 → 106.6 FPS（1% Low 77.7 → 81.7）**。
+
+### 最终落地配置（11 项 CVar 均已在 `1440-mkoaj_k6` 日志确认生效）
+
+- `Config/DefaultEngine.ini`：`r.AntiAliasingMethod=2`、`r.Nanite.MaxPixelsPerEdge=1.5`
+- `Config/DefaultScalability.ini`：`r.Shadow.MaxCSMResolution=1024`、`r.Shadow.DistanceScale=0.30`、`r.Shadow.RadiusThreshold=0.12`、`r.Shadow.NaniteLODBias=3`、`r.Lumen.ScreenProbeGather.DownsampleFactor=48`、`r.Lumen.ScreenProbeGather.NumAdaptiveProbes=8`、`r.Lumen.Reflections.DownsampleFactor=2`、`r.Tonemapper.Sharpen=0.50`（保留 `TwoSidedFoliageBackfaceDiffuse=1` 与 `SurfaceCache.AtlasSize=4096`）
+
+### 最终完整徒步实测（2026-12-23，全部 13 路标 + 开门进出小屋）
+
+| 档位 | 目标（均 / 低） | 帧数 | 全程 FPS | 1% Low | 峰值 MB | GPU ms | 阴影深度 | 延迟光照 | 松林 | 木桥 | 下坡 | 小屋往返 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1K（1080p 原生） | 90 / 60 | 9258 | **115.4** | **90.4** | 3232 | 8.23 | 1.47 | 0.83 | 114.0 (93.9) | 113.2 (93.5) | 115.5 (86.6) | 123.1 (100.6) |
+| 2K（1440p 原生） | 60 / 40–45 | 6470 | **80.6** | **68.2** | 3522 | 11.97 | 1.57 | 1.78 | 80.0 (68.2) | 78.4 (67.6) | 80.8 (68.2) | 85.3 (70.7) |
+| 4K（2160p，2K→4K） | 60 / 40–45 | 5945 | **74.0** | **62.5** | 3643 | 13.08 | 1.58 | 1.78 | 74.0 (62.9) | 72.6 (62.0) | 73.7 (62.0) | 77.4 (66.6) |
+
+相比第三轮优化后（2K 46.2 / 38.9，4K 44.1 / 37.0），2K 提升 **+34.4 FPS（+74%）**、4K 提升 **+29.9 FPS（+68%）**，峰值显存再降 134–148 MB；三档的 **1% Low 甚至均高于各自平均帧率目标**。4 张关键视角截图（桥面 1440p、松林 1080p、室内朝湖与室内墙面 1440p）留档 `docs/verification/perf_target/`，已逐张目视清晰无噪点无穿模。仍待制作人前台试玩确认动态 TAA 拖影/闪烁与 4K 观感。
+
 ## 2026-12-23 第三轮 GPU 时间线破案与 Lumen 预算优化
 
 用 `ProfileGPU`（含 Graphics 与 Async Compute 双队列）和 `LakesideDisplayQA -BridgeProbe` 稳态对照定位了上一轮“木桥降低 Nanite 阴影细节反而没提速”的根因：

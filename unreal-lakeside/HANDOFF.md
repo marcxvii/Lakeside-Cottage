@@ -17,7 +17,9 @@
 
 **资产打磨轮次（2026-12-23，已完成）**：将翻新垃圾与废料筐从纯色方块/圆柱升级为真实模型（均保留原 Actor、标签、存档与基础几何兜底）：`M2_Trash_Box1` 旧纸箱改用本地 Fab `Cardboard_Box_Open_1`（0.50 倍，PBR 原材质），`M2_Trash_Box2` 拆封木箱改用本地 Fab `Wooden_Crate_1`（0.82 倍，PBR 原材质），`M2_TrashBin_Living` 改用本地 Fab `Plastic_Trash_Bin_Bin`（0.50 倍，隐藏旧圆柱边沿并按实际高度重算投掷接住区；实测旧位上方绿植枝叶会垂入桶口，已挪至 `(-368, 150, 36)` 避开枝叶、玻璃框与餐椅），`M2_Trash_Bag` 废料袋改为程序化自绘扎口哑光黑袋 `SM_TrashBag_Tied`（`/Game/Meshes/SM_TrashBag_Tied`，2904 面含简单碰撞，配套 `MI_TrashBag_Dark` 粗糙度 0.54，脚本 `Tools/build_trash_bag.py`）。隔离桌面 `-TrashShot` 实测全部 4 件 `minZ=36.00 cm` 贴地零悬空，`TrashFlow held=1 cleared=1 reset=1` 全通；3 张真实 GPU 实拍留档 `docs/verification/m5_props/`，已逐张目视确认无穿模无锯齿，可见 HUD 文案通过门禁。
 
-**下一步**：请制作人双击根目录 `Play-UE-2K.cmd` 走一圈看看升级后的纸箱/木箱/废料袋/废料筐观感与拾取抛投顺手度，并确认是否推进 M6（30 分钟垂直切片 7 问 Go/No-Go 验收）。后续仍可按需强化翻新前后反差，或决定是否启用 `r.Shadow.NaniteLODBias=2` 冲更高 2K 帧率。
+**第四轮性能达标优化（2026-12-23，已完成）**：按制作人硬性帧率红线（1K 均 90 / 低 60；2K 与 4K 均 60 / 低 40–45，同时保持高画质），已落地原生 TAA（`r.AntiAliasingMethod=2`，省下 ~4 ms TSR）、`r.Nanite.MaxPixelsPerEdge=1.5`、阴影参数调优（`MaxCSMResolution=1024`、`DistanceScale=0.30`、`RadiusThreshold=0.12`、`NaniteLODBias=3`，放弃偏薄的 `bias=4`）与 Lumen 探针/反射预算（`DownsampleFactor=48`、`NumAdaptiveProbes=8`、`Reflections.DownsampleFactor=2`，保留 `TwoSidedFoliageBackfaceDiffuse=1` 与 `SurfaceCache.AtlasSize=4096`）。完整 80 秒徒步实测：1K（1080p）**115.4 FPS（1% Low 90.4）**、2K（1440p）**80.6 FPS（1% Low 68.2）**、4K（2160p，2K→4K）**74.0 FPS（1% Low 62.5）**，三档 1% Low 均超过各自平均帧率目标，峰值显存 3.2–3.6 GB。关键截图留档 `docs/verification/perf_target/`，详见[显示与徒步实测](docs/DISPLAY_QA.md)。
+
+**下一步**：请制作人双击根目录 `Play-UE-2K.cmd` 试玩一圈（重点感受 2K/4K 流畅度、移动时 TAA 画面锐度与有无拖影/闪烁、远树阴影是否自然，以及上轮升级的纸箱/木箱/废料袋/蓝色废料筐手感）。满意后直接推进 **M6（30 分钟垂直切片 7 问 Go/No-Go 验收）**。
 
 **制作人试玩反馈（2026-12-22，优先于下方旧场景描述）**
 

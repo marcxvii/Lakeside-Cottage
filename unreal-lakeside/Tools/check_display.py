@@ -48,7 +48,7 @@ def summarize(profile):
                 continue  # repeated column names and metadata at the end
             if "TrailStart" in marks and "Trail12" not in marks and frame > 0:
                 samples.append((frame, float(row["GPUMem/LocalUsedMB"]), float(row["PhysicalUsedMB"]),
-                                *(float(row[key]) for key in COUNTERS.values())))
+                                *(float(row.get(key) or 0.0) for key in COUNTERS.values())))
     if list(marks) != ["TrailStart", *(f"Trail{i}" for i in range(13))]:
         raise ValueError(f"Incomplete or out-of-order trail markers: {list(marks)}")
     result = {}

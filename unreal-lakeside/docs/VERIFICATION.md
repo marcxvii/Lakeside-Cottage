@@ -2,6 +2,10 @@
 
 本文件记录环境事实、阻塞处理、交付状态和实测数据。没有装机实测的内容标为待验证，不用文档描述代替运行结果。
 
+## 2026-12-23 第四轮 1K/2K/4K 帧率红线达标优化
+
+按制作人要求（1K 均 90 / 低 60；2K、4K 均 60 / 低 40–45，保画质），完成地图阴影审计与三轮隔离桌面稳态扫测（`sweep-1440-3fs2d7on`、`sweep2-1440-q1qp2sm3`、`sweep3-1080-zfn6cirm`），切换原生 TAA 并收敛阴影与 Lumen 采样预算（保留松针背光透射与 4096 图集，放弃让远冠略薄的 `NaniteLODBias=4`）。最终完整徒步实测：`1080-zq0a6y71` **115.4 FPS（1% Low 90.4，3232 MB）**、`1440-mkoaj_k6` **80.6 FPS（1% Low 68.2，3522 MB）**、`2160-0_7m55ly` **74.0 FPS（1% Low 62.5，3643 MB）**，11 项 CVar 全部在日志核实生效。终版 1440p 室内截图 `final-lodge-1440-udv886_y` 及桥面/松林截图留档 `docs/verification/perf_target/` 已逐张目视通过。详见[显示与徒步实测](DISPLAY_QA.md)。
+
 ## 2026-12-23 翻新垃圾道具与废料筐模型升级
 
 制作人确认 `2401d65` 试玩无异常、植物自然、房间无闪烁。本轮将 `M2_Trash_Box1`、`M2_Trash_Box2`、`M2_Trash_Bag` 与 `M2_TrashBin_Living` 由纯色立方体/圆柱升级为真实模型（运行时按标签软加载，保留基础形状兜底并清空旧材质覆盖）：`Cardboard_Box_Open_1`（0.50 倍）、`Wooden_Crate_1`（0.82 倍）、自绘扎口废料袋 `SM_TrashBag_Tied`（2904 面含简单碰撞，`MI_TrashBag_Dark` 粗糙度 0.54）、`Plastic_Trash_Bin_Bin`（0.50 倍，挪至 `(-368, 150, 36)` 避开 `Plant_Bush_1` 垂叶）。隔离桌面 `-TrashShot` 两轮复验（终轮 `trash-shot2-u30nbmqs`，`EXIT 0`）：4 件均 `minZ=36.00 cm` 贴地，`TrashFlow held=1 cleared=1 reset=1`。3 张实机 GPU 截图留档 `docs/verification/m5_props/`（`trash_boxes.jpg` / `trash_bag.jpg` / `trash_bin.jpg`）已逐张目视无穿模、无锯齿折口，可见 HUD 文案全部自然无分隔符；`check_copy.py` 53 文件 161 条中文字面量通过。
