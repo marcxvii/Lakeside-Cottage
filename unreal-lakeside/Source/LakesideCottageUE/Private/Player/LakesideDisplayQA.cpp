@@ -51,6 +51,7 @@ namespace LakesideDisplayQA
 		double Best = DBL_MAX;
 		bool bArrivalQA = false;
 		bool bCallSeen = false;
+		bool bQuietWalkShot = false;
 		float CallSeenAt = 0;
 		float PageAt = 10;
 		int32 PageClicks = 0;
@@ -577,6 +578,11 @@ namespace LakesideDisplayQA
 				if (PageClicks != 4) UE_LOG(LogLakeside, Error, TEXT("ArrivalQA expected four left clicks"));
 				TurnStart = Age;
 				UE_LOG(LogLakeside, Display, TEXT("ArrivalQA four left clicks unlocked walking"));
+			}
+			if (!bQuietWalkShot && Age - TurnStart > 6.f)
+			{
+				Shot(TEXT("arrival_quiet_walk"));
+				bQuietWalkShot = true;
 			}
 			if (HUD->IsArrivalCallRinging() && !bCallSeen)
 			{

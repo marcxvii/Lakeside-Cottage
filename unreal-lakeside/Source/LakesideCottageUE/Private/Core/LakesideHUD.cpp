@@ -255,10 +255,10 @@ void ALakesideHUD::DismissOpeningIntro()
 FText ALakesideHUD::GetOpeningPageText() const
 {
 	static const TCHAR* Pages[] = {
-		TEXT("你在城里做了几年房屋翻新，最近刚忙完一个大工程。\n这回，你给自己留了一段空档，打算换个地方住住。"),
-		TEXT("老顾是以前一起干活的朋友，如今住在这座岛上。\n听说你想歇一阵，他把湖边空着的小屋借给了你。\n房子有些日子没住人，得自己收拾收拾。"),
-		TEXT("今天一早，你搭上了来岛上的小飞机。\n飞机刚在海湾落地，行李会晚些送到小屋。\n钥匙已经拿到了，接下来这段路得自己走。"),
-		TEXT("先沿碎石路穿过松林，过木桥，去湖边的小屋安顿下来。\n老顾说他有间棚屋想请你修整，工钱照付。\n等住下来，再去书房电脑看他发来的委托。")
+		TEXT("不知不觉，我已经工作十年了。\n每天醒来，上班，回家，日子就这样一天天过去。\n我渐渐变得麻木，也早已厌倦了这样的生活。"),
+		TEXT("直到某天早上醒来，我不想再这么过下去了。\n我告诉自己，该换一种生活了。"),
+		TEXT("我拜托一个住在无名小岛上的朋友，\n帮我买下了一间湖边木屋。"),
+		TEXT("我没有告诉任何人。\n在一个寻常的清晨，我坐上飞机，来到了那座岛。\n飞机在岸边落地。")
 	};
 	return FText::FromString(FString(Pages[FMath::Clamp(OpeningPage, 0, 3)]) + TEXT("\n\n") + (OpeningPage < 3 ? TEXT("点击鼠标左键继续") : TEXT("点击鼠标左键出发")));
 }
@@ -346,9 +346,9 @@ bool ALakesideHUD::AnswerArrivalCall()
 void ALakesideHUD::AdvanceCallDialogue()
 {
 	static const TCHAR* Lines[] = {
-		TEXT("下飞机了吧？我是老顾。刚才忙着搬东西，没顾上接你。"),
-		TEXT("你沿着碎石路走，过了木桥再往坡下看，湖边那栋就是给你住的小屋。"),
-		TEXT("先安顿，屋里的工具随便用。我那棚屋不着急，你歇好了再看电脑里的邮件，工钱都写着。")
+		TEXT("到岛上了吧？刚才听见飞机声了，路上还顺利？"),
+		TEXT("顺着碎石路走，过了木桥就能看见湖。你买的木屋就在湖边。"),
+		TEXT("屋子有阵子没人住了。我给你留了些工具，先安顿下来，缺什么再找我。")
 	};
 	if (CallLine >= UE_ARRAY_COUNT(Lines))
 	{
@@ -370,7 +370,7 @@ void ALakesideHUD::FinishMissedCall()
 	bArrivalCallRinging = false;
 	StopRingtone();
 	CallCard->SetVisibility(EVisibility::Collapsed);
-	AppendChat(false, TEXT("刚给你打电话没接，估计在路上。沿碎石路过木桥，再往坡下走，湖边那栋小屋就是。先安顿，工具在屋里，棚屋的活等你歇好了再看电脑邮件，工钱都写着。"));
+	AppendChat(false, TEXT("刚听见飞机声，给你打电话没接，估计在路上。顺着碎石路过木桥就能看见湖，你买的木屋就在湖边。屋里留了些工具，先安顿，缺什么再找我。"));
 	ShowNote(FText::FromString(TEXT("未接来电已转为短信，按 M 查看")), 6.f);
 	RefreshGuide();
 	UE_LOG(LogLakeside, Display, TEXT("Arrival missed call converted to SMS at %.2f; ringtone stopped"), GetWorld()->GetTimeSeconds());
@@ -1223,7 +1223,8 @@ void ALakesideHUD::RebuildQuestTracker()
 	{
 		return;
 	}
-	if (bDeviceOpen || bOpeningIntroActive)
+	if (bDeviceOpen || bOpeningIntroActive ||
+		(bOpeningIntroFinished && (!bSentCoastNote || bArrivalCallRinging || bArrivalCallActive)))
 	{
 		QuestTrackerContainer->SetVisibility(EVisibility::Collapsed);
 		return;

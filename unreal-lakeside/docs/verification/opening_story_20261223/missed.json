@@ -1,0 +1,19 @@
+{
+  "branch": "missed",
+  "exit_code": 0,
+  "quiet_walk_seconds": 25.73,
+  "ring_seconds": 15.0,
+  "screenshots": [
+    "Saved\\Screenshots\\WindowsEditor\\arrival_chat.png",
+    "Saved\\Screenshots\\WindowsEditor\\arrival_missed.png",
+    "Saved\\Screenshots\\WindowsEditor\\arrival_page_1.png",
+    "Saved\\Screenshots\\WindowsEditor\\arrival_page_2.png",
+    "Saved\\Screenshots\\WindowsEditor\\arrival_page_3.png",
+    "Saved\\Screenshots\\WindowsEditor\\arrival_page_4.png",
+    "Saved\\Screenshots\\WindowsEditor\\arrival_quiet_walk.png",
+    "Saved\\Screenshots\\WindowsEditor\\arrival_ringing.png"
+  ],
+  "reason": "ok",
+  "errors": 0,
+  "warnings": 33
+}

@@ -1,0 +1,13 @@
+[2026.12.23-13.38.07:969][974]LogLakeside: Display: Arrival intro finished; quiet walk begins
+[2026.12.23-13.38.07:976][975]LogLakeside: Display: ArrivalQA four left clicks unlocked walking
+[2026.12.23-13.38.33:698][123]LogLakeside: Display: Arrival ringtone component playing=1 queuedBytes=48000
+[2026.12.23-13.38.33:698][123]LogLakeside: Display: Arrival ringing started at 42.76
+[2026.12.23-13.38.33:704][124]LogLakeside: Display: ArrivalQA call after 25.73s walk at X=-12191.356 Y=-6300.688 Z=639.339
+[2026.12.23-13.38.36:699][489]LogLakeside: Display: Arrival ringtone component playing=1 queuedBytes=0
+[2026.12.23-13.38.39:699][865]LogLakeside: Display: Arrival ringtone component playing=1 queuedBytes=0
+[2026.12.23-13.38.42:703][248]LogLakeside: Display: Arrival ringtone component playing=1 queuedBytes=0
+[2026.12.23-13.38.45:698][633]LogLakeside: Display: Arrival ringtone component playing=1 queuedBytes=0
+[2026.12.23-13.38.48:697][ 17]LogLakeside: Display: Arrival ringtone stopped playing=0
+[2026.12.23-13.38.48:697][ 17]LogLakeside: Display: Arrival missed call converted to SMS at 57.76; ringtone stopped
+[2026.12.23-13.39.01:703][667]LogLakeside: Display: ArrivalQA completed answer=0
+[2026.12.23-13.39.01:717][667]LogLakeside: Display: Arrival ringtone stopped playing=0
