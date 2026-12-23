@@ -18,12 +18,14 @@ class ULakesideInteractComponent;
 class ULakesideRenovationSubsystem;
 class ULakesideSaveGameSubsystem;
 class ULakesideWalletSubsystem;
+struct FSlateBrush;
 
 /**
- * Minimal Slate-based HUD:
- * - Center micro-dot + short action prompt (delegate-driven from ULakesideInteractComponent)
- * - Opening 3-line black-card text fade-in on new coastal arrival
- * - Subtle transient note for Lao Gu trail SMS and time-of-day cycling
+ * Graphical Slate HUD:
+ * - Minimal center reticle + short action prompt
+ * - WoW-style collapsible quest tracker (toggle with L) showing pending and completed items
+ * - Framed smartphone UI (M) with chat bubbles, task checklist, and furniture preview tabs
+ * - Framed Lakeside OS desktop UI (F in study) with clickable sidebar: mail, commissions, shop, finance, display
  */
 UCLASS()
 class LAKESIDECOTTAGEUE_API ALakesideHUD : public AHUD
@@ -46,15 +48,37 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
 	void SwitchList();
 
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
+	void ToggleQuestTracker();
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
+	void SetQuestTrackerExpanded(bool bExpanded);
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|HUD")
+	bool IsQuestTrackerExpanded() const { return bQuestTrackerExpanded; }
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
+	void SetOsPage(int32 PageIndex);
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
+	void SetPhoneTab(int32 TabIndex);
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
+	void SetShowShed(bool bShed);
+
 	UFUNCTION(BlueprintPure, Category = "Lakeside|HUD")
 	bool IsDeviceOpen() const { return bDeviceOpen; }
 
 	UFUNCTION(BlueprintPure, Category = "Lakeside|HUD")
 	bool IsDesktopOpen() const { return bDeviceOpen && bDesktop; }
 
-	/** Lakeside OS page: 0 mail, 1 commission, 2 furniture shop, 3 finance. */
+	/** Lakeside OS page: 0 mail, 1 commission, 2 furniture shop, 3 finance, 4 display settings. */
 	UFUNCTION(BlueprintPure, Category = "Lakeside|HUD")
 	int32 GetOsPageIndex() const { return OsPage; }
+
+	/** Phone tab: 0 messages, 1 tasks, 2 furniture preview. */
+	UFUNCTION(BlueprintPure, Category = "Lakeside|HUD")
+	int32 GetPhoneTabIndex() const { return PhoneTab; }
 
 	UFUNCTION(BlueprintPure, Category = "Lakeside|HUD")
 	bool IsOpeningIntroVisible() const { return bOpeningIntroActive; }
@@ -67,26 +91,25 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	struct FChatLine
+	{
+		bool bFromPlayer = false;
+		FString Text;
+	};
+
+	void InitBrushes();
 	void TryBindToPawn();
 	void RefreshGuide();
+	void RebuildQuestTracker();
+	void RebuildDeviceView();
+	TSharedRef<SWidget> BuildPhoneView();
+	TSharedRef<SWidget> BuildDesktopView();
+	TSharedRef<SWidget> BuildObjectiveRow(const FString& Text, const FString& Hint, bool bDone, bool bShowHint, float WrapWidth);
+	TSharedRef<SWidget> BuildProgressBar(float Fraction, const FLinearColor& FillColor, float Height = 6.0f);
+	TSharedRef<SWidget> BuildPillBadge(const FString& Text, const FLinearColor& BgColor, const FLinearColor& TextColor, int32 FontSize = 11);
+	TSharedRef<SWidget> BuildActionButton(const FString& Text, const FLinearColor& BgColor, const FLinearColor& TextColor, TFunction<void()> OnClick, int32 FontSize = 13, FMargin Padding = FMargin(14.0f, 8.0f));
 	bool NearComputer() const;
-	TSharedPtr<SBorder> Device;
-	TSharedPtr<SBox> DeviceBox;
-	TSharedPtr<SVerticalBox> SidebarBox;
-	TArray<TSharedPtr<STextBlock>> OsPageLabels;
-	TSharedPtr<STextBlock> Messages;
-	TSharedPtr<STextBlock> Checklist;
-	TSharedPtr<STextBlock> DeviceTitle;
-	TSharedPtr<STextBlock> DeviceHint;
-	bool bDeviceOpen = false;
-	bool bDesktop = false;
-	int32 OsPage = 0;
-	FString Conversation = TEXT("下飞机了吧？顺着岸边的灯往松林里走。");
-	bool bReplied = false;
-	bool bSeededCommissionConversation = false;
-	bool bNearDesk = false;
-	bool bAtShed = false;
-	bool bShowShed = false;
+
 	void BuildSlateHUD();
 	void RemoveSlateHUD();
 	bool IsCommissionAcceptedOrDelivered() const;
@@ -94,6 +117,8 @@ private:
 	int32 GetWalletBalance() const;
 	int32 GetToolLevel() const;
 	int32 GetOwnedFurnitureCount() const;
+	FText GetCurrentTimePresetName() const;
+	void AppendChat(bool bFromPlayer, const FString& Line);
 	void SeedConversationFromCommission();
 	void CheckArrivalLandmarks();
 	void HideNote();
@@ -105,6 +130,9 @@ private:
 
 	UFUNCTION()
 	void HandleTimePresetChanged(ELakesideTimePreset NewPreset, FText DisplayName);
+
+	UFUNCTION()
+	void HandleDisplaySettingsChanged(float BrightnessOffsetEV, float ContrastScale);
 
 	UFUNCTION()
 	void HandleToolChanged(ELakesideTool NewTool, FText DetailText);
@@ -121,20 +149,57 @@ private:
 	UFUNCTION()
 	void HandleCommissionStateChanged(ELakesideCommissionState NewState);
 
+	// Owned rounded Slate brushes (kept alive for the lifetime of the HUD)
+	TSharedPtr<FSlateBrush> BrushGlassDark;
+	TSharedPtr<FSlateBrush> BrushGlassCard;
+	TSharedPtr<FSlateBrush> BrushPhoneFrame;
+	TSharedPtr<FSlateBrush> BrushPhoneScreen;
+	TSharedPtr<FSlateBrush> BrushDesktopFrame;
+	TSharedPtr<FSlateBrush> BrushDesktopSidebar;
+	TSharedPtr<FSlateBrush> BrushDesktopCard;
+	TSharedPtr<FSlateBrush> BrushPillAmber;
+	TSharedPtr<FSlateBrush> BrushPillMint;
+	TSharedPtr<FSlateBrush> BrushPillSky;
+	TSharedPtr<FSlateBrush> BrushPillNeutral;
+	TSharedPtr<FSlateBrush> BrushButtonPrimary;
+	TSharedPtr<FSlateBrush> BrushButtonSubtle;
+	TSharedPtr<FSlateBrush> BrushCheckPending;
+	TSharedPtr<FSlateBrush> BrushCheckDone;
+	TSharedPtr<FSlateBrush> BrushProgressTrack;
+	TSharedPtr<FSlateBrush> BrushProgressFill;
+	TSharedPtr<FSlateBrush> BrushChatLaoGu;
+	TSharedPtr<FSlateBrush> BrushChatPlayer;
+	TSharedPtr<FSlateBrush> BrushAvatarCircle;
+	TSharedPtr<FSlateBrush> BrushDotSolid;
+
 	TSharedPtr<SWidget> RootOverlay;
 	TSharedPtr<SBorder> PromptPill;
 	TSharedPtr<STextBlock> PromptLabel;
 
 	TSharedPtr<SBorder> ToolPill;
 	TSharedPtr<STextBlock> ToolLabel;
-	TSharedPtr<SBorder> ProgressCard;
-	TSharedPtr<STextBlock> ProgressLabel;
+
+	TSharedPtr<SBox> QuestTrackerContainer;
+	TSharedPtr<SBorder> DeviceOverlay;
+	TSharedPtr<SBox> DeviceContentSlot;
 
 	TSharedPtr<SBorder> IntroCurtain;
 	TSharedPtr<SBorder> NoteCard;
 	TSharedPtr<STextBlock> NoteLabel;
 	TSharedPtr<SBorder> TimeBadge;
 	TSharedPtr<STextBlock> TimeBadgeLabel;
+
+	bool bDeviceOpen = false;
+	bool bDesktop = false;
+	bool bQuestTrackerExpanded = true;
+	int32 OsPage = 0;
+	int32 PhoneTab = 0;
+	TArray<FChatLine> ChatLines;
+	bool bReplied = false;
+	bool bSeededCommissionConversation = false;
+	bool bNearDesk = false;
+	bool bAtShed = false;
+	bool bShowShed = false;
 
 	TWeakObjectPtr<ALakesideCharacter> BoundCharacter;
 	TWeakObjectPtr<ULakesideInteractComponent> BoundInteractComp;

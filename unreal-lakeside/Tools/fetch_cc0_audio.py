@@ -248,8 +248,16 @@ def main() -> int:
     waves = surf[int(10 * SR):int(34 * SR)].copy()
     save("S_Amb_OceanSurf", normalize_rms(seamless_loop(waves, 3.0), 0.12), True, "AustralWaves 05 Ocean Surf coast bed 10-34s")
 
-    lake = lowpass_fft(surf[int(60 * SR):int(78 * SR)].copy(), 1500.0)
-    save("S_Amb_LakeLap", normalize_rms(seamless_loop(lake, 2.5), 0.09), True, "Filtered softer surf used for inner lake gentle lapping")
+    lake_raw = river[int(120 * SR):int(144 * SR)].copy()
+    lake_spec = np.fft.rfft(lake_raw)
+    lake_fr = np.fft.rfftfreq(len(lake_raw), 1.0 / SR)
+    lake_hp = 1.0 / (1.0 + (240.0 / np.maximum(lake_fr, 1.0)) ** 4)
+    lake_lp = 1.0 / (1.0 + (lake_fr / 2400.0) ** 4)
+    lake = np.fft.irfft(lake_spec * lake_hp * lake_lp, n=len(lake_raw)).astype(np.float32)
+    lake_t = np.arange(len(lake), dtype=np.float32) / SR
+    lake_swell = 0.80 + 0.14 * np.sin(2.0 * np.pi * lake_t / 7.0) + 0.08 * np.sin(2.0 * np.pi * lake_t / 3.3 + 1.1) + 0.05 * np.sin(2.0 * np.pi * lake_t / 1.9 + 2.4)
+    lake = lake * lake_swell
+    save("S_Amb_LakeLap", normalize_rms(seamless_loop(lake, 2.5), 0.072, 0.72), True, "AustralWaves 02 River High Flow 120-144s band-passed 240-2400Hz with gentle ripple swell (calm freshwater lake)")
 
     creek = river[int(15 * SR):int(33 * SR)].copy()
     creek = lowpass_fft(creek, 3800.0)

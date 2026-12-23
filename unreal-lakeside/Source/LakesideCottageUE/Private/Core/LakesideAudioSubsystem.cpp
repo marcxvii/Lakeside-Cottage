@@ -442,16 +442,16 @@ void ULakesideAudioSubsystem::Tick(float DeltaTime)
 			{
 				FireplaceLoop = SpawnLoop2D(Fire, 0.62f, true, FireplaceLocation, 1150.0f);
 			}
-			// Shore waves along real inner lake shoreline + outer coastal surf
+			// Calm freshwater lapping strictly along the inland lake shoreline,
+			// and ocean surf strictly along the far western outer beach (X <= -21200)
+			// so the house and lake never hear booming ocean waves.
 			struct FLakePoint { FVector Pos; const TCHAR* Asset; float Vol; float Falloff; };
 			static const FLakePoint WavePoints[] = {
-				{ FVector(-1456.0, 1291.0, -140.0), TEXT("S_Amb_LakeLap"), 0.55f, 4600.0f },
-				{ FVector(-3234.0, 5162.0, -135.0), TEXT("S_Amb_LakeLap"), 0.50f, 4800.0f },
-				{ FVector(-1019.0, 2447.0, -130.0), TEXT("S_Amb_LakeLap"), 0.50f, 4600.0f },
-				{ FVector(-7085.0, -119.0, -190.0), TEXT("S_Amb_OceanSurf"), 0.58f, 5200.0f },
-				{ FVector(-2651.0, -1218.0, -210.0), TEXT("S_Amb_OceanSurf"), 0.52f, 5000.0f },
-				{ FVector(-22000.0, -4500.0, -150.0), TEXT("S_Amb_OceanSurf"), 0.62f, 7500.0f },
-				{ FVector(-20000.0, -9000.0, -150.0), TEXT("S_Amb_OceanSurf"), 0.60f, 7500.0f },
+				{ FVector(-1456.0, 1291.0, -140.0), TEXT("S_Amb_LakeLap"), 0.28f, 3200.0f },
+				{ FVector(-2600.0, 5600.0, -140.0), TEXT("S_Amb_LakeLap"), 0.30f, 3400.0f },
+				{ FVector(-3200.0, 2600.0, -140.0), TEXT("S_Amb_LakeLap"), 0.26f, 3400.0f },
+				{ FVector(-21600.0, -4250.0, -150.0), TEXT("S_Amb_OceanSurf"), 0.55f, 6200.0f },
+				{ FVector(-21200.0, -8600.0, -150.0), TEXT("S_Amb_OceanSurf"), 0.50f, 6000.0f },
 			};
 			for (const FLakePoint& P : WavePoints)
 			{

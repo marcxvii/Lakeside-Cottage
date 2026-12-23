@@ -71,6 +71,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
 	void SetCompletedTargets(const TArray<FName>& Targets, bool bSave = true);
 
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	float GetBrightnessOffsetEV() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	void SetBrightnessOffsetEV(float OffsetEV, bool bSave = true);
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	float GetContrastScale() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	void SetContrastScale(float Scale, bool bSave = true);
+
 	/** Turns the far-shore shed lamp and window glow on or off. Returns true when both actors were found. */
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
 	bool ApplyBeaconState();

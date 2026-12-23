@@ -1,27 +1,93 @@
 #include "Core/LakesideHUD.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Core/LakesideAudioSubsystem.h"
 #include "Core/LakesideSaveGameSubsystem.h"
 #include "Economy/LakesideCommissionSubsystem.h"
 #include "Economy/LakesideWalletSubsystem.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/LakesideCharacter.h"
 #include "Player/LakesideInteractComponent.h"
 #include "Renovation/LakesideRenovationSubsystem.h"
 #include "Styling/CoreStyle.h"
 #include "TimerManager.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
+namespace LakesideUI
+{
+	const FLinearColor TextPrimary(0.95f, 0.94f, 0.90f, 1.0f);
+	const FLinearColor TextSecondary(0.70f, 0.75f, 0.79f, 1.0f);
+	const FLinearColor TextMuted(0.50f, 0.56f, 0.60f, 1.0f);
+	const FLinearColor TextDone(0.50f, 0.68f, 0.58f, 0.85f);
+
+	const FLinearColor AccentAmber(0.95f, 0.72f, 0.34f, 1.0f);
+	const FLinearColor AccentMint(0.38f, 0.80f, 0.58f, 1.0f);
+	const FLinearColor AccentSky(0.42f, 0.72f, 0.96f, 1.0f);
+	const FLinearColor AccentRed(0.88f, 0.42f, 0.38f, 1.0f);
+
+	const FLinearColor BgCard(0.024f, 0.033f, 0.042f, 0.96f);
+	const FLinearColor BgCardAlt(0.036f, 0.048f, 0.060f, 0.98f);
+	const FLinearColor BgSidebar(0.014f, 0.020f, 0.026f, 0.98f);
+	const FLinearColor BgTitleBar(0.010f, 0.015f, 0.020f, 1.0f);
+}
+
+void ALakesideHUD::InitBrushes()
+{
+	if (BrushGlassDark.IsValid())
+	{
+		return;
+	}
+	const FLinearColor BorderSoft(0.14f, 0.19f, 0.23f, 0.65f);
+	const FLinearColor BorderStrong(0.20f, 0.26f, 0.31f, 0.85f);
+
+	BrushGlassDark = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.014f, 0.020f, 0.026f, 0.84f), 10.0f, BorderSoft, 1.0f);
+	BrushGlassCard = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.022f, 0.031f, 0.039f, 0.92f), 8.0f, FLinearColor(0.12f, 0.16f, 0.20f, 0.55f), 1.0f);
+
+	BrushPhoneFrame = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.045f, 0.056f, 0.068f, 0.99f), 28.0f, BorderStrong, 2.0f);
+	BrushPhoneScreen = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.016f, 0.023f, 0.030f, 0.99f), 20.0f);
+
+	BrushDesktopFrame = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.018f, 0.025f, 0.032f, 0.98f), 14.0f, BorderStrong, 1.5f);
+	BrushDesktopSidebar = MakeShared<FSlateRoundedBoxBrush>(LakesideUI::BgSidebar, 10.0f, FLinearColor(0.10f, 0.14f, 0.17f, 0.55f), 1.0f);
+	BrushDesktopCard = MakeShared<FSlateRoundedBoxBrush>(LakesideUI::BgCard, 10.0f, FLinearColor(0.13f, 0.18f, 0.22f, 0.55f), 1.0f);
+
+	BrushPillAmber = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.45f, 0.30f, 0.10f, 0.35f), 6.0f, FLinearColor(0.95f, 0.72f, 0.34f, 0.60f), 1.0f);
+	BrushPillMint = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.08f, 0.32f, 0.20f, 0.40f), 6.0f, FLinearColor(0.38f, 0.80f, 0.58f, 0.60f), 1.0f);
+	BrushPillSky = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.08f, 0.22f, 0.38f, 0.40f), 6.0f, FLinearColor(0.42f, 0.72f, 0.96f, 0.60f), 1.0f);
+	BrushPillNeutral = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.09f, 0.12f, 0.15f, 0.55f), 6.0f, FLinearColor(0.18f, 0.23f, 0.27f, 0.55f), 1.0f);
+
+	BrushButtonPrimary = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.055f, 0.25f, 0.17f, 1.0f), 8.0f, FLinearColor(0.26f, 0.68f, 0.48f, 0.85f), 1.2f);
+	BrushButtonSubtle = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.042f, 0.056f, 0.070f, 0.95f), 8.0f, FLinearColor(0.15f, 0.20f, 0.24f, 0.70f), 1.0f);
+
+	BrushCheckPending = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.03f, 0.04f, 0.05f, 0.90f), 4.0f, FLinearColor(0.95f, 0.72f, 0.34f, 0.85f), 1.5f);
+	BrushCheckDone = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.08f, 0.34f, 0.22f, 0.95f), 4.0f, FLinearColor(0.38f, 0.80f, 0.58f, 0.95f), 1.0f);
+
+	BrushProgressTrack = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.06f, 0.08f, 0.10f, 0.95f), 3.0f);
+	BrushProgressFill = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(1.0f, 1.0f, 1.0f, 1.0f), 3.0f);
+
+	BrushChatLaoGu = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.035f, 0.052f, 0.062f, 0.98f), 12.0f, FLinearColor(0.14f, 0.20f, 0.22f, 0.65f), 1.0f);
+	BrushChatPlayer = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.05f, 0.18f, 0.14f, 0.98f), 12.0f, FLinearColor(0.18f, 0.44f, 0.36f, 0.65f), 1.0f);
+	BrushAvatarCircle = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.08f, 0.26f, 0.19f, 1.0f), 16.0f);
+	BrushDotSolid = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(1.0f, 1.0f, 1.0f, 1.0f), 6.0f);
+}
+
 void ALakesideHUD::BeginPlay()
 {
 	Super::BeginPlay();
+	InitBrushes();
+	if (ChatLines.Num() == 0)
+	{
+		AppendChat(false, TEXT("下飞机了吧？顺着岸边的灯往松林里走。"));
+	}
 	BuildSlateHUD();
 	TryBindToPawn();
 
@@ -41,6 +107,7 @@ void ALakesideHUD::BeginPlay()
 	{
 		BoundTimeSubsystem = TimeSub;
 		TimeSub->OnTimePresetChanged.AddUniqueDynamic(this, &ALakesideHUD::HandleTimePresetChanged);
+		TimeSub->OnDisplaySettingsChanged.AddUniqueDynamic(this, &ALakesideHUD::HandleDisplaySettingsChanged);
 	}
 
 	if (ULakesideRenovationSubsystem* RenoSub = World->GetSubsystem<ULakesideRenovationSubsystem>())
@@ -69,8 +136,7 @@ void ALakesideHUD::BeginPlay()
 		BoundSaveSubsystem = SaveSub;
 	}
 
-	// Opening curtain is started in TryBindToPawn() once the pawn is guaranteed valid,
-	// so movement/look/gravity lock cleanly from the very first frame.
+	RefreshGuide();
 	World->GetTimerManager().SetTimer(
 		LandmarkTimer, this, &ALakesideHUD::CheckArrivalLandmarks, 0.75f, true);
 }
@@ -95,6 +161,7 @@ void ALakesideHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (ULakesideTimeOfDaySubsystem* TimeSub = BoundTimeSubsystem.Get())
 	{
 		TimeSub->OnTimePresetChanged.RemoveDynamic(this, &ALakesideHUD::HandleTimePresetChanged);
+		TimeSub->OnDisplaySettingsChanged.RemoveDynamic(this, &ALakesideHUD::HandleDisplaySettingsChanged);
 	}
 	BoundTimeSubsystem.Reset();
 
@@ -128,6 +195,8 @@ void ALakesideHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		if (APlayerController* PC = GetOwningPlayerController())
 		{
+			PC->bShowMouseCursor = false;
+			PC->SetInputMode(FInputModeGameOnly());
 			PC->SetIgnoreMoveInput(false);
 			PC->SetIgnoreLookInput(false);
 		}
@@ -146,6 +215,11 @@ void ALakesideHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	RemoveSlateHUD();
 	Super::EndPlay(EndPlayReason);
+}
+
+void ALakesideHUD::AppendChat(bool bFromPlayer, const FString& Line)
+{
+	ChatLines.Add(FChatLine{ bFromPlayer, Line });
 }
 
 void ALakesideHUD::DismissOpeningIntro()
@@ -233,7 +307,7 @@ void ALakesideHUD::CheckArrivalLandmarks()
 
 	const FVector Loc = Pawn->GetActorLocation();
 	const bool bDesk = NearComputer();
-	const bool bShed = FVector::Dist2D(Loc, FVector(-2600,6200,0)) < 650;
+	const bool bShed = FVector::Dist2D(Loc, FVector(-2600, 6200, 0)) < 650;
 	if (bNearDesk != bDesk || bAtShed != bShed)
 	{
 		bNearDesk = bDesk;
@@ -252,7 +326,7 @@ void ALakesideHUD::CheckArrivalLandmarks()
 	if (!bSentPorchNote && !bSentRevealNote && Loc.X > -6500.0f && Loc.X < -3200.0f && FMath::Abs(Loc.Y) < 5500.0f)
 	{
 		bSentRevealNote = true;
-		Conversation += TEXT("\n过了木桥就往坡下走，湖边那栋就是。");
+		AppendChat(false, TEXT("过了木桥就往坡下走，湖边那栋就是。"));
 		RefreshGuide();
 		ShowNote(FText::FromString(TEXT("老顾发来了去小屋的路线")), 5.5f);
 		return;
@@ -261,7 +335,7 @@ void ALakesideHUD::CheckArrivalLandmarks()
 	if (!bSentPorchNote && Loc.Size2D() < 1100.0f)
 	{
 		bSentPorchNote = true;
-		Conversation += TEXT("\n屋里有几个旧箱子，扔进餐桌旁的筐里就行。拖把和锤子都给你留了。");
+		AppendChat(false, TEXT("屋里有几个旧箱子，扔进餐桌旁的筐里就行。拖把和锤子都给你留了。"));
 		RefreshGuide();
 		ShowNote(FText::FromString(TEXT("老顾发来了收拾小屋的清单")), 5.5f);
 	}
@@ -330,10 +404,10 @@ void ALakesideHUD::BuildSlateHUD()
 	{
 		return;
 	}
-
-	OsPageLabels.SetNum(4);
+	InitBrushes();
 
 	RootOverlay = SNew(SOverlay)
+		// Subtle center reticle dot
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
@@ -343,10 +417,11 @@ void ALakesideHUD::BuildSlateHUD()
 			.HeightOverride(4.0f)
 			[
 				SNew(SBorder)
-				.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-				.BorderBackgroundColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.72f))
+				.BorderImage(BrushDotSolid.Get())
+				.BorderBackgroundColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.78f))
 			]
 		]
+		// Context interaction prompt pill below reticle
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
@@ -354,135 +429,96 @@ void ALakesideHUD::BuildSlateHUD()
 		[
 			SAssignNew(PromptPill, SBorder)
 			.Visibility(EVisibility::Collapsed)
-			.Padding(FMargin(14.0f, 7.0f))
-			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(0.05f, 0.06f, 0.08f, 0.68f))
+			.Padding(FMargin(16.0f, 8.0f))
+			.BorderImage(BrushGlassDark.Get())
 			[
 				SAssignNew(PromptLabel, STextBlock)
 				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 15))
-				.ColorAndOpacity(FSlateColor(FLinearColor(0.96f, 0.96f, 0.94f, 1.0f)))
+				.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
 				.Text(FText::GetEmpty())
 			]
 		]
+		// Active tool readout pill
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Bottom)
-		.Padding(FMargin(0.0f, 0.0f, 0.0f, 34.0f))
+		.Padding(FMargin(0.0f, 0.0f, 0.0f, 30.0f))
 		[
 			SAssignNew(ToolPill, SBorder)
 			.Visibility(EVisibility::Collapsed)
-			.Padding(FMargin(16.0f, 8.0f))
-			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(0.04f, 0.05f, 0.07f, 0.72f))
+			.Padding(FMargin(18.0f, 8.0f))
+			.BorderImage(BrushGlassDark.Get())
 			[
 				SAssignNew(ToolLabel, STextBlock)
 				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 14))
-				.ColorAndOpacity(FSlateColor(FLinearColor(0.96f, 0.95f, 0.91f, 1.0f)))
+				.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
 				.Text(FText::GetEmpty())
 			]
 		]
+		// WoW-style collapsible quest tracker (top-right, toggle with L)
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Top)
-		.Padding(FMargin(0.0f, 28.0f, 32.0f, 0.0f))
+		.Padding(FMargin(0.0f, 22.0f, 24.0f, 0.0f))
 		[
-			SAssignNew(ProgressCard, SBorder)
-			.Visibility(EVisibility::Collapsed)
-			.Padding(FMargin(14.0f, 8.0f))
-			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(0.04f, 0.05f, 0.07f, 0.62f))
-			[
-				SAssignNew(ProgressLabel, STextBlock)
-				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 14))
-				.ColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.94f, 0.90f, 1.0f)))
-				.Text(FText::GetEmpty())
-			]
+			SAssignNew(QuestTrackerContainer, SBox)
+			.WidthOverride(300.0f)
 		]
+		// Transient toast notification card
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Bottom)
-		.Padding(FMargin(32.0f, 0.0f, 0.0f, 32.0f))
+		.Padding(FMargin(28.0f, 0.0f, 0.0f, 28.0f))
 		[
 			SAssignNew(NoteCard, SBorder)
 			.Visibility(EVisibility::Collapsed)
 			.Padding(FMargin(16.0f, 10.0f))
-			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(0.04f, 0.05f, 0.07f, 0.72f))
+			.BorderImage(BrushGlassDark.Get())
 			[
 				SAssignNew(NoteLabel, STextBlock)
-				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 15))
-				.ColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.94f, 0.90f, 1.0f)))
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 14))
+				.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
 				.Text(FText::GetEmpty())
 			]
 		]
+		// Time-of-day badge
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Bottom)
-		.Padding(FMargin(0.0f, 0.0f, 32.0f, 32.0f))
+		.Padding(FMargin(0.0f, 0.0f, 28.0f, 28.0f))
 		[
 			SAssignNew(TimeBadge, SBorder)
 			.Visibility(EVisibility::Collapsed)
-			.Padding(FMargin(12.0f, 6.0f))
-			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(0.04f, 0.05f, 0.07f, 0.64f))
+			.Padding(FMargin(14.0f, 7.0f))
+			.BorderImage(BrushGlassDark.Get())
 			[
 				SAssignNew(TimeBadgeLabel, STextBlock)
-				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 14))
-				.ColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.94f, 0.90f, 1.0f)))
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
+				.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
 				.Text(FText::GetEmpty())
 			]
 		]
+		// Interactive device overlay (Phone / Lakeside OS)
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Fill)
 		[
-			SAssignNew(Device, SBorder)
+			SAssignNew(DeviceOverlay, SBorder)
 			.Visibility(EVisibility::Collapsed)
-			.HAlign(HAlign_Center).VAlign(VAlign_Center)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
 			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(0.005f,0.012f,0.016f,0.58f))
+			.BorderBackgroundColor(FLinearColor(0.006f, 0.014f, 0.020f, 0.62f))
 			[
-				SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+				SNew(SScaleBox)
+				.Stretch(EStretch::ScaleToFit)
+				.StretchDirection(EStretchDirection::DownOnly)
 				[
-				SAssignNew(DeviceBox, SBox).WidthOverride(420.0f)
-				[
-				SNew(SBorder).Padding(24)
-				.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-				.BorderBackgroundColor(FLinearColor(0.017f,0.038f,0.044f,0.98f))
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 20.0f, 0.0f)
-					[
-						SAssignNew(SidebarBox, SVerticalBox)
-						.Visibility(EVisibility::Collapsed)
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
-						[ SAssignNew(OsPageLabels[0], STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",15)).Text(FText::FromString(TEXT("邮件"))) ]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
-						[ SAssignNew(OsPageLabels[1], STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",15)).Text(FText::FromString(TEXT("委托"))) ]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
-						[ SAssignNew(OsPageLabels[2], STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",15)).Text(FText::FromString(TEXT("家居商城"))) ]
-						+ SVerticalBox::Slot().AutoHeight()
-						[ SAssignNew(OsPageLabels[3], STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",15)).Text(FText::FromString(TEXT("财务"))) ]
-					]
-					+ SHorizontalBox::Slot().FillWidth(1.0f)
-					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight()
-						[ SAssignNew(DeviceTitle,STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",20))
-							.ColorAndOpacity(FLinearColor(.64f,.89f,.77f)) ]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0,14)
-						[ SAssignNew(Messages,STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",14)).WrapTextAt(520).LineHeightPercentage(1.12f) ]
-						+ SVerticalBox::Slot().AutoHeight()
-						[ SAssignNew(Checklist,STextBlock).LineHeightPercentage(1.18f).Font(FCoreStyle::GetDefaultFontStyle("Regular",13)) ]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0,14,0,0)
-						[ SAssignNew(DeviceHint,STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",14))
-							.ColorAndOpacity(FLinearColor(.96f,.75f,.46f)) ]
-					]
-				]
-				]
+					SAssignNew(DeviceContentSlot, SBox)
 				]
 			]
 		]
+		// Opening black card
 		+ SOverlay::Slot()
 		[
 			SAssignNew(IntroCurtain, SBorder)
@@ -546,16 +582,9 @@ void ALakesideHUD::RemoveSlateHUD()
 	PromptLabel.Reset();
 	ToolPill.Reset();
 	ToolLabel.Reset();
-	ProgressCard.Reset();
-	ProgressLabel.Reset();
-	Device.Reset();
-	DeviceBox.Reset();
-	SidebarBox.Reset();
-	OsPageLabels.Reset();
-	DeviceTitle.Reset();
-	DeviceHint.Reset();
-	Messages.Reset();
-	Checklist.Reset();
+	QuestTrackerContainer.Reset();
+	DeviceOverlay.Reset();
+	DeviceContentSlot.Reset();
 	IntroCurtain.Reset();
 	NoteCard.Reset();
 	NoteLabel.Reset();
@@ -576,19 +605,28 @@ void ALakesideHUD::HandlePromptChanged(bool bHasPrompt, FText PromptText)
 
 void ALakesideHUD::HandleTimePresetChanged(ELakesideTimePreset NewPreset, FText DisplayName)
 {
-	if (!TimeBadge.IsValid() || !TimeBadgeLabel.IsValid())
+	if (TimeBadge.IsValid() && TimeBadgeLabel.IsValid())
 	{
-		return;
+		TimeBadgeLabel->SetText(DisplayName);
+		TimeBadge->SetVisibility(EVisibility::HitTestInvisible);
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(TimeBadgeTimer);
+			World->GetTimerManager().SetTimer(
+				TimeBadgeTimer, this, &ALakesideHUD::HideTimeBadge, 2.2f, false);
+		}
 	}
-
-	TimeBadgeLabel->SetText(DisplayName);
-	TimeBadge->SetVisibility(EVisibility::HitTestInvisible);
-
-	if (UWorld* World = GetWorld())
+	if (bDeviceOpen)
 	{
-		World->GetTimerManager().ClearTimer(TimeBadgeTimer);
-		World->GetTimerManager().SetTimer(
-			TimeBadgeTimer, this, &ALakesideHUD::HideTimeBadge, 2.2f, false);
+		RebuildDeviceView();
+	}
+}
+
+void ALakesideHUD::HandleDisplaySettingsChanged(float BrightnessOffsetEV, float ContrastScale)
+{
+	if (bDeviceOpen)
+	{
+		RebuildDeviceView();
 	}
 }
 
@@ -606,15 +644,6 @@ void ALakesideHUD::HandleToolChanged(ELakesideTool NewTool, FText DetailText)
 
 void ALakesideHUD::HandleRenovationStatsChanged(const FLakesideRenovationStats& Stats)
 {
-	if (!ProgressCard.IsValid() || !ProgressLabel.IsValid())
-	{
-		return;
-	}
-	if (!Stats.HasAnyTargets())
-	{
-		ProgressCard->SetVisibility(EVisibility::Collapsed);
-		return;
-	}
 	RefreshGuide();
 }
 
@@ -636,8 +665,6 @@ int32 ALakesideHUD::GetWalletBalance() const
 	{
 		return BoundWalletSubsystem.Get()->GetBalance();
 	}
-	// Fall back to the save payload (and finally the new-game balance) so the
-	// always-visible wallet line never shows a misleading ¥0.
 	return BoundSaveSubsystem.IsValid() ? BoundSaveSubsystem.Get()->GetBalance() : 160;
 }
 
@@ -649,6 +676,14 @@ int32 ALakesideHUD::GetToolLevel() const
 int32 ALakesideHUD::GetOwnedFurnitureCount() const
 {
 	return BoundSaveSubsystem.IsValid() ? BoundSaveSubsystem.Get()->GetFurnitureRecords().Num() : 0;
+}
+
+FText ALakesideHUD::GetCurrentTimePresetName() const
+{
+	const ELakesideTimePreset Preset = BoundTimeSubsystem.IsValid()
+		? BoundTimeSubsystem.Get()->GetCurrentPreset()
+		: ELakesideTimePreset::Day;
+	return ULakesideTimeOfDaySubsystem::GetPresetDisplayName(Preset);
 }
 
 void ALakesideHUD::SeedConversationFromCommission()
@@ -664,10 +699,12 @@ void ALakesideHUD::SeedConversationFromCommission()
 	}
 	bSeededCommissionConversation = true;
 	bReplied = true;
-	Conversation += TEXT("\n\n我\n棚子的事交给我。\n\n老顾\n谢了！从小屋往湖边的栈桥走，棚子就在岸边。");
+	AppendChat(true, TEXT("棚子的事交给我。"));
+	AppendChat(false, TEXT("谢了！从小屋往湖边的栈桥走，棚子就在岸边。"));
 	if (State == ELakesideCommissionState::Delivered)
 	{
-		Conversation += TEXT("\n\n我\n棚屋收拾好了，你过去看看。\n\n老顾\n工钱给你转过去了。湖对面的灯我给你留着。");
+		AppendChat(true, TEXT("棚屋收拾好了，你过去看看。"));
+		AppendChat(false, TEXT("工钱给你转过去了。湖对面的灯我给你留着。"));
 	}
 }
 
@@ -703,19 +740,90 @@ bool ALakesideHUD::NearComputer() const
 	return P.X > 95 && P.X < 400 && P.Y > -132 && P.Y < 170 && P.Z > 35 && P.Z < 250;
 }
 
+void ALakesideHUD::ToggleQuestTracker()
+{
+	if (bOpeningIntroActive || bDeviceOpen)
+	{
+		return;
+	}
+	bQuestTrackerExpanded = !bQuestTrackerExpanded;
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+		{
+			Audio->PlayDeviceToggle(bQuestTrackerExpanded);
+		}
+	}
+	RebuildQuestTracker();
+}
+
+void ALakesideHUD::SetQuestTrackerExpanded(bool bExpanded)
+{
+	bQuestTrackerExpanded = bExpanded;
+	RebuildQuestTracker();
+}
+
+void ALakesideHUD::SetOsPage(int32 PageIndex)
+{
+	OsPage = FMath::Clamp(PageIndex, 0, 4);
+	if (bDeviceOpen && bDesktop)
+	{
+		RebuildDeviceView();
+	}
+}
+
+void ALakesideHUD::SetPhoneTab(int32 TabIndex)
+{
+	PhoneTab = FMath::Clamp(TabIndex, 0, 2);
+	if (bDeviceOpen && !bDesktop)
+	{
+		RebuildDeviceView();
+	}
+}
+
+void ALakesideHUD::SetShowShed(bool bShed)
+{
+	bShowShed = bShed;
+	if (bDeviceOpen)
+	{
+		RebuildDeviceView();
+	}
+}
+
 void ALakesideHUD::ToggleDevice(bool bComputer)
 {
-	if (bOpeningIntroActive || !Device || (!bDeviceOpen && bComputer && !NearComputer())) return;
-	auto* PC = GetOwningPlayerController();
-	auto* Player = PC ? Cast<ALakesideCharacter>(PC->GetPawn()) : nullptr;
-	if (!Player) return;
-	if (bDeviceOpen && bComputer != bDesktop) return;
+	if (bOpeningIntroActive || !DeviceOverlay.IsValid() || (!bDeviceOpen && bComputer && !NearComputer()))
+	{
+		return;
+	}
+	APlayerController* PC = GetOwningPlayerController();
+	ALakesideCharacter* Player = PC ? Cast<ALakesideCharacter>(PC->GetPawn()) : nullptr;
+	if (!Player)
+	{
+		return;
+	}
+	if (bDeviceOpen && bComputer != bDesktop)
+	{
+		return;
+	}
 	if (bDeviceOpen)
 	{
 		CloseDevice();
 		return;
 	}
 	bDeviceOpen = true;
+	bDesktop = bComputer;
+	if (bDesktop)
+	{
+		OsPage = 0;
+	}
+	else
+	{
+		PhoneTab = 0;
+	}
+	bShowShed = bAtShed;
+	HideNote();
+
 	if (UWorld* World = GetWorld())
 	{
 		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
@@ -723,31 +831,25 @@ void ALakesideHUD::ToggleDevice(bool bComputer)
 			Audio->PlayDeviceToggle(true);
 		}
 	}
-	bDesktop = bComputer;
-	if (bDesktop)
-	{
-		OsPage = 0;
-	}
-	bShowShed = bAtShed;
-	HideNote();
+
+	PC->bShowMouseCursor = true;
+	PC->SetInputMode(FInputModeGameAndUI()
+		.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock)
+		.SetHideCursorDuringCapture(false));
 	PC->SetIgnoreMoveInput(true);
 	PC->SetIgnoreLookInput(true);
-	Device->SetVisibility(EVisibility::HitTestInvisible);
-	if (DeviceBox.IsValid())
-	{
-		DeviceBox->SetWidthOverride(bDesktop ? 980.0f : 420.0f);
-	}
-	if (SidebarBox.IsValid())
-	{
-		SidebarBox->SetVisibility(bDesktop ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
-	}
+	DeviceOverlay->SetVisibility(EVisibility::Visible);
 	RefreshGuide();
 }
 
 void ALakesideHUD::CloseDevice()
 {
-	if (!bDeviceOpen) return;
+	if (!bDeviceOpen)
+	{
+		return;
+	}
 	bDeviceOpen = false;
+	bDesktop = false;
 	if (UWorld* World = GetWorld())
 	{
 		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
@@ -755,41 +857,56 @@ void ALakesideHUD::CloseDevice()
 			Audio->PlayDeviceToggle(false);
 		}
 	}
-	bDesktop = false;
 	if (APlayerController* PC = GetOwningPlayerController())
 	{
+		if (ALakesideCharacter* Player = Cast<ALakesideCharacter>(PC->GetPawn()))
+		{
+			Player->SetMouseCaptured(true);
+		}
+		else
+		{
+			PC->bShowMouseCursor = false;
+			PC->SetInputMode(FInputModeGameOnly());
+		}
 		PC->SetIgnoreMoveInput(false);
 		PC->SetIgnoreLookInput(false);
 	}
-	if (Device.IsValid())
+	if (DeviceOverlay.IsValid())
 	{
-		Device->SetVisibility(EVisibility::Collapsed);
+		DeviceOverlay->SetVisibility(EVisibility::Collapsed);
 	}
 	RefreshGuide();
 }
 
 void ALakesideHUD::SwitchList()
 {
-	if (!bDeviceOpen) return;
-	if (bDesktop)
+	if (!bDeviceOpen)
 	{
-		OsPage = (OsPage + 1) % 4;
-		RefreshGuide();
 		return;
 	}
-	if (!IsCommissionAcceptedOrDelivered() && !bAtShed) return;
-	bShowShed = !bShowShed;
-	RefreshGuide();
+	if (bDesktop)
+	{
+		OsPage = (OsPage + 1) % 5;
+		RebuildDeviceView();
+		return;
+	}
+	PhoneTab = (PhoneTab + 1) % 3;
+	RebuildDeviceView();
 }
 
 void ALakesideHUD::Respond()
 {
-	if (!bDeviceOpen) return;
-	auto* Commission = BoundCommissionSubsystem.Get();
+	if (!bDeviceOpen)
+	{
+		return;
+	}
+	ULakesideCommissionSubsystem* Commission = BoundCommissionSubsystem.Get();
 	if (bDesktop)
 	{
-		if (OsPage != 0) return;
-		if (!Commission) return;
+		if (OsPage != 0 || !Commission)
+		{
+			return;
+		}
 		const ELakesideCommissionState State = Commission->GetState();
 		if (State == ELakesideCommissionState::NotAccepted)
 		{
@@ -797,7 +914,8 @@ void ALakesideHUD::Respond()
 			{
 				bSeededCommissionConversation = true;
 				bReplied = true;
-				Conversation += TEXT("\n\n我\n棚子的事交给我。\n\n老顾\n谢了！从小屋往湖边的栈桥走，棚子就在岸边。");
+				AppendChat(true, TEXT("棚子的事交给我。"));
+				AppendChat(false, TEXT("谢了！从小屋往湖边的栈桥走，棚子就在岸边。"));
 			}
 		}
 		else if (State == ELakesideCommissionState::Accepted)
@@ -805,12 +923,10 @@ void ALakesideHUD::Respond()
 			const bool bWasSeeded = bSeededCommissionConversation;
 			if (Commission->DeliverCommission())
 			{
-				// SeedConversationFromCommission() appends the hand-in lines
-				// during the state broadcast only when it was not seeded yet;
-				// append here only in the already-seeded case to avoid repeats.
 				if (bWasSeeded)
 				{
-					Conversation += TEXT("\n\n我\n棚屋收拾好了，你过去看看。\n\n老顾\n工钱给你转过去了。湖对面的灯我给你留着。");
+					AppendChat(true, TEXT("棚屋收拾好了，你过去看看。"));
+					AppendChat(false, TEXT("工钱给你转过去了。湖对面的灯我给你留着。"));
 				}
 				bSeededCommissionConversation = true;
 			}
@@ -819,7 +935,8 @@ void ALakesideHUD::Respond()
 	else if (!IsCommissionAcceptedOrDelivered() && !bReplied)
 	{
 		bReplied = true;
-		Conversation += TEXT("\n\n我\n落地了，别惦记。\n\n老顾\n还有件事想请你帮忙，邮件发你了。书房在卧室隔壁。");
+		AppendChat(true, TEXT("落地了，别惦记。"));
+		AppendChat(false, TEXT("还有件事想请你帮忙，邮件发你了。书房在卧室隔壁。"));
 	}
 	RefreshGuide();
 }
@@ -838,201 +955,1432 @@ void ALakesideHUD::RefreshGuide()
 			}
 		}
 	}
-	auto* Reno = BoundRenovationSubsystem.Get();
-	if (!Reno || !ProgressLabel || !Device) return;
-	FString Pending, Done, Next, Instruction;
-	int32 Remaining = 0;
-	const bool bWork = bDesktop || (bDeviceOpen ? bShowShed : bAtShed);
-	for (const auto& Task : Reno->GetErrands())
+	RebuildQuestTracker();
+	if (bDeviceOpen)
 	{
-		if (Task.bShed != bWork) continue;
-		if (!Task.bDone && Next.IsEmpty())
-		{
-			Next = Task.Action;
-			Instruction = Task.Hint;
-		}
-		(Task.bDone ? Done : Pending) += TEXT("\n") + Task.Action;
-		if (!Task.bDone) ++Remaining;
+		RebuildDeviceView();
 	}
+}
+
+TSharedRef<SWidget> ALakesideHUD::BuildPillBadge(const FString& Text, const FLinearColor& BgColor, const FLinearColor& TextColor, int32 FontSize)
+{
+	const FSlateBrush* Brush = BrushPillNeutral.Get();
+	if (BgColor.R > 0.7f && BgColor.G > 0.5f && BgColor.B < 0.5f)
+	{
+		Brush = BrushPillAmber.Get();
+	}
+	else if (BgColor.G > 0.6f && BgColor.R < 0.5f && BgColor.B < 0.7f)
+	{
+		Brush = BrushPillMint.Get();
+	}
+	else if (BgColor.B > 0.7f && BgColor.R < 0.6f)
+	{
+		Brush = BrushPillSky.Get();
+	}
+
+	return SNew(SBorder)
+		.BorderImage(Brush)
+		.Padding(FMargin(8.0f, 3.0f))
+		[
+			SNew(STextBlock)
+			.Font(FCoreStyle::GetDefaultFontStyle("Bold", FontSize))
+			.ColorAndOpacity(FSlateColor(TextColor))
+			.Text(FText::FromString(Text))
+		];
+}
+
+TSharedRef<SWidget> ALakesideHUD::BuildProgressBar(float Fraction, const FLinearColor& FillColor, float Height)
+{
+	const float Clamped = FMath::Clamp(Fraction, 0.0f, 1.0f);
+	return SNew(SBox)
+		.HeightOverride(Height)
+		[
+			SNew(SBorder)
+			.BorderImage(BrushProgressTrack.Get())
+			.Padding(0.0f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.FillWidth(FMath::Max(0.001f, Clamped))
+				[
+					SNew(SBorder)
+					.Visibility(Clamped > 0.005f ? EVisibility::HitTestInvisible : EVisibility::Collapsed)
+					.BorderImage(BrushProgressFill.Get())
+					.BorderBackgroundColor(FillColor)
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(FMath::Max(0.001f, 1.0f - Clamped))
+				[
+					SNew(SSpacer)
+				]
+			]
+		];
+}
+
+TSharedRef<SWidget> ALakesideHUD::BuildActionButton(const FString& Text, const FLinearColor& BgColor, const FLinearColor& TextColor, TFunction<void()> OnClick, int32 FontSize, FMargin Padding)
+{
+	const bool bPrimary = (BgColor.G > 0.45f && BgColor.R < 0.40f);
+	return SNew(SButton)
+		.ButtonStyle(FCoreStyle::Get(), "NoBorder")
+		.OnClicked_Lambda([Fn = MoveTemp(OnClick)]()
+		{
+			if (Fn)
+			{
+				Fn();
+			}
+			return FReply::Handled();
+		})
+		[
+			SNew(SBorder)
+			.BorderImage(bPrimary ? BrushButtonPrimary.Get() : BrushButtonSubtle.Get())
+			.Padding(Padding)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Bold", FontSize))
+				.ColorAndOpacity(FSlateColor(TextColor))
+				.Text(FText::FromString(Text))
+			]
+		];
+}
+
+TSharedRef<SWidget> ALakesideHUD::BuildObjectiveRow(const FString& Text, const FString& Hint, bool bDone, bool bShowHint, float WrapWidth)
+{
+	TSharedRef<SWidget> CheckBox = SNew(SBox)
+		.WidthOverride(14.0f)
+		.HeightOverride(14.0f)
+		[
+			SNew(SBorder)
+			.BorderImage(bDone ? BrushCheckDone.Get() : BrushCheckPending.Get())
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SBox)
+				.WidthOverride(6.0f)
+				.HeightOverride(6.0f)
+				.Visibility(bDone ? EVisibility::HitTestInvisible : EVisibility::Collapsed)
+				[
+					SNew(SBorder)
+					.BorderImage(BrushDotSolid.Get())
+					.BorderBackgroundColor(FLinearColor(0.95f, 1.0f, 0.96f, 0.95f))
+				]
+			]
+		];
+
+	TSharedRef<SVerticalBox> TextCol = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(STextBlock)
+			.Font(FCoreStyle::GetDefaultFontStyle(bDone ? "Regular" : "Regular", 12))
+			.ColorAndOpacity(FSlateColor(bDone ? LakesideUI::TextDone : LakesideUI::TextPrimary))
+			.WrapTextAt(WrapWidth)
+			.Text(FText::FromString(Text))
+		];
+
+	if (!bDone && bShowHint && !Hint.IsEmpty())
+	{
+		TextCol->AddSlot()
+			.AutoHeight()
+			.Padding(FMargin(0.0f, 2.0f, 0.0f, 0.0f))
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
+				.ColorAndOpacity(FSlateColor(LakesideUI::AccentAmber))
+				.WrapTextAt(WrapWidth)
+				.Text(FText::FromString(Hint))
+			];
+	}
+
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Top)
+		.Padding(FMargin(0.0f, 2.0f, 8.0f, 0.0f))
+		[
+			CheckBox
+		]
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		.VAlign(VAlign_Top)
+		[
+			TextCol
+		];
+}
+
+void ALakesideHUD::RebuildQuestTracker()
+{
+	if (!QuestTrackerContainer.IsValid())
+	{
+		return;
+	}
+	if (bDeviceOpen || bOpeningIntroActive)
+	{
+		QuestTrackerContainer->SetVisibility(EVisibility::Collapsed);
+		return;
+	}
+	ULakesideRenovationSubsystem* Reno = BoundRenovationSubsystem.Get();
+	if (!Reno)
+	{
+		QuestTrackerContainer->SetVisibility(EVisibility::Collapsed);
+		return;
+	}
+
+	QuestTrackerContainer->SetVisibility(EVisibility::HitTestInvisible);
 
 	const ELakesideCommissionState CommissionState = GetCommissionState();
 	const bool bAccepted = CommissionState == ELakesideCommissionState::Accepted;
 	const bool bDelivered = CommissionState == ELakesideCommissionState::Delivered;
+	const bool bShedFocus = bAtShed;
 
-	FString Guide = TEXT("沿碎石路走到湖边的小屋");
-	if (bDelivered && !bDeviceOpen)
+	TArray<ULakesideRenovationSubsystem::FErrand> Pending;
+	TArray<ULakesideRenovationSubsystem::FErrand> Done;
+	for (const auto& Task : Reno->GetErrands())
 	{
-		Guide = TEXT("老顾的棚屋已交房\n推窗看湖对岸，灯还亮着");
-	}
-	else if (bWork || bSentPorchNote)
-	{
-		Guide = bWork ? TEXT("修整栈桥边的棚屋") : TEXT("收拾小屋");
-		if (Remaining)
+		if (Task.bShed != bShedFocus)
 		{
-			if (const ALakesideCharacter* Player = BoundCharacter.Get())
-			{
-				if (Player->GetHeldTrash())
-				{
-					Next = TEXT("走到餐桌旁的废料筐前");
-					Instruction = TEXT("对准筐按 E 放进去");
-				}
-				else if (Player->GetCarriedItem())
-				{
-					Next = TEXT("把柴火架搬到壁炉右边");
-					Instruction = TEXT("对准地上的标记按 E 放下");
-				}
-			}
-			Guide += FString::Printf(TEXT("，还剩 %d 件事\n%s\n%s"),Remaining,*Next,*Instruction);
+			continue;
 		}
-		else Guide = bWork ? TEXT("棚屋已修好") : (bAccepted || bDelivered ? TEXT("小屋收拾好了") : TEXT("小屋收拾好了，去书房看老顾的邮件"));
-	}
-	if (bAccepted && !bAtShed && Reno->AreShedErrandsDone() && !bNearDesk) Guide += TEXT("\n回书房使用电脑交房");
-	Guide += bNearDesk ? TEXT("\n按 F 使用电脑") : TEXT("\n按 M 查看手机");
-	ProgressLabel->SetText(FText::FromString(FString::Printf(TEXT("余额 ¥%d\n"), GetWalletBalance()) + Guide));
-	ProgressCard->SetVisibility(bDeviceOpen ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
-	if (!bDeviceOpen) return;
-
-	FString Mail = TEXT("还记得咱俩钓鱼时躲雨的那间棚屋吗？门口有块板松了，地上全是泥。你有空帮我收拾一下吗？");
-	FString MailBody = Mail;
-	auto* Commission = BoundCommissionSubsystem.Get();
-	if (CommissionState == ELakesideCommissionState::Delivered)
-	{
-		MailBody = FString::Printf(TEXT("棚屋已经收拾好了，谢谢你。下回我带鱼竿。\n\n基础工钱 ¥%d"), Commission ? Commission->GetLastBasePayout() : 0);
-		if (Commission && Commission->GetLastBonusPayout() > 0)
+		if (Task.bDone)
 		{
-			MailBody += FString::Printf(TEXT("\n讲究奖金 ¥%d"), Commission->GetLastBonusPayout());
-		}
-	}
-	else if (CommissionState == ELakesideCommissionState::Accepted)
-	{
-		if (Reno->AreShedErrandsDone())
-		{
-			MailBody = Reno->AreHomeErrandsDone()
-				? TEXT("棚屋收拾好了\n小屋也收拾好了\n讲究奖金 ¥300 一起付")
-				: FString::Printf(TEXT("棚屋收拾好了\n小屋还剩 %d 件\n现在交房拿 ¥1,200\n收拾完小屋再交房，多拿 ¥300"), Reno->GetHomeRemainingCount());
+			Done.Add(Task);
 		}
 		else
 		{
-			MailBody = Mail + TEXT("\n\n你已答应帮老顾修棚屋\n\n基础工钱 ¥1,200\n小屋和棚屋都收拾利索再交房，多付 ¥300");
+			Pending.Add(Task);
+		}
+	}
+
+	// Override top pending guidance if the player is actively holding trash or carrying firewood.
+	FString ActiveHintOverride;
+	if (!bShedFocus)
+	{
+		if (const ALakesideCharacter* Player = BoundCharacter.Get())
+		{
+			if (Player->GetHeldTrash())
+			{
+				ActiveHintOverride = TEXT("对准餐桌旁的废料筐按 E 放入");
+			}
+			else if (Player->GetCarriedItem())
+			{
+				ActiveHintOverride = TEXT("对准壁炉右侧标记按 E 安放");
+			}
+		}
+	}
+
+	const int32 Total = Pending.Num() + Done.Num();
+	const float Progress = Total > 0 ? static_cast<float>(Done.Num()) / static_cast<float>(Total) : 1.0f;
+
+	FString QuestTitle = TEXT("前往湖边小屋");
+	FString StatusSummary;
+	if (bDelivered && !bShedFocus)
+	{
+		QuestTitle = TEXT("老顾的棚屋已交房");
+		StatusSummary = TEXT("推窗可见对岸亮灯");
+	}
+	else if (bShedFocus || bSentPorchNote)
+	{
+		QuestTitle = bShedFocus ? TEXT("修整栈桥棚屋") : TEXT("收拾湖畔小屋");
+		if (Pending.Num() > 0)
+		{
+			StatusSummary = FString::Printf(TEXT("已完成 %d 件，还剩 %d 件"), Done.Num(), Pending.Num());
+		}
+		else
+		{
+			StatusSummary = bShedFocus
+				? (bAccepted ? TEXT("回书房电脑交房") : TEXT("棚屋已经修好"))
+				: ((bAccepted || bDelivered) ? TEXT("小屋已经收拾好") : TEXT("去书房看老顾的邮件"));
 		}
 	}
 	else
 	{
-		MailBody = Mail + TEXT("\n\n基础工钱 ¥1,200\n小屋和棚屋都收拾利索再交房，多付 ¥300");
+		StatusSummary = TEXT("沿碎石路穿过松林");
 	}
-	const FString BalanceLine = FString::Printf(TEXT("余额 ¥%d\n\n"), GetWalletBalance());
-	FString TitleText = TEXT("老顾");
-	FString BodyText = BalanceLine + Conversation;
-	FString ListText;
-	if (bSentPorchNote || bWork)
+
+	TSharedRef<SVerticalBox> CardBody = SNew(SVerticalBox)
+		// Header row: quest dot + title + balance pill + collapse hint
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 7.0f, 0.0f)
+			[
+				SNew(SBox).WidthOverride(8.0f).HeightOverride(8.0f)
+				[
+					SNew(SBorder)
+					.BorderImage(BrushDotSolid.Get())
+					.BorderBackgroundColor(Pending.Num() == 0 && (bSentPorchNote || bShedFocus) ? LakesideUI::AccentMint : LakesideUI::AccentAmber)
+				]
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
+				.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
+				.Text(FText::FromString(QuestTitle))
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6.0f, 0.0f, 0.0f, 0.0f)
+			[
+				BuildPillBadge(FString::Printf(TEXT("¥%d"), GetWalletBalance()), LakesideUI::AccentMint, LakesideUI::AccentMint, 11)
+			]
+		]
+		// Summary + L toggle badge
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 6.0f, 0.0f, 5.0f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
+				.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+				.Text(FText::FromString(StatusSummary))
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
+				.ColorAndOpacity(FSlateColor(LakesideUI::TextMuted))
+				.Text(FText::FromString(bQuestTrackerExpanded ? TEXT("L 收起") : TEXT("L 展开")))
+			]
+		];
+
+	// Progress bar when inside home/shed errands
+	if (Total > 0 && (bSentPorchNote || bShedFocus))
 	{
-		ListText = bWork ? TEXT("栈桥棚屋") : TEXT("收拾小屋");
-		ListText += Pending;
-		if (!Done.IsEmpty()) ListText += TEXT("\n\n已完成") + Done;
+		CardBody->AddSlot()
+			.AutoHeight()
+			.Padding(0.0f, 0.0f, 0.0f, bQuestTrackerExpanded ? 8.0f : 0.0f)
+			[
+				BuildProgressBar(Progress, Pending.Num() == 0 ? LakesideUI::AccentMint : LakesideUI::AccentAmber, 5.0f)
+			];
 	}
-	if (bDesktop)
+
+	if (bQuestTrackerExpanded && (bSentPorchNote || bShedFocus))
 	{
-		for (int32 Index = 0; Index < OsPageLabels.Num(); ++Index)
+		TSharedRef<SVerticalBox> ObjBox = SNew(SVerticalBox);
+
+		for (int32 i = 0; i < Pending.Num(); ++i)
 		{
-			if (OsPageLabels[Index].IsValid())
+			const bool bIsFirst = (i == 0);
+			const FString UseHint = (bIsFirst && !ActiveHintOverride.IsEmpty()) ? ActiveHintOverride : Pending[i].Hint;
+			ObjBox->AddSlot()
+				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, 5.0f)
+				[
+					BuildObjectiveRow(Pending[i].Action, UseHint, false, bIsFirst, 232.0f)
+				];
+		}
+
+		if (Done.Num() > 0)
+		{
+			ObjBox->AddSlot()
+				.AutoHeight()
+				.Padding(0.0f, Pending.Num() > 0 ? 6.0f : 0.0f, 0.0f, 4.0f)
+				[
+					SNew(STextBlock)
+					.Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
+					.ColorAndOpacity(FSlateColor(LakesideUI::AccentMint))
+					.Text(FText::FromString(FString::Printf(TEXT("已完成 %d 件"), Done.Num())))
+				];
+
+			for (const auto& Task : Done)
 			{
-				OsPageLabels[Index]->SetColorAndOpacity(FSlateColor(Index == OsPage
-					? FLinearColor(.96f, .75f, .46f)
-					: FLinearColor(.72f, .78f, .82f)));
+				ObjBox->AddSlot()
+					.AutoHeight()
+					.Padding(0.0f, 0.0f, 0.0f, 3.0f)
+					[
+						BuildObjectiveRow(Task.Action, FString(), true, false, 232.0f)
+					];
 			}
 		}
-		const FString PageNames[4] = { TEXT("邮件"), TEXT("委托"), TEXT("家居商城"), TEXT("财务") };
-		TitleText = TEXT("Lakeside OS  ") + PageNames[FMath::Clamp(OsPage, 0, 3)];
-		if (OsPage == 1)
+
+		// Secondary shortcut line for commission delivery or devices
+		FString FooterLine = bNearDesk ? TEXT("按 F 使用书房电脑") : TEXT("按 M 打开随身手机");
+		if (bAccepted && !bShedFocus && Reno->AreShedErrandsDone() && !bNearDesk)
 		{
-			const FString StateLine = CommissionState == ELakesideCommissionState::NotAccepted
-				? TEXT("还没接老顾的委托")
-				: (CommissionState == ELakesideCommissionState::Accepted
-					? TEXT("老顾的棚屋正在修")
-					: TEXT("老顾的棚屋已经交房"));
-			BodyText = FString::Printf(TEXT("%s\n\n棚屋还剩 %d 件\n小屋家务还剩 %d 件\n\n基础工钱 ¥%d"),
-				*StateLine, Reno->GetShedRemainingCount(), Reno->GetHomeRemainingCount(),
-				ULakesideCommissionSubsystem::BaseReward);
-			if (CommissionState != ELakesideCommissionState::Delivered)
-			{
-				BodyText += TEXT("\n小屋和棚屋都收拾利索再交房，多付 ¥300");
-			}
-			else if (Commission)
-			{
-				BodyText += FString::Printf(TEXT("\n这次拿到基础工钱 ¥%d"), Commission->GetLastBasePayout());
-				if (Commission->GetLastBonusPayout() > 0)
-				{
-					BodyText += FString::Printf(TEXT("\n这次拿到讲究奖金 ¥%d"), Commission->GetLastBonusPayout());
-				}
-			}
-			FString HomeList, ShedList;
+			FooterLine = TEXT("棚屋已完成，回书房交房");
+		}
+		else if (bAccepted && !bShedFocus && !Reno->AreShedErrandsDone())
+		{
+			FooterLine = FString::Printf(TEXT("棚屋还剩 %d 件，按 M 查看"), Reno->GetShedRemainingCount());
+		}
+
+		ObjBox->AddSlot()
+			.AutoHeight()
+			.Padding(0.0f, 6.0f, 0.0f, 0.0f)
+			[
+				SNew(SBorder)
+				.BorderImage(BrushGlassCard.Get())
+				.Padding(FMargin(8.0f, 5.0f))
+				[
+					SNew(STextBlock)
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
+					.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+					.Text(FText::FromString(FooterLine))
+				]
+			];
+
+		CardBody->AddSlot()
+			.AutoHeight()
+			[
+				ObjBox
+			];
+	}
+	else if (bQuestTrackerExpanded)
+	{
+		CardBody->AddSlot()
+			.AutoHeight()
+			.Padding(0.0f, 4.0f, 0.0f, 0.0f)
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
+				.ColorAndOpacity(FSlateColor(LakesideUI::TextMuted))
+				.Text(FText::FromString(TEXT("按 M 查看老顾短信")))
+			];
+	}
+
+	QuestTrackerContainer->SetContent(
+		SNew(SBorder)
+		.BorderImage(BrushGlassDark.Get())
+		.Padding(FMargin(14.0f, 11.0f))
+		[
+			CardBody
+		]);
+}
+
+void ALakesideHUD::RebuildDeviceView()
+{
+	if (!DeviceContentSlot.IsValid())
+	{
+		return;
+	}
+	DeviceContentSlot->SetContent(bDesktop ? BuildDesktopView() : BuildPhoneView());
+}
+
+TSharedRef<SWidget> ALakesideHUD::BuildPhoneView()
+{
+	ULakesideRenovationSubsystem* Reno = BoundRenovationSubsystem.Get();
+	const ELakesideCommissionState CommissionState = GetCommissionState();
+	const int32 Balance = GetWalletBalance();
+
+	// Screen content by active phone tab (0 chat, 1 tasks, 2 furniture preview)
+	TSharedRef<SVerticalBox> Body = SNew(SVerticalBox);
+
+	if (PhoneTab == 0)
+	{
+		// Header contact bar
+		Body->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 10.0f)
+		[
+			SNew(SBorder)
+			.BorderImage(BrushGlassCard.Get())
+			.Padding(FMargin(10.0f, 8.0f))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 10.0f, 0.0f)
+				[
+					SNew(SBox).WidthOverride(34.0f).HeightOverride(34.0f)
+					[
+						SNew(SBorder)
+						.BorderImage(BrushAvatarCircle.Get())
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
+							.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
+							.Text(FText::FromString(TEXT("顾")))
+						]
+					]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock)
+						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
+						.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
+						.Text(FText::FromString(TEXT("老顾")))
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock)
+						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
+						.ColorAndOpacity(FSlateColor(LakesideUI::AccentMint))
+						.Text(FText::FromString(TEXT("在线")))
+					]
+				]
+			]
+		];
+
+		// Chat bubbles list
+		TSharedRef<SVerticalBox> MsgList = SNew(SVerticalBox);
+		for (const FChatLine& Line : ChatLines)
+		{
+			TSharedRef<SBorder> Bubble = SNew(SBorder)
+				.BorderImage(Line.bFromPlayer ? BrushChatPlayer.Get() : BrushChatLaoGu.Get())
+				.Padding(FMargin(12.0f, 9.0f))
+				[
+					SNew(STextBlock)
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
+					.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
+					.WrapTextAt(248.0f)
+					.LineHeightPercentage(1.22f)
+					.Text(FText::FromString(Line.Text))
+				];
+
+			MsgList->AddSlot()
+				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, 8.0f)
+				.HAlign(Line.bFromPlayer ? HAlign_Right : HAlign_Left)
+				[
+					Bubble
+				];
+		}
+
+		Body->AddSlot().FillHeight(1.0f)
+		[
+			SNew(SScrollBox)
+			+ SScrollBox::Slot()
+			[
+				MsgList
+			]
+		];
+
+		if (!bReplied && CommissionState == ELakesideCommissionState::NotAccepted)
+		{
+			TWeakObjectPtr<ALakesideHUD> WeakThis(this);
+			Body->AddSlot().AutoHeight().Padding(0.0f, 10.0f, 0.0f, 0.0f)
+			[
+				BuildActionButton(TEXT("回复老顾，回车也可"), LakesideUI::AccentMint, LakesideUI::TextPrimary, [WeakThis]() { if (WeakThis.IsValid()) WeakThis->Respond(); }, 13, FMargin(12.0f, 9.0f))
+			];
+		}
+	}
+	else if (PhoneTab == 1)
+	{
+		TWeakObjectPtr<ALakesideHUD> WeakThis(this);
+		// Toggle pills for home vs shed
+		Body->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 10.0f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 6.0f, 0.0f)
+			[
+				BuildActionButton(TEXT("小屋清单"), !bShowShed ? LakesideUI::AccentMint : LakesideUI::BgCard, !bShowShed ? LakesideUI::TextPrimary : LakesideUI::TextSecondary, [WeakThis]() { if (WeakThis.IsValid()) WeakThis->SetShowShed(false); }, 12, FMargin(8.0f, 7.0f))
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(6.0f, 0.0f, 0.0f, 0.0f)
+			[
+				BuildActionButton(TEXT("棚屋清单"), bShowShed ? LakesideUI::AccentMint : LakesideUI::BgCard, bShowShed ? LakesideUI::TextPrimary : LakesideUI::TextSecondary, [WeakThis]() { if (WeakThis.IsValid()) WeakThis->SetShowShed(true); }, 12, FMargin(8.0f, 7.0f))
+			]
+		];
+
+		int32 PendingCount = 0;
+		int32 DoneCount = 0;
+		TSharedRef<SVerticalBox> ListBox = SNew(SVerticalBox);
+		if (Reno)
+		{
+			bool bFirstPending = true;
 			for (const auto& Task : Reno->GetErrands())
 			{
-				FString& Target = Task.bShed ? ShedList : HomeList;
-				Target += TEXT("\n") + FString(Task.bDone ? TEXT("已做完 ") : TEXT("还没做 ")) + Task.Action;
-			}
-			ListText = TEXT("小屋家务") + HomeList + TEXT("\n\n棚屋") + ShedList;
-		}
-		else if (OsPage == 2)
-		{
-			FString ShopBody = BalanceLine;
-			const int32 Balance = GetWalletBalance();
-			for (const FLakesideFurnitureItem& Item : Reno->GetFurnitureCatalog())
-			{
-				ShopBody += FString::Printf(TEXT("%s  ¥%d  %s\n"),
-					*Item.DisplayName.ToString(), Item.Price,
-					Balance >= Item.Price ? TEXT("余额够") : TEXT("余额不够"));
-			}
-			BodyText = ShopBody;
-			ListText = FString::Printf(TEXT("已经买下 %d 件家具\n关掉电脑，按 5 号键拿家具工具，在屋里就能摆放，收起家具会全额退款"), GetOwnedFurnitureCount());
-		}
-		else if (OsPage == 3)
-		{
-			const FString CommissionLine = CommissionState == ELakesideCommissionState::NotAccepted
-				? TEXT("还没接")
-				: (CommissionState == ELakesideCommissionState::Accepted ? TEXT("进行中") : TEXT("已交房"));
-			BodyText = FString::Printf(TEXT("余额 ¥%d\n工具等级 %s\n委托状态 %s\n已经买下 %d 件家具"),
-				GetWalletBalance(), GetToolLevel() >= 2 ? TEXT("二级") : TEXT("一级"),
-				*CommissionLine, GetOwnedFurnitureCount());
-			if (CommissionState == ELakesideCommissionState::Delivered && Commission)
-			{
-				BodyText += FString::Printf(TEXT("\n上次工钱 ¥%d"), Commission->GetLastBasePayout());
-				if (Commission->GetLastBonusPayout() > 0)
+				if (Task.bShed != bShowShed || Task.bDone)
 				{
-					BodyText += FString::Printf(TEXT("\n上次讲究奖金 ¥%d"), Commission->GetLastBonusPayout());
+					continue;
 				}
+				PendingCount++;
+				ListBox->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 6.0f)
+				[
+					SNew(SBorder)
+					.BorderImage(BrushGlassCard.Get())
+					.Padding(FMargin(10.0f, 8.0f))
+					[
+						BuildObjectiveRow(Task.Action, Task.Hint, false, bFirstPending, 240.0f)
+					]
+				];
+				bFirstPending = false;
 			}
-			ListText = TEXT("家具在屋里收起会全额退款，买错了不用担心");
+			for (const auto& Task : Reno->GetErrands())
+			{
+				if (Task.bShed != bShowShed || !Task.bDone)
+				{
+					continue;
+				}
+				DoneCount++;
+				ListBox->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 5.0f)
+				[
+					SNew(SBorder)
+					.BorderImage(BrushGlassCard.Get())
+					.Padding(FMargin(10.0f, 7.0f))
+					[
+						BuildObjectiveRow(Task.Action, FString(), true, false, 240.0f)
+					]
+				];
+			}
 		}
-		else
-		{
-			BodyText = BalanceLine + MailBody;
-		}
-	}
-	else if (!ListText.IsEmpty())
-	{
-		ListText += TEXT("\n\n家具在书房电脑的家居商城里挑");
-	}
-	DeviceTitle->SetText(FText::FromString(TitleText));
-	Messages->SetWrapTextAt(bDesktop ? 640.f : 400.f);
-	DeviceTitle->SetColorAndOpacity(FSlateColor(bDesktop ? FLinearColor(.56f,.79f,1.f) : FLinearColor(.64f,.89f,.77f)));
-	Messages->SetText(FText::FromString(BodyText));
-	Checklist->SetText(FText::FromString(ListText));
-	FString Hint;
-	if (bDesktop)
-	{
-		if (OsPage == 0 && CommissionState == ELakesideCommissionState::NotAccepted) Hint = TEXT("按回车答应老顾\n");
-		else if (OsPage == 0 && CommissionState == ELakesideCommissionState::Accepted && Reno->AreShedErrandsDone()) Hint = TEXT("按回车交房\n");
-		Hint += TEXT("按 Tab 换一页\n按 Esc 或 F 离开电脑");
+		const int32 Total = PendingCount + DoneCount;
+		const float Ratio = Total > 0 ? static_cast<float>(DoneCount) / static_cast<float>(Total) : 1.0f;
+
+		Body->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 5.0f)
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+				.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+				.Text(FText::FromString(FString::Printf(TEXT("已完成 %d 件，还剩 %d 件"), DoneCount, PendingCount)))
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				BuildProgressBar(Ratio, PendingCount == 0 ? LakesideUI::AccentMint : LakesideUI::AccentAmber, 6.0f)
+			]
+		];
+
+		Body->AddSlot().FillHeight(1.0f)
+		[
+			SNew(SScrollBox)
+			+ SScrollBox::Slot()
+			[
+				ListBox
+			]
+		];
 	}
 	else
 	{
-		if (IsCommissionAcceptedOrDelivered() || bAtShed)
-			Hint = bShowShed ? TEXT("按 Tab 查看小屋清单\n") : TEXT("按 Tab 查看棚屋清单\n");
-		if (!bReplied && CommissionState == ELakesideCommissionState::NotAccepted) Hint += TEXT("按回车给老顾报个平安\n");
-		Hint += TEXT("按 Esc 或 M 收起手机");
+		Body->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+		[
+			SNew(STextBlock)
+			.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+			.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+			.Text(FText::FromString(TEXT("家具在书房电脑里看全貌，屋里按 5 摆放")))
+		];
+
+		TSharedRef<SVerticalBox> ShopList = SNew(SVerticalBox);
+		if (Reno)
+		{
+			for (const FLakesideFurnitureItem& Item : Reno->GetFurnitureCatalog())
+			{
+				const bool bCanBuy = Balance >= Item.Price;
+				ShopList->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 7.0f)
+				[
+					SNew(SBorder)
+					.BorderImage(BrushGlassCard.Get())
+					.Padding(FMargin(10.0f, 9.0f))
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 10.0f, 0.0f)
+						[
+							SNew(SBox).WidthOverride(28.0f).HeightOverride(28.0f)
+							[
+								SNew(SBorder)
+								.BorderImage(BrushProgressFill.Get())
+								.BorderBackgroundColor(Item.Tint)
+							]
+						]
+						+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+						[
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot().AutoHeight()
+							[
+								SNew(STextBlock)
+								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 13))
+								.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
+								.Text(Item.DisplayName)
+							]
+							+ SVerticalBox::Slot().AutoHeight()
+							[
+								SNew(STextBlock)
+								.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
+								.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+								.Text(FText::FromString(FString::Printf(TEXT("¥%d"), Item.Price)))
+							]
+						]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+						[
+							BuildPillBadge(bCanBuy ? TEXT("买得起") : FString::Printf(TEXT("差 ¥%d"), Item.Price - Balance),
+								bCanBuy ? LakesideUI::AccentMint : LakesideUI::AccentAmber,
+								bCanBuy ? LakesideUI::AccentMint : LakesideUI::AccentAmber, 10)
+						]
+					]
+				];
+			}
+		}
+
+		Body->AddSlot().FillHeight(1.0f)
+		[
+			SNew(SScrollBox)
+			+ SScrollBox::Slot()
+			[
+				ShopList
+			]
+		];
 	}
-	DeviceHint->SetText(FText::FromString(Hint));
+
+	// Bottom 3-tab nav bar
+	TWeakObjectPtr<ALakesideHUD> WeakHud(this);
+	const FString TabNames[3] = { TEXT("短信"), TEXT("任务"), TEXT("家具") };
+	TSharedRef<SHorizontalBox> NavBar = SNew(SHorizontalBox);
+	for (int32 i = 0; i < 3; ++i)
+	{
+		const bool bActive = (PhoneTab == i);
+		NavBar->AddSlot()
+			.FillWidth(1.0f)
+			.Padding(i == 0 ? 0.0f : 3.0f, 0.0f, i == 2 ? 0.0f : 3.0f, 0.0f)
+			[
+				BuildActionButton(TabNames[i],
+					bActive ? LakesideUI::AccentMint : LakesideUI::BgCard,
+					bActive ? LakesideUI::TextPrimary : LakesideUI::TextSecondary,
+					[WeakHud, i]() { if (WeakHud.IsValid()) WeakHud->SetPhoneTab(i); }, 12, FMargin(8.0f, 8.0f))
+			];
+	}
+
+	return SNew(SBox)
+		.WidthOverride(372.0f)
+		.HeightOverride(640.0f)
+		[
+			SNew(SBorder)
+			.BorderImage(BrushPhoneFrame.Get())
+			.Padding(12.0f)
+			[
+				SNew(SBorder)
+				.BorderImage(BrushPhoneScreen.Get())
+				.Padding(FMargin(16.0f, 12.0f))
+				[
+					SNew(SVerticalBox)
+					// Notch & status bar
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 0.0f, 0.0f, 10.0f)
+					[
+						SNew(SBox).WidthOverride(84.0f).HeightOverride(6.0f)
+						[
+							SNew(SBorder)
+							.BorderImage(BrushProgressTrack.Get())
+						]
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
+							.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+							.Text(GetCurrentTimePresetName())
+						]
+						+ SHorizontalBox::Slot().FillWidth(1.0f)
+						[
+							SNew(SSpacer)
+						]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 8.0f, 0.0f)
+						[
+							BuildPillBadge(FString::Printf(TEXT("¥%d"), Balance), LakesideUI::AccentMint, LakesideUI::AccentMint, 11)
+						]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+						[
+							BuildActionButton(TEXT("收起"), LakesideUI::BgCard, LakesideUI::TextMuted, [WeakHud]() { if (WeakHud.IsValid()) WeakHud->CloseDevice(); }, 10, FMargin(8.0f, 3.0f))
+						]
+					]
+					// Active screen content
+					+ SVerticalBox::Slot().FillHeight(1.0f)
+					[
+						Body
+					]
+					// Navigation bar
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 10.0f, 0.0f, 6.0f)
+					[
+						NavBar
+					]
+					// Subtle shortcut footer
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+					[
+						SNew(STextBlock)
+						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
+						.ColorAndOpacity(FSlateColor(LakesideUI::TextMuted))
+						.Text(FText::FromString(TEXT("Tab 换页   Esc 或 M 收起")))
+					]
+				]
+			]
+		];
+}
+
+TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
+{
+	ULakesideRenovationSubsystem* Reno = BoundRenovationSubsystem.Get();
+	ULakesideCommissionSubsystem* Commission = BoundCommissionSubsystem.Get();
+	ULakesideTimeOfDaySubsystem* TimeSub = BoundTimeSubsystem.Get();
+	const ELakesideCommissionState CommissionState = GetCommissionState();
+	const int32 Balance = GetWalletBalance();
+	const FString PageNames[5] = { TEXT("邮件"), TEXT("委托"), TEXT("家居商城"), TEXT("财务"), TEXT("显示") };
+
+	// Left sidebar navigation
+	TWeakObjectPtr<ALakesideHUD> WeakHud(this);
+	TWeakObjectPtr<ULakesideTimeOfDaySubsystem> WeakTime(TimeSub);
+	TSharedRef<SVerticalBox> SideNav = SNew(SVerticalBox);
+	for (int32 i = 0; i < 5; ++i)
+	{
+		const bool bActive = (OsPage == i);
+		SideNav->AddSlot()
+			.AutoHeight()
+			.Padding(0.0f, 0.0f, 0.0f, 8.0f)
+			[
+				BuildActionButton(PageNames[i],
+					bActive ? LakesideUI::AccentMint : LakesideUI::BgCard,
+					bActive ? LakesideUI::TextPrimary : LakesideUI::TextSecondary,
+					[WeakHud, i]() { if (WeakHud.IsValid()) WeakHud->SetOsPage(i); }, 13, FMargin(14.0f, 10.0f))
+			];
+	}
+	SideNav->AddSlot().FillHeight(1.0f)[ SNew(SSpacer) ];
+	SideNav->AddSlot().AutoHeight()
+	[
+		SNew(SBorder)
+		.BorderImage(BrushDesktopCard.Get())
+		.Padding(FMargin(12.0f, 10.0f))
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
+				.ColorAndOpacity(FSlateColor(LakesideUI::TextMuted))
+				.Text(FText::FromString(TEXT("当前余额")))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 0.0f)
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Bold", 18))
+				.ColorAndOpacity(FSlateColor(LakesideUI::AccentMint))
+				.Text(FText::FromString(FString::Printf(TEXT("¥%d"), Balance)))
+			]
+		]
+	];
+
+	// Main page content
+	TSharedRef<SVerticalBox> Main = SNew(SVerticalBox);
+
+	if (OsPage == 0)
+	{
+		// Mail page
+		FString Subject = TEXT("棚屋想请你帮个忙");
+		FString MailBody = TEXT("还记得咱俩钓鱼时躲雨的那间棚屋吗？门口有块板松了，地上全是泥。你有空帮我收拾一下吗？");
+		FString ActionLabel;
+		if (CommissionState == ELakesideCommissionState::Delivered)
+		{
+			Subject = TEXT("棚屋交房确认");
+			MailBody = FString::Printf(TEXT("棚屋已经收拾好了，谢谢你。下回我带鱼竿。工钱已经打进账户，湖对面的灯我给你留着。"));
+		}
+		else if (CommissionState == ELakesideCommissionState::Accepted)
+		{
+			if (Reno && Reno->AreShedErrandsDone())
+			{
+				MailBody = Reno->AreHomeErrandsDone()
+					? TEXT("棚屋和小屋都收拾利索了。现在交房，基础工钱和讲究奖金一起转给你。")
+					: FString::Printf(TEXT("棚屋已经收拾好了。小屋还剩 %d 件家务。现在交房先拿基础工钱，全收拾完再交房还能多拿奖金。"), Reno->GetHomeRemainingCount());
+				ActionLabel = TEXT("交房结算");
+			}
+			else
+			{
+				MailBody += TEXT("\n\n你已答应帮老顾修棚屋。沿着小屋往湖边的栈桥走，棚屋就在岸边。");
+			}
+		}
+		else
+		{
+			ActionLabel = TEXT("答应老顾，接下委托");
+		}
+
+		Main->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+		[
+			SNew(SBorder)
+			.BorderImage(BrushDesktopCard.Get())
+			.Padding(18.0f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 14.0f, 0.0f)
+				[
+					SNew(SBox).WidthOverride(42.0f).HeightOverride(42.0f)
+					[
+						SNew(SBorder)
+						.BorderImage(BrushAvatarCircle.Get())
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Font(FCoreStyle::GetDefaultFontStyle("Bold", 16))
+							.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
+							.Text(FText::FromString(TEXT("顾")))
+						]
+					]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock)
+						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 17))
+						.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
+						.Text(FText::FromString(Subject))
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 3.0f, 0.0f, 0.0f)
+					[
+						SNew(STextBlock)
+						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+						.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+						.Text(FText::FromString(TEXT("发件人 老顾")))
+					]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					BuildPillBadge(
+						CommissionState == ELakesideCommissionState::NotAccepted ? TEXT("待接单") :
+						(CommissionState == ELakesideCommissionState::Accepted ? TEXT("进行中") : TEXT("已交房")),
+						CommissionState == ELakesideCommissionState::Delivered ? LakesideUI::AccentMint : LakesideUI::AccentAmber,
+						CommissionState == ELakesideCommissionState::Delivered ? LakesideUI::AccentMint : LakesideUI::AccentAmber, 11)
+				]
+			]
+		];
+
+		Main->AddSlot().FillHeight(1.0f).Padding(0.0f, 0.0f, 0.0f, 14.0f)
+		[
+			SNew(SBorder)
+			.BorderImage(BrushDesktopCard.Get())
+			.Padding(22.0f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 18.0f)
+				[
+					SNew(STextBlock)
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 15))
+					.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
+					.WrapTextAt(680.0f)
+					.LineHeightPercentage(1.38f)
+					.Text(FText::FromString(MailBody))
+				]
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 12.0f, 0.0f)
+					[
+						SNew(SBorder)
+						.BorderImage(BrushPillMint.Get())
+						.Padding(FMargin(14.0f, 10.0f))
+						[
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot().AutoHeight()
+							[
+								SNew(STextBlock)
+								.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
+								.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+								.Text(FText::FromString(TEXT("基础工钱")))
+							]
+							+ SVerticalBox::Slot().AutoHeight()
+							[
+								SNew(STextBlock)
+								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 18))
+								.ColorAndOpacity(FSlateColor(LakesideUI::AccentMint))
+								.Text(FText::FromString(FString::Printf(TEXT("¥%d"), ULakesideCommissionSubsystem::BaseReward)))
+							]
+						]
+					]
+					+ SHorizontalBox::Slot().AutoWidth()
+					[
+						SNew(SBorder)
+						.BorderImage(BrushPillAmber.Get())
+						.Padding(FMargin(14.0f, 10.0f))
+						[
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot().AutoHeight()
+							[
+								SNew(STextBlock)
+								.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
+								.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+								.Text(FText::FromString(TEXT("讲究奖金")))
+							]
+							+ SVerticalBox::Slot().AutoHeight()
+							[
+								SNew(STextBlock)
+								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 18))
+								.ColorAndOpacity(FSlateColor(LakesideUI::AccentAmber))
+								.Text(FText::FromString(TEXT("¥300")))
+							]
+						]
+					]
+				]
+			]
+		];
+
+		if (!ActionLabel.IsEmpty())
+		{
+			Main->AddSlot().AutoHeight().HAlign(HAlign_Left)
+			[
+				BuildActionButton(ActionLabel, LakesideUI::AccentMint, LakesideUI::TextPrimary, [WeakHud]() { if (WeakHud.IsValid()) WeakHud->Respond(); }, 14, FMargin(22.0f, 11.0f))
+			];
+		}
+	}
+	else if (OsPage == 1)
+	{
+		// Two-column Commissions / Quest Board
+		auto BuildZoneCard = [this, Reno](const FString& Title, bool bShed) -> TSharedRef<SWidget>
+		{
+			int32 DoneCount = 0;
+			int32 PendingCount = 0;
+			TSharedRef<SVerticalBox> Items = SNew(SVerticalBox);
+			if (Reno)
+			{
+				for (const auto& Task : Reno->GetErrands())
+				{
+					if (Task.bShed != bShed || Task.bDone) continue;
+					PendingCount++;
+					Items->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 6.0f)
+					[
+						BuildObjectiveRow(Task.Action, Task.Hint, false, PendingCount == 1, 280.0f)
+					];
+				}
+				for (const auto& Task : Reno->GetErrands())
+				{
+					if (Task.bShed != bShed || !Task.bDone) continue;
+					DoneCount++;
+					Items->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 5.0f)
+					[
+						BuildObjectiveRow(Task.Action, FString(), true, false, 280.0f)
+					];
+				}
+			}
+			const int32 Total = DoneCount + PendingCount;
+			const float Ratio = Total > 0 ? static_cast<float>(DoneCount) / static_cast<float>(Total) : 1.0f;
+
+			return SNew(SBorder)
+				.BorderImage(BrushDesktopCard.Get())
+				.Padding(16.0f)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1.0f)
+						[
+							SNew(STextBlock)
+							.Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
+							.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
+							.Text(FText::FromString(Title))
+						]
+						+ SHorizontalBox::Slot().AutoWidth()
+						[
+							BuildPillBadge(PendingCount == 0 ? TEXT("已全部完成") : FString::Printf(TEXT("还剩 %d 件"), PendingCount),
+								PendingCount == 0 ? LakesideUI::AccentMint : LakesideUI::AccentAmber,
+								PendingCount == 0 ? LakesideUI::AccentMint : LakesideUI::AccentAmber, 11)
+						]
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 8.0f, 0.0f, 12.0f)
+					[
+						BuildProgressBar(Ratio, PendingCount == 0 ? LakesideUI::AccentMint : LakesideUI::AccentAmber, 6.0f)
+					]
+					+ SVerticalBox::Slot().FillHeight(1.0f)
+					[
+						SNew(SScrollBox)
+						+ SScrollBox::Slot()
+						[
+							Items
+						]
+					]
+				];
+		};
+
+		Main->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+		[
+			SNew(STextBlock)
+			.Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
+			.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+			.Text(FText::FromString(
+				CommissionState == ELakesideCommissionState::NotAccepted ? TEXT("还没接老顾的委托，去邮件页答应他") :
+				(CommissionState == ELakesideCommissionState::Accepted ? TEXT("老顾的棚屋正在修整中") : TEXT("老顾的棚屋已经交房"))))
+		];
+
+		Main->AddSlot().FillHeight(1.0f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 8.0f, 0.0f)
+			[
+				BuildZoneCard(TEXT("小屋家务"), false)
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(8.0f, 0.0f, 0.0f, 0.0f)
+			[
+				BuildZoneCard(TEXT("栈桥棚屋"), true)
+			]
+		];
+	}
+	else if (OsPage == 2)
+	{
+		// Furniture Shop Card Grid
+		TSharedRef<SUniformGridPanel> Grid = SNew(SUniformGridPanel).SlotPadding(FMargin(6.0f));
+		if (Reno)
+		{
+			const TArray<FLakesideFurnitureItem>& Catalog = Reno->GetFurnitureCatalog();
+			for (int32 i = 0; i < Catalog.Num(); ++i)
+			{
+				const FLakesideFurnitureItem& Item = Catalog[i];
+				const bool bCanBuy = Balance >= Item.Price;
+				Grid->AddSlot(i % 3, i / 3)
+				[
+					SNew(SBorder)
+					.BorderImage(BrushDesktopCard.Get())
+					.Padding(14.0f)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 10.0f)
+						[
+							SNew(SBox).HeightOverride(52.0f)
+							[
+								SNew(SBorder)
+								.BorderImage(BrushProgressFill.Get())
+								.BorderBackgroundColor(Item.Tint)
+							]
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(STextBlock)
+							.Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
+							.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
+							.Text(Item.DisplayName)
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 6.0f, 0.0f, 0.0f)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+							[
+								SNew(STextBlock)
+								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 16))
+								.ColorAndOpacity(FSlateColor(LakesideUI::AccentMint))
+								.Text(FText::FromString(FString::Printf(TEXT("¥%d"), Item.Price)))
+							]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+							[
+								BuildPillBadge(bCanBuy ? TEXT("余额够") : FString::Printf(TEXT("差 ¥%d"), Item.Price - Balance),
+									bCanBuy ? LakesideUI::AccentMint : LakesideUI::AccentAmber,
+									bCanBuy ? LakesideUI::AccentMint : LakesideUI::AccentAmber, 10)
+							]
+						]
+					]
+				];
+			}
+		}
+
+		Main->AddSlot().FillHeight(1.0f)
+		[
+			Grid
+		];
+
+		Main->AddSlot().AutoHeight().Padding(0.0f, 10.0f, 0.0f, 0.0f)
+		[
+			SNew(SBorder)
+			.BorderImage(BrushDesktopCard.Get())
+			.Padding(FMargin(14.0f, 10.0f))
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+				.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+				.Text(FText::FromString(FString::Printf(TEXT("已经买下 %d 件家具，关掉电脑按 5 拿家具工具摆放，收起全额退款"), GetOwnedFurnitureCount())))
+			]
+		];
+	}
+	else if (OsPage == 3)
+	{
+		// Finance KPI grid
+		auto MakeKpiCard = [this](const FString& Label, const FString& Value, const FLinearColor& ValueColor) -> TSharedRef<SWidget>
+		{
+			return SNew(SBorder)
+				.BorderImage(BrushDesktopCard.Get())
+				.Padding(18.0f)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock)
+						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+						.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+						.Text(FText::FromString(Label))
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 8.0f, 0.0f, 0.0f)
+					[
+						SNew(STextBlock)
+						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 22))
+						.ColorAndOpacity(FSlateColor(ValueColor))
+						.Text(FText::FromString(Value))
+					]
+				];
+		};
+
+		const FString CommissionLine = CommissionState == ELakesideCommissionState::NotAccepted
+			? TEXT("还没接")
+			: (CommissionState == ELakesideCommissionState::Accepted ? TEXT("进行中") : TEXT("已交房"));
+		const int32 LastBase = Commission ? Commission->GetLastBasePayout() : 0;
+		const int32 LastBonus = Commission ? Commission->GetLastBonusPayout() : 0;
+
+		TSharedRef<SUniformGridPanel> Kpis = SNew(SUniformGridPanel).SlotPadding(FMargin(8.0f));
+		Kpis->AddSlot(0, 0)[ MakeKpiCard(TEXT("当前余额"), FString::Printf(TEXT("¥%d"), Balance), LakesideUI::AccentMint) ];
+		Kpis->AddSlot(1, 0)[ MakeKpiCard(TEXT("工具等级"), GetToolLevel() >= 2 ? TEXT("二级") : TEXT("一级"), LakesideUI::AccentSky) ];
+		Kpis->AddSlot(2, 0)[ MakeKpiCard(TEXT("委托状态"), CommissionLine, LakesideUI::AccentAmber) ];
+		Kpis->AddSlot(0, 1)[ MakeKpiCard(TEXT("已购家具"), FString::Printf(TEXT("%d 件"), GetOwnedFurnitureCount()), LakesideUI::TextPrimary) ];
+		Kpis->AddSlot(1, 1)[ MakeKpiCard(TEXT("上次基础工钱"), FString::Printf(TEXT("¥%d"), LastBase), LakesideUI::AccentMint) ];
+		Kpis->AddSlot(2, 1)[ MakeKpiCard(TEXT("上次讲究奖金"), FString::Printf(TEXT("¥%d"), LastBonus), LakesideUI::AccentAmber) ];
+
+		Main->AddSlot().FillHeight(1.0f)
+		[
+			Kpis
+		];
+
+		Main->AddSlot().AutoHeight().Padding(0.0f, 10.0f, 0.0f, 0.0f)
+		[
+			SNew(SBorder)
+			.BorderImage(BrushDesktopCard.Get())
+			.Padding(FMargin(14.0f, 10.0f))
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+				.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+				.Text(FText::FromString(TEXT("家具在屋里按 X 收起会全额退款，买错了不用担心")))
+			]
+		];
+	}
+	else
+	{
+		// Display Settings page (brightness, contrast, time-of-day)
+		const float BrightnessEV = TimeSub ? TimeSub->GetBrightnessOffsetEV() : 0.0f;
+		const float Contrast = TimeSub ? TimeSub->GetContrastScale() : 1.04f;
+		const float BrightRatio = (BrightnessEV - (-1.5f)) / 2.5f;
+		const float ContrastRatio = (Contrast - 0.90f) / 0.30f;
+		const ELakesideTimePreset Preset = TimeSub ? TimeSub->GetCurrentPreset() : ELakesideTimePreset::Day;
+
+		FString BrightLabel = TEXT("标准");
+		if (BrightnessEV <= -0.15f) BrightLabel = FString::Printf(TEXT("偏暗 %d"), FMath::RoundToInt(BrightnessEV * 10.0f));
+		else if (BrightnessEV >= 0.15f) BrightLabel = FString::Printf(TEXT("偏亮 +%d"), FMath::RoundToInt(BrightnessEV * 10.0f));
+
+		Main->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+		[
+			SNew(SBorder)
+			.BorderImage(BrushDesktopCard.Get())
+			.Padding(18.0f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 10.0f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
+						.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
+						.Text(FText::FromString(TEXT("画面亮度")))
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+					[
+						BuildPillBadge(BrightLabel, LakesideUI::AccentAmber, LakesideUI::AccentAmber, 12)
+					]
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+				[
+					BuildProgressBar(BrightRatio, LakesideUI::AccentAmber, 8.0f)
+				]
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 10.0f, 0.0f)
+					[
+						BuildActionButton(TEXT("调暗一点"), LakesideUI::BgCard, LakesideUI::TextPrimary, [WeakTime]() { if (WeakTime.IsValid()) WeakTime->AdjustBrightness(-0.15f); }, 12, FMargin(16.0f, 8.0f))
+					]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 10.0f, 0.0f)
+					[
+						BuildActionButton(TEXT("调亮一点"), LakesideUI::BgCard, LakesideUI::TextPrimary, [WeakTime]() { if (WeakTime.IsValid()) WeakTime->AdjustBrightness(0.15f); }, 12, FMargin(16.0f, 8.0f))
+					]
+					+ SHorizontalBox::Slot().AutoWidth()
+					[
+						BuildActionButton(TEXT("恢复默认"), LakesideUI::BgCard, LakesideUI::TextSecondary, [WeakTime]() { if (WeakTime.IsValid()) WeakTime->ResetDisplaySettings(); }, 12, FMargin(16.0f, 8.0f))
+					]
+				]
+			]
+		];
+
+		Main->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+		[
+			SNew(SBorder)
+			.BorderImage(BrushDesktopCard.Get())
+			.Padding(18.0f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 10.0f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
+						.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
+						.Text(FText::FromString(TEXT("画面对比度")))
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+					[
+						BuildPillBadge(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Contrast * 100.0f)), LakesideUI::AccentSky, LakesideUI::AccentSky, 12)
+					]
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+				[
+					BuildProgressBar(ContrastRatio, LakesideUI::AccentSky, 8.0f)
+				]
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 10.0f, 0.0f)
+					[
+						BuildActionButton(TEXT("柔和一点"), LakesideUI::BgCard, LakesideUI::TextPrimary, [WeakTime]() { if (WeakTime.IsValid()) WeakTime->AdjustContrast(-0.04f); }, 12, FMargin(16.0f, 8.0f))
+					]
+					+ SHorizontalBox::Slot().AutoWidth()
+					[
+						BuildActionButton(TEXT("通透一点"), LakesideUI::BgCard, LakesideUI::TextPrimary, [WeakTime]() { if (WeakTime.IsValid()) WeakTime->AdjustContrast(0.04f); }, 12, FMargin(16.0f, 8.0f))
+					]
+				]
+			]
+		];
+
+		Main->AddSlot().AutoHeight()
+		[
+			SNew(SBorder)
+			.BorderImage(BrushDesktopCard.Get())
+			.Padding(18.0f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 10.0f)
+				[
+					SNew(STextBlock)
+					.Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
+					.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
+					.Text(FText::FromString(TEXT("当前时段")))
+				]
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 10.0f, 0.0f)
+					[
+						BuildActionButton(TEXT("白天"), Preset == ELakesideTimePreset::Day ? LakesideUI::AccentMint : LakesideUI::BgCard, LakesideUI::TextPrimary, [WeakTime]() { if (WeakTime.IsValid()) WeakTime->ApplyPreset(ELakesideTimePreset::Day); }, 13, FMargin(18.0f, 9.0f))
+					]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 10.0f, 0.0f)
+					[
+						BuildActionButton(TEXT("黄昏"), Preset == ELakesideTimePreset::Dusk ? LakesideUI::AccentMint : LakesideUI::BgCard, LakesideUI::TextPrimary, [WeakTime]() { if (WeakTime.IsValid()) WeakTime->ApplyPreset(ELakesideTimePreset::Dusk); }, 13, FMargin(18.0f, 9.0f))
+					]
+					+ SHorizontalBox::Slot().AutoWidth()
+					[
+						BuildActionButton(TEXT("蓝调暮夜"), Preset == ELakesideTimePreset::BlueHour ? LakesideUI::AccentMint : LakesideUI::BgCard, LakesideUI::TextPrimary, [WeakTime]() { if (WeakTime.IsValid()) WeakTime->ApplyPreset(ELakesideTimePreset::BlueHour); }, 13, FMargin(18.0f, 9.0f))
+					]
+				]
+			]
+		];
+	}
+
+	return SNew(SBox)
+		.WidthOverride(1040.0f)
+		.HeightOverride(640.0f)
+		[
+			SNew(SBorder)
+			.BorderImage(BrushDesktopFrame.Get())
+			.Padding(0.0f)
+			[
+				SNew(SVerticalBox)
+				// Title bar
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SBorder)
+					.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+					.BorderBackgroundColor(LakesideUI::BgTitleBar)
+					.Padding(FMargin(18.0f, 12.0f))
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 7.0f, 0.0f)
+						[
+							SNew(SBox).WidthOverride(11.0f).HeightOverride(11.0f)
+							[
+								SNew(SBorder).BorderImage(BrushDotSolid.Get()).BorderBackgroundColor(LakesideUI::AccentRed)
+							]
+						]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 7.0f, 0.0f)
+						[
+							SNew(SBox).WidthOverride(11.0f).HeightOverride(11.0f)
+							[
+								SNew(SBorder).BorderImage(BrushDotSolid.Get()).BorderBackgroundColor(LakesideUI::AccentAmber)
+							]
+						]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 14.0f, 0.0f)
+						[
+							SNew(SBox).WidthOverride(11.0f).HeightOverride(11.0f)
+							[
+								SNew(SBorder).BorderImage(BrushDotSolid.Get()).BorderBackgroundColor(LakesideUI::AccentMint)
+							]
+						]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 12.0f, 0.0f)
+						[
+							SNew(STextBlock)
+							.Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
+							.ColorAndOpacity(FSlateColor(LakesideUI::AccentSky))
+							.Text(FText::FromString(TEXT("Lakeside OS")))
+						]
+						+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
+							.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+							.Text(FText::FromString(PageNames[FMath::Clamp(OsPage, 0, 4)]))
+						]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 10.0f, 0.0f)
+						[
+							BuildPillBadge(GetCurrentTimePresetName().ToString(), LakesideUI::AccentSky, LakesideUI::AccentSky, 11)
+						]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+						[
+							BuildActionButton(TEXT("关闭"), LakesideUI::BgCard, LakesideUI::TextSecondary, [WeakHud]() { if (WeakHud.IsValid()) WeakHud->CloseDevice(); }, 11, FMargin(12.0f, 5.0f))
+						]
+					]
+				]
+				// Body: sidebar + main content
+				+ SVerticalBox::Slot().FillHeight(1.0f).Padding(18.0f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 16.0f, 0.0f)
+					[
+						SNew(SBox).WidthOverride(170.0f)
+						[
+							SNew(SBorder)
+							.BorderImage(BrushDesktopSidebar.Get())
+							.Padding(12.0f)
+							[
+								SideNav
+							]
+						]
+					]
+					+ SHorizontalBox::Slot().FillWidth(1.0f)
+					[
+						Main
+					]
+				]
+				// Bottom taskbar
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SBorder)
+					.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+					.BorderBackgroundColor(LakesideUI::BgTitleBar)
+					.Padding(FMargin(18.0f, 9.0f))
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
+							.ColorAndOpacity(FSlateColor(LakesideUI::TextMuted))
+							.Text(FText::FromString(TEXT("点击左栏切换页面，也可按 Tab 换页")))
+						]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
+							.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+							.Text(FText::FromString(TEXT("按 Esc 或 F 离开电脑")))
+						]
+					]
+				]
+			]
+		];
 }
 
 void ALakesideHUD::HandleRenovationToast(FText Message, float DurationSeconds)

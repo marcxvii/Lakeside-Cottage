@@ -8,8 +8,10 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "InputKeyEventArgs.h"
+#include "Core/LakesideHUD.h"
 #include "Interaction/LakesideDoorActor.h"
 #include "Player/LakesideInteractComponent.h"
+#include "Renovation/LakesideRepairSpotActor.h"
 #include "Renovation/LakesideTrashActor.h"
 #include "Renovation/LakesideTrashBinActor.h"
 #include "EngineUtils.h"
@@ -52,6 +54,7 @@ namespace LakesideDisplayQA
 		bool bBridgeProbe = false;
 		bool bLodgeShot = false;
 		bool bTrashShot = false;
+		bool bPolishShot = false;
 		bool bPerfSweep = false;
 		bool bTrashChecked = false;
 		bool bProbePlaced = false;
@@ -133,6 +136,139 @@ namespace LakesideDisplayQA
 				++ProbeStage;
 				ProbeFrame = 0;
 				return ProbeStage < UE_ARRAY_COUNT(Stages);
+			}
+			++ProbeFrame;
+			return true;
+		}
+
+		bool TickPolishShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			// 0: spawn looking back at sea (exposure check)
+			// 1: reveal overlook looking at lake + lodge (exposure check)
+			// 2: shed repair BEFORE (loose textured plank + nails inside doorway)
+			// 3: shed repair AFTER (completely clean floor!)
+			// 4: home deck repair BEFORE
+			// 5: quest tracker expanded (inside home)
+			// 6: quest tracker collapsed (L)
+			// 7: phone chat tab (M)
+			// 8: phone tasks tab
+			// 9: desktop mail page (F in study)
+			// 10: desktop commission 2-column page
+			// 11: desktop furniture shop grid
+			// 12: desktop finance KPI page
+			// 13: desktop display settings page
+			static constexpr int32 TotalStages = 14;
+			if (ProbeStage >= TotalStages)
+			{
+				FPlatformMisc::RequestExit(false, TEXT("DisplayQA.PolishShot"));
+				return false;
+			}
+			ALakesideHUD* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			UWorld* World = PC->GetWorld();
+			const float EyeOffset = Pawn->GetFirstPersonCamera() ? (Pawn->GetFirstPersonCamera()->GetComponentLocation().Z - Pawn->GetActorLocation().Z) : 78.0f;
+
+			auto PlaceLook = [&](FVector CamPos, FVector Target)
+			{
+				Pawn->SetActorLocation(FVector(CamPos.X, CamPos.Y, CamPos.Z - EyeOffset), false, nullptr, ETeleportType::TeleportPhysics);
+				PC->SetControlRotation((Target - CamPos).Rotation());
+			};
+			auto FindRepair = [&](FName Tag) -> ALakesideRepairSpotActor*
+			{
+				for (TActorIterator<ALakesideRepairSpotActor> It(World); It; ++It)
+				{
+					if (It->ActorHasTag(Tag)) return *It;
+				}
+				return nullptr;
+			};
+
+			if (ProbeFrame == 0)
+			{
+				switch (ProbeStage)
+				{
+				case 0:
+					if (HUD) HUD->CloseDevice();
+					Pawn->SetCurrentTool(ELakesideTool::Hand);
+					PlaceLook(FVector(-18850, -4200, 185), FVector(-21200, -4250, -10));
+					break;
+				case 1:
+					PlaceLook(FVector(-5600, -4800, 960), FVector(-2800, 1200, 120));
+					break;
+				case 2:
+					if (ALakesideRepairSpotActor* S = FindRepair(TEXT("M2_Repair_Shed")))
+					{
+						S->ResetRepairState();
+						const FBox B = S->GetComponentsBoundingBox(true);
+						UE_LOG(LogLakeside, Display, TEXT("PolishRepair ShedBefore min=%s max=%s hidden=%d"),
+							*B.Min.ToString(), *B.Max.ToString(), S->IsHidden() ? 1 : 0);
+					}
+					Pawn->SetCurrentTool(ELakesideTool::Hammer);
+					PlaceLook(FVector(-2565, 5880, 145), FVector(-2565, 6045, 38));
+					break;
+				case 3:
+					if (ALakesideRepairSpotActor* S = FindRepair(TEXT("M2_Repair_Shed")))
+					{
+						S->SetRepairedInstant(true);
+						UE_LOG(LogLakeside, Display, TEXT("PolishRepair ShedAfter repaired=%d"), S->IsRepaired() ? 1 : 0);
+					}
+					PlaceLook(FVector(-2565, 5880, 145), FVector(-2565, 6045, 38));
+					break;
+				case 4:
+					if (ALakesideRepairSpotActor* S = FindRepair(TEXT("M2_Repair_Deck")))
+					{
+						S->ResetRepairState();
+					}
+					PlaceLook(FVector(-660, -255, 130), FVector(-535, -160, 38));
+					break;
+				case 5:
+					Pawn->SetCurrentTool(ELakesideTool::Hand);
+					PlaceLook(FVector(-240, -120, 200), FVector(220, -120, 140));
+					if (HUD) HUD->SetQuestTrackerExpanded(true);
+					break;
+				case 6:
+					if (HUD) HUD->ToggleQuestTracker();
+					UE_LOG(LogLakeside, Display, TEXT("PolishTracker expanded=%d"), HUD && HUD->IsQuestTrackerExpanded() ? 1 : 0);
+					break;
+				case 7:
+					if (HUD) { HUD->SetQuestTrackerExpanded(true); HUD->ToggleDevice(false); HUD->SetPhoneTab(0); }
+					break;
+				case 8:
+					if (HUD) HUD->SetPhoneTab(1);
+					break;
+				case 9:
+					if (HUD) HUD->CloseDevice();
+					PlaceLook(FVector(240, 20, 200), FVector(370, 35, 120));
+					break;
+				case 10:
+					if (HUD) HUD->SetOsPage(1);
+					break;
+				case 11:
+					if (HUD) HUD->SetOsPage(2);
+					break;
+				case 12:
+					if (HUD) HUD->SetOsPage(3);
+					break;
+				case 13:
+					if (HUD) HUD->SetOsPage(4);
+					break;
+				default:
+					break;
+				}
+			}
+			else if (ProbeStage == 9 && ProbeFrame == 30)
+			{
+				if (HUD) { HUD->ToggleDevice(true); HUD->SetOsPage(0); }
+			}
+			else if (ProbeFrame == 48)
+			{
+				UE_LOG(LogLakeside, Display, TEXT("PolishShot capture stage=%d"), ProbeStage);
+				FScreenshotRequest::RequestScreenshot(true);
+			}
+			else if (ProbeFrame == 62)
+			{
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				++ProbeStage;
+				ProbeFrame = 0;
+				return true;
 			}
 			++ProbeFrame;
 			return true;
@@ -364,6 +500,10 @@ namespace LakesideDisplayQA
 			{
 				return TickPerfSweep(PC, Pawn);
 			}
+			if (bPolishShot)
+			{
+				return TickPolishShot(PC, Pawn);
+			}
 			if (bTrashShot)
 			{
 				return TickTrashShot(PC, Pawn);
@@ -481,6 +621,7 @@ namespace LakesideDisplayQA
 			Run.bBridgeProbe = FParse::Param(FCommandLine::Get(), TEXT("BridgeProbe"));
 			Run.bLodgeShot = FParse::Param(FCommandLine::Get(), TEXT("LodgeShot"));
 			Run.bTrashShot = FParse::Param(FCommandLine::Get(), TEXT("TrashShot"));
+			Run.bPolishShot = FParse::Param(FCommandLine::Get(), TEXT("PolishShot"));
 			Run.bPerfSweep = FParse::Param(FCommandLine::Get(), TEXT("PerfSweep"));
 			if (Run.bProfileBridge)
 			{

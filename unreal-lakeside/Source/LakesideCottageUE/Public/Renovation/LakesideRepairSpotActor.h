@@ -74,11 +74,33 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> CrackAccent;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> NailShaft0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> NailShaft1;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> NailShaft2;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> NailHead0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> NailHead1;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> NailHead2;
+
 private:
 	void ApplyDamagePose(float DamageRatio);
+	void ApplyRepairedVisibility(bool bRepairedState);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> PlankMID;
+
+	UPROPERTY(Transient)
+	bool bUsingTexturedWood = false;
 
 	int32 HitsDone = 0;
 	bool bIsRepaired = false;

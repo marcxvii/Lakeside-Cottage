@@ -18,8 +18,8 @@ ALakesideInstallSlotActor::ALakesideInstallSlotActor()
 
 	GuidePadMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("GuidePadMesh"));
 	GuidePadMesh->SetupAttachment(SceneRoot);
-	GuidePadMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 1.5f));
-	GuidePadMesh->SetRelativeScale3D(FVector(0.76f, 0.48f, 0.02f));
+	GuidePadMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 0.35f));
+	GuidePadMesh->SetRelativeScale3D(FVector(0.72f, 0.44f, 0.006f));
 	GuidePadMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	GuidePadMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
 	GuidePadMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
@@ -35,11 +35,12 @@ void ALakesideInstallSlotActor::OnConstruction(const FTransform& Transform)
 	{
 		GuidePadMesh->SetStaticMesh(Cube);
 	}
-	if (UMaterialInterface* BaseMat = ULakesideRenovationSubsystem::LoadSolidMaterial())
+	if (UMaterialInterface* BaseMat = ULakesideRenovationSubsystem::LoadPreviewMaterial())
 	{
 		if (UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(BaseMat, this))
 		{
-			MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.24f, 0.62f, 0.44f, 1.0f));
+			MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.32f, 0.68f, 0.50f, 1.0f));
+			MID->SetScalarParameterValue(TEXT("Opacity"), 0.26f);
 			GuidePadMesh->SetMaterial(0, MID);
 		}
 	}

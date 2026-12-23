@@ -65,4 +65,12 @@ public:
 	/** Actor labels of renovation targets already completed (trash, dirt, repair, paint, carry). */
 	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
 	TArray<FName> CompletedTargets;
+
+	/** Player display brightness offset in EV stops (applied over preset base bias). */
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	float BrightnessOffsetEV = 0.0f;
+
+	/** Player display contrast multiplier (1.0 = neutral, 1.04 = calibrated default). */
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	float ContrastScale = 1.04f;
 };

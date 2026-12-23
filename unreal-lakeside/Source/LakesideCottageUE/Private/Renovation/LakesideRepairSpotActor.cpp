@@ -9,6 +9,18 @@
 #include "Player/LakesideCharacter.h"
 #include "Renovation/LakesideRenovationSubsystem.h"
 
+namespace
+{
+	UStaticMeshComponent* MakeNailPart(AActor* Owner, USceneComponent* Parent, const TCHAR* Name)
+	{
+		UStaticMeshComponent* Comp = Owner->CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Comp->SetupAttachment(Parent);
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Comp->SetCastShadow(false);
+		return Comp;
+	}
+}
+
 ALakesideRepairSpotActor::ALakesideRepairSpotActor()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -20,26 +32,50 @@ ALakesideRepairSpotActor::ALakesideRepairSpotActor()
 	VisualPivot = CreateDefaultSubobject<USceneComponent>(TEXT("VisualPivot"));
 	VisualPivot->SetupAttachment(SceneRoot);
 
+	// Reuses existing serialized component slots so Lakeside_Main.umap loads with zero warnings.
+	// BrokenPlankA is the single crafted loose wooden board seated flush at its hinged end;
+	// BrokenPlankB stays hidden; CrackAccent serves as the thin recessed shadow seam underneath.
 	BrokenPlankA = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BrokenPlankA"));
 	BrokenPlankA->SetupAttachment(VisualPivot);
 	BrokenPlankA->SetCollisionProfileName(TEXT("BlockAll"));
 
 	BrokenPlankB = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BrokenPlankB"));
 	BrokenPlankB->SetupAttachment(VisualPivot);
-	BrokenPlankB->SetCollisionProfileName(TEXT("BlockAll"));
+	BrokenPlankB->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BrokenPlankB->SetVisibility(false);
 
 	CrackAccent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CrackAccent"));
 	CrackAccent->SetupAttachment(VisualPivot);
 	CrackAccent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	CrackAccent->SetCastShadow(false);
+
+	NailShaft0 = MakeNailPart(this, VisualPivot, TEXT("NailShaft0"));
+	NailShaft1 = MakeNailPart(this, VisualPivot, TEXT("NailShaft1"));
+	NailShaft2 = MakeNailPart(this, VisualPivot, TEXT("NailShaft2"));
+	NailHead0 = MakeNailPart(this, VisualPivot, TEXT("NailHead0"));
+	NailHead1 = MakeNailPart(this, VisualPivot, TEXT("NailHead1"));
+	NailHead2 = MakeNailPart(this, VisualPivot, TEXT("NailHead2"));
 
 	SpotLabel = FText::FromString(TEXT("翘起木板"));
+	PlankSize = FVector(0.74f, 0.22f, 0.026f);
 }
 
 void ALakesideRepairSpotActor::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-	UMaterialInterface* BaseMat = ULakesideRenovationSubsystem::LoadSolidMaterial();
+	UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	UMaterialInterface* DeckMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Lodge_Deck.M_Lodge_Deck"));
+	if (!DeckMat)
+	{
+		DeckMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Lodge_WoodExt.M_Lodge_WoodExt"));
+	}
+	UMaterialInterface* SteelMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Lodge_SteelBrushed.M_Lodge_SteelBrushed"));
+	if (!SteelMat)
+	{
+		SteelMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Lodge_SteelBlack.M_Lodge_SteelBlack"));
+	}
+	UMaterialInterface* SolidMat = ULakesideRenovationSubsystem::LoadSolidMaterial();
 
 	if (Cube)
 	{
@@ -47,32 +83,73 @@ void ALakesideRepairSpotActor::OnConstruction(const FTransform& Transform)
 		{
 			BrokenPlankA->SetStaticMesh(Cube);
 		}
-		if (!BrokenPlankB->GetStaticMesh())
-		{
-			BrokenPlankB->SetStaticMesh(Cube);
-		}
 		if (!CrackAccent->GetStaticMesh())
 		{
 			CrackAccent->SetStaticMesh(Cube);
 		}
 	}
 
-	if (BaseMat)
+	bUsingTexturedWood = (DeckMat != nullptr);
+	if (DeckMat)
 	{
-		PlankMID = UMaterialInstanceDynamic::Create(BaseMat, this);
+		BrokenPlankA->SetMaterial(0, DeckMat);
+		PlankMID = nullptr;
+	}
+	else if (SolidMat)
+	{
+		PlankMID = UMaterialInstanceDynamic::Create(SolidMat, this);
 		if (PlankMID)
 		{
+			PlankMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.24f, 0.14f, 0.07f, 1.0f));
+			PlankMID->SetScalarParameterValue(TEXT("Roughness"), 0.80f);
 			BrokenPlankA->SetMaterial(0, PlankMID);
-			BrokenPlankB->SetMaterial(0, PlankMID);
-		}
-		if (UMaterialInstanceDynamic* CrackMID = UMaterialInstanceDynamic::Create(BaseMat, this))
-		{
-			CrackMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.08f, 0.05f, 0.03f, 1.0f));
-			CrackAccent->SetMaterial(0, CrackMID);
 		}
 	}
 
-	ApplyDamagePose(bIsRepaired ? 0.0f : 1.0f);
+	if (BrokenPlankB)
+	{
+		BrokenPlankB->SetVisibility(false);
+		BrokenPlankB->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+
+	if (SolidMat)
+	{
+		if (UMaterialInstanceDynamic* ShadowMID = UMaterialInstanceDynamic::Create(SolidMat, this))
+		{
+			ShadowMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.025f, 0.018f, 0.012f, 1.0f));
+			ShadowMID->SetScalarParameterValue(TEXT("Roughness"), 0.98f);
+			CrackAccent->SetMaterial(0, ShadowMID);
+		}
+	}
+
+	UStaticMeshComponent* Shafts[3] = { NailShaft0, NailShaft1, NailShaft2 };
+	UStaticMeshComponent* Heads[3] = { NailHead0, NailHead1, NailHead2 };
+	UMaterialInterface* NailMat = SteelMat ? SteelMat : SolidMat;
+	for (int32 i = 0; i < 3; ++i)
+	{
+		if (Cyl && Shafts[i])
+		{
+			Shafts[i]->SetStaticMesh(Cyl);
+		}
+		if (Cyl && Heads[i])
+		{
+			Heads[i]->SetStaticMesh(Cyl);
+		}
+		if (NailMat)
+		{
+			if (Shafts[i])
+			{
+				Shafts[i]->SetMaterial(0, NailMat);
+			}
+			if (Heads[i])
+			{
+				Heads[i]->SetMaterial(0, NailMat);
+			}
+		}
+	}
+
+	ApplyDamagePose(bIsRepaired ? 0.0f : 1.0f - (static_cast<float>(HitsDone) / FMath::Max(1.0f, static_cast<float>(MaxHits))));
+	ApplyRepairedVisibility(bIsRepaired);
 }
 
 void ALakesideRepairSpotActor::BeginPlay()
@@ -111,8 +188,8 @@ void ALakesideRepairSpotActor::Tick(float DeltaTime)
 	}
 	BounceTimer += DeltaTime;
 	const float T = FMath::Clamp(BounceTimer / 0.16f, 0.0f, 1.0f);
-	const float Squash = FMath::Sin(T * PI) * 0.18f;
-	VisualPivot->SetRelativeScale3D(FVector(1.0f + Squash * 0.25f, 1.0f + Squash * 0.25f, 1.0f - Squash));
+	const float Squash = FMath::Sin(T * PI) * 0.14f;
+	VisualPivot->SetRelativeScale3D(FVector(1.0f + Squash * 0.15f, 1.0f + Squash * 0.15f, 1.0f - Squash));
 	if (T >= 1.0f)
 	{
 		VisualPivot->SetRelativeScale3D(FVector::OneVector);
@@ -130,7 +207,7 @@ FText ALakesideRepairSpotActor::GetInteractPrompt_Implementation(ALakesideCharac
 	if (IsValid(Interactor) && Interactor->GetCurrentTool() == ELakesideTool::Hammer)
 	{
 		const int32 Left = FMath::Max(1, MaxHits - HitsDone);
-		return FText::Format(FText::FromString(TEXT("点击左键钉牢{0}，还差{1}下")), SpotLabel, FText::AsNumber(Left));
+		return FText::Format(FText::FromString(TEXT("点击左键钉牢{0}，还差 {1} 下")), SpotLabel, FText::AsNumber(Left));
 	}
 	return FText::Format(FText::FromString(TEXT("E 换锤子修补{0}")), SpotLabel);
 }
@@ -173,12 +250,8 @@ bool ALakesideRepairSpotActor::Strike(ALakesideCharacter* Interactor)
 	{
 		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
 		{
-			Sub->SpawnBurstParticles(GetActorLocation() + FVector(0.0f, 0.0f, 6.0f), FVector::UpVector, FLinearColor(0.62f, 0.44f, 0.24f, 1.0f), 7, 175.0f, 2.8f);
+			Sub->SpawnBurstParticles(GetActorLocation() + FVector(0.0f, 0.0f, 5.0f), FVector::UpVector, FLinearColor(0.58f, 0.40f, 0.22f, 1.0f), 8, 175.0f, 2.5f);
 		}
-	}
-
-	if (UWorld* World = GetWorld())
-	{
 		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
 		{
 			Audio->PlayHammerHit(HitsDone, HitsDone >= MaxHits, GetActorLocation());
@@ -201,7 +274,14 @@ void ALakesideRepairSpotActor::SetRepairedInstant(bool bSilent)
 	}
 	bIsRepaired = true;
 	HitsDone = MaxHits;
+	bBouncing = false;
+	SetActorTickEnabled(false);
+	if (VisualPivot)
+	{
+		VisualPivot->SetRelativeScale3D(FVector::OneVector);
+	}
 	ApplyDamagePose(0.0f);
+	ApplyRepairedVisibility(true);
 
 	if (!bSilent)
 	{
@@ -220,34 +300,104 @@ void ALakesideRepairSpotActor::ResetRepairState()
 	bIsRepaired = false;
 	HitsDone = 0;
 	bBouncing = false;
-	VisualPivot->SetRelativeScale3D(FVector::OneVector);
+	SetActorTickEnabled(false);
+	if (VisualPivot)
+	{
+		VisualPivot->SetRelativeScale3D(FVector::OneVector);
+	}
 	ApplyDamagePose(1.0f);
+	ApplyRepairedVisibility(false);
+}
+
+void ALakesideRepairSpotActor::ApplyRepairedVisibility(bool bRepairedState)
+{
+	// Once nailed down, hide the entire loose-board overlay and clear collision
+	// so the underlying floor or structure returns completely clean to its original look.
+	if (VisualPivot)
+	{
+		VisualPivot->SetVisibility(!bRepairedState, true);
+	}
+	if (BrokenPlankB)
+	{
+		BrokenPlankB->SetVisibility(false);
+		BrokenPlankB->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	if (BrokenPlankA)
+	{
+		BrokenPlankA->SetCollisionEnabled(bRepairedState ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
+		if (!bRepairedState)
+		{
+			BrokenPlankA->SetCollisionProfileName(TEXT("BlockAll"));
+		}
+	}
 }
 
 void ALakesideRepairSpotActor::ApplyDamagePose(float DamageRatio)
 {
 	const float D = FMath::Clamp(DamageRatio, 0.0f, 1.0f);
+	// Plank dimensions in centimeters (BasicShapes/Cube is 100cm across).
+	const float Len = FMath::Clamp(PlankSize.X * 100.0f, 48.0f, 92.0f);
+	const float Wid = FMath::Clamp(PlankSize.Y * 100.0f, 16.0f, 30.0f);
+	const float Thick = FMath::Clamp(PlankSize.Z * 100.0f, 2.2f, 3.6f);
+
+	// Hinged flush at X = -Len/2, Z = 0 so the plank NEVER floats or clips below the deck.
+	const float LiftDeg = D * 5.8f;
+	const float Rad = FMath::DegreesToRadians(LiftDeg);
+	const float CosA = FMath::Cos(Rad);
+	const float SinA = FMath::Sin(Rad);
+	const float HalfL = Len * 0.5f;
+	const float HalfH = Thick * 0.5f;
+	const float CenterX = -HalfL + HalfL * CosA - HalfH * SinA;
+	const float CenterZ = HalfL * SinA + HalfH * CosA;
+
 	if (BrokenPlankA)
 	{
-		BrokenPlankA->SetRelativeScale3D(FVector(PlankSize.X * 0.52f, PlankSize.Y, PlankSize.Z));
-		BrokenPlankA->SetRelativeLocation(FVector(-22.0f, -D * 3.0f, 2.5f + D * 6.0f));
-		BrokenPlankA->SetRelativeRotation(FRotator(D * 14.0f, D * 5.0f, -D * 8.0f));
+		BrokenPlankA->SetRelativeScale3D(FVector(Len / 100.0f, Wid / 100.0f, Thick / 100.0f));
+		BrokenPlankA->SetRelativeLocation(FVector(CenterX, 0.0f, CenterZ));
+		BrokenPlankA->SetRelativeRotation(FRotator(LiftDeg, 0.0f, 0.0f));
 	}
-	if (BrokenPlankB)
-	{
-		BrokenPlankB->SetRelativeScale3D(FVector(PlankSize.X * 0.52f, PlankSize.Y, PlankSize.Z));
-		BrokenPlankB->SetRelativeLocation(FVector(22.0f, D * 3.0f, 2.5f + D * 4.5f));
-		BrokenPlankB->SetRelativeRotation(FRotator(-D * 11.0f, -D * 4.0f, D * 7.0f));
-	}
+
+	// Thin dark shadow seam right underneath the lifted half of the board.
 	if (CrackAccent)
 	{
-		CrackAccent->SetVisibility(D > 0.05f);
-		CrackAccent->SetRelativeScale3D(FVector(0.06f * D + 0.01f, PlankSize.Y * 0.96f, 0.055f));
-		CrackAccent->SetRelativeLocation(FVector(0.0f, 0.0f, 3.0f + D * 3.5f));
+		CrackAccent->SetVisibility(D > 0.05f && !bIsRepaired);
+		CrackAccent->SetRelativeScale3D(FVector((Len * 0.68f) / 100.0f, (Wid * 0.90f) / 100.0f, 0.002f));
+		CrackAccent->SetRelativeLocation(FVector(Len * 0.14f, 0.0f, 0.18f));
+		CrackAccent->SetRelativeRotation(FRotator::ZeroRotator);
 	}
-	if (PlankMID)
+
+	// Three popped steel nails along the raised end; each hammer hit drives them deeper.
+	UStaticMeshComponent* Shafts[3] = { NailShaft0, NailShaft1, NailShaft2 };
+	UStaticMeshComponent* Heads[3] = { NailHead0, NailHead1, NailHead2 };
+	const float NailYs[3] = { -Wid * 0.28f, 0.0f, Wid * 0.28f };
+	const float NailXs[3] = { Len * 0.34f, Len * 0.38f, Len * 0.34f };
+	const float NailTilt[3] = { -5.0f, 2.0f, 6.0f };
+	const float Protrude = 0.25f + D * 3.1f;
+
+	for (int32 i = 0; i < 3; ++i)
 	{
-		const FLinearColor Worn(0.10f, 0.055f, 0.025f, 1.0f);
+		const float LocalX = NailXs[i] + HalfL;
+		const float BoardTopX = -HalfL + LocalX * CosA - Thick * SinA;
+		const float BoardTopZ = LocalX * SinA + Thick * CosA;
+		const float Tilt = NailTilt[i] * D;
+
+		if (Shafts[i])
+		{
+			Shafts[i]->SetRelativeScale3D(FVector(0.008f, 0.008f, Protrude / 100.0f));
+			Shafts[i]->SetRelativeLocation(FVector(BoardTopX, NailYs[i], BoardTopZ + Protrude * 0.5f));
+			Shafts[i]->SetRelativeRotation(FRotator(Tilt, 0.0f, 0.0f));
+		}
+		if (Heads[i])
+		{
+			Heads[i]->SetRelativeScale3D(FVector(0.024f, 0.024f, 0.005f));
+			Heads[i]->SetRelativeLocation(FVector(BoardTopX + FMath::Sin(FMath::DegreesToRadians(Tilt)) * Protrude * 0.45f, NailYs[i], BoardTopZ + Protrude));
+			Heads[i]->SetRelativeRotation(FRotator(Tilt, 0.0f, 0.0f));
+		}
+	}
+
+	if (!bUsingTexturedWood && PlankMID)
+	{
+		const FLinearColor Worn(0.14f, 0.08f, 0.04f, 1.0f);
 		const FLinearColor Fresh(0.28f, 0.16f, 0.08f, 1.0f);
 		PlankMID->SetVectorParameterValue(TEXT("Color"), FMath::Lerp(Fresh, Worn, D));
 	}

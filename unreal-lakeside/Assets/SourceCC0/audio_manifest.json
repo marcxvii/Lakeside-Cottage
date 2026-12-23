@@ -76,10 +76,10 @@
       "asset": "S_Amb_LakeLap",
       "file": "S_Amb_LakeLap.wav",
       "loop": true,
-      "duration_sec": 15.5,
-      "bytes": 992044,
-      "sha256": "5e7cc5630f3024eadff8280db152cf915d0d2c662ef840c9c3b3b97bea525d8e",
-      "note": "Filtered softer surf used for inner lake gentle lapping"
+      "duration_sec": 21.5,
+      "bytes": 1376044,
+      "sha256": "e6f96f81494c3bea37b970cb0cc4847b72dc39438bb479c6975b06c7a303942d",
+      "note": "AustralWaves 02 River High Flow 120-144s band-passed 240-2400Hz with gentle ripple swell (calm freshwater lake)"
     },
     {
       "asset": "S_Amb_CreekStream",

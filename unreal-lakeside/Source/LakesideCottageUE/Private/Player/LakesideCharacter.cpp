@@ -268,6 +268,7 @@ void ALakesideCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 	}
 	PlayerInputComponent->BindKey(EKeys::M, IE_Pressed, this, &ALakesideCharacter::HandlePhone);
 	PlayerInputComponent->BindKey(EKeys::F, IE_Pressed, this, &ALakesideCharacter::HandleComputer);
+	PlayerInputComponent->BindKey(EKeys::L, IE_Pressed, this, &ALakesideCharacter::HandleToggleQuestTracker);
 	PlayerInputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &ALakesideCharacter::HandleReply);
 	PlayerInputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ALakesideCharacter::HandleEscape);
 
@@ -382,6 +383,15 @@ void ALakesideCharacter::HandleComputer()
 	}
 }
 
+void ALakesideCharacter::HandleToggleQuestTracker()
+{
+	auto* PC = Cast<APlayerController>(GetController());
+	if (auto* HUD = PC ? Cast<ALakesideHUD>(PC->GetHUD()) : nullptr)
+	{
+		HUD->ToggleQuestTracker();
+	}
+}
+
 void ALakesideCharacter::HandleReply()
 {
 	auto* PC = Cast<APlayerController>(GetController());
@@ -396,6 +406,7 @@ void ALakesideCharacter::SetMouseCaptured(bool bCapture)
 		return;
 	}
 	bMouseCaptured = bCapture;
+	PC->bShowMouseCursor = !bCapture;
 	if (bCapture)
 	{
 		PC->SetInputMode(FInputModeGameOnly());

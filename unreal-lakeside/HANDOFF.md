@@ -19,7 +19,14 @@
 
 **第四轮性能达标优化（2026-12-23，已完成）**：按制作人硬性帧率红线（1K 均 90 / 低 60；2K 与 4K 均 60 / 低 40–45，同时保持高画质），已落地原生 TAA（`r.AntiAliasingMethod=2`，省下 ~4 ms TSR）、`r.Nanite.MaxPixelsPerEdge=1.5`、阴影参数调优（`MaxCSMResolution=1024`、`DistanceScale=0.30`、`RadiusThreshold=0.12`、`NaniteLODBias=3`，放弃偏薄的 `bias=4`）与 Lumen 探针/反射预算（`DownsampleFactor=48`、`NumAdaptiveProbes=8`、`Reflections.DownsampleFactor=2`，保留 `TwoSidedFoliageBackfaceDiffuse=1` 与 `SurfaceCache.AtlasSize=4096`）。完整 80 秒徒步实测：1K（1080p）**115.4 FPS（1% Low 90.4）**、2K（1440p）**80.6 FPS（1% Low 68.2）**、4K（2160p，2K→4K）**74.0 FPS（1% Low 62.5）**，三档 1% Low 均超过各自平均帧率目标，峰值显存 3.2–3.6 GB。关键截图留档 `docs/verification/perf_target/`，详见[显示与徒步实测](docs/DISPLAY_QA.md)。
 
-**下一步**：请制作人双击根目录 `Play-UE-2K.cmd` 试玩一圈（重点感受 2K/4K 流畅度、移动时 TAA 画面锐度与有无拖影/闪烁、远树阴影是否自然，以及上轮升级的纸箱/木箱/废料袋/蓝色废料筐手感）。满意后直接推进 **M6（30 分钟垂直切片 7 问 Go/No-Go 验收）**。
+**下一步**：请制作人双击根目录 `Play-UE-2K.cmd` 试玩一圈（重点感受 2K/4K 流畅度、移动时 TAA 画面锐度与有无拖影/闪烁、远树阴影是否自然，以及本轮四项体验修复：海面/湖面自然光影与防闪光弹曝光、湖畔淡水声、图形化手机/电脑与 L 键任务追踪器、修补木板无浮空穿模且钉牢后恢复整洁）。满意后直接推进 **M6（30 分钟垂直切片 7 问 Go/No-Go 验收）**。
+
+**制作人试玩四项体验打磨（2026-12-23，已完成）**：
+1. **曝光防闪光弹 + 自然昼夜标定 + 亮度设置**：查明 `Lakeside_Main.umap` 原始 `Sun_Main=7.6`、`PPV_Main` 仅设 `bias=+0.15` 且未限制自动曝光上下界（`ExtendDefaultLuminanceRange=0` 时默认 `0.03..8.0` 剧烈波动导致转身看海/出林看湖像吃闪光弹），且 `ULakesideTimeOfDaySubsystem` 开局未同步应用 preset。现已在 `OnWorldBeginPlay` 自动应用标定后的 **白天**（`Sun=5.6`、`Sky=1.68`、`bias=-0.08`、紧致 `0.38..1.75` 自动直方图范围 + `SpeedUp=8.0` 快速收敛 + `Bloom=0.10`，严禁 `AEM_MANUAL`），同步写入 `Lakeside_Main.umap`；并在 `LakesideSaveGame`（兼容旧档）与 **Lakeside OS「显示」页** 新增可持久化的画面亮度、对比度与时段切换按钮。
+2. **湖面声学修复**：查明 `LakesideAudioSubsystem` 在内湖与家门口 29m 处误放了 2 个大半径 `S_Amb_OceanSurf` 海浪声源，且 `S_Amb_LakeLap.wav` 原先是低通滤波后的海浪录音（`envMod=0.32`、低频轰鸣）。现已移除误放海浪声源（`S_Amb_OceanSurf` 仅保留在西侧外海 `X<=-21200`），并基于已核验 CC0 的 `AustralWaves 02_River_High_Flow`（120–144s，带通 240–2400Hz + 轻柔涟漪起伏、`envMod=0.15`）重做 `S_Amb_LakeLap.uasset`，内湖 3 点音量下调至 `0.26–0.30`。
+3. **图形化手机/电脑界面 + 魔兽世界式任务追踪器（L 键）**：`ALakesideHUD` 升级为纯 C++ Slate 圆角深色北欧玻璃风图形界面（无 `.uasset` 脆弱依赖）：右上角任务追踪器按 **`L`** 展开/收起，含进度条、`已完成 X 件，还剩 Y 件`、图形化待办/完成勾选框与下一步按键提示；随身手机（`M`）含金属外框、状态栏、老顾头像与左右聊天气泡、三页底栏（短信/任务/家具，支持鼠标点击与 `Tab`）；窗前电脑 `Lakeside OS`（`F`）含圆角窗体、左栏五页导航（邮件/委托双栏进度/家居商城卡片网格/财务 KPI/显示设置）与底栏快捷提示；打开设备自动显示鼠标、关闭自动归还第一人称视角。全部按键回调使用弱引用防悬空。
+4. **修补木板与装修系统打磨**：查明 `M2_Repair_Shed`（`Y=5935`）与 `M2_Dirt_Shed`（`Y=5930`）原先位于 `Shed_Floor` 前沿（`Y>=5970`）以外 35cm，导致浮空并穿入右侧前墙。现已将两者移入棚屋门洞内地板上（`M2_Repair_Shed` 位于 `(-2565,6045,36)`、`M2_Dirt_Shed` 位于 `(-2635,6095,36)`）；重做 `ALakesideRepairSpotActor`：未钉牢前为带真实木纹（`M_Lodge_Deck`）的单块翘板（一端数学严格贴地 `Z=0` 零浮空，微翘露出暗缝阴影 + 3 根凸出钢钉随锤击逐次钉入），钉牢后**整套覆盖层隐藏并关闭碰撞**，彻底恢复原本整洁地板与家具；`ALakesideInstallSlotActor` 引导垫同步改为低透明度薄贴片。
+- **验证留档**：`check_copy.py` 通过（53 文件 197 条中文零违规），全量编译 0 Error，隔离桌面实机 GPU 截图 14 张归档 `docs/verification/polish_20261223/`（含海面、湖面 Reveal、棚屋修补前后、露台翘板、L 键追踪器展开/收起、手机与电脑全部页面），已逐张目视审查通过。
 
 **制作人试玩反馈（2026-12-22，优先于下方旧场景描述）**
 

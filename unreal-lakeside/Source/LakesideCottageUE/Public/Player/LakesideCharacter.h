@@ -89,6 +89,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Player")
 	void SetOpeningIntroLocked(bool bLocked);
 
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Player")
+	void SetMouseCaptured(bool bCapture);
+
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Player")
 	bool IsOpeningIntroLocked() const { return bOpeningIntroLocked; }
 
@@ -185,6 +188,7 @@ private:
 	void HandleInteract();
 	void HandlePhone();
 	void HandleComputer();
+	void HandleToggleQuestTracker();
 	void HandleReply();
 	void HandleEscape();
 	bool DeviceOpen() const;
@@ -194,10 +198,6 @@ private:
 
 	void HandlePrimaryStart();
 	void HandlePrimaryEnd();
-	// Esc toggles mouse capture in windowed play (release cursor to resize/move
-	// the window; click or Esc again to recapture). Device-open Esc closes the
-	// device first and never touches capture.
-	void SetMouseCaptured(bool bCapture);
 	bool bMouseCaptured = true;
 	void HandleToolHand();
 	void HandleToolMop();

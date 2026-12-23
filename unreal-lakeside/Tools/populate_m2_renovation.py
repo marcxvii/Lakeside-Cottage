@@ -175,13 +175,14 @@ def main():
     if meta_path.exists():
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         sx, sy, sz = meta["shed_pos"]
-        sd = spawn_m2_actor("LakesideDirtActor", "M2_Dirt_Shed", (sx - 40.0, sy - 270.0, sz + 26.0))
-        sd.set_editor_property("StainExtent", unreal.Vector(54.0, 44.0, 12.0))
+        # Seat strictly inside Shed_Floor (Y in [sy-230, sy+230]) and doorway opening (X in [sx-95, sx+95])
+        sd = spawn_m2_actor("LakesideDirtActor", "M2_Dirt_Shed", (sx - 35.0, sy - 125.0, sz + 26.0))
+        sd.set_editor_property("StainExtent", unreal.Vector(46.0, 38.0, 12.0))
         sd.set_editor_property("StainColor", unreal.LinearColor(0.06, 0.035, 0.018, 1.0))
         for comp in sd.get_components_by_class(unreal.StaticMeshComponent):
-            comp.set_relative_scale3d(unreal.Vector(54.0 * 2.2 / 100.0, 44.0 * 2.2 / 100.0, 1.0))
+            comp.set_relative_scale3d(unreal.Vector(46.0 * 2.2 / 100.0, 38.0 * 2.2 / 100.0, 1.0))
             apply_mid(comp, mat_dirt, (0.06, 0.035, 0.018), opacity=0.88)
-        sr = spawn_m2_actor("LakesideRepairSpotActor", "M2_Repair_Shed", (sx + 80.0, sy - 265.0, sz + 26.0))
+        sr = spawn_m2_actor("LakesideRepairSpotActor", "M2_Repair_Shed", (sx + 35.0, sy - 165.0, sz + 26.0))
         sr.set_editor_property("SpotLabel", "棚屋门前板")
         log(f"Placed shed renovation targets near ({sx:.0f}, {sy:.0f}, {sz + 26.0:.0f})")
 

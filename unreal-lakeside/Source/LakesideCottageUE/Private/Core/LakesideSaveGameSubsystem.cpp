@@ -188,6 +188,8 @@ bool ULakesideSaveGameSubsystem::LoadFromDisk()
 	SaveData->LastBonusPayout = Typed->LastBonusPayout;
 	SaveData->Furniture = Typed->Furniture;
 	SaveData->CompletedTargets = Typed->CompletedTargets;
+	SaveData->BrightnessOffsetEV = FMath::Clamp(Typed->BrightnessOffsetEV, -1.5f, 1.0f);
+	SaveData->ContrastScale = FMath::Clamp(Typed->ContrastScale, 0.90f, 1.20f);
 	return true;
 }
 
@@ -318,6 +320,36 @@ void ULakesideSaveGameSubsystem::SetCompletedTargets(const TArray<FName>& Target
 {
 	EnsureData();
 	SaveData->CompletedTargets = Targets;
+	if (bSave)
+	{
+		SaveToDisk();
+	}
+}
+
+float ULakesideSaveGameSubsystem::GetBrightnessOffsetEV() const
+{
+	return SaveData ? FMath::Clamp(SaveData->BrightnessOffsetEV, -1.5f, 1.0f) : 0.0f;
+}
+
+void ULakesideSaveGameSubsystem::SetBrightnessOffsetEV(float OffsetEV, bool bSave)
+{
+	EnsureData();
+	SaveData->BrightnessOffsetEV = FMath::Clamp(OffsetEV, -1.5f, 1.0f);
+	if (bSave)
+	{
+		SaveToDisk();
+	}
+}
+
+float ULakesideSaveGameSubsystem::GetContrastScale() const
+{
+	return SaveData ? FMath::Clamp(SaveData->ContrastScale, 0.90f, 1.20f) : 1.04f;
+}
+
+void ULakesideSaveGameSubsystem::SetContrastScale(float Scale, bool bSave)
+{
+	EnsureData();
+	SaveData->ContrastScale = FMath::Clamp(Scale, 0.90f, 1.20f);
 	if (bSave)
 	{
 		SaveToDisk();
