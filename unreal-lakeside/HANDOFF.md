@@ -11,7 +11,9 @@
 
 制作人已确认三个测试入口的模糊问题解决。主工程统一使用根目录 Play-UE-2K.cmd，默认高 DPI 1600×900。F6 小窗，F7 2K，F8 当前屏幕无边框。2K 保持原生，4K 由 TSR 从 2K 重建场景。未装第三方插件。详见[显示与徒步实测](docs/DISPLAY_QA.md)。
 
-暂停推进玩法里程碑。新入口的跨屏体验、移动时树叶稳定性和远处阴影仍待制作人试玩。2K 对照已完成，降低 Nanite 阴影细节后松林多了 1.3 FPS，木桥少了 0.3 FPS，保留原画质。下一轮优先用 GPU 时间线查木桥延迟光照、阴影投射与异步计算的重叠，交错复测。check_display.py 支持 --read 复算和 --shadow-bias 隔离试验。没有全程 60 帧结论，不能用离屏测试代替制作人的观感。
+暂停推进玩法里程碑。已完成木桥 GPU 双队列时间线破案与软件 Lumen 预算优化：默认 Epic Lumen 的异步 Compute 队列耗时 ~20 ms（`LumenScreenProbeGather` ~15 ms），盖过 Graphics 队列并吞掉阴影优化收益。已将 High 档 Lumen 采样/缓存/半透明体积预算写入 `Config/DefaultScalability.ini`，同时保留 `TwoSidedFoliageBackfaceDiffuse=1`（保住顶部背光松针透光感）与 `SurfaceCache.AtlasSize=4096`。完整徒步复测：900p 默认小窗 **77.2 FPS**（1% Low 60.3），1440p 原生 **46.2 FPS**（比上轮 37.2 **+9.0 FPS**，1% Low 38.9），1440p 叠加 `NaniteLODBias=2` 隔离试验 **48.0 FPS**（木桥 45.6、小屋 52.1），2160p（TSR 2K→4K）**44.1 FPS**（1% Low 37.0），峰值显存下降 139–249 MB。木桥与 2K 室内截图已目视无退化。暂未修改 `r.Shadow.NaniteLODBias` 默认值。详见[显示与徒步实测](docs/DISPLAY_QA.md)。
+
+**下一步**：请制作人双击根目录 `Play-UE-2K.cmd` 试玩一圈（重点看移动时松针透光/稳定性、室内走动时墙面阴影是否干净、跨屏与窗口切换流畅度、以及是否需要继续冲 2K 60 帧）。没有全程 60 帧结论，不能用离屏测试代替制作人的观感。
 
 **制作人试玩反馈（2026-12-22，优先于下方旧场景描述）**
 

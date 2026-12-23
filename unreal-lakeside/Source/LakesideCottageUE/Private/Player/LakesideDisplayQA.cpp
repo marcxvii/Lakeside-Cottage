@@ -23,17 +23,147 @@ namespace LakesideDisplayQA
 		{-790,-120}, {-550,-120}, {-245,-120}, {-550,-120}, {-970,-120}
 	};
 
+	struct FBridgeStage
+	{
+		const TCHAR* Name;
+		const TCHAR* GiQuality;
+		const TCHAR* Bias;
+		const TCHAR* Extra;
+		bool bShot;
+	};
+
 	struct FRun
 	{
 		TWeakObjectPtr<APlayerController> Player;
 		int32 Index = 0;
+		int32 BridgeFrames = 0;
+		int32 ProbeStage = 0;
+		int32 ProbeFrame = 0;
 		float Age = 0;
 		float LastProgress = 0;
 		float TurnStart = 0;
 		double Best = DBL_MAX;
 		bool bModes = false;
+		bool bProfileBridge = false;
+		bool bBridgeProbe = false;
+		bool bLodgeShot = false;
+		bool bProbePlaced = false;
 		bool bWaitingForShot = false;
 		FKey Held;
+
+		bool TickLodgeShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			struct FShotPose { FVector Loc; FRotator Rot; const TCHAR* Name; };
+			static const FShotPose Poses[] = {
+				{FVector(-120.0, -120.0, 214.0), FRotator(-6.0, 175.0, 0.0), TEXT("lodge_to_lake")},
+				{FVector(-250.0, -120.0, 214.0), FRotator(-8.0, 8.0, 0.0),   TEXT("lodge_living_east")},
+			};
+			if (ProbeStage >= UE_ARRAY_COUNT(Poses)) return false;
+			if (ProbeFrame == 0)
+			{
+				Pawn->SetActorLocation(Poses[ProbeStage].Loc, false, nullptr, ETeleportType::TeleportPhysics);
+				PC->SetControlRotation(Poses[ProbeStage].Rot);
+			}
+			else if (ProbeFrame == 60)
+			{
+				UE_LOG(LogLakeside, Display, TEXT("LodgeShot capture %s"), Poses[ProbeStage].Name);
+				FScreenshotRequest::RequestScreenshot(true);
+			}
+			else if (ProbeFrame == 75)
+			{
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				++ProbeStage;
+				ProbeFrame = 0;
+				if (ProbeStage >= UE_ARRAY_COUNT(Poses))
+				{
+					FPlatformMisc::RequestExit(false, TEXT("DisplayQA.LodgeShot"));
+					return false;
+				}
+				return true;
+			}
+			++ProbeFrame;
+			return true;
+		}
+
+		bool TickBridgeProbe(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			static const FBridgeStage Stages[] = {
+				{TEXT("epic_a"),      TEXT("3"), TEXT("1"), nullptr, true},
+				{TEXT("high_fol_a"),  TEXT("2"), TEXT("1"), TEXT("r.Lumen.ScreenProbeGather.TwoSidedFoliageBackfaceDiffuse 1"), true},
+				{TEXT("high_fol_b2"), TEXT("2"), TEXT("2"), TEXT("r.Lumen.ScreenProbeGather.TwoSidedFoliageBackfaceDiffuse 1"), true},
+				{TEXT("high_fol_b"),  TEXT("2"), TEXT("1"), TEXT("r.Lumen.ScreenProbeGather.TwoSidedFoliageBackfaceDiffuse 1"), false},
+				{TEXT("epic_b"),      TEXT("3"), TEXT("1"), nullptr, false},
+			};
+			UWorld* World = PC->GetWorld();
+			if (!bProbePlaced)
+			{
+				const FVector2D Mid = FMath::Lerp(Trail[2], Trail[3], 0.35);
+				FHitResult Hit;
+				FCollisionQueryParams Params;
+				Params.AddIgnoredActor(Pawn);
+				const FVector Start(Mid.X, Mid.Y, 1600.0);
+				const FVector End(Mid.X, Mid.Y, 200.0);
+				const bool bHit = World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params);
+				const float HalfHeight = Pawn->GetSimpleCollisionHalfHeight();
+				const FVector Target = bHit ? (Hit.Location + FVector(0, 0, HalfHeight + 2.0)) : FVector(Mid.X, Mid.Y, 860.0);
+				const FVector LookDir(Trail[3] - Mid, 0);
+				Pawn->SetActorLocation(Target, false, nullptr, ETeleportType::TeleportPhysics);
+				PC->SetControlRotation(LookDir.Rotation());
+				UE_LOG(LogLakeside, Display, TEXT("BridgeProbe placed hit=%d loc=%s yaw=%.2f"), bHit ? 1 : 0, *Target.ToString(), LookDir.Rotation().Yaw);
+				PC->ConsoleCommand(TEXT("r.ProfileGPU.ShowUI 0"));
+				PC->ConsoleCommand(TEXT("r.ProfileGPU.UnicodeOutput 0"));
+				PC->ConsoleCommand(TEXT("r.ProfileGPU.Sort 0"));
+				PC->ConsoleCommand(TEXT("r.ProfileGPU.ThresholdPercent 0.25"));
+				PC->ConsoleCommand(TEXT("r.ProfileGPU.ShowEmptyQueues 0"));
+				bProbePlaced = true;
+				ProbeStage = 0;
+				ProbeFrame = 0;
+				return true;
+			}
+			if (ProbeStage >= UE_ARRAY_COUNT(Stages))
+			{
+				return false;
+			}
+			const FBridgeStage& Stage = Stages[ProbeStage];
+			if (ProbeFrame == 0)
+			{
+				PC->ConsoleCommand(FString::Printf(TEXT("sg.GlobalIlluminationQuality %s"), Stage.GiQuality));
+				PC->ConsoleCommand(FString::Printf(TEXT("r.Shadow.NaniteLODBias %s"), Stage.Bias));
+				if (Stage.Extra)
+				{
+					TArray<FString> Cmds;
+					FString(Stage.Extra).ParseIntoArray(Cmds, TEXT(";"), true);
+					for (const FString& Cmd : Cmds)
+					{
+						PC->ConsoleCommand(Cmd);
+					}
+				}
+				UE_LOG(LogLakeside, Display, TEXT("BridgeProbe stage=%s gi=%s bias=%s"), Stage.Name, Stage.GiQuality, Stage.Bias);
+			}
+			else if (ProbeFrame == 60)
+			{
+				CSV_EVENT_GLOBAL(TEXT("Probe_%s_Start"), Stage.Name);
+			}
+			else if (ProbeFrame == 180)
+			{
+				CSV_EVENT_GLOBAL(TEXT("Probe_%s_End"), Stage.Name);
+				UE_LOG(LogLakeside, Display, TEXT("BridgeProbe ProfileGPU stage=%s"), Stage.Name);
+				PC->ConsoleCommand(TEXT("ProfileGPU"));
+			}
+			else if (ProbeFrame == 188 && Stage.bShot)
+			{
+				FScreenshotRequest::RequestScreenshot(true);
+				UE_LOG(LogLakeside, Display, TEXT("BridgeProbe screenshot stage=%s"), Stage.Name);
+			}
+			else if (ProbeFrame == 200)
+			{
+				++ProbeStage;
+				ProbeFrame = 0;
+				return ProbeStage < UE_ARRAY_COUNT(Stages);
+			}
+			++ProbeFrame;
+			return true;
+		}
 
 		bool Tick(float Delta)
 		{
@@ -62,6 +192,14 @@ namespace LakesideDisplayQA
 				Held = EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
+			}
+			if (bLodgeShot)
+			{
+				return TickLodgeShot(PC, Pawn);
+			}
+			if (bBridgeProbe)
+			{
+				return TickBridgeProbe(PC, Pawn);
 			}
 			if (bModes)
 			{
@@ -96,6 +234,15 @@ namespace LakesideDisplayQA
 				return true;
 			}
 
+			if (bProfileBridge && Index == 3)
+			{
+				++BridgeFrames;
+				if (BridgeFrames == 120)
+				{
+					UE_LOG(LogLakeside, Display, TEXT("DisplayQA BridgeProfile frame=120"));
+					PC->ConsoleCommand(TEXT("ProfileGPU"));
+				}
+			}
 			if (Index == 0 && Best == DBL_MAX)
 			{
 				CSV_EVENT_GLOBAL(TEXT("TrailStart"));
@@ -155,6 +302,20 @@ namespace LakesideDisplayQA
 			FRun Run;
 			Run.Player = World->GetFirstPlayerController();
 			Run.bModes = FParse::Param(FCommandLine::Get(), TEXT("DisplayModes"));
+			Run.bProfileBridge = FParse::Param(FCommandLine::Get(), TEXT("ProfileBridge"));
+			Run.bBridgeProbe = FParse::Param(FCommandLine::Get(), TEXT("BridgeProbe"));
+			Run.bLodgeShot = FParse::Param(FCommandLine::Get(), TEXT("LodgeShot"));
+			if (Run.bProfileBridge)
+			{
+				if (APlayerController* PC = Run.Player.Get())
+				{
+					PC->ConsoleCommand(TEXT("r.ProfileGPU.ShowUI 0"));
+					PC->ConsoleCommand(TEXT("r.ProfileGPU.UnicodeOutput 0"));
+					PC->ConsoleCommand(TEXT("r.ProfileGPU.Sort 0"));
+					PC->ConsoleCommand(TEXT("r.ProfileGPU.ThresholdPercent 0.25"));
+					PC->ConsoleCommand(TEXT("r.ProfileGPU.ShowEmptyQueues 0"));
+				}
+			}
 			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
 				[Run](float Delta) mutable
 				{

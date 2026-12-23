@@ -2,6 +2,10 @@
 
 本文件记录环境事实、阻塞处理、交付状态和实测数据。没有装机实测的内容标为待验证，不用文档描述代替运行结果。
 
+## 2026-12-23 第三轮 Lumen 异步时间线与预算优化
+
+在隔离桌面先后运行 `-BridgeProbe` 三轮（`bridge-probe-kz0_k7o8`、`bridge-gi-78wsp00n`、`bridge-fol-3c36_er1`，均 EXIT 0 且 0 error）定位 Compute 队列软件 Lumen 瓶颈，随后将保留 `TwoSidedFoliageBackfaceDiffuse=1` 与 `SurfaceCache.AtlasSize=4096` 的 High 档采样/缓存/半透明体积预算写入 `Config/DefaultScalability.ini`。复测完整徒步 4 轮：`1440-u0wqyl0t`（3715 帧，本地显存峰值 3670 MB）、`1440-q23cc38b`（`bias=2` 隔离试验，3858 帧，3669 MB）、`2160-c4gnlef1`（3553 帧，3777 MB）、`900-947nbz3a`（6197 帧，3155 MB），均走完 13 路标并按 E 开门进出小屋。另用 `-LodgeShot`（`lodge-shot-vp9pj5us` 与 `lodge-shot2-f48f1n2v`，后者正常退出 EXIT 0）检查 2K 室内朝湖与客厅墙面/地板画面，无明显噪点或斑驳。`check_copy.py` 复核 53 个文件 161 条中文字面量通过。详见[显示与徒步实测](DISPLAY_QA.md)。
+
 ## 2026-12-23 原生 2K 徒步对照
 
 首次后台运行与试玩重叠，停止后台进程并排除该轮。随后独立运行 1440-33oyj9h0 和 1440-4rld9790，分别采到 2996 和 3099 帧。UE CSV 的本地显存峰值分别为 3809 和 3802 MB，PhysicalUsedMB 峰值分别为 8803 和 8806 MB。两轮均在 DisplayTrial 走完 13 个路标，按 E 开门后进屋并返回室外。结果为 ok，日志摘要各 0 错误、32 条警告。见[分段记录](DISPLAY_QA.md)。仅修改测试脚本与文档，未更改游戏画面或存档。
