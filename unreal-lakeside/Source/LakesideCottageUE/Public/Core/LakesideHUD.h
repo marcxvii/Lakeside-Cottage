@@ -7,6 +7,8 @@
 #include "Renovation/LakesideRenovationTypes.h"
 #include "LakesideHUD.generated.h"
 
+class UAudioComponent;
+class USoundWaveProcedural;
 class SWidget;
 class STextBlock;
 class SBorder;
@@ -35,6 +37,11 @@ class LAKESIDECOTTAGEUE_API ALakesideHUD : public AHUD
 public:
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
 	void DismissOpeningIntro();
+
+	void AdvanceOpeningIntro();
+	bool AnswerArrivalCall();
+	bool IsArrivalCallRinging() const { return bArrivalCallRinging; }
+	int32 GetOpeningPage() const { return OpeningPage; }
 
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
 	void ToggleDevice(bool bComputer);
@@ -123,7 +130,12 @@ private:
 	void CheckArrivalLandmarks();
 	void HideNote();
 	void HideTimeBadge();
-	void AutoDismissIntro();
+	void StartArrivalCall();
+	void FinishMissedCall();
+	void AdvanceCallDialogue();
+	void StopRingtone();
+	void PlayRingtone();
+	FText GetOpeningPageText() const;
 
 	UFUNCTION()
 	void HandlePromptChanged(bool bHasPrompt, FText PromptText);
@@ -184,6 +196,9 @@ private:
 	TSharedPtr<SBox> DeviceContentSlot;
 
 	TSharedPtr<SBorder> IntroCurtain;
+	TSharedPtr<STextBlock> IntroBody;
+	TSharedPtr<SBorder> CallCard;
+	TSharedPtr<STextBlock> CallLabel;
 	TSharedPtr<SBorder> NoteCard;
 	TSharedPtr<STextBlock> NoteLabel;
 	TSharedPtr<SBorder> TimeBadge;
@@ -210,7 +225,17 @@ private:
 	TWeakObjectPtr<ULakesideSaveGameSubsystem> BoundSaveSubsystem;
 
 	FTimerHandle BindRetryTimer;
-	FTimerHandle IntroTimer;
+	FTimerHandle CallTimer;
+	FTimerHandle RingtoneTimer;
+	UPROPERTY()
+	TObjectPtr<USoundWaveProcedural> RingtoneWave;
+	UPROPERTY()
+	TObjectPtr<UAudioComponent> RingtoneAudio;
+	int32 OpeningPage = 0;
+	int32 CallLine = 0;
+	bool bArrivalCallRinging = false;
+	bool bArrivalCallActive = false;
+	double WalkStartedAt = 0;
 	FTimerHandle NoteTimer;
 	FTimerHandle TimeBadgeTimer;
 	FTimerHandle LandmarkTimer;

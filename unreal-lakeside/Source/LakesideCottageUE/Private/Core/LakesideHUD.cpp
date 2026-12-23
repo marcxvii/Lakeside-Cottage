@@ -1,4 +1,7 @@
 #include "Core/LakesideHUD.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundWaveProcedural.h"
+#include "LakesideCottageUE.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Core/LakesideAudioSubsystem.h"
 #include "Core/LakesideSaveGameSubsystem.h"
@@ -84,10 +87,6 @@ void ALakesideHUD::BeginPlay()
 {
 	Super::BeginPlay();
 	InitBrushes();
-	if (ChatLines.Num() == 0)
-	{
-		AppendChat(false, TEXT("下飞机了吧？顺着岸边的灯往松林里走。"));
-	}
 	BuildSlateHUD();
 	TryBindToPawn();
 
@@ -146,7 +145,8 @@ void ALakesideHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(BindRetryTimer);
-		World->GetTimerManager().ClearTimer(IntroTimer);
+		World->GetTimerManager().ClearTimer(CallTimer);
+		World->GetTimerManager().ClearTimer(RingtoneTimer);
 		World->GetTimerManager().ClearTimer(NoteTimer);
 		World->GetTimerManager().ClearTimer(TimeBadgeTimer);
 		World->GetTimerManager().ClearTimer(LandmarkTimer);
@@ -213,6 +213,7 @@ void ALakesideHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		}
 	}
 
+	StopRingtone();
 	RemoveSlateHUD();
 	Super::EndPlay(EndPlayReason);
 }
@@ -243,19 +244,136 @@ void ALakesideHUD::DismissOpeningIntro()
 	}
 	if (UWorld* World = GetWorld())
 	{
-		World->GetTimerManager().ClearTimer(IntroTimer);
+		World->GetTimerManager().ClearTimer(CallTimer);
+		World->GetTimerManager().ClearTimer(RingtoneTimer);
 	}
-	if (!bSentCoastNote)
+	WalkStartedAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0;
+	RefreshGuide();
+	UE_LOG(LogLakeside, Display, TEXT("Arrival intro finished; quiet walk begins"));
+}
+
+FText ALakesideHUD::GetOpeningPageText() const
+{
+	static const TCHAR* Pages[] = {
+		TEXT("你在城里做了几年房屋翻新，最近刚忙完一个大工程。\n这回，你给自己留了一段空档，打算换个地方住住。"),
+		TEXT("老顾是以前一起干活的朋友，如今住在这座岛上。\n听说你想歇一阵，他把湖边空着的小屋借给了你。\n房子有些日子没住人，得自己收拾收拾。"),
+		TEXT("今天一早，你搭上了来岛上的小飞机。\n飞机刚在海湾落地，行李会晚些送到小屋。\n钥匙已经拿到了，接下来这段路得自己走。"),
+		TEXT("先沿碎石路穿过松林，过木桥，去湖边的小屋安顿下来。\n老顾说他有间棚屋想请你修整，工钱照付。\n等住下来，再去书房电脑看他发来的委托。")
+	};
+	return FText::FromString(FString(Pages[FMath::Clamp(OpeningPage, 0, 3)]) + TEXT("\n\n") + (OpeningPage < 3 ? TEXT("点击鼠标左键继续") : TEXT("点击鼠标左键出发")));
+}
+
+void ALakesideHUD::AdvanceOpeningIntro()
+{
+	if (!bOpeningIntroActive) return;
+	if (++OpeningPage >= 4)
 	{
-		bSentCoastNote = true;
-		RefreshGuide();
-		ShowNote(FText::FromString(TEXT("老顾发来一条短信，按 M 查看")), 6.0f);
+		DismissOpeningIntro();
+		return;
+	}
+	if (IntroBody.IsValid()) IntroBody->SetText(GetOpeningPageText());
+}
+
+void ALakesideHUD::PlayRingtone()
+{
+	if (bArrivalCallRinging && RingtoneAudio)
+	{
+		// Original two-note phone chime, generated locally. No borrowed audio.
+		TArray<int16> Samples;
+		constexpr int32 Rate = 24000;
+		Samples.SetNumZeroed(Rate);
+		for (int32 i = 0; i < Samples.Num(); ++i)
+		{
+			const float T = float(i) / Rate;
+			const float Local = FMath::Fmod(T, 0.5f);
+			const float Env = FMath::Clamp(Local / 0.015f, 0.f, 1.f) * FMath::Clamp((0.32f - Local) / 0.12f, 0.f, 1.f);
+			const float Hz = T < 0.5f ? 660.f : 880.f;
+			Samples[i] = int16(6000.f * Env * FMath::Sin(2.f * PI * Hz * T));
+		}
+		RingtoneWave->ResetAudio();
+		RingtoneWave->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()), Samples.Num() * sizeof(int16));
+		RingtoneAudio->Play();
+		UE_LOG(LogLakeside, Display, TEXT("Arrival ringtone component playing=%d queuedBytes=%d"), RingtoneAudio->IsPlaying(), RingtoneWave->GetAvailableAudioByteCount());
 	}
 }
 
-void ALakesideHUD::AutoDismissIntro()
+void ALakesideHUD::StopRingtone()
 {
-	DismissOpeningIntro();
+	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(RingtoneTimer);
+	if (RingtoneAudio)
+	{
+		RingtoneAudio->Stop();
+		UE_LOG(LogLakeside, Display, TEXT("Arrival ringtone stopped playing=%d"), RingtoneAudio->IsPlaying());
+	}
+}
+
+void ALakesideHUD::StartArrivalCall()
+{
+	bSentCoastNote = true;
+	bArrivalCallRinging = true;
+	RingtoneWave = NewObject<USoundWaveProcedural>(this);
+	RingtoneWave->SetSampleRate(24000);
+	RingtoneWave->NumChannels = 1;
+	RingtoneWave->Duration = INDEFINITELY_LOOPING_DURATION;
+	RingtoneAudio = NewObject<UAudioComponent>(this);
+	RingtoneAudio->bAutoDestroy = false;
+	RingtoneAudio->bIsUISound = true;
+	RingtoneAudio->SetSound(RingtoneWave);
+	RingtoneAudio->RegisterComponentWithWorld(GetWorld());
+	PlayRingtone();
+	GetWorld()->GetTimerManager().SetTimer(RingtoneTimer, this, &ALakesideHUD::PlayRingtone, 3.f, true);
+	GetWorld()->GetTimerManager().SetTimer(CallTimer, this, &ALakesideHUD::FinishMissedCall, 15.f, false);
+	CallLabel->SetText(FText::FromString(TEXT("老顾来电\n按 M 接听")));
+	CallCard->SetVisibility(EVisibility::HitTestInvisible);
+	UE_LOG(LogLakeside, Display, TEXT("Arrival ringing started at %.2f"), GetWorld()->GetTimeSeconds());
+	RefreshGuide();
+}
+
+bool ALakesideHUD::AnswerArrivalCall()
+{
+	if (!bArrivalCallRinging) return false;
+	bArrivalCallRinging = false;
+	bArrivalCallActive = true;
+	StopRingtone();
+	GetWorld()->GetTimerManager().ClearTimer(CallTimer);
+	if (bDeviceOpen) CloseDevice();
+	CallLine = 0;
+	AdvanceCallDialogue();
+	UE_LOG(LogLakeside, Display, TEXT("Arrival answered; ringtone stopped"));
+	return true;
+}
+
+void ALakesideHUD::AdvanceCallDialogue()
+{
+	static const TCHAR* Lines[] = {
+		TEXT("下飞机了吧？我是老顾。刚才忙着搬东西，没顾上接你。"),
+		TEXT("你沿着碎石路走，过了木桥再往坡下看，湖边那栋就是给你住的小屋。"),
+		TEXT("先安顿，屋里的工具随便用。我那棚屋不着急，你歇好了再看电脑里的邮件，工钱都写着。")
+	};
+	if (CallLine >= UE_ARRAY_COUNT(Lines))
+	{
+		bArrivalCallActive = false;
+		CallCard->SetVisibility(EVisibility::Collapsed);
+		RefreshGuide();
+		return;
+	}
+	const FString Line = Lines[CallLine++];
+	AppendChat(false, Line);
+	CallLabel->SetText(FText::FromString(TEXT("老顾\n") + Line));
+	CallCard->SetVisibility(EVisibility::HitTestInvisible);
+	GetWorld()->GetTimerManager().SetTimer(CallTimer, this, &ALakesideHUD::AdvanceCallDialogue, 7.f, false);
+	if (bDeviceOpen) RebuildDeviceView();
+}
+
+void ALakesideHUD::FinishMissedCall()
+{
+	bArrivalCallRinging = false;
+	StopRingtone();
+	CallCard->SetVisibility(EVisibility::Collapsed);
+	AppendChat(false, TEXT("刚给你打电话没接，估计在路上。沿碎石路过木桥，再往坡下走，湖边那栋小屋就是。先安顿，工具在屋里，棚屋的活等你歇好了再看电脑邮件，工钱都写着。"));
+	ShowNote(FText::FromString(TEXT("未接来电已转为短信，按 M 查看")), 6.f);
+	RefreshGuide();
+	UE_LOG(LogLakeside, Display, TEXT("Arrival missed call converted to SMS at %.2f; ringtone stopped"), GetWorld()->GetTimeSeconds());
 }
 
 void ALakesideHUD::ShowNote(const FText& Text, float DurationSeconds)
@@ -315,13 +433,13 @@ void ALakesideHUD::CheckArrivalLandmarks()
 		RefreshGuide();
 	}
 
-	if (!bSentCoastNote && Loc.X < -10000.0f)
+	if (!bSentCoastNote && bOpeningIntroFinished && Loc.X > -12500.f &&
+		GetWorld()->GetTimeSeconds() - WalkStartedAt >= 25.f && !bDeviceOpen)
 	{
-		bSentCoastNote = true;
-		RefreshGuide();
-		ShowNote(FText::FromString(TEXT("老顾发来一条短信，按 M 查看")), 6.0f);
+		StartArrivalCall();
 		return;
 	}
+	if (!bSentCoastNote || bArrivalCallRinging || bArrivalCallActive) return;
 
 	if (!bSentPorchNote && !bSentRevealNote && Loc.X > -6500.0f && Loc.X < -3200.0f && FMath::Abs(Loc.Y) < 5500.0f)
 	{
@@ -390,8 +508,7 @@ void ALakesideHUD::TryBindToPawn()
 			{
 				IntroCurtain->SetVisibility(EVisibility::Visible);
 			}
-			World->GetTimerManager().SetTimer(
-				IntroTimer, this, &ALakesideHUD::AutoDismissIntro, 5.5f, false);
+			RefreshGuide();
 		}
 	}
 }
@@ -518,6 +635,18 @@ void ALakesideHUD::BuildSlateHUD()
 				]
 			]
 		]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(24.f, 0.f, 24.f, 100.f)
+		[
+			SAssignNew(CallCard, SBorder)
+			.Visibility(EVisibility::Collapsed)
+			.BorderImage(BrushGlassDark.Get()).Padding(20.f)
+			[
+				SAssignNew(CallLabel, STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 17))
+				.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
+				.WrapTextAt(760.f)
+			]
+		]
 		// Opening black card
 		+ SOverlay::Slot()
 		[
@@ -529,33 +658,13 @@ void ALakesideHUD::BuildSlateHUD()
 			.BorderBackgroundColor(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f))
 			[
 				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.0f, 0.0f, 0.0f, 12.0f)).HAlign(HAlign_Center)
+				+ SVerticalBox::Slot().AutoHeight().Padding(24.f, 0.f, 24.f, 32.f)
 				[
-					SNew(STextBlock)
+					SAssignNew(IntroBody, STextBlock)
 					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 20))
-					.ColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.91f, 0.87f, 1.0f)))
-					.Text(FText::FromString(TEXT("老顾给你留了把钥匙")))
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.0f, 0.0f, 0.0f, 12.0f)).HAlign(HAlign_Center)
-				[
-					SNew(STextBlock)
-					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 20))
-					.ColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.91f, 0.87f, 1.0f)))
-					.Text(FText::FromString(TEXT("他那栋空了半年的小屋就在湖边")))
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.0f, 0.0f, 0.0f, 28.0f)).HAlign(HAlign_Center)
-				[
-					SNew(STextBlock)
-					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 20))
-					.ColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.91f, 0.87f, 1.0f)))
-					.Text(FText::FromString(TEXT("沿碎石路穿过松林，过了栈桥就能看见湖")))
-				]
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-				[
-					SNew(STextBlock)
-					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
-					.ColorAndOpacity(FSlateColor(FLinearColor(0.65f, 0.66f, 0.68f, 1.0f)))
-					.Text(FText::FromString(TEXT("按空格或 E 开始")))
+					.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
+					.WrapTextAt(900.f)
+					.Text(GetOpeningPageText())
 				]
 			]
 		];
@@ -932,7 +1041,7 @@ void ALakesideHUD::Respond()
 			}
 		}
 	}
-	else if (!IsCommissionAcceptedOrDelivered() && !bReplied)
+	else if (ChatLines.Num() > 0 && !IsCommissionAcceptedOrDelivered() && !bReplied)
 	{
 		bReplied = true;
 		AppendChat(true, TEXT("落地了，别惦记。"));
@@ -1334,7 +1443,7 @@ void ALakesideHUD::RebuildQuestTracker()
 				SNew(STextBlock)
 				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
 				.ColorAndOpacity(FSlateColor(LakesideUI::TextMuted))
-				.Text(FText::FromString(TEXT("按 M 查看老顾短信")))
+				.Text(FText::FromString(bSentCoastNote ? TEXT("按 M 查看手机") : TEXT("W A S D 走动，鼠标转动视角")))
 			];
 	}
 
@@ -1414,6 +1523,13 @@ TSharedRef<SWidget> ALakesideHUD::BuildPhoneView()
 
 		// Chat bubbles list
 		TSharedRef<SVerticalBox> MsgList = SNew(SVerticalBox);
+		if (ChatLines.IsEmpty())
+		{
+			MsgList->AddSlot().AutoHeight()[SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
+				.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+				.Text(FText::FromString(TEXT("还没有新消息")))];
+		}
 		for (const FChatLine& Line : ChatLines)
 		{
 			TSharedRef<SBorder> Bubble = SNew(SBorder)
@@ -1446,7 +1562,7 @@ TSharedRef<SWidget> ALakesideHUD::BuildPhoneView()
 			]
 		];
 
-		if (!bReplied && CommissionState == ELakesideCommissionState::NotAccepted)
+		if (ChatLines.Num() > 0 && !bReplied && CommissionState == ELakesideCommissionState::NotAccepted)
 		{
 			TWeakObjectPtr<ALakesideHUD> WeakThis(this);
 			Body->AddSlot().AutoHeight().Padding(0.0f, 10.0f, 0.0f, 0.0f)

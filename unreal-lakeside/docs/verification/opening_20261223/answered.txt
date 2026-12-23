@@ -1,0 +1,11 @@
+[2026.12.23-13.10.14:092][  0]LogAudioMixer: Display: Using Audio Hardware Device 耳机 (Realtek(R) Audio)
+[2026.12.23-13.10.14:166][  0]LogAudio: Display: Audio device 1 render mode: Realtime
+[2026.12.23-13.10.40:341][987]LogLakeside: Display: Arrival intro finished; quiet walk begins
+[2026.12.23-13.10.40:349][987]LogLakeside: Display: ArrivalQA four left clicks unlocked walking
+[2026.12.23-13.11.06:051][346]LogLakeside: Display: Arrival ringtone component playing=1 queuedBytes=48000
+[2026.12.23-13.11.06:051][346]LogLakeside: Display: Arrival ringing started at 42.75
+[2026.12.23-13.11.06:059][346]LogLakeside: Display: ArrivalQA call after 25.71s walk at X=-12191.435 Y=-6300.648 Z=639.211
+[2026.12.23-13.11.08:058][599]LogLakeside: Display: Arrival ringtone stopped playing=0
+[2026.12.23-13.11.08:058][599]LogLakeside: Display: Arrival answered; ringtone stopped
+[2026.12.23-13.11.34:068][722]LogLakeside: Display: ArrivalQA completed answer=1
+[2026.12.23-13.11.34:094][722]LogLakeside: Display: Arrival ringtone stopped playing=0

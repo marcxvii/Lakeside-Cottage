@@ -1,0 +1,313 @@
+{
+ "log": "unreal-lakeside\\Saved\\arrival-missed-075oe7zl\\Saved\\Logs\\LakesideCottageUE.log",
+ "new_only": false,
+ "errors": [],
+ "warnings": [
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'DynamicAssetDataColumnBaseWidgetConstructor' as purpose '0' isn't registered.",
+   "first_line": 1735,
+   "count": 5,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogUObjectGlobals",
+   "message": "Gamethread hitch waiting for resource cleanup on a UObject (StaticMeshComponent /Game/Maps/Lakeside_Main.Lakeside_Main:PersistentLevel.LakesidePaintWallActor_0.PaintStrip_1) overwrite took   0.01ms. Fix the higher level code so that this does not happen.",
+   "first_line": 1821,
+   "count": 3,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'ItemAttributeWidgetConstructor' as purpose '0' isn't registered.",
+   "first_line": 1729,
+   "count": 2,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogUObjectGlobals",
+   "message": "Gamethread hitch waiting for resource cleanup on a UObject (StaticMeshComponent /Game/Maps/Lakeside_Main.Lakeside_Main:PersistentLevel.LakesidePaintWallActor_0.PaintStrip_4) overwrite took   0.00ms. Fix the higher level code so that this does not happen.",
+   "first_line": 1824,
+   "count": 2,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogConsoleManager",
+   "message": "Setting the console variable 'r.LumenScene.SurfaceCache.AtlasSize' with 'SetByScalability' was ignored as it is lower priority than the previous 'SetByProjectSetting'. Value remains '4096'",
+   "first_line": 787,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogConsoleManager",
+   "message": "Setting the console variable 'r.Streaming.PoolSize' with 'SetByScalability' was ignored as it is lower priority than the previous 'SetByProjectSetting'. Value remains '3500'",
+   "first_line": 882,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogTextureGraph",
+   "message": "serialize Var v-1: NOT FOUND for None",
+   "first_line": 1587,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogModelContextProtocol",
+   "message": "Data transmitted via this plugin to your connected LLM service is Licensed Technology under the UE EULA. You are responsible for ensuring your LLM provider does not use it as training input. See Section 6(e) of the UE EULA for full terms.",
+   "first_line": 1667,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'ActorLayersWidgetConstructor' as purpose '0' isn't registered.",
+   "first_line": 1723,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'AlertWidgetConstructor' as purpose '0' isn't registered.",
+   "first_line": 1724,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'AlertHeaderWidgetConstructor' as purpose '0' isn't registered.",
+   "first_line": 1725,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'UObjectLabelWidgetConstructor' as purpose '0' isn't registered.",
+   "first_line": 1726,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'FolderCompatibilityWidgetConstructor' as purpose '0' isn't registered.",
+   "first_line": 1727,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'DiskSizeWidgetConstructor' as purpose '0' isn't registered.",
+   "first_line": 1728,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'AssetDataItemTypeWidgetConstructor' as purpose '0' isn't registered.",
+   "first_line": 1731,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'AssetDataLabelWidgetConstructor' as purpose '0' isn't registered.",
+   "first_line": 1732,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'AssetDataVirtualPathWidgetConstructor' as purpose '0' isn't registered.",
+   "first_line": 1733,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'AssetNameWidgetConstructor' as purpose '0' isn't registered.",
+   "first_line": 1734,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'StaticMeshTrianglesWidgetConstructor' as purpose '0' isn't registered.",
+   "first_line": 1740,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'OutlinerUnsavedWidgetConstructor' as purpose '0' isn't registered.",
+   "first_line": 1741,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'OutlinerUnsavedHeaderConstructor' as purpose '0' isn't registered.",
+   "first_line": 1742,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'SocketWidgetConstructor' as purpose '0' isn't registered.",
+   "first_line": 1743,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'TypeInfoWidgetConstructor' as purpose '0' isn't registered.",
+   "first_line": 1744,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogEditorDataStorageUI",
+   "message": "Unable to register widget factory 'VisibilityWidgetConstructor' as purpose '0' isn't registered.",
+   "first_line": 1745,
+   "count": 1,
+   "source": null
+  },
+  {
+   "level": "warning",
+   "category": "LogCsvProfiler",
+   "message": "EndCapture() called, but no capture was in progress. Ignoring!",
+   "first_line": 2071,
+   "count": 1,
+   "source": null
+  }
+ ],
+ "flood": [
+  [
+   "LogModuleManager",
+   521
+  ],
+  [
+   "LogConfig",
+   359
+  ],
+  [
+   "LogPluginManager",
+   329
+  ],
+  [
+   "RHIResources",
+   106
+  ],
+  [
+   "LogInit",
+   80
+  ],
+  [
+   "LogD3D12RHI",
+   66
+  ],
+  [
+   "LogPython",
+   57
+  ],
+  [
+   "LogStaticMesh",
+   52
+  ],
+  [
+   "LogSlate",
+   45
+  ],
+  [
+   "LogDevObjectVersion",
+   37
+  ],
+  [
+   "LogCsvProfiler",
+   33
+  ],
+  [
+   "LogAudio",
+   28
+  ],
+  [
+   "LogEditorDataStorageUI",
+   23
+  ],
+  [
+   "LogWindows",
+   22
+  ],
+  [
+   "LogModelContextProtocol",
+   21
+  ],
+  [
+   "LogAudioMixer",
+   19
+  ],
+  [
+   "LogLakeside",
+   19
+  ],
+  [
+   "LogToolsetRegistry",
+   18
+  ],
+  [
+   "LogEditorDataStorage",
+   17
+  ],
+  [
+   "LogRHI",
+   13
+  ]
+ ],
+ "markers": [
+  [
+   1680,
+   "UE_RUN CONFIG {\"build\": \"Development\", \"command_line\": \"-windowed -ResX=1600 -ResY=900 -nosplash -AgentMode -unattended -ExitTimeout=150 -NoProgressTimeout=120 -UserDir=D:\\\\Lakeside-Cottage\\\\unreal..."
+  ],
+  [
+   1681,
+   "UE_RUN SEED 747437311 t=11197"
+  ],
+  [
+   2143,
+   "UE_RUN DONE 0 t=92838"
+  ]
+ ],
+ "exits": [
+  [
+   2070,
+   "Engine exit requested (reason: Win RequestExit)"
+  ],
+  [
+   2072,
+   "Engine exit requested (reason: EngineExit() was called; note: exit was already requested)"
+  ]
+ ]
+}

@@ -369,7 +369,7 @@ void ALakesideCharacter::HandlePhone()
 	if (auto* HUD = PC ? Cast<ALakesideHUD>(PC->GetHUD()) : nullptr)
 	{
 		HandlePrimaryEnd();
-		HUD->ToggleDevice(false);
+		if (!HUD->AnswerArrivalCall()) HUD->ToggleDevice(false);
 	}
 }
 
@@ -458,7 +458,7 @@ void ALakesideCharacter::HandleInteract()
 		{
 			if (HUD->IsOpeningIntroVisible())
 			{
-				HUD->DismissOpeningIntro();
+				HUD->AdvanceOpeningIntro();
 				return;
 			}
 		}
@@ -502,7 +502,7 @@ void ALakesideCharacter::HandleJumpStart()
 		{
 			if (HUD->IsOpeningIntroVisible())
 			{
-				HUD->DismissOpeningIntro();
+				HUD->AdvanceOpeningIntro();
 				return;
 			}
 		}
@@ -956,6 +956,15 @@ void ALakesideCharacter::UpdateCameraKick(float DeltaTime)
 
 void ALakesideCharacter::HandlePrimaryStart()
 {
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		if (ALakesideHUD* HUD = Cast<ALakesideHUD>(PC->GetHUD()); HUD && HUD->IsOpeningIntroVisible())
+		{
+			HUD->AdvanceOpeningIntro();
+			return;
+		}
+	}
+
 	if (DeviceOpen()) return;
 	if (!bMouseCaptured)
 	{

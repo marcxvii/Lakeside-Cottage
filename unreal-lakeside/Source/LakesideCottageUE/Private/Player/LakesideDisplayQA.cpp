@@ -49,6 +49,11 @@ namespace LakesideDisplayQA
 		float LastProgress = 0;
 		float TurnStart = 0;
 		double Best = DBL_MAX;
+		bool bArrivalQA = false;
+		bool bCallSeen = false;
+		float CallSeenAt = 0;
+		float PageAt = 10;
+		int32 PageClicks = 0;
 		bool bModes = false;
 		bool bProfileBridge = false;
 		bool bBridgeProbe = false;
@@ -538,6 +543,85 @@ namespace LakesideDisplayQA
 			return true;
 		}
 
+		bool TickArrival(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			if (!HUD) return true;
+			auto Tap = [PC](FKey K)
+			{
+				for (EInputEvent Event : {IE_Pressed, IE_Released})
+					PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+						FInputDeviceId::CreateFromInternalId(0), K, Event, FPlatformTime::Cycles64()));
+			};
+			auto Shot = [](const FString& Name) { FScreenshotRequest::RequestScreenshot(Name, true, false); };
+			if (HUD->IsOpeningIntroVisible())
+			{
+				if (Age < PageAt) return true;
+				if (ProbeFrame == 0)
+				{
+					if (HUD->GetOpeningPage() != PageClicks)
+						UE_LOG(LogLakeside, Error, TEXT("ArrivalQA intro page changed without a click"));
+					Shot(FString::Printf(TEXT("arrival_page_%d"), PageClicks + 1));
+					ProbeFrame = 1;
+					PageAt = Age + 1.f;
+					return true;
+				}
+				Tap(EKeys::LeftMouseButton);
+				++PageClicks;
+				ProbeFrame = 0;
+				PageAt = Age + 1.f;
+				return true;
+			}
+			if (TurnStart == 0)
+			{
+				if (PageClicks != 4) UE_LOG(LogLakeside, Error, TEXT("ArrivalQA expected four left clicks"));
+				TurnStart = Age;
+				UE_LOG(LogLakeside, Display, TEXT("ArrivalQA four left clicks unlocked walking"));
+			}
+			if (HUD->IsArrivalCallRinging() && !bCallSeen)
+			{
+				bCallSeen = true;
+				CallSeenAt = Age;
+				Shot(TEXT("arrival_ringing"));
+				UE_LOG(LogLakeside, Display, TEXT("ArrivalQA call after %.2fs walk at %s"), Age - TurnStart, *Pawn->GetActorLocation().ToString());
+			}
+			if (bCallSeen)
+			{
+				const bool bAnswer = FParse::Param(FCommandLine::Get(), TEXT("AnswerCall"));
+				const float Elapsed = Age - CallSeenAt;
+				if (bAnswer && Elapsed > 2.f && HUD->IsArrivalCallRinging()) Tap(EKeys::M);
+				if (Elapsed > (bAnswer ? 3.f : 16.f) && ProbeStage == 0)
+				{
+					if (HUD->IsArrivalCallRinging()) UE_LOG(LogLakeside, Error, TEXT("ArrivalQA ringtone did not stop"));
+					Shot(bAnswer ? TEXT("arrival_answered") : TEXT("arrival_missed"));
+					++ProbeStage;
+				}
+				if (Elapsed > 25.f && ProbeStage == 1)
+				{
+					Tap(EKeys::M);
+					++ProbeStage;
+				}
+				if (Elapsed > 26.f && ProbeStage == 2)
+				{ Shot(TEXT("arrival_chat")); ++ProbeStage; }
+				if (Elapsed > 28.f)
+				{
+					UE_LOG(LogLakeside, Display, TEXT("ArrivalQA completed answer=%d"), bAnswer);
+					FPlatformMisc::RequestExit(false);
+					return false;
+				}
+				return true;
+			}
+			// Stop halfway and wait for the minimum adaptation time, rather than racing home.
+			if (Pawn->GetActorLocation().X > -12200.f) return true;
+			const FVector2D Here(Pawn->GetActorLocation());
+			const FVector2D Offset = Trail[Index] - Here;
+			if (Offset.Size() < 40.f) { ++Index; return true; }
+			const FVector Dir(Offset.GetSafeNormal(), 0);
+			PC->SetControlRotation(Dir.Rotation());
+			Pawn->AddMovementInput(Dir);
+			return true;
+		}
+
 		bool Tick(float Delta)
 		{
 			APlayerController* PC = Player.Get();
@@ -555,6 +639,7 @@ namespace LakesideDisplayQA
 				Held = FKey();
 			}
 			if (Age < 2) return true;
+			if (bArrivalQA) return TickArrival(PC, Pawn);
 			if (Pawn->IsOpeningIntroLocked() && Age > 6)
 			{
 				UE_LOG(LogLakeside, Error, TEXT("DisplayQA could not dismiss the introduction"));
@@ -690,6 +775,7 @@ namespace LakesideDisplayQA
 				!FParse::Value(FCommandLine::Get(), TEXT("LakesideSave="), Slot) || Slot != TEXT("DisplayTrial")) return;
 			FRun Run;
 			Run.Player = World->GetFirstPlayerController();
+			Run.bArrivalQA = FParse::Param(FCommandLine::Get(), TEXT("ArrivalQA"));
 			Run.bModes = FParse::Param(FCommandLine::Get(), TEXT("DisplayModes"));
 			Run.bProfileBridge = FParse::Param(FCommandLine::Get(), TEXT("ProfileBridge"));
 			Run.bBridgeProbe = FParse::Param(FCommandLine::Get(), TEXT("BridgeProbe"));
