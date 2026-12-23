@@ -15,6 +15,9 @@
 #include "Renovation/LakesidePaintWallActor.h"
 #include "Renovation/LakesideRenovationSubsystem.h"
 #include "Core/LakesideSaveGameSubsystem.h"
+#include "Economy/LakesideCommissionSubsystem.h"
+#include "Renovation/LakesideDirtActor.h"
+#include "Renovation/LakesideInstallSlotActor.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Renovation/LakesideTrashActor.h"
@@ -66,7 +69,94 @@ namespace LakesideDisplayQA
 		bool bLodgeShot = false;
 		bool bTrashShot = false;
 		bool bRenoShot = false;
+		bool bSettlementShot = false;
 		float RenoStageAt = 0;
+
+		bool TickSettlementShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			UWorld* World = PC->GetWorld();
+			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			auto* Commission = World->GetSubsystem<ULakesideCommissionSubsystem>();
+			auto Fail = [this]()
+			{
+				UE_LOG(LogLakeside, Error, TEXT("SettlementQA failed stage=%d"), ProbeStage);
+				FPlatformMisc::RequestExit(false, TEXT("SettlementQA.Failed")); return false;
+			};
+			if (!HUD || !Save || !Reno || !Commission) return Fail();
+			const bool bBonus = ProbeStage >= 6;
+			const int32 Step = ProbeStage % 6;
+			auto Enter = [PC]()
+			{
+				for (EInputEvent Event : {IE_Pressed, IE_Released})
+					PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+						FInputDeviceId::CreateFromInternalId(0), EKeys::Enter, Event, FPlatformTime::Cycles64()));
+			};
+			if (ProbeFrame++ == 0)
+			{
+				RenoStageAt = Age;
+				if (Step == 0)
+				{
+					HUD->CloseDevice();
+					Save->ResetSaveData();
+					Reno->ResetAllForPreview();
+					Pawn->SetActorLocation(FVector(240, 20, 124), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetControlRotation(FRotator(0, 0, 0));
+					HUD->ToggleDevice(true);
+					HUD->SetOsPage(0);
+					Enter(); // Accept from the actual mail input path.
+				}
+				if (Step == 1) Enter(); // Incomplete shed must refuse delivery.
+				if (Step == 2)
+				{
+					// Seed completed work; this test covers settlement, not all six renovation verbs.
+					Reno->CompleteAllForPreview();
+					// Finish the preview's asynchronous bin animations before checking bonus eligibility.
+					for (TActorIterator<ALakesideTrashActor> It(World); It; ++It) It->SetClearedInstant();
+					for (TActorIterator<ALakesideInstallSlotActor> It(World); It; ++It) It->MarkInstalled(nullptr, true);
+					if (!bBonus)
+					{
+						for (TActorIterator<ALakesideDirtActor> It(World); It; ++It)
+							if (!It->ActorHasTag(TEXT("M2_Dirt_Shed"))) { It->ResetDirtState(); break; }
+					}
+					// Refresh canonical actor-driven errands after seeding.
+					for (TActorIterator<ALakesideRepairSpotActor> It(World); It; ++It) { Reno->NotifyRepairCompleted(*It); break; }
+					if (!Reno->AreShedErrandsDone() || Reno->AreHomeErrandsDone() != bBonus) return Fail();
+					Enter();
+				}
+				if (Step == 3) { Enter(); Enter(); } // No repeated payment.
+				if (Step == 4)
+				{
+					Save->SetCommissionState(ELakesideCommissionState::NotAccepted, 0, 0, false);
+					Save->SetBalance(1, false);
+					Save->SetToolLevel(1, false);
+					Save->SetBeaconLit(false, false);
+					if (!Save->LoadFromDisk()) return Fail();
+					HUD->CloseDevice(); HUD->ToggleDevice(true); HUD->SetOsPage(0);
+				}
+				if (Step == 5) { HUD->SetOsPage(3); Enter(); HUD->SetOsPage(0); }
+			}
+			if (Age - RenoStageAt < 1.0f) return true;
+			const int32 ExpectedBonus = bBonus ? 300 : 0;
+			if (!HUD->IsDesktopOpen()) return Fail();
+			if (Step < 2)
+			{
+				if (!Commission->IsAccepted() || Save->GetBalance() != 160) return Fail();
+			}
+			else if (!Commission->IsDelivered() || Commission->GetLastBasePayout() != 1200 ||
+				Commission->GetLastBonusPayout() != ExpectedBonus || Save->GetBalance() != 1360 + ExpectedBonus ||
+				Save->GetToolLevel() != 2 || !Save->IsBeaconLit()) return Fail();
+			UE_LOG(LogLakeside, Display, TEXT("SettlementQA stage=%d bonus=%d balance=%d"), ProbeStage, Commission->GetLastBonusPayout(), Save->GetBalance());
+			if (Step == 3 || Step == 4) FScreenshotRequest::RequestScreenshot(true);
+			ProbeFrame = 0;
+			if (++ProbeStage == 12)
+			{
+				UE_LOG(LogLakeside, Display, TEXT("SettlementQA completed both payouts repeat reload"));
+				FPlatformMisc::RequestExit(false, TEXT("SettlementQA.Done")); return false;
+			}
+			return true;
+		}
 
 		bool TickRenoShot(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
@@ -745,7 +835,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = bRenoShot ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bRenoShot || bSettlementShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -754,6 +844,7 @@ namespace LakesideDisplayQA
 				return TickPerfSweep(PC, Pawn);
 			}
 			if (bRenoShot) return TickRenoShot(PC, Pawn);
+			if (bSettlementShot) return TickSettlementShot(PC, Pawn);
 			if (bLightQA)
 			{
 				return TickLightQA(PC, Pawn);
@@ -881,6 +972,7 @@ namespace LakesideDisplayQA
 			Run.bLodgeShot = FParse::Param(FCommandLine::Get(), TEXT("LodgeShot"));
 			Run.bTrashShot = FParse::Param(FCommandLine::Get(), TEXT("TrashShot"));
 			Run.bRenoShot = FParse::Param(FCommandLine::Get(), TEXT("RenoShot"));
+			Run.bSettlementShot = FParse::Param(FCommandLine::Get(), TEXT("SettlementShot"));
 			Run.bPolishShot = FParse::Param(FCommandLine::Get(), TEXT("PolishShot"));
 			Run.bLightQA = FParse::Param(FCommandLine::Get(), TEXT("LightQA"));
 			Run.bPerfSweep = FParse::Param(FCommandLine::Get(), TEXT("PerfSweep"));

@@ -1873,12 +1873,15 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 	if (OsPage == 0)
 	{
 		// Mail page
+		const bool bSettled = CommissionState == ELakesideCommissionState::Delivered;
+		const int32 MailBase = bSettled && Commission ? Commission->GetLastBasePayout() : ULakesideCommissionSubsystem::BaseReward;
+		const int32 MailBonus = bSettled && Commission ? Commission->GetLastBonusPayout() : ULakesideCommissionSubsystem::BonusReward;
 		FString Subject = TEXT("棚屋想请你帮个忙");
 		FString MailBody = TEXT("还记得咱俩钓鱼时躲雨的那间棚屋吗？门口有块板松了，地上全是泥。你有空帮我收拾一下吗？");
 		FString ActionLabel;
 		if (CommissionState == ELakesideCommissionState::Delivered)
 		{
-			Subject = TEXT("棚屋交房确认");
+			Subject = TEXT("棚屋已交房，工钱已到账");
 			MailBody = FString::Printf(TEXT("棚屋已经收拾好了，谢谢你。下回我带鱼竿。工钱已经打进账户，湖对面的灯我给你留着。"));
 		}
 		else if (CommissionState == ELakesideCommissionState::Accepted)
@@ -1983,14 +1986,14 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 								SNew(STextBlock)
 								.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
 								.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
-								.Text(FText::FromString(TEXT("基础工钱")))
+								.Text(FText::FromString(bSettled ? TEXT("实发工钱") : TEXT("基础工钱")))
 							]
 							+ SVerticalBox::Slot().AutoHeight()
 							[
 								SNew(STextBlock)
 								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 18))
 								.ColorAndOpacity(FSlateColor(LakesideUI::AccentMint))
-								.Text(FText::FromString(FString::Printf(TEXT("¥%d"), ULakesideCommissionSubsystem::BaseReward)))
+								.Text(FText::FromString(FString::Printf(TEXT("¥%d"), MailBase)))
 							]
 						]
 					]
@@ -2006,14 +2009,14 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 								SNew(STextBlock)
 								.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
 								.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
-								.Text(FText::FromString(TEXT("讲究奖金")))
+								.Text(FText::FromString(bSettled ? TEXT("实发奖金") : TEXT("讲究奖金")))
 							]
 							+ SVerticalBox::Slot().AutoHeight()
 							[
 								SNew(STextBlock)
 								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 18))
 								.ColorAndOpacity(FSlateColor(LakesideUI::AccentAmber))
-								.Text(FText::FromString(TEXT("¥300")))
+								.Text(FText::FromString(FString::Printf(TEXT("¥%d"), MailBonus)))
 							]
 						]
 					]
@@ -2021,6 +2024,29 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 			]
 		];
 
+		if (bSettled)
+		{
+			Main->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Bold", 18))
+				.ColorAndOpacity(FSlateColor(LakesideUI::AccentMint))
+				.Text(FText::FromString(FString::Printf(TEXT("本次到账 ¥%d"), MailBase + MailBonus)))
+			];
+			const FString SettlementDetail = (MailBonus > 0
+				? FString(TEXT("小屋也收拾好了，讲究奖金已发放"))
+				: FString(TEXT("交房时小屋还有家务未完成，本次没有讲究奖金")))
+				+ TEXT("\n拖把和修补锤已升到二级，擦洗和敲钉更快了\n回家看看湖对面，棚屋的灯已经亮了");
+			Main->AddSlot().AutoHeight()
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
+				.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+				.WrapTextAt(680.0f)
+				.LineHeightPercentage(1.35f)
+				.Text(FText::FromString(SettlementDetail))
+			];
+		}
 		if (!ActionLabel.IsEmpty())
 		{
 			Main->AddSlot().AutoHeight().HAlign(HAlign_Left)
