@@ -175,6 +175,9 @@ private:
 	void EnsureInputAssets();
 	void ApplyInputMapping();
 
+	void SmallWindow();
+	void QhdWindow();
+	void BorderlessWindow();
 	void HandleMove(const FInputActionValue& Value);
 	void HandleLook(const FInputActionValue& Value);
 	void HandleSprintStart();

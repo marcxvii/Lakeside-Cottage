@@ -10,6 +10,9 @@
 #include "Core/LakesideTimeOfDaySubsystem.h"
 #include "Economy/LakesideWalletSubsystem.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/GameViewportClient.h"
+#include "GameFramework/GameUserSettings.h"
+#include "Widgets/SWindow.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EnhancedInputComponent.h"
@@ -257,6 +260,12 @@ void ALakesideCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		UE_LOG(LogLakeside, Error, TEXT("LakesideCharacter requires EnhancedInputComponent."));
 	}
 
+	if (GetWorld()->WorldType == EWorldType::Game)
+	{
+		PlayerInputComponent->BindKey(EKeys::F6, IE_Pressed, this, &ALakesideCharacter::SmallWindow);
+		PlayerInputComponent->BindKey(EKeys::F7, IE_Pressed, this, &ALakesideCharacter::QhdWindow);
+		PlayerInputComponent->BindKey(EKeys::F8, IE_Pressed, this, &ALakesideCharacter::BorderlessWindow);
+	}
 	PlayerInputComponent->BindKey(EKeys::M, IE_Pressed, this, &ALakesideCharacter::HandlePhone);
 	PlayerInputComponent->BindKey(EKeys::F, IE_Pressed, this, &ALakesideCharacter::HandleComputer);
 	PlayerInputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &ALakesideCharacter::HandleReply);
@@ -277,6 +286,32 @@ void ALakesideCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 	PlayerInputComponent->BindKey(EKeys::Z, IE_Pressed, this, &ALakesideCharacter::HandleUndoFurniture);
 	PlayerInputComponent->BindKey(EKeys::X, IE_Pressed, this, &ALakesideCharacter::HandleRemoveFurniture);
 }
+
+namespace
+{
+	void ApplyPlayWindow(UWorld* World, FIntPoint Size)
+	{
+		UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings();
+		UGameViewportClient* Viewport = World->GetGameViewport();
+		const TSharedPtr<SWindow> Window = Viewport ? Viewport->GetWindow() : nullptr;
+		if (!Settings || !Window) return;
+
+		const FSlateRect Bounds = Window->GetFullScreenInfo();
+		const FIntPoint Display(FMath::RoundToInt(Bounds.GetSize().X), FMath::RoundToInt(Bounds.GetSize().Y));
+		if (Display.X <= 0 || Display.Y <= 0) return;
+		const bool bFill = Size.X >= Display.X || Size.Y >= Display.Y || Size == FIntPoint::ZeroValue;
+		Settings->SetFullscreenMode(bFill ? EWindowMode::WindowedFullscreen : EWindowMode::Windowed);
+		Settings->SetScreenResolution(bFill ? Display : Size);
+		// Do not reapply the launcher's initial -ResX/-ResY on every switch.
+		Settings->ApplyResolutionSettings(false);
+		UE_LOG(LogLakeside, Log, TEXT("PlayWindow monitor=%s requested=%s borderless=%d"),
+			*Display.ToString(), *Settings->GetScreenResolution().ToString(), bFill);
+	}
+}
+
+void ALakesideCharacter::SmallWindow() { ApplyPlayWindow(GetWorld(), FIntPoint(1600, 900)); }
+void ALakesideCharacter::QhdWindow() { ApplyPlayWindow(GetWorld(), FIntPoint(2560, 1440)); }
+void ALakesideCharacter::BorderlessWindow() { ApplyPlayWindow(GetWorld(), FIntPoint::ZeroValue); }
 
 void ALakesideCharacter::HandleMove(const FInputActionValue& Value)
 {
