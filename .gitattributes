@@ -1,0 +1,2 @@
+# Batch files must stay CRLF on disk: cmd.exe mangles LF-only .cmd files.
+*.cmd text eol=crlf
