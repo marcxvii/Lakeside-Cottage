@@ -70,7 +70,99 @@ namespace LakesideDisplayQA
 		bool bTrashShot = false;
 		bool bRenoShot = false;
 		bool bSettlementShot = false;
+		bool bCleanShot = false;
+		float CleanPausedProgress = 0;
+		float CleanTierOneSeconds = 0;
 		float RenoStageAt = 0;
+
+		bool TickCleanShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			auto* World = PC->GetWorld();
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			ALakesideDirtActor* Dirt = nullptr;
+			for (TActorIterator<ALakesideDirtActor> It(World); It; ++It)
+				if (It->ActorHasTag(TEXT("M2_Dirt_Porch"))) Dirt = *It;
+			auto Fail = [this]()
+			{
+				UE_LOG(LogLakeside, Error, TEXT("CleanQA failed stage=%d"), ProbeStage);
+				FPlatformMisc::RequestExit(false, TEXT("CleanQA.Failed")); return false;
+			};
+			if (!Dirt || !Save || !Reno) return Fail();
+			auto Input = [PC](FKey Key, EInputEvent Event)
+			{
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0), Key, Event, FPlatformTime::Cycles64()));
+			};
+			if (ProbeFrame++ == 0)
+			{
+				RenoStageAt = Age;
+				if (ProbeStage == 0)
+				{
+					Save->ResetSaveData(); Reno->ResetAllForPreview();
+					Pawn->SetActorLocation(FVector(-675, -120, 124), false, nullptr, ETeleportType::TeleportPhysics);
+					Pawn->SetCurrentTool(ELakesideTool::Hand);
+					// Seed one completed stain to exercise the actual remaining-stain guidance.
+					for (TActorIterator<ALakesideDirtActor> It(World); It; ++It)
+						if (*It != Dirt) { It->SetCleanedInstant(false); break; }
+				}
+				if (ProbeStage == 1) { Input(EKeys::E, IE_Pressed); Input(EKeys::E, IE_Released); }
+				if (ProbeStage == 4) PC->SetControlRotation(FRotator(15, 180, 0));
+				if (ProbeStage == 5) Pawn->SetCurrentTool(ELakesideTool::Hammer);
+				if (ProbeStage == 6) Pawn->SetCurrentTool(ELakesideTool::Mop);
+				if (ProbeStage == 7 || ProbeStage == 9 || ProbeStage == 10)
+				{
+					Dirt->ResetDirtState();
+					Save->SetToolLevel(ProbeStage == 10 ? 2 : 1, false);
+				}
+				if (ProbeStage == 8)
+				{
+					if (!Save->LoadFromDisk()) return Fail();
+					Reno->RegisterDirt(Dirt);
+				}
+				if (ProbeStage != 4)
+				{
+					const FVector Eye = Pawn->GetFirstPersonCamera()->GetComponentLocation();
+					PC->SetControlRotation((Dirt->GetActorLocation() - Eye).Rotation());
+				}
+			}
+			const bool bScrub = ProbeStage == 2 || ProbeStage == 4 || ProbeStage == 5 || ProbeStage == 6 || ProbeStage >= 9;
+			if (ProbeFrame == 3 && bScrub) Input(EKeys::LeftMouseButton, IE_Pressed);
+			if (Age - RenoStageAt > 4) return Fail();
+			if (ProbeStage == 2)
+			{
+				if (Dirt->GetCleanProgress() < 0.45f) return true;
+				CleanPausedProgress = Dirt->GetCleanProgress();
+			}
+			else if (ProbeStage == 6 || ProbeStage >= 9)
+			{
+				if (!Dirt->IsCleaned()) return true;
+				if (ProbeStage == 9) CleanTierOneSeconds = Age - RenoStageAt;
+				if (ProbeStage == 10 && Age - RenoStageAt >= CleanTierOneSeconds * 0.9f) return Fail();
+			}
+			else
+			{
+				if (Age - RenoStageAt < 0.65f) return true;
+				if (ProbeStage >= 3 && ProbeStage <= 5 && !FMath::IsNearlyEqual(Dirt->GetCleanProgress(), CleanPausedProgress)) return Fail();
+				if ((ProbeStage == 0 || ProbeStage == 7) && (Dirt->IsCleaned() || Dirt->GetCleanProgress() != 0)) return Fail();
+				if (ProbeStage == 1 && Pawn->GetCurrentTool() != ELakesideTool::Mop) return Fail();
+				if (ProbeStage == 8 && !Dirt->IsCleaned()) return Fail();
+				if (ProbeStage == 3 && !Pawn->GetInteractComponent()->GetFocusedPrompt().ToString().Contains(TEXT("%"))) return Fail();
+				if (ProbeStage == 7 && Dirt->IsActorTickEnabled()) return Fail();
+				if (ProbeStage == 8 && Pawn->GetInteractComponent()->GetFocusedActor() == Dirt) return Fail();
+			}
+			Input(EKeys::LeftMouseButton, IE_Released);
+			UE_LOG(LogLakeside, Display, TEXT("CleanQA stage=%d progress=%.3f elapsed=%.3f prompt=%s"), ProbeStage,
+				Dirt->GetCleanProgress(), Age - RenoStageAt, *Pawn->GetInteractComponent()->GetFocusedPrompt().ToString());
+			if (ProbeStage == 0 || ProbeStage == 3 || ProbeStage == 8) FScreenshotRequest::RequestScreenshot(true);
+			ProbeFrame = 0;
+			if (++ProbeStage == 11)
+			{
+				UE_LOG(LogLakeside, Display, TEXT("CleanQA completed input pause aim tool reset reload upgrade"));
+				FPlatformMisc::RequestExit(false, TEXT("CleanQA.Done")); return false;
+			}
+			return true;
+		}
 
 		bool TickSettlementShot(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
@@ -835,7 +927,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bRenoShot || bSettlementShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bRenoShot || bSettlementShot || bCleanShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -845,6 +937,7 @@ namespace LakesideDisplayQA
 			}
 			if (bRenoShot) return TickRenoShot(PC, Pawn);
 			if (bSettlementShot) return TickSettlementShot(PC, Pawn);
+			if (bCleanShot) return TickCleanShot(PC, Pawn);
 			if (bLightQA)
 			{
 				return TickLightQA(PC, Pawn);
@@ -973,6 +1066,7 @@ namespace LakesideDisplayQA
 			Run.bTrashShot = FParse::Param(FCommandLine::Get(), TEXT("TrashShot"));
 			Run.bRenoShot = FParse::Param(FCommandLine::Get(), TEXT("RenoShot"));
 			Run.bSettlementShot = FParse::Param(FCommandLine::Get(), TEXT("SettlementShot"));
+			Run.bCleanShot = FParse::Param(FCommandLine::Get(), TEXT("CleanShot"));
 			Run.bPolishShot = FParse::Param(FCommandLine::Get(), TEXT("PolishShot"));
 			Run.bLightQA = FParse::Param(FCommandLine::Get(), TEXT("LightQA"));
 			Run.bPerfSweep = FParse::Param(FCommandLine::Get(), TEXT("PerfSweep"));

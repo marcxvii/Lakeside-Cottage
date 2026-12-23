@@ -128,6 +128,11 @@ FText ALakesideDirtActor::GetInteractPrompt_Implementation(ALakesideCharacter* I
 	}
 	if (IsValid(Interactor) && Interactor->GetCurrentTool() == ELakesideTool::Mop)
 	{
+		if (CleanProgress > 0.0f)
+		{
+			return FText::Format(FText::FromString(TEXT("按住左键继续擦洗\n已擦净 {0}%")),
+				FText::AsNumber(FMath::FloorToInt(CleanProgress * 10.0f) * 10));
+		}
 		return FText::FromString(TEXT("按住左键擦净"));
 	}
 	return FText::FromString(TEXT("E 换拖把擦洗"));
@@ -219,6 +224,8 @@ void ALakesideDirtActor::ResetDirtState()
 	bHintActive = false;
 	CleanProgress = 0.0f;
 	HintPhase = 0.0f;
+	LastParticleAccum = 0.0f;
+	SetActorTickEnabled(false);
 	if (TraceBox)
 	{
 		TraceBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
@@ -250,7 +257,9 @@ void ALakesideDirtActor::SetHintActive(bool bActive)
 void ALakesideDirtActor::UpdateVisuals()
 {
 	const float Remaining = FMath::Max(0.0f, 1.0f - CleanProgress);
-	const float ScaleFactor = FMath::Lerp(0.18f, 1.0f, FMath::InterpEaseOut(0.0f, 1.0f, Remaining, 1.4f));
+	// Keep a readable residue until the work is done. Shrinking and fading aggressively
+	// together made a half-cleaned patch look finished, especially on a bright deck.
+	const float ScaleFactor = FMath::Lerp(0.65f, 1.0f, Remaining);
 
 	if (StainOverlay)
 	{
@@ -261,21 +270,18 @@ void ALakesideDirtActor::UpdateVisuals()
 	if (bHintActive)
 	{
 		const float Pulse = 0.5f + 0.5f * FMath::Sin(HintPhase);
-		DisplayColor = FMath::Lerp(StainColor, FLinearColor(0.95f, 0.78f, 0.36f, 1.0f), Pulse * 0.48f);
+		DisplayColor = FMath::Lerp(StainColor, FLinearColor(0.95f, 0.78f, 0.36f, 1.0f), Pulse * 0.12f * Remaining);
 	}
-	else
-	{
-		DisplayColor = FMath::Lerp(FLinearColor(0.76f, 0.74f, 0.68f, 1.0f), StainColor, Remaining);
-	}
+	const float Opacity = FMath::Sqrt(Remaining);
 
 	if (OverlayMID)
 	{
 		OverlayMID->SetVectorParameterValue(TEXT("Color"), DisplayColor);
-		OverlayMID->SetScalarParameterValue(TEXT("Opacity"), FMath::Clamp(Remaining * 0.86f, 0.0f, 0.90f));
+		OverlayMID->SetScalarParameterValue(TEXT("Opacity"), Opacity * 0.86f);
 	}
 	if (DecalMID)
 	{
-		DecalMID->SetScalarParameterValue(TEXT("Opacity"), Remaining);
+		DecalMID->SetScalarParameterValue(TEXT("Opacity"), Opacity);
 		DecalMID->SetVectorParameterValue(TEXT("Color"), DisplayColor);
 	}
 }
