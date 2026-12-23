@@ -18,6 +18,9 @@
 #include "Economy/LakesideCommissionSubsystem.h"
 #include "Renovation/LakesideDirtActor.h"
 #include "Renovation/LakesideInstallSlotActor.h"
+#include "Renovation/LakesideCarryItemActor.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Renovation/LakesideTrashActor.h"
@@ -71,6 +74,137 @@ namespace LakesideDisplayQA
 		bool bRenoShot = false;
 		bool bSettlementShot = false;
 		bool bCleanShot = false;
+		bool bCarryShot = false;
+		TWeakObjectPtr<AStaticMeshActor> CarryObstacle;
+
+		bool TickCarryShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			if (ProbeStage == 13)
+			{
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				UE_LOG(LogLakeside, Display, TEXT("CarryQA completed pickup blocked drop tool install reset reload"));
+				FPlatformMisc::RequestExit(false, TEXT("CarryQA.Done")); return false;
+			}
+			auto* World = PC->GetWorld();
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			ALakesideCarryItemActor* Item = nullptr;
+			ALakesideInstallSlotActor* Slot = nullptr;
+			for (TActorIterator<ALakesideCarryItemActor> It(World); It; ++It)
+				if (It->ActorHasTag(TEXT("M2_Carry_Firewood"))) Item = *It;
+			for (TActorIterator<ALakesideInstallSlotActor> It(World); It; ++It)
+				if (It->ActorHasTag(TEXT("M2_CarrySlot_Firewood"))) Slot = *It;
+			auto Fail = [this]()
+			{
+				UE_LOG(LogLakeside, Error, TEXT("CarryQA failed stage=%d"), ProbeStage);
+				FPlatformMisc::RequestExit(false, TEXT("CarryQA.Failed")); return false;
+			};
+			if (!Save || !Reno || !Item || !Slot) return Fail();
+			auto Input = [PC](FKey Key)
+			{
+				for (EInputEvent Event : {IE_Pressed, IE_Released})
+					PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+						FInputDeviceId::CreateFromInternalId(0), Key, Event, FPlatformTime::Cycles64()));
+			};
+			if (ProbeFrame++ == 0)
+			{
+				RenoStageAt = Age;
+				if (ProbeStage == 0)
+				{
+					Save->ResetSaveData(); Reno->ResetAllForPreview();
+					Pawn->SetActorLocation(FVector(-5, 100, 124), false, nullptr, ETeleportType::TeleportPhysics);
+					Pawn->SetCurrentTool(ELakesideTool::Hand);
+				}
+				if (ProbeStage == 2)
+				{
+					// A narrow raised surface catches the old centre-only floor trace.
+					auto* Obstacle = World->SpawnActor<AStaticMeshActor>(FVector(-5,205,66), FRotator::ZeroRotator);
+					if (!Obstacle) return Fail();
+					Obstacle->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+					Obstacle->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+					Obstacle->SetActorScale3D(FVector(0.10,0.10,0.60));
+					Obstacle->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAll"));
+					CarryObstacle = Obstacle;
+					PC->SetControlRotation(FRotator(10,90,0));
+				}
+				if (ProbeStage == 4)
+				{
+					if (CarryObstacle.IsValid()) CarryObstacle->Destroy();
+					PC->SetControlRotation(FRotator(10,90,0));
+				}
+				if (ProbeStage == 6)
+					Pawn->SetActorLocation(FVector(-22,-390,124), false, nullptr, ETeleportType::TeleportPhysics);
+				if (ProbeStage == 7) Reno->ResetAllForPreview();
+				if (ProbeStage == 8)
+				{
+					if (!Save->LoadFromDisk()) return Fail();
+					Reno->RegisterCarrySlot(Slot);
+				}
+				if (ProbeStage == 9)
+				{
+					Slot->ResetSlotState();
+					Pawn->SetActorLocation(FVector(-5,100,124), false, nullptr, ETeleportType::TeleportPhysics);
+					Item->PickUp(Pawn);
+					Item->PutDown(FVector(100000,100000,10000), FRotator::ZeroRotator);
+				}
+				if (ProbeStage == 10 || ProbeStage == 11)
+				{
+					if (CarryObstacle.IsValid()) CarryObstacle->Destroy();
+					const FVector Pos = ProbeStage == 10 ? FVector(14,205,66) : FVector(-5,160,170);
+					auto* Obstacle = World->SpawnActor<AStaticMeshActor>(Pos, FRotator::ZeroRotator);
+					if (!Obstacle) return Fail();
+					auto* Mesh = Obstacle->GetStaticMeshComponent();
+					Mesh->SetMobility(EComponentMobility::Movable);
+					Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
+					Obstacle->SetActorScale3D(ProbeStage == 10 ? FVector(.1,.8,.6) : FVector(1,.1,2.68));
+					Mesh->SetCollisionProfileName(TEXT("BlockAll"));
+					CarryObstacle = Obstacle;
+					PC->SetControlRotation(FRotator(10,90,0));
+				}
+				if (ProbeStage == 12)
+				{
+					if (CarryObstacle.IsValid()) CarryObstacle->Destroy();
+					FActorSpawnParameters Params;
+					Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					auto* TemporaryCarrier = World->SpawnActor<ALakesideCharacter>(FVector(100000,100000,10000),FRotator::ZeroRotator,Params);
+					if (!TemporaryCarrier) return Fail();
+					// Detach from the actual player before testing loss of a temporary carrier.
+					Item->ResetCarryState(); Item->PickUp(TemporaryCarrier); TemporaryCarrier->Destroy();
+				}
+				if (ProbeStage == 0 || ProbeStage == 1 || ProbeStage == 5)
+					PC->SetControlRotation((Item->GetActorLocation() + FVector(0,0,25) - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+				if (ProbeStage >= 6 && ProbeStage <= 8)
+					PC->SetControlRotation((Slot->GetActorLocation() - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+			}
+			if (ProbeFrame == 3)
+			{
+				if (ProbeStage == 2)
+				{
+					FHitResult Hit;
+					FCollisionQueryParams Params;
+					Params.AddIgnoredActor(Pawn); Params.AddIgnoredActor(Item);
+					if (!World->LineTraceSingleByChannel(Hit,FVector(-5,205,150),FVector(-5,205,35),ECC_Visibility,Params)
+						|| Hit.GetActor() != CarryObstacle.Get()) return Fail();
+				}
+				if (ProbeStage == 1 || ProbeStage == 2 || ProbeStage == 4 || ProbeStage == 5 || ProbeStage == 6 || ProbeStage == 10 || ProbeStage == 11) Input(EKeys::E);
+				if (ProbeStage == 3) Input(EKeys::Two);
+			}
+			if (Age - RenoStageAt < 0.8f) return true;
+			UE_LOG(LogLakeside, Display, TEXT("CarryQA stage=%d carried=%d installed=%d tool=%d location=%s"),
+				ProbeStage, Item->IsCarried(), Item->IsInstalled(), int32(Pawn->GetCurrentTool()), *Item->GetActorLocation().ToString());
+			if (ProbeStage == 0 || ProbeStage == 2 || ProbeStage == 6 || ProbeStage == 8) FScreenshotRequest::RequestScreenshot(true);
+			if ((ProbeStage == 1 || ProbeStage == 2 || ProbeStage == 3 || ProbeStage == 5 || (ProbeStage >= 9 && ProbeStage <= 11)) &&
+				(!Item->IsCarried() || Pawn->GetCarriedItem() != Item || Pawn->GetCurrentTool() != ELakesideTool::Hand)) return Fail();
+			if (ProbeStage == 4 && (Item->IsCarried() || !FMath::IsNearlyEqual(Item->GetActorLocation().Z,36.,1.))) return Fail();
+			if ((ProbeStage == 6 || ProbeStage == 8) && (!Item->IsInstalled() || Item->IsCarried() ||
+				!Item->GetActorLocation().Equals(Slot->GetActorLocation(),0.1))) return Fail();
+			if (ProbeStage == 7 && (Item->IsInstalled() || Item->IsActorTickEnabled())) return Fail();
+			if (ProbeStage == 12 && (Item->IsCarried() || Item->IsActorTickEnabled() || Pawn->GetCarriedItem() ||
+				!Item->GetActorLocation().Equals(FVector(-5,238,36),0.1))) return Fail();
+			ProbeFrame = 0;
+			++ProbeStage;
+			return true;
+		}
 		float CleanPausedProgress = 0;
 		float CleanTierOneSeconds = 0;
 		float RenoStageAt = 0;
@@ -927,7 +1061,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bRenoShot || bSettlementShot || bCleanShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bRenoShot || bSettlementShot || bCleanShot || bCarryShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -938,6 +1072,7 @@ namespace LakesideDisplayQA
 			if (bRenoShot) return TickRenoShot(PC, Pawn);
 			if (bSettlementShot) return TickSettlementShot(PC, Pawn);
 			if (bCleanShot) return TickCleanShot(PC, Pawn);
+			if (bCarryShot) return TickCarryShot(PC, Pawn);
 			if (bLightQA)
 			{
 				return TickLightQA(PC, Pawn);
@@ -1067,6 +1202,7 @@ namespace LakesideDisplayQA
 			Run.bRenoShot = FParse::Param(FCommandLine::Get(), TEXT("RenoShot"));
 			Run.bSettlementShot = FParse::Param(FCommandLine::Get(), TEXT("SettlementShot"));
 			Run.bCleanShot = FParse::Param(FCommandLine::Get(), TEXT("CleanShot"));
+			Run.bCarryShot = FParse::Param(FCommandLine::Get(), TEXT("CarryShot"));
 			Run.bPolishShot = FParse::Param(FCommandLine::Get(), TEXT("PolishShot"));
 			Run.bLightQA = FParse::Param(FCommandLine::Get(), TEXT("LightQA"));
 			Run.bPerfSweep = FParse::Param(FCommandLine::Get(), TEXT("PerfSweep"));

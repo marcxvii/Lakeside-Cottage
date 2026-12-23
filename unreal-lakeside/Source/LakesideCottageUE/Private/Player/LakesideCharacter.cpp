@@ -791,6 +791,7 @@ void ALakesideCharacter::SetCurrentTool(ELakesideTool NewTool)
 		{
 			const FVector DropLoc = GetActorLocation() + GetActorForwardVector() * 105.0f - FVector(0.0f, 0.0f, 88.0f);
 			Carry->PutDown(DropLoc, FRotator(0.0f, GetActorRotation().Yaw, 0.0f));
+			if (Carry->IsCarried()) return;
 		}
 	}
 

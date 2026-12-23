@@ -120,7 +120,7 @@ void ALakesideCarryItemActor::Tick(float DeltaTime)
 	ALakesideCharacter* Char = CarryingCharacter.Get();
 	if (!IsValid(Char) || !Char->GetFirstPersonCamera())
 	{
-		PutDown(GetActorLocation(), GetActorRotation());
+		ResetCarryState();
 		return;
 	}
 
@@ -213,13 +213,9 @@ void ALakesideCarryItemActor::PickUp(ALakesideCharacter* Interactor)
 void ALakesideCarryItemActor::PutDown(const FVector& WorldLocation, const FRotator& WorldRotation)
 {
 	ALakesideCharacter* Char = CarryingCharacter.Get();
-	if (Char && Char->GetCarriedItem() == this)
-	{
-		Char->SetCarriedItem(nullptr);
-	}
-	bIsCarried = false;
 
 	FVector SafeLoc = WorldLocation;
+	bool bSafe = false;
 	if (UWorld* World = GetWorld())
 	{
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(LakesideCarryPutDown), false, this);
@@ -227,23 +223,49 @@ void ALakesideCarryItemActor::PutDown(const FVector& WorldLocation, const FRotat
 		{
 			Params.AddIgnoredActor(Char);
 		}
-		if (Char)
-		{
-			FHitResult WallHit;
-			const FVector Chest = Char->GetActorLocation();
-			const FVector DesiredFlat(WorldLocation.X, WorldLocation.Y, Chest.Z);
-			if (World->LineTraceSingleByChannel(WallHit, Chest, DesiredFlat, ECC_Visibility, Params))
-			{
-				SafeLoc.X = WallHit.ImpactPoint.X - (DesiredFlat - Chest).GetSafeNormal().X * 32.0f;
-				SafeLoc.Y = WallHit.ImpactPoint.Y - (DesiredFlat - Chest).GetSafeNormal().Y * 32.0f;
-			}
-		}
 		FHitResult FloorHit;
-		if (World->LineTraceSingleByChannel(FloorHit, SafeLoc + FVector(0.0f, 0.0f, 120.0f), SafeLoc - FVector(0.0f, 0.0f, 220.0f), ECC_Visibility, Params))
+		if (ItemMesh && ItemMesh->GetStaticMesh() && World->LineTraceSingleByChannel(FloorHit,
+			SafeLoc + FVector(0,0,120), SafeLoc - FVector(0,0,220), ECC_Visibility, Params) && FloorHit.ImpactNormal.Z > 0.98f)
 		{
 			SafeLoc.Z = FloorHit.ImpactPoint.Z;
+			const FBox Bounds = ItemMesh->GetStaticMesh()->GetBoundingBox();
+			const FVector Extent = Bounds.GetExtent() * ItemMesh->GetComponentScale();
+			const FVector Offset = ItemMesh->GetRelativeTransform().TransformPosition(Bounds.GetCenter()) * GetActorScale3D();
+			const FVector Center = SafeLoc + WorldRotation.RotateVector(Offset);
+			bSafe = true;
+			for (double X : {-1.,1.})
+			{
+				for (double Y : {-1.,1.})
+				{
+					FVector Corner = Center + WorldRotation.RotateVector(FVector(Extent.X*X,Extent.Y*Y,0));
+					Corner.Z = SafeLoc.Z;
+					FHitResult Support;
+					if (!World->LineTraceSingleByChannel(Support, Corner + FVector(0,0,2), Corner - FVector(0,0,2), ECC_Visibility, Params)
+						|| Support.ImpactNormal.Z < 0.98f) bSafe = false;
+				}
+			}
+			// Leave a tiny floor clearance, but test the full horizontal footprint.
+			const FCollisionShape Shape = FCollisionShape::MakeBox(FVector(Extent.X,Extent.Y,FMath::Max(0.1,Extent.Z-0.5)));
+			FCollisionQueryParams OverParams(SCENE_QUERY_STAT(LakesideCarryOverlap), false, this);
+			if (World->OverlapBlockingTestByChannel(Center, WorldRotation.Quaternion(), ECC_Pawn, Shape, OverParams)) bSafe = false;
+			if (Char)
+			{
+				FHitResult Obstruction;
+				if (World->SweepSingleByChannel(Obstruction, Char->GetActorLocation(), Center,
+					WorldRotation.Quaternion(), ECC_Pawn, Shape, Params)) bSafe = false;
+			}
 		}
 	}
+	if (!bSafe)
+	{
+		if (UWorld* World = GetWorld())
+			if (auto* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
+				Sub->EmitToast(FText::FromString(TEXT("这里放不稳，换块空地")), 2.0f);
+		return;
+	}
+	if (Char && Char->GetCarriedItem() == this) Char->SetCarriedItem(nullptr);
+	CarryingCharacter.Reset();
+	bIsCarried = false;
 
 	SetActorLocationAndRotation(SafeLoc, WorldRotation);
 	if (ItemMesh)
@@ -312,6 +334,7 @@ void ALakesideCarryItemActor::ResetCarryState()
 	bIsCarried = false;
 	bIsInstalled = false;
 	bBouncing = false;
+	CarryingCharacter.Reset();
 	SetActorTransform(InitialTransform);
 	if (ItemMesh)
 	{
