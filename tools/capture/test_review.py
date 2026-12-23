@@ -1,5 +1,5 @@
 """Fast checks for pass/fail semantics. No GPU or player data required."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,11 +8,40 @@ import subprocess
 import sys
 from tempfile import TemporaryFile
 
+from unittest.mock import patch
+
+import regression
 import review
 import guard_godot
 
 
 class ReviewTests(unittest.TestCase):
+    def test_regression_scratch_lifetime(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "project.godot").touch()
+            base = root / "Lakeside-Cottage"
+            output = root / "logs"
+            argv = ["regression.py", "save", "--project", str(root)]
+
+            def simulate(args, folder, scratch):
+                (scratch / "trial.json").touch()
+                (folder / "save.log").touch()
+                if not args.output:
+                    raise ValueError("failed case")
+
+            with patch.object(review, "temp_root", return_value=base), \
+                    patch.object(regression, "run_cases", side_effect=simulate):
+                with patch.object(sys, "argv", argv), redirect_stderr(StringIO()):
+                    with self.assertRaisesRegex(ValueError, "failed case"):
+                        regression.main()
+                retained, = base.iterdir()
+                with patch.object(sys, "argv", argv + ["--output", str(output)]):
+                    regression.main()
+                self.assertEqual(list(base.iterdir()), [retained])
+                self.assertTrue((retained / "trial.json").is_file())
+                self.assertTrue((output / "save.log").is_file())
+
     def test_player_text_separators(self):
         from check_copy import violations
         with TemporaryDirectory() as folder:

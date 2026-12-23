@@ -36,6 +36,10 @@ ENUMS = {
 }
 
 
+def temp_root():
+    return Path(tempfile.gettempdir()) / "Lakeside-Cottage"
+
+
 def require(ok, message):
     if not ok:
         raise ValueError(message)
@@ -401,7 +405,7 @@ def run(args):
     out = (
         Path(args.output).resolve()
         if args.output
-        else Path(tempfile.gettempdir()) / ("Lakeside-" + uuid.uuid4().hex)
+        else temp_root() / ("Lakeside-" + uuid.uuid4().hex)
     )
     require(not out.exists(), f"Output already exists: {out}")
     try:
@@ -700,7 +704,7 @@ def main():
         output = (
             Path(args.output).resolve()
             if args.output
-            else Path(tempfile.gettempdir()) / ("Lakeside-" + uuid.uuid4().hex + ".png")
+            else temp_root() / ("Lakeside-" + uuid.uuid4().hex + ".png")
         )
         compare(
             Path(args.before).resolve(),

@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,7 +21,19 @@ def main():
     review.require((args.project / "project.godot").is_file(), "Missing project.godot")
     if args.output:
         args.output.mkdir(parents=True)
-    folder = args.output or Path(tempfile.mkdtemp(prefix="Lakeside-tests-"))
+    base = review.temp_root()
+    base.mkdir(parents=True, exist_ok=True)
+    scratch = Path(tempfile.mkdtemp(prefix="regression-", dir=base)).resolve()
+    folder = args.output or scratch
+    try:
+        run_cases(args, folder, scratch)
+    except BaseException:
+        print("Retained regression data:", scratch, file=sys.stderr)
+        raise
+    shutil.rmtree(scratch)
+
+
+def run_cases(args, folder, scratch):
     print("Logs:", folder.resolve(), flush=True)
     for name, expected in [("save", 22), ("story", 2)]:
         if args.case not in (name, "all"):
@@ -33,13 +46,16 @@ def main():
             "Dummy",
             "--script",
             str(review.HERE / f"test_{name}.gd"),
+            "--",
+            "--isolated-regression",
+            scratch.as_posix(),
         ]
         log = folder / f"{name}.log"
         with log.open("xb") as stream:
             if sys.platform == "win32":
                 import desktop
 
-                code = desktop.run(cmd + ["--", "--isolated-regression"], stream, 240)
+                code = desktop.run(cmd, stream, 240)
             else:
                 code = subprocess.run(
                     cmd, stdout=stream, stderr=subprocess.STDOUT, timeout=240

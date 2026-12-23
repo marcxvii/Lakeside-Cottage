@@ -5,17 +5,22 @@ const Game := preload("res://scripts/main.gd")
 const RebootData := preload("res://scripts/core/reboot_data.gd")
 
 
+var _scratch: String
+
+
 func _initialize() -> void:
-	if OS.get_name() == "Windows" and DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("--isolated-regression"):
+	var args := OS.get_cmdline_user_args()
+	if args.size() != 2 or args[0] != "--isolated-regression" or not DirAccess.dir_exists_absolute(args[1]):
 		push_error("Use tools/capture/capture.ps1 -Regression save")
 		quit(2)
 		return
+	_scratch = args[1]
 	create_timer(60.0).timeout.connect(func() -> void: quit(1))
 	call_deferred("_run")
 
 
 func _run() -> void:
-	var path := OS.get_temp_dir().path_join("cottage-%s.json" % ResourceUID.create_id())
+	var path := _scratch.path_join("cottage-%s.json" % ResourceUID.create_id())
 	var store := Store.new(path)
 	var first := {"version": 1, "inventory": {"wood": 3}}
 	var second := {"version": 2, "inventory": {"wood": 5}}
@@ -724,7 +729,7 @@ func _test_m1_card2(store: RefCounted) -> bool:
 
 
 func _test_m1_card3() -> bool:
-	var folder := OS.get_temp_dir().path_join("cottage-trial-%s" % ResourceUID.create_id())
+	var folder := _scratch.path_join("cottage-trial-%s" % ResourceUID.create_id())
 	assert(DirAccess.make_dir_absolute(folder) == OK)
 	var launcher: Script = load(get_script().resource_path.get_base_dir().path_join("trial.gd"))
 	var game: Game = launcher.start_trial(root, folder)
@@ -739,7 +744,7 @@ func _test_m1_card3() -> bool:
 	await physics_frame
 	game.player.set_physics_process(false)
 	var house := game.condition
-	house.folder = OS.get_temp_dir().path_join("cottage-test-%s" % ResourceUID.create_id())
+	house.folder = _scratch.path_join("cottage-test-%s" % ResourceUID.create_id())
 	house.before = null
 	var gates := game.HouseCondition.new()
 	gates.refresh(1, 1.0, game.repairs.spots, 0)
@@ -1550,7 +1555,7 @@ func _test_m2_trial() -> bool:
 	# Human first-night launcher (Play-M2.cmd): isolated save, glazed cabin
 	# at dusk with curtains/lamp placed, timing recorded, and the base
 	# morning settlement still runs (trial callback must not shadow it).
-	var folder := OS.get_temp_dir().path_join("cottage-m2trial-%s" % ResourceUID.create_id())
+	var folder := _scratch.path_join("cottage-m2trial-%s" % ResourceUID.create_id())
 	assert(DirAccess.make_dir_absolute(folder) == OK)
 	var launcher: Script = load(get_script().resource_path.get_base_dir().path_join("trial_m2.gd"))
 	var game: Game = launcher.start_trial(root, folder)
@@ -1925,7 +1930,7 @@ func _test_m3_delivery(store: RefCounted) -> bool:
 	assert(store.reset() == OK)
 	assert(store.save({"version": 2, "gameMode": "story", "biomeId": "lakeside", "cabinStage": 2,
 		"houseStyle": "classic_log", "tutorialDone": true, "timeOfDay": 0.5, "weather": "clear"}) == OK)
-	var photo_dir := OS.get_cache_dir().path_join("lakeside-m3-delivery-%d" % Time.get_ticks_msec())
+	var photo_dir := _scratch.path_join("lakeside-m3-delivery-%d" % Time.get_ticks_msec())
 	var game := Game.new()
 	game._save_store = store
 	root.add_child(game)
@@ -2388,7 +2393,7 @@ func _test_m4_card1(store: RefCounted) -> bool:
 	assert(game.radio_channel_id == "" and not bool(game.night_flags.get("laogu_living_played", false)), "undelivered save does not trigger laogu_living")
 
 	# 3) Deliver comm_01_laogu on day 1: inhabited visuals appear, greeting works, tier-2 tools activate.
-	var photo_dir := OS.get_cache_dir().path_join("lakeside-m4-card1-%d" % Time.get_ticks_msec())
+	var photo_dir := _scratch.path_join("lakeside-m4-card1-%d" % Time.get_ticks_msec())
 	comm.folder = photo_dir
 	game.time_weather.day_count = 1
 	game.player.reset_pose(Vector3(6, 0, 0), 0, -0.35)
@@ -2976,7 +2981,7 @@ func _test_m5_card1(store: RefCounted) -> bool:
 	# layering, night hush ducking) and the Play-M5 human launcher
 	# (isolated fresh save, milestone/warning/morning recording, story
 	# lock). Full M1-M4 gameplay chains stay covered by tests 8-19.
-	var folder := OS.get_temp_dir().path_join("cottage-m5trial-%s" % ResourceUID.create_id())
+	var folder := _scratch.path_join("cottage-m5trial-%s" % ResourceUID.create_id())
 	assert(DirAccess.make_dir_absolute(folder) == OK)
 	var launcher: Script = load(get_script().resource_path.get_base_dir().path_join("trial_m5.gd"))
 	var game: Game = launcher.start_trial(root, folder)
@@ -3185,7 +3190,7 @@ func _test_m5_card1(store: RefCounted) -> bool:
 
 func _test_v3_minimal_loop(store: RefCounted) -> bool:
 	assert(store.reset() == OK)
-	var trial_dir := OS.get_temp_dir().path_join("cottage-v3-%s" % ResourceUID.create_id())
+	var trial_dir := _scratch.path_join("cottage-v3-%s" % ResourceUID.create_id())
 	assert(DirAccess.make_dir_recursive_absolute(trial_dir) == OK)
 	var v3_trial := load("res://../tools/capture/trial_v3.gd")
 	var game: Node = v3_trial.start_trial(root, trial_dir)

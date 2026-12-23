@@ -4,11 +4,16 @@ const Game := preload("res://scripts/main.gd")
 const Store := preload("res://scripts/core/save_store.gd")
 
 
+var _scratch: String
+
+
 func _initialize() -> void:
-	if OS.get_name() == "Windows" and DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("--isolated-regression"):
+	var args := OS.get_cmdline_user_args()
+	if args.size() != 2 or args[0] != "--isolated-regression" or not DirAccess.dir_exists_absolute(args[1]):
 		push_error("Use tools/capture/capture.ps1 -Regression story")
 		quit(2)
 		return
+	_scratch = args[1]
 	create_timer(35.0).timeout.connect(func() -> void: quit(1))
 	call_deferred("_run")
 
@@ -25,7 +30,7 @@ func _run() -> void:
 			elif ch.kind == "build_expansion":
 				assert(Cabin.EXPANSION_DEFS.has(ch.expansionId))
 	print("PASS current and legacy story targets for ", JourneyProfile.HOUSE_STYLE_ORDER.size(), " house styles")
-	var store := Store.new(OS.get_temp_dir().path_join("cottage-story-%s.json" % ResourceUID.create_id()))
+	var store := Store.new(_scratch.path_join("cottage-story-%s.json" % ResourceUID.create_id()))
 	var inventory := {}
 	for mat in CraftApi.MATERIAL_IDS:
 		inventory[mat] = 30
