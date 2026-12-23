@@ -191,6 +191,11 @@ private:
 
 	void HandlePrimaryStart();
 	void HandlePrimaryEnd();
+	// Esc toggles mouse capture in windowed play (release cursor to resize/move
+	// the window; click or Esc again to recapture). Device-open Esc closes the
+	// device first and never touches capture.
+	void SetMouseCaptured(bool bCapture);
+	bool bMouseCaptured = true;
 	void HandleToolHand();
 	void HandleToolMop();
 	void HandleToolHammer();

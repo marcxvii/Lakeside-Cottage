@@ -298,7 +298,7 @@ void ALakesideCharacter::HandleMove(const FInputActionValue& Value)
 
 void ALakesideCharacter::HandleLook(const FInputActionValue& Value)
 {
-	if (!Controller || bOpeningIntroLocked)
+	if (!Controller || bOpeningIntroLocked || !bMouseCaptured)
 	{
 		return;
 	}
@@ -353,10 +353,54 @@ void ALakesideCharacter::HandleReply()
 	if (auto* HUD = PC ? Cast<ALakesideHUD>(PC->GetHUD()) : nullptr) HUD->Respond();
 }
 
+void ALakesideCharacter::SetMouseCaptured(bool bCapture)
+{
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC)
+	{
+		return;
+	}
+	bMouseCaptured = bCapture;
+	if (bCapture)
+	{
+		PC->SetInputMode(FInputModeGameOnly());
+	}
+	else
+	{
+		PC->SetInputMode(FInputModeGameAndUI()
+			.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock)
+			.SetHideCursorDuringCapture(false));
+	}
+}
+
 void ALakesideCharacter::HandleEscape()
 {
-	auto* PC = Cast<APlayerController>(GetController());
-	if (auto* HUD = PC ? Cast<ALakesideHUD>(PC->GetHUD()) : nullptr) HUD->CloseDevice();
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC)
+	{
+		return;
+	}
+	if (ALakesideHUD* HUD = Cast<ALakesideHUD>(PC->GetHUD()))
+	{
+		if (HUD->IsDeviceOpen())
+		{
+			HUD->CloseDevice();
+			return;
+		}
+	}
+	// During the opening intro Esc does nothing (E/Space dismisses it); keep the
+	// capture toggle out of the locked intro so its guards stay consistent.
+	if (bOpeningIntroLocked)
+	{
+		return;
+	}
+	// No device open: Esc releases/recaptures the mouse so the windowed game
+	// window can be moved/resized. Stop any held tool action on release.
+	if (bMouseCaptured)
+	{
+		HandlePrimaryEnd();
+	}
+	SetMouseCaptured(!bMouseCaptured);
 }
 
 void ALakesideCharacter::HandleInteract()
@@ -867,6 +911,12 @@ void ALakesideCharacter::UpdateCameraKick(float DeltaTime)
 void ALakesideCharacter::HandlePrimaryStart()
 {
 	if (DeviceOpen()) return;
+	if (!bMouseCaptured)
+	{
+		// First click after Esc-release only recaptures the mouse; it does not fire tools.
+		SetMouseCaptured(true);
+		return;
+	}
 	if (bOpeningIntroLocked || CurrentSeat.IsValid())
 	{
 		return;
