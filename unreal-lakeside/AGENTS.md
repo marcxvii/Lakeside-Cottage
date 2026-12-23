@@ -9,7 +9,14 @@
   3. [docs/UE5_BLUEPRINT.md](./docs/UE5_BLUEPRINT.md)（v3.0 徒步 + 装修唯一权威蓝图）
   4. [docs/ROADMAP.md](./docs/ROADMAP.md)
 - **面向零技术背景制作人**：制作人只需规划愿景、表达感受与最终试玩拍板。Agent **不要抛出一堆技术选项**，直接按最佳方案落地、编译、截图、查日志、修问题；仅在需要制作人亲手点一下（如 Fab EULA 许可、前台 PIE 试玩体感）时用通俗大白话说明。
-- **收尾纪律**：每轮完成后更新 [HANDOFF.md](./HANDOFF.md) 与 [docs/ROADMAP.md](./docs/ROADMAP.md)，通过门禁审查后自动 `git add -A`、`git commit`、`git push` 并核对远程已同步。
+- **收尾纪律**：每轮完成后更新 [HANDOFF.md](./HANDOFF.md) 与 [docs/ROADMAP.md](./docs/ROADMAP.md)，通过门禁审查后自动 `git add -- <本次文件>`、`git commit`、`git push` 并核对远程已同步。
+
+## 验证范围
+
+命令以仓库根目录为起点。默认后台执行，保护用户桌面、真实存档与他人改动。仅限制作人本人给出试玩结论。
+- 文案先运行 `python -B unreal-lakeside/Tools/check_copy.py`。它只查 C++ 中文字符串。另查 UMG、蓝图、字符串表与运行时拼接，实际打开含 UI 的游戏画面逐句审读。纯场景截图不覆盖 HUD。
+- C++ 按编译技能验证，画面改动核对受影响的离屏实机截图，交互检查真实操作与状态恢复。重要改动遵循蓝图第 6 节，无法实测的部分明确留待验证。
+- 入口或技能变动运行 `python -B unreal-lakeside/Tools/check_routes.py`，纯文档维护不改变试玩进度。
 
 ## 1. 本机已就绪工具链（2026-12-22 核验）
 - **引擎**：Unreal Engine `5.9.0`（Changelist `61469031`），路径 `D:\ue5.9\UE_5.9\`
@@ -25,13 +32,14 @@
 
 | 触发场景 | Skill 路径 / 名称 | 核心职责 |
 |---|---|---|
-| 新增/修改 C++、`.Build.cs`、`.Target.cs`、`.uproject` 或排查编译 | `ue59-cpp-build`（`../.agents/skills/ue59-cpp-build/SKILL.md`） | 内存/GC/头文件规范、分级 `RunUBT.bat` 编译阶梯 |
+| 新增/修改 C++、`.Build.cs`、`.Target.cs`、`.uproject` 或排查编译 | `ue59-cpp-build`（`../.agents/skills/ue59-cpp-build/SKILL.md`） | 内存/GC/头文件规范、分级 `Build.bat` 编译阶梯 |
 | 通过 MCP 操作运行中的编辑器、Python 建景、Fab 下载 | `ue59-mcp-workflow`（`../.agents/skills/ue59-mcp-workflow/SKILL.md`） | 端口 `8090`、发现模式、`Rotator`/碰撞/属性红线 |
 | 调整光照、后处理、材质、Water、PCG 植被、复刻参考图氛围 | `ue59-lumen-visuals`（`../.agents/skills/ue59-lumen-visuals/SKILL.md`） | RTX 5060 Lumen/Nanite/SM6 调优与防黑屏规范 |
 | 制作 HUD、手机、窗前家用电脑（Lakeside OS）或改玩家文字 | `ue59-ui-umg`（`../.agents/skills/ue59-ui-umg/SKILL.md`） | C++ ViewModel + 委托驱动 UMG + 文案硬门禁 |
 | 无头运行、日志/崩溃分诊、离屏 GPU 截图、提交验收 | `ue59-qa-triage`（`../.agents/skills/ue59-qa-triage/SKILL.md`） | `-AgentMode`、`ue_log_digest.py`、`SceneCaptureToolset`、Git 边界 |
 | 深度编译诊断 / 无头运行 / 日志分诊 / 包体与着色器瘦身（UE 5.9 官方内置） | `D:\ue5.9\UE_5.9\Engine\Extras\AgentTools\Skills\` | `unreal-build-diagnosis`、`unreal-headless-run`、`unreal-log-triage`、`unreal-trim` |
-| 玩法改动前设计审查 / 经济平衡 / 剧情口吻 / 节奏规划 / 竞品分析 | `gd-design-review` / `gd-economy-balance` / `gd-narrative-design` / `gd-pacing-progression` / `gd-game-analysis` | 与引擎无关的通用策划 Skills（仍在 `../.agents/skills/`） |
+| 玩法改动前设计审查 / 经济平衡 / 剧情口吻 / 节奏规划 / 竞品分析 | `gd-design-review` / `gd-economy-balance` / `gd-narrative-design` / `gd-pacing-progression` / `gd-game-analysis` | 按 UE 当前实现核对的策划 Skills（仍在 `../.agents/skills/`） |
+| 交互手感与玩法闭环 | `game-feel`、`game-loop` | 实际操作反馈与节奏 |
 
 ## 3. 官方 Unreal MCP 启动与红线
 - **固定地址**：`http://127.0.0.1:8090/mcp`（Streamable HTTP，避开 `8000` 冲突；Antigravity / OpenCode / Codex 全对齐）。

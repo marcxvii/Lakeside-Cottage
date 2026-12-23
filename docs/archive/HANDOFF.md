@@ -1,3 +1,5 @@
+> 历史原文，仅供查阅。下文中的任务、命令和路径已过期。请使用 [UE 当前交接](../../unreal-lakeside/HANDOFF.md)。
+
 # 自动接力棒（HANDOFF · v3.0 分轮迭代）
 
 > **给任意新会话 / 新 Agent 的唯一入口文件**。读完本文件 + [docs/REBOOT_BLUEPRINT.md](./REBOOT_BLUEPRINT.md)（v3.0）+ [室内视觉参考图库](./references/interior_vision/README.md) + [ROADMAP.md](../ROADMAP.md) 后，直接按下方状态接力。

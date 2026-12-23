@@ -21,9 +21,9 @@
 
 1. **制作人试玩动作**：双击根目录 `Play-UE-2K.cmd` 完整玩一单（走路听不同地面脚步 → 关门听外面风湖声变小 → 开门听声音放出来 → 听壁炉炉火声 → 按 T 切到蓝调暮夜看萤火虫与炊烟 → 手机接单、棚屋干活、书房电脑邮件页交房看对岸亮灯）。反馈只说感受即可（哪里吵、哪里太轻、节奏哪里拖），不用管技术细节。
 2. **试玩后开工 M6**：30 分钟垂直切片 Go/No-Go 验收（对齐 `docs/UE5_BLUEPRINT.md` 的 7 问体验标准），之后按反馈修短板。纸箱/废料袋真实模型与翻新前后反差强化在资产轮次一起处理。
-3. **M5 证据**（供复查）：UBT 全量编译 0 Error；PIE 实测环境循环 12/12 播放，隔音低通室外 18000Hz、关门室内 760Hz（室内权重 1.0）、开前门 4639Hz（权重 0.77），回室外恢复 18000Hz；海滩真实行走脚步触发计数递增；15 种交互/工具/UI 音效调用全部触发；粒子近 hearth 142 实例激活、远景自动裁剪、蓝调流萤可见计数 48。4 张 1920×1080 离屏 Lit 截图在 `docs/verification/m5_ambience/`（黄昏炊烟、白日炊烟、室内炉火火星、蓝调湖岸流萤）已逐张目视无硬边方块；文案门禁 `tools/capture/check_copy.py` 通过；测试未碰默认存档 `Saved/SaveGames/` 与 `Lakeside_Main.umap`；提交前只读审查修掉打包版 `GetActorLabel()` 失效隐患（改坐标/Tag 匹配）并把材质脚本自包含化。
+3. **M5 证据**（供复查）：UBT 全量编译 0 Error；PIE 实测环境循环 12/12 播放，隔音低通室外 18000Hz、关门室内 760Hz（室内权重 1.0）、开前门 4639Hz（权重 0.77），回室外恢复 18000Hz；海滩真实行走脚步触发计数递增；15 种交互/工具/UI 音效调用全部触发；粒子近 hearth 142 实例激活、远景自动裁剪、蓝调流萤可见计数 48。4 张 1920×1080 离屏 Lit 截图在 `docs/verification/m5_ambience/`（黄昏炊烟、白日炊烟、室内炉火火星、蓝调湖岸流萤）已逐张目视无硬边方块；当时的文案脚本仅覆盖旧原型，不能证明 UE 文案通过；测试未碰默认存档 `Saved/SaveGames/` 与 `Lakeside_Main.umap`；提交前只读审查修掉打包版 `GetActorLabel()` 失效隐患（改坐标/Tag 匹配）并把材质脚本自包含化。
 4. **M4 证据**（供复查）：全量编译 0 Error；编辑器 PIE 内实测手机开合、电脑四页循环、委托页回车不接单而邮件页回车接单、接单只写测试槽 M4QA01 并已清理、默认槽位未被污染；五张界面截图在 docs/verification/m4_ui/ 并已逐张目视，文案门禁通过；提交前只读审查无 Critical 与 High，Medium 与 Low 已修低成本项。
-5. **收尾纪律不变**：每轮更新本文件与 [docs/ROADMAP.md](./docs/ROADMAP.md)，门禁审查后自动 `git add -A`、`git commit`、`git push`。
+5. **收尾纪律不变**：每轮更新本文件与 [docs/ROADMAP.md](./docs/ROADMAP.md)，门禁审查后自动 `git add -- <本次文件>`、`git commit`、`git push`。
 
 ---
 
@@ -66,3 +66,7 @@
 - MCP 实测与避坑日志：[docs/MCP_SETUP.md](./docs/MCP_SETUP.md)
 - 实测性能与验收记录：[docs/VERIFICATION.md](./docs/VERIFICATION.md)
 - 一键环境自检：`python unreal-lakeside/Tools/check_env.py`
+
+## 2026-12-23 工具维护
+
+统一 UE 入口与技能。入口校验和 C++ 文案初筛见 [工程规则](AGENTS.md)。本轮不改变 M5 试玩状态或 M6 决策。

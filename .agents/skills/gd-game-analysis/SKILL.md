@@ -27,10 +27,10 @@ description: >-
 
 ## 3. 输出可执行决策表
 
-每条洞察必须绑定到 Lakeside Cottage 的具体系统/文件与 [docs/REBOOT_BLUEPRINT.md](../../../docs/REBOOT_BLUEPRINT.md) 支柱，控制在 **5–7 条高优先级建议** 内：
+每条洞察必须绑定到 Lakeside Cottage 的具体系统/文件与 [unreal-lakeside/docs/UE5_BLUEPRINT.md](../../../unreal-lakeside/docs/UE5_BLUEPRINT.md) 支柱，控制在 **5–7 条高优先级建议** 内：
 
 | 洞察 | 来源证据 | 对应本项目模块/文件 | 建议改动 | 分类 | 成本 / 风险 |
 |---|---|---|---|---|---|
 | | | | | **立刻采纳 / 小原型验证 / 明确不采纳（附原因）** | |
 
-如需持久化归档报告，按 [templates/deconstruction.md](templates/deconstruction.md) 将摘要与决策表放在文档顶部，保存至 `docs/analysis/<game-kebab>.md`。
+如需持久化归档报告，按 [templates/deconstruction.md](templates/deconstruction.md) 将摘要与决策表放在文档顶部，保存至 `unreal-lakeside/docs/analysis/<game-kebab>.md`。

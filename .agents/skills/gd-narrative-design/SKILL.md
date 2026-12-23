@@ -12,26 +12,15 @@ description: >-
 
 ## 1. 本项目叙事与玩家文案硬门禁（必守）
 
-- 权威规范：[docs/REBOOT_BLUEPRINT.md](../../../docs/REBOOT_BLUEPRINT.md) §2.5（开局叙事与手机/电脑分工）、§3.5（人物与轻剧情）与 `#玩家文案`。
+- 遵循[UE 蓝图](../../../unreal-lakeside/docs/UE5_BLUEPRINT.md)第 3 节。
 - **成人直白口吻**：参考 GTA 系列美式任务指引，动词开头、写清眼下动作与必要对象/按键；不哄玩家，不替玩家解说感受（严禁“温馨的小屋让你倍感温暖”这类旁白）。
 - **标点与格式红线**：短提示、任务标题、按钮与状态默认不加句号；游戏内**严禁间隔号（U+00B7）**，严禁用竖线 `|`、斜杠 `/`、破折号 `—` 或三角符号拼接文案；对白按真实成年人自然停顿断句。
 - **实时环境叙事优先**：靠屋况破旧感、擦窗后的湖景、购房文件、手机来电/短信、家用电脑工单与对岸 Horizon Beacon 亮灯说话，不做冗长过场，不把归家/坐下/看风景/撸猫做成强制任务。
 - **设备职责清晰**：手机管实时提醒、电话短信与外出查进度；家用电脑管坐下通读、接单、房产浏览、家具商城、财务与作品集；非紧急消息不打断正在进行的装修操作。
 
-## 2. 剧情标志位与对话静态审计工具
+## 2. 剧情状态与文案核查
 
-本 Skill 附带纯 Python 标准库静态审计脚本（当项目未来接入 `.dialogue` 或在 `gd.config.json` 配置 `flag_sources` 时，可自动检查悬空 flag、读而未设、设而未读与断链跳转；当前纯 GDScript/JSON 剧情未配 `gd.config.json` 时以 `rg` 与人工复核为主）：
-
-```pwsh
-python -I .agents/skills/gd-narrative-design/scripts/dialogue_audit.py godot-lakeside
-python -I .agents/skills/gd-narrative-design/scripts/dialogue_audit.py godot-lakeside --json
-```
-
-每次修改任何玩家可见文本后，**必须同时执行**项目文案门禁脚本并在实机截图逐句复核：
-
-```pwsh
-python -B tools/capture/check_copy.py
-```
+追踪 UE 委托状态、对话触发、存档与恢复。运行 python -B unreal-lakeside/Tools/check_copy.py。另查蓝图、UMG、动态拼接和实机画面。
 
 ## 3. 工作流
 
@@ -42,7 +31,7 @@ python -B tools/capture/check_copy.py
 
 ## 4. 交付前必检
 
-- [ ] `python -B tools/capture/check_copy.py` 通过，且实机截图逐句无 AI 拼接符号与说教旁白
+- [ ] `python -B unreal-lakeside/Tools/check_copy.py` 通过，且实机截图逐句无 AI 拼接符号与说教旁白
 - [ ] 每个新增剧情 flag 均有明确的读取与回报点（无假选择、无死分支）
 - [ ] 电话漏接、提前逛商店、先收拾自家再接单等自由顺序均不卡关
 - [ ] 无废土呼号、无对讲机杂音、无惊悚暗示残留

@@ -34,4 +34,6 @@ python 'D:\ue5.9\UE_5.9\Engine\Extras\AgentTools\ue_trace_top.py' <trace.utrace>
 ## 4. 交付与 Git 边界检查
 1. 核查 `git status`：第三方 Fab 包（如 `Content/Modular_Rural_Cabin/`）、`Content/CC0Import/`、`Intermediate/`、`Saved/`、`Binaries/`、`DerivedDataCache/` 必须被 `.gitignore` 排除，不得进 Git。
 2. 涉及 3 个及以上代码文件（`.h`/`.cpp`/`.py`）或核心底层修改时，先做只读 `git diff` 审查（修完 `Critical/High`，上限 1 轮）。
-3. 同步更新 [HANDOFF.md](../../../unreal-lakeside/HANDOFF.md) 与 [ROADMAP.md](../../../unreal-lakeside/docs/ROADMAP.md)，再执行 `git add -A`、`git commit`、`git push` 并核对远程已同步。
+3. 同步更新 [HANDOFF.md](../../../unreal-lakeside/HANDOFF.md) 与 [ROADMAP.md](../../../unreal-lakeside/docs/ROADMAP.md)，再执行 `git add -- <本次文件>`、`git commit`、`git push` 并核对远程已同步。
+
+涉及 UI 或文字先运行 python -B unreal-lakeside/Tools/check_copy.py。离屏场景截图不包含完整 HUD，需另验实际 UI。禁止抢占用户桌面。

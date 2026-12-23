@@ -1,6 +1,6 @@
 ---
 name: ue59-cpp-build
-description: UE 5.9 C++ 核心架构、UHT 反射内存安全规范与分级编译验证（RunUBT.bat -JsonExport / -SingleFile / -Module / 全量编译）。在新增/修改 Source/ 下的 C++ 类、.Build.cs、.Target.cs 或 .uproject 模块时使用。
+description: UE 5.9 C++ 核心架构、UHT 反射内存安全规范与分级编译验证（Build.bat -JsonExport / -SingleFile / -Module / 全量编译）。在新增/修改 Source/ 下的 C++ 类、.Build.cs、.Target.cs 或 .uproject 模块时使用。
 ---
 
 # UE 5.9 C++ 核心开发与分级编译
@@ -24,14 +24,14 @@ description: UE 5.9 C++ 核心架构、UHT 反射内存安全规范与分级编�
    - 数据资产用 `UDataAsset` + `UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)`；供 UMG 绑定优先用 `DECLARE_DYNAMIC_MULTICAST_DELEGATE` 事件通知，不让 UI 每帧轮询。
 
 ## 3. 分级编译阶梯（源自 UE 5.9 官方 `ProjectTemplate/AGENTS.md`）
-不要每次改一行就全量重编。按改动范围选最轻一级（`<Engine>=D:\ue5.9\UE_5.9`，`<Proj>=D:\Lakeside-Cottage\unreal-lakeside\LakesideCottageUE.uproject`）：
+不要每次改一行就全量重编。在 PowerShell 中用 & 调用引擎 Engine\Build\BatchFiles 下的 Build.bat，按改动范围选最轻一级（`<Engine>=D:\ue5.9\UE_5.9`，`<Proj>=D:\Lakeside-Cottage\unreal-lakeside\LakesideCottageUE.uproject`）：
 
 | 改动范围 | 首选验证命令 |
 |---|---|
-| `.Build.cs` / `.Target.cs` / `.uproject` 插件 | `RunUBT.bat LakesideCottageUEEditor Win64 Development -Project=<Proj> -Mode=JsonExport -OutputFile=<tmp.json>` |
-| 单个 `.cpp` | `RunUBT.bat LakesideCottageUEEditor Win64 Development -Project=<Proj> -SingleFile=<abs.cpp>`（首次全量编译后可用） |
-| 单个模块语法/编译 | `RunUBT.bat LakesideCottageUEEditor Win64 Development -Project=<Proj> -Module=LakesideCottageUE -NoLink` |
-| 头文件签名变更 / 首次编译 / 最终交付 | `RunUBT.bat LakesideCottageUEEditor Win64 Development -Project=<Proj>` |
+| `.Build.cs` / `.Target.cs` / `.uproject` 插件 | `Build.bat LakesideCottageUEEditor Win64 Development -Project=<Proj> -Mode=JsonExport -OutputFile=<tmp.json>` |
+| 单个 `.cpp` | `Build.bat LakesideCottageUEEditor Win64 Development -Project=<Proj> -SingleFile=<abs.cpp>`（首次全量编译后可用） |
+| 单个模块语法/编译 | `Build.bat LakesideCottageUEEditor Win64 Development -Project=<Proj> -Module=LakesideCottageUE -NoLink` |
+| 头文件签名变更 / 首次编译 / 最终交付 | `Build.bat LakesideCottageUEEditor Win64 Development -Project=<Proj>` |
 
 - **并发红线**：同一引擎树同一时间只能跑一个 `UnrealBuildTool`；重新链接编辑器 DLL 前必须先通过 MCP `ExitEditor` 关编辑器（纯 `.cpp` 小改可用 Live Coding）。
 - **深度排查**：编译失败时同步阅读官方引擎内置技能：`D:\ue5.9\UE_5.9\Engine\Extras\AgentTools\Skills\unreal-build-diagnosis\SKILL.md`。

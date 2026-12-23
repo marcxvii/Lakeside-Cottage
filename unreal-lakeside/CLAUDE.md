@@ -8,7 +8,7 @@
 3. [docs/UE5_BLUEPRINT.md](./docs/UE5_BLUEPRINT.md) — v3.0 唯一权威产品与技术蓝图（徒步 + 装修）。
 4. [docs/ROADMAP.md](./docs/ROADMAP.md) — M0–M6 可勾选里程碑。
 
-## 快速命令
+## 快速命令（从仓库根目录执行，打开前台编辑器须获得授权）
 ```powershell
 # 1. 环境自检（UE / VS BuildTools / SDK / MCP 8090 / Git）
 python unreal-lakeside/Tools/check_env.py
@@ -17,7 +17,7 @@ python unreal-lakeside/Tools/check_env.py
 & 'D:\ue5.9\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe' 'D:\Lakeside-Cottage\unreal-lakeside\LakesideCottageUE.uproject' -ModelContextProtocolPort=8090
 
 # 3. 完整编译（先关编辑器或使用 Live Coding）
-& 'D:\ue5.9\UE_5.9\Engine\Build\BatchFiles\RunUBT.bat' LakesideCottageUEEditor Win64 Development -Project="D:\Lakeside-Cottage\unreal-lakeside\LakesideCottageUE.uproject"
+& 'D:\ue5.9\UE_5.9\Engine\Build\BatchFiles\Build.bat' LakesideCottageUEEditor Win64 Development -Project="D:\Lakeside-Cottage\unreal-lakeside\LakesideCottageUE.uproject"
 
 # 4. 日志快速分诊
 python 'D:\ue5.9\UE_5.9\Engine\Extras\AgentTools\ue_log_digest.py' 'D:\Lakeside-Cottage\unreal-lakeside\Saved\Logs\LakesideCottageUE.log'

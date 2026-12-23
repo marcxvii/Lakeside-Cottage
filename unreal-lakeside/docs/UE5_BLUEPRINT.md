@@ -79,6 +79,8 @@
 
 ## 3. 玩家文案硬门禁（所有 Agent 必读）
 
+从仓库根目录执行 `python -B unreal-lakeside/Tools/check_copy.py`，再检查蓝图、UMG、动态文字和受影响的实机 UI。
+
 面向成年玩家，参考 GTA 系列美式任务指引，用直白自然的中文写清当前动作：
 - **禁用 AI 式拼接符**：游戏内全部可见文字**禁用间隔号（`·`）、三角符号、竖线（`|`）、斜杠（`/`）、破折号（`—`）**串联短语，不得换个符号规避。
 - **短提示不加句号**：任务标题、操作提示、按钮、状态和短通知默认不加句号。
@@ -138,4 +140,4 @@ unreal-lakeside/
   6. 湖畔风景是否足以让人主动停下脚步？
   7. 完成第一单后是否真的想再接一单？
 - **自动化 ≠ 体验通过**：每次重要改动需同时提供 **编译/无头校验结果** + **真实 GPU 截图（`SceneCaptureToolset.Capture` 离屏 Lit 模式）** + `ue_log_digest.py` 检查结果。
-- **每轮收尾更新接力棒**：同步更新 [HANDOFF.md](../HANDOFF.md) 和 [ROADMAP.md](./ROADMAP.md)，通过门禁审查后自动 `git add -A`、`git commit`、`git push`。
+- **每轮收尾更新接力棒**：同步更新 [HANDOFF.md](../HANDOFF.md) 和 [ROADMAP.md](./ROADMAP.md)，通过门禁审查后自动 `git add -- <本次文件>`、`git commit`、`git push`。
