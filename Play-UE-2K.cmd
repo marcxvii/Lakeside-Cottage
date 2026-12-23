@@ -6,12 +6,16 @@ set "PROJ=%~dp0unreal-lakeside\LakesideCottageUE.uproject"
 if not exist "%UE_EXE%" goto missing
 if not exist "%PROJ%" goto missing
 if not exist "%~dp0unreal-lakeside\Binaries\Win64\UnrealEditor-LakesideCottageUE.dll" goto missing
-rem Output window 2560x1440. Internal render height is set by the project
-rem AutoScreenPercentage curve (1440 display -> 1080 internal, TSR upscale),
-rem not by this file. If the picture looks soft, check the machine-local
-rem Saved\Config\WindowsEditor\GameUserSettings.ini window size first:
-rem a stale ResolutionSize there overrides the -ResX/-ResY intent.
-start "" "%UE_EXE%" "%PROJ%" -game -fullscreen -ResX=2560 -ResY=1440 -nosplash
+rem Windowed 1600x900 by default (producer request 2026-12-23): drag the
+rem window corners to resize while playing; Alt+Enter toggles fullscreen.
+rem Internal render height follows the window height via the project
+rem AutoScreenPercentage curve in DefaultEngine.ini (1440 display -> 1080
+rem internal; 900 display -> ~800 internal), so enlarging the window also
+rem raises render resolution automatically. If the entry still opens
+rem fullscreen or at the wrong size, the machine-local
+rem Saved\Config\WindowsEditor\GameUserSettings.ini (FullscreenMode /
+rem ResolutionSize) is stale — delete that file and relaunch.
+start "" "%UE_EXE%" "%PROJ%" -game -windowed -ResX=1600 -ResY=900 -nosplash
 exit /b 0
 :missing
 echo UE 5.9 or the compiled Lakeside Cottage project is missing.
