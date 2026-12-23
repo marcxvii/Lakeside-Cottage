@@ -55,6 +55,7 @@ namespace LakesideDisplayQA
 		bool bLodgeShot = false;
 		bool bTrashShot = false;
 		bool bPolishShot = false;
+		bool bLightQA = false;
 		bool bPerfSweep = false;
 		bool bTrashChecked = false;
 		bool bProbePlaced = false;
@@ -136,6 +137,75 @@ namespace LakesideDisplayQA
 				++ProbeStage;
 				ProbeFrame = 0;
 				return ProbeStage < UE_ARRAY_COUNT(Stages);
+			}
+			++ProbeFrame;
+			return true;
+		}
+
+		bool TickLightQA(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			// 0: EXACT spawn view looking forward into the pine forest (no teleport!)
+			// 1: spawn turning back toward the Cessna & sea (capture quickly ~0.4s after turn to test flashbang!)
+			// 2: spawn facing sea settled (~1.5s)
+			// 3: mid-forest bridge / shaded canopy trail
+			// 4: reveal overlook looking down at lake (~0.4s after emerging from shade!)
+			// 5: reveal overlook settled
+			// 6: shed doorway repair (before)
+			// 7: lodge interior looking out to lake window
+			static constexpr int32 Total = 8;
+			if (ProbeStage >= Total)
+			{
+				FPlatformMisc::RequestExit(false, TEXT("DisplayQA.LightQA"));
+				return false;
+			}
+			const float EyeOffset = Pawn->GetFirstPersonCamera() ? (Pawn->GetFirstPersonCamera()->GetComponentLocation().Z - Pawn->GetActorLocation().Z) : 78.0f;
+			auto PlaceLook = [&](FVector CamPos, FVector Target)
+			{
+				Pawn->SetActorLocation(FVector(CamPos.X, CamPos.Y, CamPos.Z - EyeOffset), false, nullptr, ETeleportType::TeleportPhysics);
+				PC->SetControlRotation((Target - CamPos).Rotation());
+			};
+			if (ProbeFrame == 0)
+			{
+				switch (ProbeStage)
+				{
+				case 0:
+					// Exact default PlayerStart heading into forest!
+					break;
+				case 1:
+					PlaceLook(FVector(-18850, -4200, 185), FVector(-21200, -4250, -10));
+					break;
+				case 2:
+					break;
+				case 3:
+					PlaceLook(FVector(-14600, -5900, 595), FVector(-11600, -6400, 680));
+					break;
+				case 4:
+					PlaceLook(FVector(-5600, -4800, 960), FVector(-2800, 1200, 120));
+					break;
+				case 5:
+					break;
+				case 6:
+					PlaceLook(FVector(-2565, 5880, 145), FVector(-2565, 6045, 38));
+					break;
+				case 7:
+					PlaceLook(FVector(-120, -120, 214), FVector(-3000, 120, 100));
+					break;
+				default:
+					break;
+				}
+			}
+			const int32 CaptureFrame = (ProbeStage == 1 || ProbeStage == 4) ? 16 : 60;
+			if (ProbeFrame == CaptureFrame)
+			{
+				UE_LOG(LogLakeside, Display, TEXT("LightQA capture stage=%d frame=%d"), ProbeStage, ProbeFrame);
+				FScreenshotRequest::RequestScreenshot(true);
+			}
+			else if (ProbeFrame == CaptureFrame + 14)
+			{
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				++ProbeStage;
+				ProbeFrame = 0;
+				return true;
 			}
 			++ProbeFrame;
 			return true;
@@ -500,6 +570,10 @@ namespace LakesideDisplayQA
 			{
 				return TickPerfSweep(PC, Pawn);
 			}
+			if (bLightQA)
+			{
+				return TickLightQA(PC, Pawn);
+			}
 			if (bPolishShot)
 			{
 				return TickPolishShot(PC, Pawn);
@@ -622,6 +696,7 @@ namespace LakesideDisplayQA
 			Run.bLodgeShot = FParse::Param(FCommandLine::Get(), TEXT("LodgeShot"));
 			Run.bTrashShot = FParse::Param(FCommandLine::Get(), TEXT("TrashShot"));
 			Run.bPolishShot = FParse::Param(FCommandLine::Get(), TEXT("PolishShot"));
+			Run.bLightQA = FParse::Param(FCommandLine::Get(), TEXT("LightQA"));
 			Run.bPerfSweep = FParse::Param(FCommandLine::Get(), TEXT("PerfSweep"));
 			if (Run.bProfileBridge)
 			{

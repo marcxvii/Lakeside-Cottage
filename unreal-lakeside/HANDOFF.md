@@ -19,7 +19,9 @@
 
 **第四轮性能达标优化（2026-12-23，已完成）**：按制作人硬性帧率红线（1K 均 90 / 低 60；2K 与 4K 均 60 / 低 40–45，同时保持高画质），已落地原生 TAA（`r.AntiAliasingMethod=2`，省下 ~4 ms TSR）、`r.Nanite.MaxPixelsPerEdge=1.5`、阴影参数调优（`MaxCSMResolution=1024`、`DistanceScale=0.30`、`RadiusThreshold=0.12`、`NaniteLODBias=3`，放弃偏薄的 `bias=4`）与 Lumen 探针/反射预算（`DownsampleFactor=48`、`NumAdaptiveProbes=8`、`Reflections.DownsampleFactor=2`，保留 `TwoSidedFoliageBackfaceDiffuse=1` 与 `SurfaceCache.AtlasSize=4096`）。完整 80 秒徒步实测：1K（1080p）**115.4 FPS（1% Low 90.4）**、2K（1440p）**80.6 FPS（1% Low 68.2）**、4K（2160p，2K→4K）**74.0 FPS（1% Low 62.5）**，三档 1% Low 均超过各自平均帧率目标，峰值显存 3.2–3.6 GB。关键截图留档 `docs/verification/perf_target/`，详见[显示与徒步实测](docs/DISPLAY_QA.md)。
 
-**下一步**：请制作人双击根目录 `Play-UE-2K.cmd` 试玩一圈（重点感受 2K/4K 流畅度、移动时 TAA 画面锐度与有无拖影/闪烁、远树阴影是否自然，以及本轮四项体验修复：海面/湖面自然光影与防闪光弹曝光、湖畔淡水声、图形化手机/电脑与 L 键任务追踪器、修补木板无浮空穿模且钉牢后恢复整洁）。满意后直接推进 **M6（30 分钟垂直切片 7 问 Go/No-Go 验收）**。
+**开局过暗紧急修正（2026-12-23，已完成）**：制作人反馈上轮回调曝光后开局松林几乎全黑（`AutoExposureMinBrightness=0.38` 在 `ExtendDefaultLuminanceRange=0` 下禁止了暗处提亮，且 `Sun_Main` 偏角压暗了松林步道，上轮测试漏拍出生点前视视角）。现已将 `MinBrightness` 恢复至 `0.09`、`MaxBrightness=2.20`、`bias=+0.10`、`Bloom=0.08`、轻微暗部提亮 `ColorGammaShadows=1.06`，太阳方向恢复原角并降低太阳/天空光比（`Sun=4.8`、`Sky=2.6`），搭配双向快速收敛（`SpeedUp=12` / `SpeedDown=8`）。新增 `-LightQA` 专项实拍 **8 个关键视角**（含出生点直看松林、刚转身看海、林中步道、出林看湖、棚屋门口与室内看窗），统计与实拍全部通过：出生点松林 `mean=0.235 / dark<4%=2.5%`，刚转身看海 `mean=0.293` vs 稳定后 `0.291`（`white>94%=0.0%`，零闪光弹），出林看湖 `white>94%=0.1%`；8 张截图归档 `docs/verification/light_qa_20261223/`。
+
+**下一步**：请制作人双击根目录 `Play-UE-2K.cmd` 试玩一圈（重点感受 2K/4K 流畅度、出生点松林与海面/湖面自然光影、湖畔淡水声、图形化手机/电脑与 L 键任务追踪器、修补木板效果）。满意后直接推进 **M6（30 分钟垂直切片 7 问 Go/No-Go 验收）**。
 
 **制作人试玩四项体验打磨（2026-12-23，已完成）**：
 1. **曝光防闪光弹 + 自然昼夜标定 + 亮度设置**：查明 `Lakeside_Main.umap` 原始 `Sun_Main=7.6`、`PPV_Main` 仅设 `bias=+0.15` 且未限制自动曝光上下界（`ExtendDefaultLuminanceRange=0` 时默认 `0.03..8.0` 剧烈波动导致转身看海/出林看湖像吃闪光弹），且 `ULakesideTimeOfDaySubsystem` 开局未同步应用 preset。现已在 `OnWorldBeginPlay` 自动应用标定后的 **白天**（`Sun=5.6`、`Sky=1.68`、`bias=-0.08`、紧致 `0.38..1.75` 自动直方图范围 + `SpeedUp=8.0` 快速收敛 + `Bloom=0.10`，严禁 `AEM_MANUAL`），同步写入 `Lakeside_Main.umap`；并在 `LakesideSaveGame`（兼容旧档）与 **Lakeside OS「显示」页** 新增可持久化的画面亮度、对比度与时段切换按钮。
