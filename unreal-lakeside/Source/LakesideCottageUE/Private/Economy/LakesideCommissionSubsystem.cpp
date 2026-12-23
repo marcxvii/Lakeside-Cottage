@@ -1,4 +1,7 @@
 #include "Economy/LakesideCommissionSubsystem.h"
+#include "Core/LakesideAudioSubsystem.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Core/LakesideSaveGameSubsystem.h"
 #include "Economy/LakesideWalletSubsystem.h"
 #include "Engine/World.h"
@@ -100,6 +103,13 @@ bool ULakesideCommissionSubsystem::AcceptCommission()
 	}
 	Sub->SetCommissionState(ELakesideCommissionState::Accepted, 0, 0, true);
 	OnCommissionStateChanged.Broadcast(ELakesideCommissionState::Accepted);
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+		{
+			Audio->PlayCommissionAccept();
+		}
+	}
 	UE_LOG(LogLakeside, Log, TEXT("Commission: accepted Lao Gu shed job"));
 	return true;
 }
@@ -138,6 +148,14 @@ bool ULakesideCommissionSubsystem::DeliverCommission()
 	Wallet->OnBalanceChanged.Broadcast(NewBalance);
 	Sub->ApplyBeaconState();
 	OnCommissionStateChanged.Broadcast(ELakesideCommissionState::Delivered);
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+		{
+			APawn* P = World->GetFirstPlayerController() ? World->GetFirstPlayerController()->GetPawn() : nullptr;
+			Audio->PlayPayoutCoins(P ? P->GetActorLocation() : FVector::ZeroVector);
+		}
+	}
 
 	if (Reno)
 	{

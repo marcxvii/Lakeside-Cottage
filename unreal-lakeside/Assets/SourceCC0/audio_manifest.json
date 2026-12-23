@@ -1,0 +1,411 @@
+{
+  "generated_at": "2026-12-22T16:23:27.726193+00:00",
+  "project": "LakesideCottageUE (UE 5.9 M5)",
+  "license": "All source recordings are verified CC0 (Public Domain dedication). See source URLs.",
+  "sources": {
+    "australwaves_cc0_ambience_pack.zip": {
+      "download_url": "https://opengameart.org/sites/default/files/australwaves_cc0_ambience_pack.zip",
+      "source_page": "https://opengameart.org/content/cc0-nature-rain-water-ambiences-11-long-field-recordings-%C2%B7-52-min",
+      "title": "AustralWaves CC0 Ambience Pack",
+      "license": "CC0"
+    },
+    "fireplace_loop.wav": {
+      "download_url": "https://opengameart.org/sites/default/files/fire.wav",
+      "source_page": "https://opengameart.org/content/fireplace-sound-loop",
+      "title": "Fireplace Sound Loop (fire.wav)",
+      "license": "CC0"
+    },
+    "crickets_1.mp3": {
+      "download_url": "https://opengameart.org/sites/default/files/crickets_1.mp3",
+      "source_page": "https://opengameart.org/content/crickets-ambient-noise-loopable",
+      "title": "Crickets Ambient Noise loopable",
+      "license": "CC0"
+    },
+    "kenney_impact-sounds.zip": {
+      "download_url": "https://kenney.nl/media/pages/assets/impact-sounds/",
+      "source_page": "https://kenney.nl/assets/impact-sounds",
+      "title": "Kenney Impact Sounds",
+      "license": "CC0"
+    },
+    "kenney_rpg-audio.zip": {
+      "download_url": "https://kenney.nl/media/pages/assets/rpg-audio/",
+      "source_page": "https://kenney.nl/assets/rpg-audio",
+      "title": "Kenney RPG Audio",
+      "license": "CC0"
+    },
+    "wood_metal_sfx.zip": {
+      "download_url": "https://opengameart.org/sites/default/files/100-CC0-wood-metal-SFX.zip",
+      "source_page": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "title": "100 CC0 wood metal SFX",
+      "license": "CC0"
+    },
+    "sounds_8.zip": {
+      "download_url": "https://opengameart.org/sites/default/files/sounds_8.zip",
+      "source_page": "https://opengameart.org/content/various-sound-effects",
+      "title": "Various Sound Effects (sounds_8)",
+      "license": "CC0"
+    }
+  },
+  "assets": [
+    {
+      "asset": "S_Amb_WindForest",
+      "file": "S_Amb_WindForest.wav",
+      "loop": true,
+      "duration_sec": 25.5,
+      "bytes": 1632044,
+      "sha256": "f76510e58c4b6e5f9fd6d27244abeb79f7f3c9a749abc9b6e3c8192376c2eeca",
+      "note": "AustralWaves 08 Autumn Forest wind/leaf bed 20-48s"
+    },
+    {
+      "asset": "S_Amb_OceanSurf",
+      "file": "S_Amb_OceanSurf.wav",
+      "loop": true,
+      "duration_sec": 21.0,
+      "bytes": 1344044,
+      "sha256": "f46e1ff01f25b7eb99f4e98649029b5bc86c63603b954b51ed371e1edeb0931f",
+      "note": "AustralWaves 05 Ocean Surf coast bed 10-34s"
+    },
+    {
+      "asset": "S_Amb_LakeLap",
+      "file": "S_Amb_LakeLap.wav",
+      "loop": true,
+      "duration_sec": 15.5,
+      "bytes": 992044,
+      "sha256": "5e7cc5630f3024eadff8280db152cf915d0d2c662ef840c9c3b3b97bea525d8e",
+      "note": "Filtered softer surf used for inner lake gentle lapping"
+    },
+    {
+      "asset": "S_Amb_CreekStream",
+      "file": "S_Amb_CreekStream.wav",
+      "loop": true,
+      "duration_sec": 15.5,
+      "bytes": 992044,
+      "sha256": "9e437eee29af53926759452973a79cea953003b83a1928dabe11a7c40984cb29",
+      "note": "AustralWaves 02 River High Flow low-passed for forest creek"
+    },
+    {
+      "asset": "S_Amb_Fireplace",
+      "file": "S_Amb_Fireplace.wav",
+      "loop": true,
+      "duration_sec": 21.2,
+      "bytes": 1356844,
+      "sha256": "785205d0d861d163cd94ea78de3ed5ea3ed41ea9c42e0b0fc3bb7fc7ad8b4954",
+      "note": "CC0 fireplace_loop.wav warm crackle loop"
+    },
+    {
+      "asset": "S_Amb_Crickets",
+      "file": "S_Amb_Crickets.wav",
+      "loop": true,
+      "duration_sec": 9.3,
+      "bytes": 595244,
+      "sha256": "e0a1f2e901c1bbfe459d7d1153604463e08d42a76341dc7c360a7420ce368640",
+      "note": "CC0 crickets_1.mp3 loopable night crickets"
+    },
+    {
+      "asset": "S_Bird_01",
+      "file": "S_Bird_01.wav",
+      "loop": false,
+      "duration_sec": 0.34,
+      "bytes": 21804,
+      "sha256": "53982f884ed5a4d528566612dcbac03e3699a01dca88f74329f11c59aa6b331e",
+      "note": "AustralWaves forest bird chirp 117.02-117.36s"
+    },
+    {
+      "asset": "S_Bird_02",
+      "file": "S_Bird_02.wav",
+      "loop": false,
+      "duration_sec": 0.31,
+      "bytes": 19884,
+      "sha256": "5fedfc658e882a8ece3e258ebb22087f4c5f619af3c2d659caa3761c5bfb17ae",
+      "note": "AustralWaves forest bird chirp 26.55-26.86s"
+    },
+    {
+      "asset": "S_Bird_03",
+      "file": "S_Bird_03.wav",
+      "loop": false,
+      "duration_sec": 0.26,
+      "bytes": 16684,
+      "sha256": "9345f5c3eff53982ebf54c44cea7937e055cb4f9bb04adf816eabdeecbab87a8",
+      "note": "AustralWaves forest bird chirp 80.84-81.1s"
+    },
+    {
+      "asset": "S_Bird_04",
+      "file": "S_Bird_04.wav",
+      "loop": false,
+      "duration_sec": 0.24,
+      "bytes": 15404,
+      "sha256": "a18b22273f5b12a9916ceddf4de6ec86d29a8b1995dbbfa5d560828e7de492d9",
+      "note": "AustralWaves forest bird chirp 138.22-138.46s"
+    },
+    {
+      "asset": "S_Wood_Creak_01",
+      "file": "S_Wood_Creak_01.wav",
+      "loop": false,
+      "duration_sec": 0.661,
+      "bytes": 42352,
+      "sha256": "c3f5947390cfdea1da1a06913f86929d7b1226415d1667e63614befa518d5412",
+      "note": "Kenney RPG creak1.ogg soft timber creak"
+    },
+    {
+      "asset": "S_Step_Grass_01",
+      "file": "S_Step_Grass_01.wav",
+      "loop": false,
+      "duration_sec": 0.34,
+      "bytes": 21804,
+      "sha256": "b94afdfd8844dbab591abcbcdb61aa3171aba3932c7361badef609ee454590ff",
+      "note": "Kenney footstep_grass_000"
+    },
+    {
+      "asset": "S_Step_Grass_02",
+      "file": "S_Step_Grass_02.wav",
+      "loop": false,
+      "duration_sec": 0.34,
+      "bytes": 21804,
+      "sha256": "e1a360458d9ea335b3b64394beb7c108ac51d2d40f521d7bcdcdb60ffa97dd44",
+      "note": "Kenney footstep_grass_001"
+    },
+    {
+      "asset": "S_Step_Grass_03",
+      "file": "S_Step_Grass_03.wav",
+      "loop": false,
+      "duration_sec": 0.34,
+      "bytes": 21804,
+      "sha256": "2f8ebff5e95d54218b0f5f2ef88a26f64ed783bf7a3cc048143a9a5e5e23d19b",
+      "note": "Kenney footstep_grass_002"
+    },
+    {
+      "asset": "S_Step_Wood_01",
+      "file": "S_Step_Wood_01.wav",
+      "loop": false,
+      "duration_sec": 0.25,
+      "bytes": 16018,
+      "sha256": "d21930a40b7cf2997089920d4d51a32ec4a1da10a3a5fcbb0e8220c42cea2dec",
+      "note": "Kenney footstep_wood_000"
+    },
+    {
+      "asset": "S_Step_Wood_02",
+      "file": "S_Step_Wood_02.wav",
+      "loop": false,
+      "duration_sec": 0.252,
+      "bytes": 16146,
+      "sha256": "8e7ccde307aeb9853d6c124e38e97432708fd1d1f57b0d6becf7bf0180c3c14d",
+      "note": "Kenney footstep_wood_001"
+    },
+    {
+      "asset": "S_Step_Wood_03",
+      "file": "S_Step_Wood_03.wav",
+      "loop": false,
+      "duration_sec": 0.251,
+      "bytes": 16134,
+      "sha256": "ca3c1b2f8ec6988cb373327d4fe6714c23e6cbffb6a6bec63d7b91cdede35a23",
+      "note": "Kenney footstep_wood_002"
+    },
+    {
+      "asset": "S_Step_Stone_01",
+      "file": "S_Step_Stone_01.wav",
+      "loop": false,
+      "duration_sec": 0.106,
+      "bytes": 6824,
+      "sha256": "556d0dcd948a790588ef2afa24e97525a8412c4e58591e6292bdcc09b2a5c53a",
+      "note": "Kenney footstep_concrete_000 gravel trail"
+    },
+    {
+      "asset": "S_Step_Stone_02",
+      "file": "S_Step_Stone_02.wav",
+      "loop": false,
+      "duration_sec": 0.108,
+      "bytes": 6934,
+      "sha256": "35ec70440b69de73732cedce858187ad160cf513d8a46981d4bfe6ec03e053f7",
+      "note": "Kenney footstep_concrete_001 gravel trail"
+    },
+    {
+      "asset": "S_Step_Stone_03",
+      "file": "S_Step_Stone_03.wav",
+      "loop": false,
+      "duration_sec": 0.113,
+      "bytes": 7264,
+      "sha256": "0a592f83e4f3662fc72a5ad7b6864362bc32a5b15917edd2b6305d057f5d5f8b",
+      "note": "Kenney footstep_concrete_002 gravel trail"
+    },
+    {
+      "asset": "S_Step_Water_01",
+      "file": "S_Step_Water_01.wav",
+      "loop": false,
+      "duration_sec": 0.3,
+      "bytes": 19244,
+      "sha256": "37d23b31a5e6e750beea665bb173095aba941685c09edf117a0845f916dbf10e",
+      "note": "CC0 cloth low-passed shallow water step variant 1"
+    },
+    {
+      "asset": "S_Step_Water_02",
+      "file": "S_Step_Water_02.wav",
+      "loop": false,
+      "duration_sec": 0.3,
+      "bytes": 19244,
+      "sha256": "b50e9087a9d65fa7486b17f398daa3fade9302bf66bbfa34dcdbe59f201b069a",
+      "note": "CC0 cloth low-passed shallow water step variant 2"
+    },
+    {
+      "asset": "S_Step_Water_03",
+      "file": "S_Step_Water_03.wav",
+      "loop": false,
+      "duration_sec": 0.3,
+      "bytes": 19244,
+      "sha256": "1e9ecd3b71a128d2162f1389755db452cefec8e98ed37ac2a5fdb7e71535f927",
+      "note": "CC0 cloth low-passed shallow water step variant 3"
+    },
+    {
+      "asset": "S_Tool_Hammer_01",
+      "file": "S_Tool_Hammer_01.wav",
+      "loop": false,
+      "duration_sec": 0.313,
+      "bytes": 20088,
+      "sha256": "38eafee696bceb28a287c470ab7e0088cd2d89605a39b76811be32bb649f2185",
+      "note": "wood_hammer_01.ogg"
+    },
+    {
+      "asset": "S_Tool_Hammer_02",
+      "file": "S_Tool_Hammer_02.wav",
+      "loop": false,
+      "duration_sec": 0.232,
+      "bytes": 14860,
+      "sha256": "29c317f42293dce524acc71a892af79618273f03f97da4f33295c4b2a97d8373",
+      "note": "wood_hammer_02.ogg"
+    },
+    {
+      "asset": "S_Tool_Hammer_03",
+      "file": "S_Tool_Hammer_03.wav",
+      "loop": false,
+      "duration_sec": 0.32,
+      "bytes": 20524,
+      "sha256": "bc008fba9b5443c7b35559fdc3a0ead0a06bb2b410f0b01b1d1e6ca1a9c13298",
+      "note": "hammer_01.ogg"
+    },
+    {
+      "asset": "S_Tool_ScrubLoop",
+      "file": "S_Tool_ScrubLoop.wav",
+      "loop": true,
+      "duration_sec": 1.05,
+      "bytes": 67270,
+      "sha256": "dfcc92cc7200f9ac2418b814606453b96b69039e6007d81099c7a9f39727e4c0",
+      "note": "sounds_8 grind_stone.wav softened mop scrub loop"
+    },
+    {
+      "asset": "S_Tool_PaintLoop",
+      "file": "S_Tool_PaintLoop.wav",
+      "loop": true,
+      "duration_sec": 0.9,
+      "bytes": 57644,
+      "sha256": "a3d45c15d990caa908a29a1e20d2a967bd4339369a12bd64ed65d2a9aaec09cc",
+      "note": "Kenney cloth2 roller paint loop"
+    },
+    {
+      "asset": "S_Tool_PickUp",
+      "file": "S_Tool_PickUp.wav",
+      "loop": false,
+      "duration_sec": 0.38,
+      "bytes": 24364,
+      "sha256": "c26d211f31432a7495582e53a53e794d19ae9786950f52a7c365087d957e66ab",
+      "note": "Kenney cloth2 pick up"
+    },
+    {
+      "asset": "S_Tool_Throw",
+      "file": "S_Tool_Throw.wav",
+      "loop": false,
+      "duration_sec": 0.42,
+      "bytes": 26924,
+      "sha256": "9744a20c049c931ad636545651675c3b3037184cf69931bcab728981ec6422fe",
+      "note": "Kenney clothBelt throw swish"
+    },
+    {
+      "asset": "S_Tool_Plank_01",
+      "file": "S_Tool_Plank_01.wav",
+      "loop": false,
+      "duration_sec": 0.32,
+      "bytes": 20524,
+      "sha256": "5debdb5394c28086701a0079326664ecc40f5920ede56455bc1b9dec933034df",
+      "note": "Kenney impactPlank_medium_000 placement/install"
+    },
+    {
+      "asset": "S_Tool_Plank_02",
+      "file": "S_Tool_Plank_02.wav",
+      "loop": false,
+      "duration_sec": 0.32,
+      "bytes": 20524,
+      "sha256": "cc5727bc183d8eebe2dd096bab8f752356ba7d4a43ccd466bce257fde1276d3e",
+      "note": "Kenney impactPlank_medium_001 placement/install"
+    },
+    {
+      "asset": "S_Tool_Plank_03",
+      "file": "S_Tool_Plank_03.wav",
+      "loop": false,
+      "duration_sec": 0.32,
+      "bytes": 20524,
+      "sha256": "98e101cb35cd355049fed798c12700dc09e5c3e31601c8dcd21b7e770845a0aa",
+      "note": "Kenney impactPlank_medium_002 placement/install"
+    },
+    {
+      "asset": "S_UI_Coins",
+      "file": "S_UI_Coins.wav",
+      "loop": false,
+      "duration_sec": 0.7,
+      "bytes": 44844,
+      "sha256": "23b12475ac44a60ce315ab549c4c8b584d2afdf23f9a5ad299179a3bcda6047a",
+      "note": "Kenney handleCoins payout / purchase"
+    },
+    {
+      "asset": "S_UI_Click",
+      "file": "S_UI_Click.wav",
+      "loop": false,
+      "duration_sec": 0.16,
+      "bytes": 10284,
+      "sha256": "ab5f82d25c756567a7533920fac8e9ddac7654ad9ee0ede8c7d19defc9eed7b6",
+      "note": "Kenney metalClick computer/phone/accept UI"
+    },
+    {
+      "asset": "S_Tool_Scrub_OneShot",
+      "file": "S_Tool_Scrub_OneShot.wav",
+      "loop": false,
+      "duration_sec": 0.52,
+      "bytes": 33324,
+      "sha256": "c1d4565c0d984f6fc69a9e0b77c0ed3868ca431623afc350552d5de9db840612",
+      "note": "One-shot mop scrub (no loop leak)"
+    },
+    {
+      "asset": "S_Tool_Paint_OneShot",
+      "file": "S_Tool_Paint_OneShot.wav",
+      "loop": false,
+      "duration_sec": 0.415,
+      "bytes": 26608,
+      "sha256": "beeea15f9b9ed5f1fe15bd69633316d8d5caf0a6c3b1a6ccef0569a9d44ec601",
+      "note": "One-shot paint roller swish"
+    },
+    {
+      "asset": "S_Door_Open",
+      "file": "S_Door_Open.wav",
+      "loop": false,
+      "duration_sec": 0.919,
+      "bytes": 58858,
+      "sha256": "595f7603c99a276380c0c1c83f7e8f991fc63b495164c983fb40b64bff731195",
+      "note": "Kenney doorOpen_1.ogg"
+    },
+    {
+      "asset": "S_Door_Close",
+      "file": "S_Door_Close.wav",
+      "loop": false,
+      "duration_sec": 0.675,
+      "bytes": 43248,
+      "sha256": "ca3c24916de1349135ea4e766962c9d6ab622d4c27427e5335be3b6a76cdc0fe",
+      "note": "Kenney doorClose_1.ogg"
+    },
+    {
+      "asset": "S_Light_Click",
+      "file": "S_Light_Click.wav",
+      "loop": false,
+      "duration_sec": 0.16,
+      "bytes": 10284,
+      "sha256": "c62f6a6bae8aaa8022180945912b7b6197465cfb6112ea28bb2c176f1a68afb5",
+      "note": "sounds_8 switch_on.wav light switch click"
+    }
+  ]
+}

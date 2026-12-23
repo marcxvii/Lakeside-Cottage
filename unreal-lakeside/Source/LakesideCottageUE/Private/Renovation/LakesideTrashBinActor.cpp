@@ -1,4 +1,5 @@
 #include "Renovation/LakesideTrashBinActor.h"
+#include "Core/LakesideAudioSubsystem.h"
 #include "Components/BoxComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -141,6 +142,13 @@ void ALakesideTrashBinActor::HandleCatchOverlap(UPrimitiveComponent* OverlappedC
 	{
 		if (!Trash->IsCleared() && !Trash->IsHeld())
 		{
+			if (UWorld* World = GetWorld())
+			{
+				if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+				{
+					Audio->PlayTrashBinDeposit(GetActorLocation());
+				}
+			}
 			Trash->DepositIntoBin(GetDropTargetLocation());
 			TriggerBounce();
 		}

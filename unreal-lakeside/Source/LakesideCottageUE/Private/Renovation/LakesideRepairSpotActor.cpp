@@ -1,4 +1,5 @@
 #include "Renovation/LakesideRepairSpotActor.h"
+#include "Core/LakesideAudioSubsystem.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -173,6 +174,14 @@ bool ALakesideRepairSpotActor::Strike(ALakesideCharacter* Interactor)
 		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
 		{
 			Sub->SpawnBurstParticles(GetActorLocation() + FVector(0.0f, 0.0f, 6.0f), FVector::UpVector, FLinearColor(0.62f, 0.44f, 0.24f, 1.0f), 7, 175.0f, 2.8f);
+		}
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+		{
+			Audio->PlayHammerHit(HitsDone, HitsDone >= MaxHits, GetActorLocation());
 		}
 	}
 

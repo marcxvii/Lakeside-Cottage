@@ -39,6 +39,8 @@ Assets/SourceCC0/**/*.bin
 Assets/SourceCC0/**/*.fbx
 Assets/SourceCC0/**/*.obj
 Assets/SourceCC0/**/*.zip
+Assets/SourceCC0/**/*.wav
+Assets/SourceCC0/audio_staging/
 
 # OS / editor noise
 .DS_Store

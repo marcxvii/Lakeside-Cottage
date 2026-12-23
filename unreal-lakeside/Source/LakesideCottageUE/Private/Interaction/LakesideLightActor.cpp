@@ -5,6 +5,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Light.h"
 #include "LakesideCottageUE.h"
+#include "Core/LakesideAudioSubsystem.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -100,6 +101,13 @@ void ALakesideLightActor::SetLightOn(bool bNewOn)
 	bIsOn = bNewOn;
 	ApplyLightState();
 	UE_LOG(LogLakeside, Log, TEXT("Light %s -> %s"), *GetActorNameOrLabel(), bIsOn ? TEXT("On") : TEXT("Off"));
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+		{
+			Audio->PlayLightSwitch(GetActorLocation());
+		}
+	}
 	OnLightStateChanged.Broadcast(bIsOn);
 }
 

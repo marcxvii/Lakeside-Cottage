@@ -1,4 +1,5 @@
 #include "Core/LakesideHUD.h"
+#include "Core/LakesideAudioSubsystem.h"
 #include "Core/LakesideSaveGameSubsystem.h"
 #include "Economy/LakesideCommissionSubsystem.h"
 #include "Economy/LakesideWalletSubsystem.h"
@@ -715,6 +716,13 @@ void ALakesideHUD::ToggleDevice(bool bComputer)
 		return;
 	}
 	bDeviceOpen = true;
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+		{
+			Audio->PlayDeviceToggle(true);
+		}
+	}
 	bDesktop = bComputer;
 	if (bDesktop)
 	{
@@ -740,6 +748,13 @@ void ALakesideHUD::CloseDevice()
 {
 	if (!bDeviceOpen) return;
 	bDeviceOpen = false;
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+		{
+			Audio->PlayDeviceToggle(false);
+		}
+	}
 	bDesktop = false;
 	if (APlayerController* PC = GetOwningPlayerController())
 	{

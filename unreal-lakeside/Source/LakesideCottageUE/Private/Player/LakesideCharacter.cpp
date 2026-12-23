@@ -4,6 +4,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/LakesideAudioSubsystem.h"
 #include "Core/LakesideHUD.h"
 #include "Core/LakesideSaveGameSubsystem.h"
 #include "Core/LakesideTimeOfDaySubsystem.h"
@@ -617,11 +618,11 @@ ELakesideFootstepSurface ALakesideCharacter::DetectGroundSurface() const
 	if (const AActor* HitActor = Hit.GetActor())
 	{
 		const FString Label = HitActor->GetActorNameOrLabel().ToLower();
-		if (Label.Contains(TEXT("cabin")) || Label.Contains(TEXT("porch")) || Label.Contains(TEXT("deck")) || Label.Contains(TEXT("step")) || Label.Contains(TEXT("floor")) || Label.Contains(TEXT("bridge")))
+		if (Label.Contains(TEXT("cabin")) || Label.Contains(TEXT("porch")) || Label.Contains(TEXT("deck")) || Label.Contains(TEXT("step")) || Label.Contains(TEXT("floor")) || Label.Contains(TEXT("bridge")) || Label.Contains(TEXT("boardwalk")))
 		{
 			return ELakesideFootstepSurface::Wood;
 		}
-		if (Label.Contains(TEXT("rock")) || Label.Contains(TEXT("stone")) || Label.Contains(TEXT("terrace")) || Label.Contains(TEXT("cliff")))
+		if (Label.Contains(TEXT("rock")) || Label.Contains(TEXT("stone")) || Label.Contains(TEXT("terrace")) || Label.Contains(TEXT("cliff")) || Label.Contains(TEXT("shed_floor")) || Label.Contains(TEXT("shore")) || Label.Contains(TEXT("gravel")))
 		{
 			return ELakesideFootstepSurface::Stone;
 		}
@@ -639,6 +640,14 @@ void ALakesideCharacter::TriggerFootstep()
 	const ELakesideFootstepSurface Surface = DetectGroundSurface();
 	OnFootstep.Broadcast(Surface);
 
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+		{
+			Audio->PlayFootstep(Surface, bIsSprinting);
+			return;
+		}
+	}
 	if (const TSoftObjectPtr<USoundBase>* SoundPtr = FootstepSounds.Find(Surface))
 	{
 		if (USoundBase* Sound = SoundPtr->LoadSynchronous())
@@ -985,6 +994,10 @@ void ALakesideCharacter::UpdateToolAction(float DeltaTime)
 			if (ALakesideDirtActor* Dirt = Cast<ALakesideDirtActor>(Hit.GetActor()))
 			{
 				Dirt->Scrub(DeltaTime, GetToolSpeedMultiplier());
+				if (ULakesideAudioSubsystem* Audio = GetWorld()->GetSubsystem<ULakesideAudioSubsystem>())
+				{
+					Audio->PlayScrubTick(Hit.ImpactPoint);
+				}
 			}
 		}
 	}
@@ -996,6 +1009,10 @@ void ALakesideCharacter::UpdateToolAction(float DeltaTime)
 			if (ALakesidePaintWallActor* Wall = Cast<ALakesidePaintWallActor>(Hit.GetActor()))
 			{
 				Wall->PaintAtWorldPoint(Hit.ImpactPoint, GetCurrentPaintColor(), DeltaTime);
+				if (ULakesideAudioSubsystem* Audio = GetWorld()->GetSubsystem<ULakesideAudioSubsystem>())
+				{
+					Audio->PlayPaintTick(Hit.ImpactPoint);
+				}
 			}
 		}
 	}

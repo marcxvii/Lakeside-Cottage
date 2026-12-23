@@ -1,4 +1,5 @@
 #include "Renovation/LakesideTrashActor.h"
+#include "Core/LakesideAudioSubsystem.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -199,6 +200,13 @@ void ALakesideTrashActor::Grab(ALakesideCharacter* Interactor)
 	{
 		return;
 	}
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+		{
+			Audio->PlayTrashGrab(GetActorLocation());
+		}
+	}
 	bIsHeld = true;
 	bIsThrown = false;
 	ThrownElapsed = 0.0f;
@@ -261,6 +269,13 @@ void ALakesideTrashActor::ThrowFromCamera(ALakesideCharacter* Interactor, float 
 		return;
 	}
 
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+		{
+			Audio->PlayTrashThrow(GetActorLocation());
+		}
+	}
 	HoldingCharacter = Interactor;
 	Interactor->SetHeldTrash(nullptr);
 	bIsHeld = false;

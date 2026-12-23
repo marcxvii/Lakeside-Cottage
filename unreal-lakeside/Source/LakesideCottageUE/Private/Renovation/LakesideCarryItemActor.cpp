@@ -1,4 +1,5 @@
 #include "Renovation/LakesideCarryItemActor.h"
+#include "Core/LakesideAudioSubsystem.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -181,6 +182,13 @@ void ALakesideCarryItemActor::PickUp(ALakesideCharacter* Interactor)
 	{
 		return;
 	}
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+		{
+			Audio->PlayCarryPickup(GetActorLocation());
+		}
+	}
 	bIsCarried = true;
 	bBouncing = false;
 	BounceTimer = 0.0f;
@@ -243,6 +251,13 @@ void ALakesideCarryItemActor::PutDown(const FVector& WorldLocation, const FRotat
 		ItemMesh->SetCollisionProfileName(TEXT("BlockAll"));
 		ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	}
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+		{
+			Audio->PlayCarryDrop(SafeLoc);
+		}
+	}
 	bBouncing = true;
 	BounceTimer = 0.0f;
 	SetActorTickEnabled(true);
@@ -270,6 +285,16 @@ void ALakesideCarryItemActor::SnapInstallToSlot(ALakesideInstallSlotActor* Slot,
 		ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	}
 	Slot->MarkInstalled(this, bSilent);
+	if (!bSilent)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+			{
+				Audio->PlayCarryInstall(GetActorLocation());
+			}
+		}
+	}
 	bBouncing = true;
 	BounceTimer = 0.0f;
 	SetActorTickEnabled(true);

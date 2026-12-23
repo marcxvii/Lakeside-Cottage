@@ -1,6 +1,6 @@
 # 资产来源与授权
 
-本工程只使用授权清楚的资产。付费资产未经制作人明确授权不得下载。所有二进制源文件只保存在本地，Git 只提交清单和脚本。
+本工程只使用授权清楚的资产。付费资产未经制作人明确授权不得下载。第三方原始二进制文件（WAV/贴图源文件）只保存在本地，Git 只提交清单与脚本；自建材质与导入后的 CC0 音频 `Content/Audio/*.uasset`（非第三方打包资源）随工程提交，保证开箱可玩。
 
 ## 已核实 CC0 资产
 
@@ -16,6 +16,22 @@
 Poly Haven 贴图组包括 wood planks、parquet、rock、terrain grass、terrain dirt、bark、fabric、rough linen、plaster、roof 等。自然模型包括 boulder rock、bush shrub、fallen log、moss rocks、tree stump 等。
 
 Mint 湖景木屋由 Mint 生成模型后以 CC0 1.0 发布。文件事实为 18876 个三角面，单网格单材质，交付尺寸需要均匀放大到住宅尺度。它是免登录阶段的外景候选模型。它的材质只有单材质通道，画面表现需要装机后截图判断，不能直接认定达到愿景图质量。
+
+## CC0 自然声学与拟音音效（M5，2026-12-23 核验）
+
+40 条 WAV（统一 32kHz 单声道 16-bit PCM，共约 7.7MB）全部由 `Tools/fetch_cc0_audio.py` 自动下载、转码并登记到 `Assets/SourceCC0/audio_manifest.json`（含来源页 URL、下载 URL、授权和 SHA256）。原始 WAV 留在本地不进 Git，导入 UE 后的 `Content/Audio/*.uasset` 随工程提交；换机可重跑 `python Tools/fetch_cc0_audio.py` 与 `python Tools/mcp_py.py Tools/import_cc0_audio.py` 恢复。
+
+| 来源包 | 来源页面 | 用途 | 授权 |
+| --- | --- | --- | --- |
+| AustralWaves CC0 Nature Rain Water Ambiences | https://opengameart.org/content/cc0-nature-rain-water-ambiences-11-long-field-recordings-%C2%B7-52-min | 林风、湖浪拍岸、海浪、溪流循环 | CC0 |
+| Fireplace Sound Loop (`fire.wav`) | https://opengameart.org/content/fireplace-sound-loop | 室内炉火噼啪循环 | CC0 |
+| Crickets Ambient Noise loopable | https://opengameart.org/content/crickets-ambient-noise-loopable | 夜间虫鸣循环 | CC0 |
+| 100 CC0 wood metal SFX | https://opengameart.org/content/100-cc0-metal-and-wood-sfx | 木地板/木栈道脚步、木梁轻响、开关门、锤子敲击 | CC0 |
+| Various Sound Effects (`sounds_8`) | https://opengameart.org/content/various-sound-effects | 鸟鸣点缀、踩踏等自然细节 | CC0 |
+| Kenney Impact Sounds | https://kenney.nl/assets/impact-sounds | 擦洗、刷漆、搬放重物、碰撞拟音 | CC0 |
+| Kenney RPG Audio | https://kenney.nl/assets/rpg-audio | 金币结算、布料/物件拾取、UI 点击 | CC0 |
+
+粒子软雾与柔光贴图（`T_M5_SoftPuff` / `T_M5_SoftGlow`）及材质 `M_M5_PuffSoft` / `M_M5_GlowAdd` 为项目脚本程序化自绘生成，无第三方授权限制，生成脚本见 `Tools/build_m5_particle_materials.py`。
 
 ## Fab 候选资产
 

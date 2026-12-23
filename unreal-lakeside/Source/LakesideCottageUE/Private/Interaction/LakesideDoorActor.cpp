@@ -2,6 +2,7 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "LakesideCottageUE.h"
+#include "Core/LakesideAudioSubsystem.h"
 
 ALakesideDoorActor::ALakesideDoorActor()
 {
@@ -130,6 +131,13 @@ void ALakesideDoorActor::SetOpen(bool bNewOpen, bool bInstant)
 		SetActorTickEnabled(true);
 	}
 
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+		{
+			Audio->PlayDoorSound(bIsOpen, GetActorLocation());
+		}
+	}
 	UE_LOG(LogLakeside, Log, TEXT("Door %s -> %s"), *GetActorNameOrLabel(), bIsOpen ? TEXT("Open") : TEXT("Closed"));
 	OnDoorStateChanged.Broadcast(bIsOpen);
 }
