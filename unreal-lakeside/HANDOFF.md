@@ -13,7 +13,11 @@
 
 暂停推进玩法里程碑。已完成木桥 GPU 双队列时间线破案与软件 Lumen 预算优化：默认 Epic Lumen 的异步 Compute 队列耗时 ~20 ms（`LumenScreenProbeGather` ~15 ms），盖过 Graphics 队列并吞掉阴影优化收益。已将 High 档 Lumen 采样/缓存/半透明体积预算写入 `Config/DefaultScalability.ini`，同时保留 `TwoSidedFoliageBackfaceDiffuse=1`（保住顶部背光松针透光感）与 `SurfaceCache.AtlasSize=4096`。完整徒步复测：900p 默认小窗 **77.2 FPS**（1% Low 60.3），1440p 原生 **46.2 FPS**（比上轮 37.2 **+9.0 FPS**，1% Low 38.9），1440p 叠加 `NaniteLODBias=2` 隔离试验 **48.0 FPS**（木桥 45.6、小屋 52.1），2160p（TSR 2K→4K）**44.1 FPS**（1% Low 37.0），峰值显存下降 139–249 MB。木桥与 2K 室内截图已目视无退化。暂未修改 `r.Shadow.NaniteLODBias` 默认值。详见[显示与徒步实测](docs/DISPLAY_QA.md)。
 
-**下一步**：请制作人双击根目录 `Play-UE-2K.cmd` 试玩一圈（重点看移动时松针透光/稳定性、室内走动时墙面阴影是否干净、跨屏与窗口切换流畅度、以及是否需要继续冲 2K 60 帧）。没有全程 60 帧结论，不能用离屏测试代替制作人的观感。
+**制作人已确认（2026-12-23）**：制作人试玩最新版后反馈「没有发现什么问题，植物挺自然的，房间没有发现闪烁问题」。新 Lumen 预算下的植物透光与室内光影稳定性已通过制作人实机确认。
+
+**资产打磨轮次（2026-12-23，已完成）**：将翻新垃圾与废料筐从纯色方块/圆柱升级为真实模型（均保留原 Actor、标签、存档与基础几何兜底）：`M2_Trash_Box1` 旧纸箱改用本地 Fab `Cardboard_Box_Open_1`（0.50 倍，PBR 原材质），`M2_Trash_Box2` 拆封木箱改用本地 Fab `Wooden_Crate_1`（0.82 倍，PBR 原材质），`M2_TrashBin_Living` 改用本地 Fab `Plastic_Trash_Bin_Bin`（0.50 倍，隐藏旧圆柱边沿并按实际高度重算投掷接住区；实测旧位上方绿植枝叶会垂入桶口，已挪至 `(-368, 150, 36)` 避开枝叶、玻璃框与餐椅），`M2_Trash_Bag` 废料袋改为程序化自绘扎口哑光黑袋 `SM_TrashBag_Tied`（`/Game/Meshes/SM_TrashBag_Tied`，2904 面含简单碰撞，配套 `MI_TrashBag_Dark` 粗糙度 0.54，脚本 `Tools/build_trash_bag.py`）。隔离桌面 `-TrashShot` 实测全部 4 件 `minZ=36.00 cm` 贴地零悬空，`TrashFlow held=1 cleared=1 reset=1` 全通；3 张真实 GPU 实拍留档 `docs/verification/m5_props/`，已逐张目视确认无穿模无锯齿，可见 HUD 文案通过门禁。
+
+**下一步**：请制作人双击根目录 `Play-UE-2K.cmd` 走一圈看看升级后的纸箱/木箱/废料袋/废料筐观感与拾取抛投顺手度，并确认是否推进 M6（30 分钟垂直切片 7 问 Go/No-Go 验收）。后续仍可按需强化翻新前后反差，或决定是否启用 `r.Shadow.NaniteLODBias=2` 冲更高 2K 帧率。
 
 **制作人试玩反馈（2026-12-22，优先于下方旧场景描述）**
 

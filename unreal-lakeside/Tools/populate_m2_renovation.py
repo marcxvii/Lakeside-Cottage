@@ -100,8 +100,8 @@ def main():
     mat_dirt = unreal.load_asset("/Game/Materials/M_Reno_Dirt.M_Reno_Dirt")
     clear_previous_m2()
 
-    # 1. Trash bin + 3 trash items near front entry
-    bin_a = spawn_m2_actor("LakesideTrashBinActor", "M2_TrashBin_Living", (-340.0, 215.0, FLOOR_Z))
+    # 1. Trash bin + 3 trash items near front entry (bin clear of potted plant canopy & dining chair)
+    bin_a = spawn_m2_actor("LakesideTrashBinActor", "M2_TrashBin_Living", (-368.0, 150.0, FLOOR_Z))
     for comp in bin_a.get_components_by_class(unreal.StaticMeshComponent):
         nm = comp.get_name()
         if "Rim" in nm:

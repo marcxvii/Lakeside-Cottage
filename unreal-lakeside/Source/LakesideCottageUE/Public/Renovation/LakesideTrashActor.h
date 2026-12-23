@@ -63,6 +63,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lakeside|Renovation")
 	FVector BaseScale = FVector(0.28f, 0.24f, 0.20f);
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lakeside|Renovation")
+	bool bPreserveMeshMaterials = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lakeside|Renovation")
+	FString VisualMeshPath;
+
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
@@ -73,12 +79,14 @@ protected:
 
 private:
 	void ApplyDefaultAppearance();
+	void ApplyUpgradedVisuals();
 	void ReturnToHand();
 
 	TWeakObjectPtr<ALakesideCharacter> HoldingCharacter;
 	FTransform InitialTransform;
 	FVector DepositStartLoc = FVector::ZeroVector;
 	FVector DepositTargetLoc = FVector::ZeroVector;
+	float HeldVerticalOffset = 22.0f;
 
 	bool bIsHeld = false;
 	bool bIsThrown = false;

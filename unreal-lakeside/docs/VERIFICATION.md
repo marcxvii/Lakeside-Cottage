@@ -2,6 +2,10 @@
 
 本文件记录环境事实、阻塞处理、交付状态和实测数据。没有装机实测的内容标为待验证，不用文档描述代替运行结果。
 
+## 2026-12-23 翻新垃圾道具与废料筐模型升级
+
+制作人确认 `2401d65` 试玩无异常、植物自然、房间无闪烁。本轮将 `M2_Trash_Box1`、`M2_Trash_Box2`、`M2_Trash_Bag` 与 `M2_TrashBin_Living` 由纯色立方体/圆柱升级为真实模型（运行时按标签软加载，保留基础形状兜底并清空旧材质覆盖）：`Cardboard_Box_Open_1`（0.50 倍）、`Wooden_Crate_1`（0.82 倍）、自绘扎口废料袋 `SM_TrashBag_Tied`（2904 面含简单碰撞，`MI_TrashBag_Dark` 粗糙度 0.54）、`Plastic_Trash_Bin_Bin`（0.50 倍，挪至 `(-368, 150, 36)` 避开 `Plant_Bush_1` 垂叶）。隔离桌面 `-TrashShot` 两轮复验（终轮 `trash-shot2-u30nbmqs`，`EXIT 0`）：4 件均 `minZ=36.00 cm` 贴地，`TrashFlow held=1 cleared=1 reset=1`。3 张实机 GPU 截图留档 `docs/verification/m5_props/`（`trash_boxes.jpg` / `trash_bag.jpg` / `trash_bin.jpg`）已逐张目视无穿模、无锯齿折口，可见 HUD 文案全部自然无分隔符；`check_copy.py` 53 文件 161 条中文字面量通过。
+
 ## 2026-12-23 第三轮 Lumen 异步时间线与预算优化
 
 在隔离桌面先后运行 `-BridgeProbe` 三轮（`bridge-probe-kz0_k7o8`、`bridge-gi-78wsp00n`、`bridge-fol-3c36_er1`，均 EXIT 0 且 0 error）定位 Compute 队列软件 Lumen 瓶颈，随后将保留 `TwoSidedFoliageBackfaceDiffuse=1` 与 `SurfaceCache.AtlasSize=4096` 的 High 档采样/缓存/半透明体积预算写入 `Config/DefaultScalability.ini`。复测完整徒步 4 轮：`1440-u0wqyl0t`（3715 帧，本地显存峰值 3670 MB）、`1440-q23cc38b`（`bias=2` 隔离试验，3858 帧，3669 MB）、`2160-c4gnlef1`（3553 帧，3777 MB）、`900-947nbz3a`（6197 帧，3155 MB），均走完 13 路标并按 E 开门进出小屋。另用 `-LodgeShot`（`lodge-shot-vp9pj5us` 与 `lodge-shot2-f48f1n2v`，后者正常退出 EXIT 0）检查 2K 室内朝湖与客厅墙面/地板画面，无明显噪点或斑驳。`check_copy.py` 复核 53 个文件 161 条中文字面量通过。详见[显示与徒步实测](DISPLAY_QA.md)。

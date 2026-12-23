@@ -48,6 +48,10 @@ void ALakesideTrashBinActor::OnConstruction(const FTransform& Transform)
 
 void ALakesideTrashBinActor::ApplyVisuals()
 {
+	if (bUsingCustomBinMesh)
+	{
+		return;
+	}
 	UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	UMaterialInterface* BaseMat = ULakesideRenovationSubsystem::LoadSolidMaterial();
 	if (Cyl)
@@ -76,9 +80,59 @@ void ALakesideTrashBinActor::ApplyVisuals()
 	}
 }
 
+void ALakesideTrashBinActor::ApplyUpgradedVisuals()
+{
+	if (!BinMesh)
+	{
+		return;
+	}
+	UStaticMesh* RealBin = LoadObject<UStaticMesh>(nullptr,
+		TEXT("/Game/Modular_Rural_Cabin/Meshes/Props/Plastic_Trash_Bin_Bin.Plastic_Trash_Bin_Bin"));
+	if (!RealBin)
+	{
+		// Keep basic cylinder fallback when optional local Fab pack is absent.
+		return;
+	}
+
+	bUsingCustomBinMesh = true;
+	const FBox LocalBox = RealBin->GetBoundingBox();
+	BinBaseScale = FVector(0.50f, 0.50f, 0.50f);
+	const float BottomOffsetZ = -LocalBox.Min.Z * BinBaseScale.Z;
+	const float HeightCm = (LocalBox.Max.Z - LocalBox.Min.Z) * BinBaseScale.Z;
+
+	if (ActorHasTag(TEXT("M2_TrashBin_Living")))
+	{
+		// Nudge clear of the overhanging Plant_Bush_1 canopy (Y>=181.8) while staying clear of window/chair.
+		const FVector Cur = GetActorLocation();
+		if (FMath::Abs(Cur.X - (-340.0f)) < 5.0f && FMath::Abs(Cur.Y - 215.0f) < 5.0f)
+		{
+			SetActorLocation(FVector(-368.0f, 150.0f, Cur.Z));
+		}
+	}
+
+	BinMesh->SetStaticMesh(RealBin);
+	BinMesh->EmptyOverrideMaterials();
+	BinMesh->SetRelativeScale3D(BinBaseScale);
+	BinMesh->SetRelativeLocation(FVector(0.0f, 0.0f, BottomOffsetZ));
+	BinMesh->SetCollisionProfileName(TEXT("BlockAll"));
+
+	if (RimMesh)
+	{
+		RimMesh->SetVisibility(false);
+		RimMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	if (CatchZone)
+	{
+		CatchZone->SetRelativeLocation(FVector(0.0f, 0.0f, HeightCm + 2.0f));
+		CatchZone->SetBoxExtent(FVector(38.0f, 38.0f, 32.0f));
+	}
+	DropTargetZ = FMath::Max(36.0f, HeightCm - 2.0f);
+}
+
 void ALakesideTrashBinActor::BeginPlay()
 {
 	Super::BeginPlay();
+	ApplyUpgradedVisuals();
 	ApplyVisuals();
 	CatchZone->OnComponentBeginOverlap.AddDynamic(this, &ALakesideTrashBinActor::HandleCatchOverlap);
 }
@@ -94,10 +148,13 @@ void ALakesideTrashBinActor::Tick(float DeltaTime)
 	BounceTimer += DeltaTime;
 	const float T = FMath::Clamp(BounceTimer / 0.22f, 0.0f, 1.0f);
 	const float Pulse = FMath::Sin(T * PI) * 0.08f;
-	BinMesh->SetRelativeScale3D(FVector(0.46f + Pulse, 0.46f + Pulse, 0.48f - Pulse * 0.8f));
+	BinMesh->SetRelativeScale3D(FVector(
+		BinBaseScale.X * (1.0f + Pulse),
+		BinBaseScale.Y * (1.0f + Pulse),
+		BinBaseScale.Z * (1.0f - Pulse * 0.8f)));
 	if (T >= 1.0f)
 	{
-		BinMesh->SetRelativeScale3D(FVector(0.46f, 0.46f, 0.48f));
+		BinMesh->SetRelativeScale3D(BinBaseScale);
 		bBouncing = false;
 		SetActorTickEnabled(false);
 	}
@@ -105,7 +162,7 @@ void ALakesideTrashBinActor::Tick(float DeltaTime)
 
 FVector ALakesideTrashBinActor::GetDropTargetLocation() const
 {
-	return GetActorLocation() + FVector(0.0f, 0.0f, 36.0f);
+	return GetActorLocation() + FVector(0.0f, 0.0f, DropTargetZ);
 }
 
 FText ALakesideTrashBinActor::GetInteractPrompt_Implementation(ALakesideCharacter* Interactor) const

@@ -1,6 +1,7 @@
 #include "Player/LakesideCharacter.h"
 
 #if !UE_BUILD_SHIPPING
+#include "Camera/CameraComponent.h"
 #include "Containers/Ticker.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -9,6 +10,9 @@
 #include "InputKeyEventArgs.h"
 #include "Interaction/LakesideDoorActor.h"
 #include "Player/LakesideInteractComponent.h"
+#include "Renovation/LakesideTrashActor.h"
+#include "Renovation/LakesideTrashBinActor.h"
+#include "EngineUtils.h"
 #include "LakesideCottageUE.h"
 #include "Misc/CoreDelegates.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -47,9 +51,91 @@ namespace LakesideDisplayQA
 		bool bProfileBridge = false;
 		bool bBridgeProbe = false;
 		bool bLodgeShot = false;
+		bool bTrashShot = false;
+		bool bTrashChecked = false;
 		bool bProbePlaced = false;
 		bool bWaitingForShot = false;
 		FKey Held;
+
+		bool TickTrashShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			struct FShotPose { FVector Loc; FVector Target; const TCHAR* Name; };
+			static const FShotPose Poses[] = {
+				{FVector(-185.0, -255.0, 145.0), FVector(-284.0, -158.0, 48.0), TEXT("trash_boxes")},
+				{FVector(-250.0, 72.0, 130.0),   FVector(-365.0, 26.0, 56.0),   TEXT("trash_bag")},
+				{FVector(-215.0, 95.0, 140.0),   FVector(-368.0, 150.0, 66.0),  TEXT("trash_bin")},
+			};
+			UWorld* World = PC->GetWorld();
+			if (!bTrashChecked && World)
+			{
+				bTrashChecked = true;
+				ALakesideTrashActor* Box1 = nullptr;
+				ALakesideTrashBinActor* Bin = nullptr;
+				for (TActorIterator<ALakesideTrashActor> It(World); It; ++It)
+				{
+					const FBox B = It->GetComponentsBoundingBox(true);
+					const UStaticMesh* M = It->GetMeshComponent() ? It->GetMeshComponent()->GetStaticMesh() : nullptr;
+					UE_LOG(LogLakeside, Display, TEXT("TrashCheck %s mesh=%s minZ=%.2f maxZ=%.2f size=%s preserveMat=%d"),
+						*It->GetName(), M ? *M->GetName() : TEXT("None"), B.Min.Z, B.Max.Z, *B.GetSize().ToString(),
+						It->bPreserveMeshMaterials ? 1 : 0);
+					if (It->ActorHasTag(TEXT("M2_Trash_Box1"))) Box1 = *It;
+				}
+				for (TActorIterator<ALakesideTrashBinActor> It(World); It; ++It)
+				{
+					const FBox B = It->BinMesh ? It->BinMesh->Bounds.GetBox() : FBox(ForceInit);
+					const UStaticMesh* M = It->BinMesh ? It->BinMesh->GetStaticMesh() : nullptr;
+					UE_LOG(LogLakeside, Display, TEXT("BinCheck %s mesh=%s minZ=%.2f maxZ=%.2f size=%s dropZ=%.2f"),
+						*It->GetName(), M ? *M->GetName() : TEXT("None"), B.Min.Z, B.Max.Z, *B.GetSize().ToString(),
+						It->GetDropTargetLocation().Z);
+					Bin = *It;
+				}
+				if (Box1 && Bin)
+				{
+					const FVector StartLoc = Box1->GetActorLocation();
+					Box1->Grab(Pawn);
+					const bool bHeldOk = Box1->IsHeld() && Pawn->GetHeldTrash() == Box1;
+					Box1->ThrowFromCamera(Pawn, 600.0f);
+					Box1->DepositIntoBin(Bin->GetDropTargetLocation());
+					Box1->SetClearedInstant();
+					const bool bClearOk = Box1->IsCleared() && Box1->IsHidden();
+					Box1->ResetTrashState();
+					const bool bResetOk = !Box1->IsCleared() && !Box1->IsHidden() && Box1->GetActorLocation().Equals(StartLoc, 0.5f);
+					UE_LOG(LogLakeside, Display, TEXT("TrashFlow held=%d cleared=%d reset=%d"), bHeldOk ? 1 : 0, bClearOk ? 1 : 0, bResetOk ? 1 : 0);
+					if (!bHeldOk || !bClearOk || !bResetOk)
+					{
+						UE_LOG(LogLakeside, Error, TEXT("TrashFlow failed"));
+					}
+				}
+			}
+			if (ProbeStage >= UE_ARRAY_COUNT(Poses)) return false;
+			if (ProbeFrame == 0)
+			{
+				const FVector CamPos = Poses[ProbeStage].Loc;
+				const float EyeOffset = Pawn->GetFirstPersonCamera() ? (Pawn->GetFirstPersonCamera()->GetComponentLocation().Z - Pawn->GetActorLocation().Z) : 64.0f;
+				Pawn->SetActorLocation(FVector(CamPos.X, CamPos.Y, CamPos.Z - EyeOffset), false, nullptr, ETeleportType::TeleportPhysics);
+				const FRotator Rot = (Poses[ProbeStage].Target - CamPos).Rotation();
+				PC->SetControlRotation(Rot);
+			}
+			else if (ProbeFrame == 45)
+			{
+				UE_LOG(LogLakeside, Display, TEXT("TrashShot capture %s"), Poses[ProbeStage].Name);
+				FScreenshotRequest::RequestScreenshot(true);
+			}
+			else if (ProbeFrame == 60)
+			{
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				++ProbeStage;
+				ProbeFrame = 0;
+				if (ProbeStage >= UE_ARRAY_COUNT(Poses))
+				{
+					FPlatformMisc::RequestExit(false, TEXT("DisplayQA.TrashShot"));
+					return false;
+				}
+				return true;
+			}
+			++ProbeFrame;
+			return true;
+		}
 
 		bool TickLodgeShot(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
@@ -193,6 +279,10 @@ namespace LakesideDisplayQA
 				Key(Held, IE_Pressed);
 				return true;
 			}
+			if (bTrashShot)
+			{
+				return TickTrashShot(PC, Pawn);
+			}
 			if (bLodgeShot)
 			{
 				return TickLodgeShot(PC, Pawn);
@@ -305,6 +395,7 @@ namespace LakesideDisplayQA
 			Run.bProfileBridge = FParse::Param(FCommandLine::Get(), TEXT("ProfileBridge"));
 			Run.bBridgeProbe = FParse::Param(FCommandLine::Get(), TEXT("BridgeProbe"));
 			Run.bLodgeShot = FParse::Param(FCommandLine::Get(), TEXT("LodgeShot"));
+			Run.bTrashShot = FParse::Param(FCommandLine::Get(), TEXT("TrashShot"));
 			if (Run.bProfileBridge)
 			{
 				if (APlayerController* PC = Run.Player.Get())

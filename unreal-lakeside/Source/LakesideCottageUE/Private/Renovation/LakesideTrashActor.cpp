@@ -34,8 +34,9 @@ void ALakesideTrashActor::OnConstruction(const FTransform& Transform)
 void ALakesideTrashActor::BeginPlay()
 {
 	Super::BeginPlay();
-	InitialTransform = GetActorTransform();
+	ApplyUpgradedVisuals();
 	ApplyDefaultAppearance();
+	InitialTransform = GetActorTransform();
 
 	if (UWorld* World = GetWorld())
 	{
@@ -72,15 +73,87 @@ void ALakesideTrashActor::ApplyDefaultAppearance()
 		}
 	}
 	TrashMesh->SetWorldScale3D(BaseScale);
-	if (UMaterialInterface* BaseMat = ULakesideRenovationSubsystem::LoadSolidMaterial())
+	if (!bPreserveMeshMaterials)
 	{
-		if (UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(BaseMat, this))
+		if (UMaterialInterface* BaseMat = ULakesideRenovationSubsystem::LoadSolidMaterial())
 		{
-			MID->SetVectorParameterValue(TEXT("Color"), TrashColor);
-			MID->SetScalarParameterValue(TEXT("Roughness"), 0.80f);
-			TrashMesh->SetMaterial(0, MID);
+			if (UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(BaseMat, this))
+			{
+				MID->SetVectorParameterValue(TEXT("Color"), TrashColor);
+				MID->SetScalarParameterValue(TEXT("Roughness"), 0.80f);
+				TrashMesh->SetMaterial(0, MID);
+			}
 		}
 	}
+}
+
+void ALakesideTrashActor::ApplyUpgradedVisuals()
+{
+	if (!TrashMesh)
+	{
+		return;
+	}
+
+	FString TargetPath = VisualMeshPath;
+	FVector TargetScale = BaseScale;
+	bool bPreserveMats = bPreserveMeshMaterials;
+
+	if (TargetPath.IsEmpty())
+	{
+		if (ActorHasTag(TEXT("M2_Trash_Box1")))
+		{
+			TargetPath = TEXT("/Game/Modular_Rural_Cabin/Meshes/Props/Cardboard_Box_Open_1.Cardboard_Box_Open_1");
+			TargetScale = FVector(0.50f, 0.50f, 0.50f);
+			bPreserveMats = true;
+		}
+		else if (ActorHasTag(TEXT("M2_Trash_Box2")))
+		{
+			TargetPath = TEXT("/Game/Modular_Rural_Cabin/Meshes/Props/Wooden_Crate_1.Wooden_Crate_1");
+			TargetScale = FVector(0.82f, 0.82f, 0.82f);
+			bPreserveMats = true;
+		}
+		else if (ActorHasTag(TEXT("M2_Trash_Bag")))
+		{
+			TargetPath = TEXT("/Game/Meshes/SM_TrashBag_Tied.SM_TrashBag_Tied");
+			TargetScale = FVector(1.0f, 1.0f, 1.0f);
+			bPreserveMats = true;
+		}
+	}
+
+	if (TargetPath.IsEmpty())
+	{
+		return;
+	}
+
+	UStaticMesh* NewMesh = LoadObject<UStaticMesh>(nullptr, *TargetPath);
+	if (!NewMesh)
+	{
+		// Graceful fallback to basic shape if optional local Fab pack is absent.
+		return;
+	}
+
+	UStaticMesh* PrevMesh = TrashMesh->GetStaticMesh();
+	if (!PrevMesh)
+	{
+		PrevMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	}
+	const float OldMinZ = PrevMesh ? (PrevMesh->GetBoundingBox().Min.Z * TrashMesh->GetComponentScale().Z) : 0.0f;
+	const float FloorZ = GetActorLocation().Z + OldMinZ;
+
+	TrashMesh->SetStaticMesh(NewMesh);
+	TrashMesh->EmptyOverrideMaterials();
+	BaseScale = TargetScale;
+	TrashMesh->SetWorldScale3D(BaseScale);
+	bPreserveMeshMaterials = bPreserveMats;
+
+	const FBox NewBox = NewMesh->GetBoundingBox();
+	const float NewMinZ = NewBox.Min.Z * BaseScale.Z;
+	const float NewCenterZ = ((NewBox.Min.Z + NewBox.Max.Z) * 0.5f) * BaseScale.Z;
+	HeldVerticalOffset = 22.0f + NewCenterZ;
+
+	FVector Loc = GetActorLocation();
+	Loc.Z = FloorZ - NewMinZ;
+	SetActorLocation(Loc, false, nullptr, ETeleportType::TeleportPhysics);
 }
 
 void ALakesideTrashActor::Tick(float DeltaTime)
@@ -128,7 +201,7 @@ void ALakesideTrashActor::Tick(float DeltaTime)
 		const FVector TargetLoc = Cam->GetComponentLocation()
 			+ Cam->GetForwardVector() * 88.0f
 			+ Cam->GetRightVector() * 24.0f
-			- Cam->GetUpVector() * (22.0f + FMath::Sin(HeldBobTime) * 1.4f);
+			- Cam->GetUpVector() * (HeldVerticalOffset + FMath::Sin(HeldBobTime) * 1.4f);
 		SetActorLocation(FMath::VInterpTo(GetActorLocation(), TargetLoc, DeltaTime, 16.0f));
 		SetActorRotation(FMath::RInterpTo(GetActorRotation(), Cam->GetComponentRotation() + FRotator(8.0f, 20.0f, 0.0f), DeltaTime, 12.0f));
 		return;

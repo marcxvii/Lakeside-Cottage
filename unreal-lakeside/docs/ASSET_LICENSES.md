@@ -33,6 +33,8 @@ Mint 湖景木屋由 Mint 生成模型后以 CC0 1.0 发布。文件事实为 18
 
 粒子软雾与柔光贴图（`T_M5_SoftPuff` / `T_M5_SoftGlow`）及材质 `M_M5_PuffSoft` / `M_M5_GlowAdd` 为项目脚本程序化自绘生成，无第三方授权限制，生成脚本见 `Tools/build_m5_particle_materials.py`。
 
+自绘程序化翻新道具 `Content/Meshes/SM_TrashBag_Tied.uasset` 与材质实例 `Content/Materials/MI_TrashBag_Dark.uasset`（扎口哑光废料袋）由 `Tools/build_trash_bag.py` 生成，无第三方授权限制；`Cardboard_Box_Open_1`、`Wooden_Crate_1`、`Plastic_Trash_Bin_Bin` 复用已登记的本地 Fab 免费包 `Modular Rural Cabins`（不入 Git，C++ 运行时软加载并保留基础形状兜底）。
+
 ## Fab 候选资产
 
 Fab 免费资产也必须登录 Epic 账户后才能下载。登录完成后按授权状态确认价格再下载：
