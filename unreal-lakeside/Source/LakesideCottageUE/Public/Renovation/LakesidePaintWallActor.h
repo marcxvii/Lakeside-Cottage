@@ -78,7 +78,14 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> StripMIDs;
 
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> WeatheringMeshes;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> WeatheringMIDs;
+
 	TArray<float> StripProgress;
+	TArray<float> WeatheringRemaining;
 	TArray<FLinearColor> StripTargetColors;
 	bool bFullyPainted = false;
 	float LastPaintParticleAccum = 0.0f;

@@ -63,6 +63,13 @@ void ALakesidePaintWallActor::BuildStrips()
 	}
 	StripMeshes.Empty();
 	StripMIDs.Empty();
+	for (UStaticMeshComponent* OldComp : WeatheringMeshes)
+	{
+		if (OldComp) OldComp->DestroyComponent();
+	}
+	WeatheringMeshes.Empty();
+	WeatheringMIDs.Empty();
+	WeatheringRemaining.Empty();
 	StripProgress.Empty();
 	StripTargetColors.Empty();
 
@@ -76,6 +83,8 @@ void ALakesidePaintWallActor::BuildStrips()
 	const int32 Count = FMath::Clamp(StripCount, 2, 12);
 	const float StripWidth = WallDimensions.Y / static_cast<float>(Count);
 	const float HalfWidth = WallDimensions.Y * 0.5f;
+	UStaticMesh* Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+	UMaterialInterface* DirtMat = ULakesideRenovationSubsystem::LoadDirtMaterial();
 
 	for (int32 i = 0; i < Count; ++i)
 	{
@@ -105,6 +114,32 @@ void ALakesidePaintWallActor::BuildStrips()
 		StripMIDs.Add(MID);
 		StripProgress.Add(0.0f);
 		StripTargetColors.Add(UnpaintedColor);
+		WeatheringRemaining.Add(1.0f);
+
+		// Uneven old marks on the paintable face. No collision or extra cleaning task.
+		UMaterialInstanceDynamic* DirtMID = nullptr;
+		if (Plane && DirtMat)
+		{
+			UStaticMeshComponent* Marks = NewObject<UStaticMeshComponent>(this,
+				*FString::Printf(TEXT("WallWeathering_%d"), i));
+			Marks->SetupAttachment(SceneRoot);
+			Marks->SetStaticMesh(Plane);
+			Marks->SetMobility(EComponentMobility::Movable);
+			Marks->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Marks->SetCastShadow(false);
+			const float Height = WallDimensions.Z * (0.32f + 0.035f * ((i * 7 + 3) % 11));
+			Marks->SetRelativeLocation(FVector(WallDimensions.X * 0.5f + 0.12f,
+				CenterY, WallDimensions.Z * (0.25f + 0.025f * ((i * 3 + 1) % 7))));
+			Marks->SetRelativeRotation(FRotator(90.0f, 0.0f, 0.0f));
+			Marks->SetRelativeScale3D(FVector(Height / 100.0f, StripWidth / 100.0f, 1.0f));
+			Marks->RegisterComponent();
+			DirtMID = UMaterialInstanceDynamic::Create(DirtMat, this);
+			DirtMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.16f, 0.13f, 0.09f));
+			Marks->SetMaterial(0, DirtMID);
+			WeatheringMeshes.Add(Marks);
+		}
+		WeatheringMIDs.Add(DirtMID);
+		UpdateStripVisual(i);
 	}
 }
 
@@ -225,6 +260,7 @@ void ALakesidePaintWallActor::ResetWallState()
 	for (int32 i = 0; i < StripProgress.Num(); ++i)
 	{
 		StripProgress[i] = 0.0f;
+		WeatheringRemaining[i] = 1.0f;
 		StripTargetColors[i] = UnpaintedColor;
 		UpdateStripVisual(i);
 	}
@@ -251,4 +287,14 @@ void ALakesidePaintWallActor::UpdateStripVisual(int32 Index)
 	}
 	const FLinearColor Blended = FMath::Lerp(UnpaintedColor, StripTargetColors[Index], StripProgress[Index]);
 	StripMIDs[Index]->SetVectorParameterValue(TEXT("Color"), Blended);
+	// Once covered, old marks stay gone even when the player chooses another color.
+	WeatheringRemaining[Index] = FMath::Min(WeatheringRemaining[Index], 1.0f - StripProgress[Index]);
+	if (WeatheringMIDs.IsValidIndex(Index) && WeatheringMIDs[Index])
+	{
+		WeatheringMIDs[Index]->SetScalarParameterValue(TEXT("Opacity"), WeatheringRemaining[Index] * 0.75f);
+	}
+	if (WeatheringMeshes.IsValidIndex(Index))
+	{
+		WeatheringMeshes[Index]->SetVisibility(WeatheringRemaining[Index] > KINDA_SMALL_NUMBER);
+	}
 }

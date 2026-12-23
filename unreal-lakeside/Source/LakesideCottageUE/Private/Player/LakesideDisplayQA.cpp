@@ -12,6 +12,11 @@
 #include "Interaction/LakesideDoorActor.h"
 #include "Player/LakesideInteractComponent.h"
 #include "Renovation/LakesideRepairSpotActor.h"
+#include "Renovation/LakesidePaintWallActor.h"
+#include "Renovation/LakesideRenovationSubsystem.h"
+#include "Core/LakesideSaveGameSubsystem.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Renovation/LakesideTrashActor.h"
 #include "Renovation/LakesideTrashBinActor.h"
 #include "EngineUtils.h"
@@ -60,6 +65,93 @@ namespace LakesideDisplayQA
 		bool bBridgeProbe = false;
 		bool bLodgeShot = false;
 		bool bTrashShot = false;
+		bool bRenoShot = false;
+		float RenoStageAt = 0;
+
+		bool TickRenoShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			ALakesidePaintWallActor* Wall = nullptr;
+			for (TActorIterator<ALakesidePaintWallActor> It(PC->GetWorld()); It; ++It)
+			{
+				if (It->ActorHasTag(TEXT("M2_PaintWall_Living"))) Wall = *It;
+			}
+			if (!Wall) { UE_LOG(LogLakeside, Error, TEXT("RenoQA missing wall")); return false; }
+			auto Input = [PC](FKey Key, EInputEvent Event)
+			{
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0), Key, Event, FPlatformTime::Cycles64()));
+			};
+			if (ProbeFrame == 0)
+			{
+				RenoStageAt = Age;
+				Pawn->SetActorLocation(FVector(-155, -155, 124), false, nullptr, ETeleportType::TeleportPhysics);
+				Pawn->SetCurrentTool(ELakesideTool::Roller);
+				if (ProbeStage == 0 || ProbeStage == 10) Wall->ResetWallState();
+				if (ProbeStage == 11)
+				{
+					ULakesideSaveGameSubsystem* Save = PC->GetWorld()->GetSubsystem<ULakesideSaveGameSubsystem>();
+					ULakesideRenovationSubsystem* Reno = PC->GetWorld()->GetSubsystem<ULakesideRenovationSubsystem>();
+					if (!Save || !Reno || !Save->LoadFromDisk())
+					{
+						UE_LOG(LogLakeside, Error, TEXT("RenoQA disk reload failed"));
+						FPlatformMisc::RequestExit(false, TEXT("RenoQA.Failed")); return false;
+					}
+					Reno->RegisterPaintWall(Wall);
+				}
+				if (ProbeStage == 9) { Input(EKeys::C, IE_Pressed); Input(EKeys::C, IE_Released); }
+				int32 Strip = INDEX_NONE;
+				if (ProbeStage >= 1 && ProbeStage <= 3) Strip = ProbeStage - 1;
+				if (ProbeStage >= 5 && ProbeStage <= 7) Strip = ProbeStage - 2;
+				if (ProbeStage == 9) Strip = 0;
+				const float LocalY = Strip == INDEX_NONE ? 0.0f :
+					-Wall->WallDimensions.Y * 0.5f + (Strip + 0.5f) * Wall->WallDimensions.Y / Wall->GetTotalStripCount();
+				const FVector Eye = Pawn->FindComponentByClass<UCameraComponent>()->GetComponentLocation();
+				PC->SetControlRotation((Wall->GetActorTransform().TransformPosition(FVector(0, LocalY, 112)) - Eye).Rotation());
+			}
+			const bool bPaint = (ProbeStage >= 1 && ProbeStage <= 3) || (ProbeStage >= 5 && ProbeStage <= 7) || ProbeStage == 9;
+			// Wait a frame for the interact ray to follow the new camera before holding the button.
+			if (ProbeFrame == 2 && bPaint) Input(EKeys::LeftMouseButton, IE_Pressed);
+			++ProbeFrame;
+			if (ProbeStage == 9)
+			{
+				for (UStaticMeshComponent* Mesh : TInlineComponentArray<UStaticMeshComponent*>(Wall))
+				{
+					if (Mesh->GetName().StartsWith(TEXT("WallWeathering_")) && Mesh->IsVisible())
+					{
+						UE_LOG(LogLakeside, Error, TEXT("RenoQA weathering returned during recolor"));
+						FPlatformMisc::RequestExit(false, TEXT("RenoQA.Failed")); return false;
+					}
+				}
+			}
+			if (Age - RenoStageAt < 1.5f) return true;
+			Input(EKeys::LeftMouseButton, IE_Released);
+			const int32 Expected = ProbeStage == 0 || ProbeStage == 10 ? 0 : ProbeStage <= 3 ? ProbeStage :
+				ProbeStage == 4 ? 3 : ProbeStage <= 7 ? ProbeStage - 1 : 6;
+			int32 Visible = 0;
+			for (UStaticMeshComponent* Mesh : TInlineComponentArray<UStaticMeshComponent*>(Wall))
+			{
+				if (Mesh->GetName().StartsWith(TEXT("WallWeathering_")) && Mesh->IsVisible()) ++Visible;
+			}
+			if (Wall->GetPaintedStripCount() != Expected || Visible != 6 - Expected)
+			{
+				UE_LOG(LogLakeside, Error, TEXT("RenoQA stage=%d painted=%d expected=%d visible=%d"),
+					ProbeStage, Wall->GetPaintedStripCount(), Expected, Visible);
+				FPlatformMisc::RequestExit(false, TEXT("RenoQA.Failed")); return false;
+			}
+			UE_LOG(LogLakeside, Display, TEXT("RenoQA stage=%d painted=%d visible=%d"), ProbeStage, Expected, Visible);
+			if (ProbeStage == 0 || ProbeStage == 4 || ProbeStage == 8)
+			{
+				FScreenshotRequest::RequestScreenshot(true);
+			}
+			if (++ProbeStage > 11)
+			{
+				UE_LOG(LogLakeside, Display, TEXT("RenoQA completed input paint recolor reset restore"));
+				bRenoShot = false;
+				FPlatformMisc::RequestExit(false, TEXT("DisplayQA.RenoShot")); return false;
+			}
+			ProbeFrame = 0;
+			return true;
+		}
 		bool bPolishShot = false;
 		bool bLightQA = false;
 		bool bPerfSweep = false;
@@ -653,7 +745,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = EKeys::E;
+				Held = bRenoShot ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -661,6 +753,7 @@ namespace LakesideDisplayQA
 			{
 				return TickPerfSweep(PC, Pawn);
 			}
+			if (bRenoShot) return TickRenoShot(PC, Pawn);
 			if (bLightQA)
 			{
 				return TickLightQA(PC, Pawn);
@@ -787,6 +880,7 @@ namespace LakesideDisplayQA
 			Run.bBridgeProbe = FParse::Param(FCommandLine::Get(), TEXT("BridgeProbe"));
 			Run.bLodgeShot = FParse::Param(FCommandLine::Get(), TEXT("LodgeShot"));
 			Run.bTrashShot = FParse::Param(FCommandLine::Get(), TEXT("TrashShot"));
+			Run.bRenoShot = FParse::Param(FCommandLine::Get(), TEXT("RenoShot"));
 			Run.bPolishShot = FParse::Param(FCommandLine::Get(), TEXT("PolishShot"));
 			Run.bLightQA = FParse::Param(FCommandLine::Get(), TEXT("LightQA"));
 			Run.bPerfSweep = FParse::Param(FCommandLine::Get(), TEXT("PerfSweep"));
