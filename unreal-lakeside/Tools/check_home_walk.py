@@ -117,9 +117,15 @@ for phase in (0, 1):
         match = re.search(marker, log)
         assert match, "missing phase-0 complete marker"
         travel_cm = float(match.group(1))
-        assert travel_cm > 4000, travel_cm
+        # The kitchen north leg (stage 7 detour to the back door and back)
+        # adds ~1300 cm over the pre-leg route (5606); 6200 separates them.
+        assert travel_cm > 6200, travel_cm
         stages = [int(v) for v in re.findall(r"HomeWalkQA stage=(\d+) ", log)]
         assert stages == list(range(16)), stages
+        waypoints = [
+            int(v) for v in re.findall(r"HomeWalkQA dining waypoint (\d+) at", log)
+        ]
+        assert waypoints == list(range(25)), waypoints
         assert "HomeWalkQA firewood picked up" in log
         required = [
             "homewalk_00_start.png",
@@ -127,6 +133,7 @@ for phase in (0, 1):
             "homewalk_03_box1_held.png",
             "homewalk_06_paint_mid.png",
             "homewalk_07_scrubbing.png",
+            "homewalk_07_backdoor.png",
             "homewalk_09_carrying.png",
             "homewalk_09_installed.png",
             "homewalk_11_porch_scrubbing.png",

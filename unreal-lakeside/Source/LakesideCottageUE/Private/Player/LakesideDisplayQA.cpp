@@ -2642,6 +2642,8 @@ namespace LakesideDisplayQA
 		bool bHomeWalkDown = false;
 		bool bHomeWalkPressed = false;
 		bool bHomeWalkStageShot = false;
+		bool bHomeWalkDoorShot = false;
+		float HomeWalkDoorAt = -1.f;
 		float HomeWalkActAt = 0.f;
 		int32 HomeWalkStrip = 0;
 		int32 HomeWalkWp = 0;
@@ -2930,7 +2932,7 @@ namespace LakesideDisplayQA
 					Reno->GetHomeRemainingCount(), *Pawn->GetActorLocation().ToString(), HomeWalkTravelCm);
 				++ProbeStage; ProbeFrame = 0; FlowSub = 0;
 				bFlowWalkInit = false; WalkPts.Reset();
-				bHomeWalkStandReady = false; bHomeWalkDown = false; bHomeWalkPressed = false; bHomeWalkStageShot = false;
+				bHomeWalkStandReady = false; bHomeWalkDown = false; bHomeWalkPressed = false; bHomeWalkStageShot = false; bHomeWalkDoorShot = false; HomeWalkDoorAt = -1.f;
 				bRequestedShot = false; HomeWalkStrip = 0; HomeWalkWp = 0; HomeWalkBest = 1e20f;
 			};
 			auto ShotReady = [&](const TCHAR* Name) -> bool {
@@ -3098,10 +3100,25 @@ namespace LakesideDisplayQA
 						if (!bHomeWalkStandReady) return Fail(TEXT("no clear dining pocket stand"));
 						UE_LOG(LogLakeside, Display, TEXT("HomeWalkQA dining stand at %s"), *HomeWalkStand.ToString());
 					}
-					// Detour north into the kitchen west corridor (-205,360) and
-					// back before scrubbing, proving the kitchen is reachable.
-					const FVector Goals[9] = { FVector(30, 80, 36), FVector(30, 170, 36), FVector(-40, 235, 36), FVector(-150, 270, 36), FVector(-205, 285, 36), FVector(-205, 360, 36), FVector(-205, 285, 36), FVector(-150, 270, 36), HomeWalkStand };
-					const FVector Goal = Goals[FMath::Clamp(HomeWalkWp, 0, 8)];
+					// Detour north through the kitchen west corridor, along the
+					// north counter front and the fridge front, to the back door
+					// at (410,495), and back before scrubbing. The island to
+					// north-counter band is 83 cm (island top north face Y419 to
+					// counter south face Y502), so the eastward leg stays at
+					// Y~460; the fridge body south face is Y499 (door trim reaches
+					// ~Y492 but has no collision), keeping Y~450 clear.
+					const FVector Goals[25] = { FVector(30, 80, 36), FVector(30, 170, 36), FVector(-40, 235, 36), FVector(-150, 270, 36), FVector(-205, 285, 36), FVector(-205, 360, 36), FVector(-205, 460, 36), FVector(-60, 460, 36), FVector(60, 458, 36), FVector(125, 450, 36), FVector(195, 452, 36), FVector(270, 450, 36), FVector(330, 462, 36), FVector(355, 495, 36), FVector(330, 462, 36), FVector(270, 450, 36), FVector(195, 452, 36), FVector(125, 450, 36), FVector(60, 458, 36), FVector(-60, 460, 36), FVector(-205, 460, 36), FVector(-205, 360, 36), FVector(-205, 285, 36), FVector(-150, 270, 36), HomeWalkStand };
+					const FVector Goal = Goals[FMath::Clamp(HomeWalkWp, 0, 24)];
+					if (HomeWalkWp == 14 && !bHomeWalkDoorShot)
+					{
+						// Pause movement briefly so walk sway settles before the
+						// shot; capsule inertia may still drift a few cm meanwhile.
+						Face(FVector(410.f, 495.f, 140.f));
+						if (HomeWalkDoorAt < 0.f) HomeWalkDoorAt = Age;
+						if (Age - HomeWalkDoorAt < 0.6f) return true;
+						if (!ShotReady(TEXT("homewalk_07_backdoor"))) return true;
+						bHomeWalkDoorShot = true;
+					}
 					const float D = FVector::Dist2D(Loc, Goal);
 					if (D < HomeWalkBest - 10.f) { HomeWalkBest = D; HomeWalkActAt = Age; }
 					if (Age - HomeWalkActAt > 5.f) return Fail(TEXT("dining waypoint walk blocked"));
@@ -3109,7 +3126,7 @@ namespace LakesideDisplayQA
 					{
 						UE_LOG(LogLakeside, Display, TEXT("HomeWalkQA dining waypoint %d at %s"), HomeWalkWp, *Loc.ToString());
 						++HomeWalkWp; HomeWalkBest = 1e20f; HomeWalkActAt = Age;
-						if (HomeWalkWp > 8) { FlowSub = 3; FlowSubAt = Age; }
+						if (HomeWalkWp > 24) { FlowSub = 3; FlowSubAt = Age; }
 						return true;
 					}
 					const FVector Dir = FVector(Goal.X - Loc.X, Goal.Y - Loc.Y, 0.f).GetSafeNormal();
