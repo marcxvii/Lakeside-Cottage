@@ -11,7 +11,8 @@
 
 ALakesidePaintWallActor::ALakesidePaintWallActor()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
@@ -88,13 +89,15 @@ void ALakesidePaintWallActor::BuildStrips()
 	}
 	WeatheringRemaining.Empty();
 	StripProgress.Empty();
+	StripWetness.Empty();
+	StripPaintWorldZ.Empty();
 	StripBaseColors.Empty();
 	StripTargetColors.Empty();
 	StripCovered.Empty();
 	bFullyPainted = false;
 
 	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-	UMaterialInterface* BaseMat = ULakesideRenovationSubsystem::LoadSolidMaterial();
+	UMaterialInterface* BaseMat = LoadWallPaintMaterial();
 	if (!Cube || !BaseMat)
 	{
 		return;
@@ -126,13 +129,19 @@ void ALakesidePaintWallActor::BuildStrips()
 		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(BaseMat, this);
 		if (MID)
 		{
-			MID->SetVectorParameterValue(TEXT("Color"), UnpaintedColor);
+			MID->SetVectorParameterValue(TEXT("BaseColor"), UnpaintedColor);
+			MID->SetVectorParameterValue(TEXT("PaintColor"), UnpaintedColor);
+			MID->SetScalarParameterValue(TEXT("PaintProgress"), 0.0f);
+			MID->SetScalarParameterValue(TEXT("PaintWorldZ"), WallDimensions.Z * 0.5f);
+			MID->SetScalarParameterValue(TEXT("Wetness"), 0.0f);
 			Strip->SetMaterial(0, MID);
 		}
 
 		StripMeshes.Add(Strip);
 		StripMIDs.Add(MID);
 		StripProgress.Add(0.0f);
+		StripWetness.Add(0.0f);
+		StripPaintWorldZ.Add(0.0f);
 		StripBaseColors.Add(UnpaintedColor);
 		StripTargetColors.Add(UnpaintedColor);
 		StripCovered.Add(false);
@@ -163,11 +172,39 @@ void ALakesidePaintWallActor::BuildStrips()
 		WeatheringMIDs.Add(DirtMID);
 		UpdateStripVisual(i);
 	}
+	SetActorTickEnabled(false);
+}
+
+UMaterialInterface* ALakesidePaintWallActor::LoadWallPaintMaterial()
+{
+	if (!WallPaintMaterial)
+	{
+		WallPaintMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Reno_PaintWall.M_Reno_PaintWall"));
+	}
+	bUsingFallbackMaterial = (WallPaintMaterial == nullptr);
+	return bUsingFallbackMaterial ? ULakesideRenovationSubsystem::LoadSolidMaterial() : WallPaintMaterial.Get();
 }
 
 void ALakesidePaintWallActor::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	bool bAnyWet = false;
+	for (int32 i = 0; i < StripWetness.Num(); ++i)
+	{
+		if (StripWetness[i] > 0.001f)
+		{
+			StripWetness[i] = FMath::Max(0.0f, StripWetness[i] - DeltaTime * 0.45f);
+			if (StripMIDs.IsValidIndex(i) && StripMIDs[i])
+			{
+				StripMIDs[i]->SetScalarParameterValue(TEXT("Wetness"), StripWetness[i]);
+			}
+			bAnyWet = true;
+		}
+	}
+	if (!bAnyWet)
+	{
+		SetActorTickEnabled(false);
+	}
 }
 
 FText ALakesidePaintWallActor::GetInteractPrompt_Implementation(ALakesideCharacter* Interactor) const
@@ -220,20 +257,35 @@ bool ALakesidePaintWallActor::PaintAtWorldPoint(const FVector& WorldHitPoint, co
 		return false;
 	}
 
+	const float ContactWorldZ = WorldHitPoint.Z;
+
 	const bool ColorChanged = !StripTargetColors[Index].Equals(TargetColor, 0.02f);
 	if (ColorChanged)
 	{
-		// Blend over the current coat color so recoloring never flashes unpainted grey.
 		StripBaseColors[Index] = FMath::Lerp(StripBaseColors[Index], StripTargetColors[Index], StripProgress[Index]);
 		StripTargetColors[Index] = TargetColor;
 		StripProgress[Index] = 0.0f;
 	}
+	if (StripProgress[Index] <= KINDA_SMALL_NUMBER || ColorChanged)
+	{
+		StripPaintWorldZ[Index] = ContactWorldZ;
+	}
+	else
+	{
+		StripPaintWorldZ[Index] = FMath::Lerp(StripPaintWorldZ[Index], ContactWorldZ, FMath::Clamp(DeltaTime * 10.0f, 0.0f, 1.0f));
+	}
+	StripWetness[Index] = 1.0f;
+	if (StripMIDs.IsValidIndex(Index) && StripMIDs[Index])
+	{
+		StripMIDs[Index]->SetScalarParameterValue(TEXT("Wetness"), 1.0f);
+	}
+	SetActorTickEnabled(true);
+
 	const float PreviousProgress = StripProgress[Index];
 	StripProgress[Index] = FMath::Clamp(StripProgress[Index] + DeltaTime * 2.4f, 0.0f, 1.0f);
 	if (StripProgress[Index] >= 0.99f)
 	{
 		StripProgress[Index] = 1.0f;
-		// Once a strip has a full coat it stays painted while the player refreshes its color.
 		StripCovered[Index] = true;
 	}
 	UpdateStripVisual(Index);
@@ -245,19 +297,6 @@ bool ALakesidePaintWallActor::PaintAtWorldPoint(const FVector& WorldHitPoint, co
 			if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
 			{
 				Sub->ScheduleWallPaintSave();
-			}
-		}
-	}
-
-	LastPaintParticleAccum += DeltaTime;
-	if (LastPaintParticleAccum >= 0.16f)
-	{
-		LastPaintParticleAccum = 0.0f;
-		if (UWorld* World = GetWorld())
-		{
-			if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
-			{
-				Sub->SpawnBurstParticles(WorldHitPoint, GetActorForwardVector(), TargetColor, 2, 75.0f, 1.8f);
 			}
 		}
 	}
@@ -283,6 +322,8 @@ void ALakesidePaintWallActor::PaintWholeWallInstant(const FLinearColor& TargetCo
 	for (int32 i = 0; i < StripProgress.Num(); ++i)
 	{
 		StripProgress[i] = 1.0f;
+		StripWetness[i] = 0.0f;
+		StripPaintWorldZ[i] = GetActorTransform().TransformPosition(FVector(0, 0, WallDimensions.Z * 0.5f)).Z;
 		StripBaseColors[i] = TargetColor;
 		StripTargetColors[i] = TargetColor;
 		StripCovered[i] = true;
@@ -308,6 +349,8 @@ void ALakesidePaintWallActor::ResetWallState()
 	for (int32 i = 0; i < StripProgress.Num(); ++i)
 	{
 		StripProgress[i] = 0.0f;
+		StripWetness[i] = 0.0f;
+		StripPaintWorldZ[i] = GetActorTransform().TransformPosition(FVector(0, 0, WallDimensions.Z * 0.5f)).Z;
 		WeatheringRemaining[i] = 1.0f;
 		StripBaseColors[i] = UnpaintedColor;
 		StripTargetColors[i] = UnpaintedColor;
@@ -343,7 +386,10 @@ FLinearColor ALakesidePaintWallActor::GetStripVisualColor(int32 Index) const
 {
 	if (StripMIDs.IsValidIndex(Index) && StripMIDs[Index])
 	{
-		return StripMIDs[Index]->K2_GetVectorParameterValue(TEXT("Color"));
+		const FLinearColor Base = StripMIDs[Index]->K2_GetVectorParameterValue(TEXT("BaseColor"));
+		const FLinearColor Paint = StripMIDs[Index]->K2_GetVectorParameterValue(TEXT("PaintColor"));
+		const float P = StripMIDs[Index]->K2_GetScalarParameterValue(TEXT("PaintProgress"));
+		return FMath::Lerp(Base, Paint, P);
 	}
 	return StripProgress.IsValidIndex(Index) && StripBaseColors.IsValidIndex(Index) && StripTargetColors.IsValidIndex(Index)
 		? FMath::Lerp(StripBaseColors[Index], StripTargetColors[Index], StripProgress[Index])
@@ -371,6 +417,8 @@ void ALakesidePaintWallActor::RestorePaintState(const FLakesideSavedWallPaint& R
 		StripCovered[i] = Record.StripCovered.IsValidIndex(i) ? Record.StripCovered[i] : (StripProgress[i] >= 0.99f);
 		StripBaseColors[i] = Record.StripBaseColors.IsValidIndex(i) ? Record.StripBaseColors[i] : UnpaintedColor;
 		StripTargetColors[i] = Record.StripTargetColors.IsValidIndex(i) ? Record.StripTargetColors[i] : StripBaseColors[i];
+		StripWetness[i] = 0.0f;
+		StripPaintWorldZ[i] = GetActorTransform().TransformPosition(FVector(0, 0, WallDimensions.Z * 0.5f)).Z;
 		WeatheringRemaining[i] = Record.WeatheringRemaining.IsValidIndex(i)
 			? FMath::Clamp(Record.WeatheringRemaining[i], 0.0f, 1.0f)
 			: (StripCovered[i] ? 0.0f : 1.0f - StripProgress[i]);
@@ -385,8 +433,14 @@ void ALakesidePaintWallActor::UpdateStripVisual(int32 Index)
 	{
 		return;
 	}
-	const FLinearColor Blended = FMath::Lerp(StripBaseColors[Index], StripTargetColors[Index], StripProgress[Index]);
-	StripMIDs[Index]->SetVectorParameterValue(TEXT("Color"), Blended);
+	StripMIDs[Index]->SetVectorParameterValue(TEXT("BaseColor"), StripBaseColors[Index]);
+	StripMIDs[Index]->SetVectorParameterValue(TEXT("PaintColor"), StripTargetColors[Index]);
+	StripMIDs[Index]->SetScalarParameterValue(TEXT("PaintProgress"), StripProgress[Index]);
+	StripMIDs[Index]->SetScalarParameterValue(TEXT("PaintWorldZ"), StripPaintWorldZ[Index]);
+	if (bUsingFallbackMaterial)
+	{
+		StripMIDs[Index]->SetVectorParameterValue(TEXT("Color"), FMath::Lerp(StripBaseColors[Index], StripTargetColors[Index], StripProgress[Index]));
+	}
 	// Once covered, old marks stay gone even when the player chooses another color.
 	const float Coverage = StripCovered[Index] ? 1.0f : StripProgress[Index];
 	WeatheringRemaining[Index] = FMath::Min(WeatheringRemaining[Index], 1.0f - Coverage);

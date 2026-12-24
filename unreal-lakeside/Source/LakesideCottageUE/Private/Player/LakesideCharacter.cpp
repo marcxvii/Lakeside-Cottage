@@ -1222,22 +1222,39 @@ void ALakesideCharacter::RefreshToolVisualGeometry()
 	{
 		const FTransform Pose = bMop ? FTransform(FRotator(-49,180,0), FVector(56,-9,-22), FVector(.68))
 			: bHammer ? FTransform(FRotator(0,-32,-90), FVector(0,0,3))
-			: FTransform(FRotator(8,75,0), FVector(2,0,-5), FVector(.82));
+			: FTransform(FRotator(-1.14f, 86.85f, 105.0f), FVector(-3.85f, 3.67f, -4.12f), FVector(0.82f));
 		ToolHandleMesh->EmptyOverrideMaterials();
 		ToolHandleMesh->SetStaticMesh(Body);
 		ToolHandleMesh->SetRelativeTransform(Pose);
-		ToolHeadMesh->SetVisibility(bMop);
+		ToolHeadMesh->SetVisibility(bMop || CurrentTool == ELakesideTool::Roller);
+		ToolHeadMesh->EmptyOverrideMaterials();
 		if (bMop)
 		{
-			ToolHeadMesh->EmptyOverrideMaterials();
 			ToolHeadMesh->SetStaticMesh(Pad);
 			ToolHeadMesh->SetRelativeTransform(Pose);
+		}
+		else if (CurrentTool == ELakesideTool::Roller)
+		{
+			if (UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
+			{
+				ToolHeadMesh->SetStaticMesh(Cylinder);
+				ToolHeadMesh->SetRelativeLocation(FVector(2.013f, 2.04f, 18.04f));
+				ToolHeadMesh->SetRelativeRotation(FRotator(88.856f, 86.853f, 0.0f));
+				ToolHeadMesh->SetRelativeScale3D(FVector(0.0541f, 0.0541f, 0.1706f));
+				if (ToolHeadMID)
+				{
+					ToolHeadMesh->SetMaterial(0, ToolHeadMID);
+					ToolHeadMID->SetVectorParameterValue(TEXT("Color"), GetCurrentPaintColor());
+					ToolHeadMID->SetScalarParameterValue(TEXT("Roughness"), 0.62f);
+				}
+			}
 		}
 		return;
 	}
 	UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	ToolHandleMesh->SetStaticMesh(Cylinder);
 	ToolHeadMesh->SetStaticMesh(Cylinder);
+	ToolHeadMesh->SetVisibility(CurrentTool == ELakesideTool::Mop || CurrentTool == ELakesideTool::Roller);
 	ToolHandleMesh->SetMaterial(0,ToolHandleMID);
 	ToolHeadMesh->SetMaterial(0,ToolHeadMID);
 	if (CurrentTool == ELakesideTool::Mop)

@@ -68,6 +68,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
 	FText GetToolDetailText() const;
 
+	UStaticMeshComponent* GetToolHeadMeshComponent() const { return ToolHeadMesh; }
+
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
 	void SetHeldTrash(ALakesideTrashActor* Trash);
 

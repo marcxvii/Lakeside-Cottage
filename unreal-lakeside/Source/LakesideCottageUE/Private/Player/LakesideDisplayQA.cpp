@@ -2304,6 +2304,7 @@ namespace LakesideDisplayQA
 		bool bHomeFlowShot = false;
 		bool bHomeResume = false;
 		bool bPaintPersistShot = false;
+		bool bPaintFeelShot = false;
 		bool bPaintResume = false;
 		int32 PaintExpectedHome = -1;
 		int32 PaintSubStep = 0;
@@ -2504,6 +2505,236 @@ namespace LakesideDisplayQA
 			}
 			++ProbeStage; ProbeFrame=0; bRequestedShot=false; return true;
 		}
+		bool TickPaintFeelShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			UWorld* World = PC->GetWorld();
+			auto* Reno = World ? World->GetSubsystem<ULakesideRenovationSubsystem>() : nullptr;
+			ALakesidePaintWallActor* Wall = nullptr;
+			for (TActorIterator<ALakesidePaintWallActor> It(World); It; ++It)
+			{
+				if (It->ActorHasTag(TEXT("M2_PaintWall_Living"))) Wall = *It;
+			}
+			if (!World || !Reno || !Wall)
+			{
+				UE_LOG(LogLakeside, Error, TEXT("PaintFeelQA missing world or wall"));
+				FPlatformMisc::RequestExit(false, TEXT("PaintFeelQA.Failed"));
+				return false;
+			}
+			auto Key = [PC](FKey K, EInputEvent Event)
+			{
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0), K, Event, FPlatformTime::Cycles64()));
+			};
+			auto Tap = [&Key](FKey K) { Key(K, IE_Pressed); Key(K, IE_Released); };
+			auto AimStripAt = [&](int32 Strip, float HeightFrac)
+			{
+				const float LocalY = -Wall->WallDimensions.Y * 0.5f +
+					(Strip + 0.5f) * Wall->WallDimensions.Y / Wall->GetTotalStripCount();
+				const float LocalZ = Wall->WallDimensions.Z * FMath::Clamp(HeightFrac, 0.03f, 0.97f);
+				const FVector Eye = Pawn->GetFirstPersonCamera()->GetComponentLocation();
+				PC->SetControlRotation((Wall->GetActorTransform().TransformPosition(FVector(0, LocalY, LocalZ)) - Eye).Rotation());
+			};
+			auto Fail = [&](const TCHAR* Why)
+			{
+				Key(EKeys::LeftMouseButton, IE_Released);
+				UE_LOG(LogLakeside, Error, TEXT("PaintFeelQA failed stage=%d frame=%d why=%s p0=%.4f"),
+					ProbeStage, ProbeFrame, Why, Wall->GetStripProgress(0));
+				FPlatformMisc::RequestExit(false, TEXT("PaintFeelQA.Failed"));
+				return false;
+			};
+			auto NextStage = [&]()
+			{
+				++ProbeStage; ProbeFrame = 0; PaintSubStep = 0; PaintSubStepFrame = 0;
+				bRequestedShot = false; RenoStageAt = Age;
+				return true;
+			};
+			auto RequestShot = [&](const TCHAR* Name)
+			{
+				FScreenshotRequest::RequestScreenshot(FString(Name), true, false);
+				bRequestedShot = true;
+				return true;
+			};
+			if (ProbeFrame == 0) RenoStageAt = Age;
+			++ProbeFrame;
+			if (bRequestedShot)
+			{
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				return NextStage();
+			}
+
+			if (ProbeStage == 0)
+			{
+				if (ProbeFrame == 1)
+				{
+					Wall->ResetWallState();
+					const FVector StripLocal(0, -Wall->WallDimensions.Y * 0.5f + 0.5f * Wall->WallDimensions.Y / Wall->GetTotalStripCount(), 0.0f);
+					const FVector StripWorld = Wall->GetActorTransform().TransformPosition(StripLocal);
+					const FVector FaceNormal = Wall->GetActorTransform().TransformVector(FVector(1.0, 0.0, 0.0)).GetSafeNormal();
+					Pawn->SetActorLocation(StripWorld + FaceNormal * 215.0f - FVector(0.0, 0.0, 88.0f - 112.0f), false, nullptr, ETeleportType::TeleportPhysics);
+					UE_LOG(LogLakeside, Display, TEXT("PaintFeelQA cam=%s strip0world=%s normal=%s"), *Pawn->GetFirstPersonCamera()->GetComponentLocation().ToString(), *StripWorld.ToString(), *FaceNormal.ToString());
+					Tap(EKeys::Four);
+				}
+				AimStripAt(0, 0.50f);
+				if (Age - RenoStageAt < 1.2f || ProbeFrame < 30) return true;
+				if (Pawn->GetCurrentTool() != ELakesideTool::Roller) return Fail(TEXT("key 4 did not equip roller"));
+				return RequestShot(TEXT("paint_feel_0_before"));
+			}
+			if (ProbeStage == 1)
+			{
+				if (PaintSubStep == 1)
+				{
+					if (Pawn->GetCurrentTool() != ELakesideTool::Hammer)
+					{
+						if (ProbeFrame > 120) return Fail(TEXT("key 3 did not equip hammer"));
+						return true;
+					}
+					if (Pawn->GetToolHeadMeshComponent() && Pawn->GetToolHeadMeshComponent()->IsVisible())
+						return Fail(TEXT("roller sleeve stayed visible on hammer"));
+					Tap(EKeys::Four);
+					PaintSubStep = 2;
+					return true;
+				}
+				if (PaintSubStep == 2)
+				{
+					if (Pawn->GetCurrentTool() != ELakesideTool::Roller)
+					{
+						if (ProbeFrame > 180) return Fail(TEXT("key 4 did not re-equip roller"));
+						return true;
+					}
+					UStaticMeshComponent* H = Pawn->GetToolHeadMeshComponent();
+					auto* HM = H ? Cast<UMaterialInstanceDynamic>(H->GetMaterial(0)) : nullptr;
+					if (!HM || !H->IsVisible()) return Fail(TEXT("roller sleeve missing after re-equip"));
+					const FLinearColor SC = HM->K2_GetVectorParameterValue(TEXT("Color"));
+					const FLinearColor TC = Pawn->GetCurrentPaintColor();
+					if (FMath::Abs(SC.R - TC.R) + FMath::Abs(SC.G - TC.G) + FMath::Abs(SC.B - TC.B) > 0.02f)
+						return Fail(TEXT("re-equipped roller sleeve color mismatch"));
+					return NextStage();
+				}
+				if (ProbeFrame == 2 || ProbeFrame == 6 || ProbeFrame == 10) Tap(EKeys::C);
+				if (ProbeFrame < 16) return true;
+				if (Pawn->GetCurrentPaintName().ToString() != TEXT("湖蓝灰")) return Fail(TEXT("did not select lake blue"));
+				UStaticMeshComponent* Head = Pawn->GetToolHeadMeshComponent();
+				if (!Head || !Head->IsVisible()) return Fail(TEXT("roller sleeve not visible"));
+				auto* MID = Cast<UMaterialInstanceDynamic>(Head->GetMaterial(0));
+				if (!MID) return Fail(TEXT("roller sleeve MID missing"));
+				const FLinearColor SleeveCol = MID->K2_GetVectorParameterValue(TEXT("Color"));
+				const FLinearColor Target = Pawn->GetCurrentPaintColor();
+				if (FMath::Abs(SleeveCol.R - Target.R) + FMath::Abs(SleeveCol.G - Target.G) + FMath::Abs(SleeveCol.B - Target.B) > 0.02f)
+				{
+					UE_LOG(LogLakeside, Error, TEXT("PaintFeelQA sleeve=(%.3f,%.3f,%.3f) target=(%.3f,%.3f,%.3f)"),
+						SleeveCol.R, SleeveCol.G, SleeveCol.B, Target.R, Target.G, Target.B);
+					return Fail(TEXT("roller sleeve color mismatch"));
+				}
+				UE_LOG(LogLakeside, Display, TEXT("PaintFeelQA sleeve color matched paint: %.3f %.3f %.3f"), SleeveCol.R, SleeveCol.G, SleeveCol.B);
+				return NextStage();
+			}
+			if (ProbeStage == 2)
+			{
+				AimStripAt(0, 0.25f);
+				const float P = Wall->GetStripProgress(0);
+				if (P < 0.20f)
+				{
+					Key(EKeys::LeftMouseButton, IE_Pressed);
+					if (Age - RenoStageAt > 8.0f) return Fail(TEXT("partial paint timeout"));
+					return true;
+				}
+				Key(EKeys::LeftMouseButton, IE_Released);
+				PaintSubStep = 1; PaintSubStepFrame = ProbeFrame;
+				UE_LOG(LogLakeside, Display, TEXT("PaintFeelQA partial strip0 p=%.4f"), P);
+				return NextStage();
+			}
+			if (ProbeStage == 3)
+			{
+				AimStripAt(0, 0.32f);
+				if (ProbeFrame < 25) return true;
+				return RequestShot(TEXT("paint_feel_1_spread_partial"));
+			}
+			if (ProbeStage == 4)
+			{
+				if (ProbeFrame == 1) PaintSubStepFrame = FMath::RoundToInt(Age * 1000.0f);
+				UStaticMeshComponent* StripMesh = nullptr;
+				for (UStaticMeshComponent* M : TInlineComponentArray<UStaticMeshComponent*>(Wall))
+				{
+					if (M->GetName() == TEXT("PaintStrip_0")) StripMesh = M;
+				}
+				if (!StripMesh) return Fail(TEXT("PaintStrip_0 component missing"));
+				auto* MID = Cast<UMaterialInstanceDynamic>(StripMesh->GetMaterial(0));
+				if (!MID) return Fail(TEXT("PaintStrip_0 MID missing"));
+				const float W = MID->K2_GetScalarParameterValue(TEXT("Wetness"));
+				if (Age - (PaintSubStepFrame / 1000.0f) < 2.4f) return true;
+				if (W > 0.25f)
+				{
+					UE_LOG(LogLakeside, Error, TEXT("PaintFeelQA wetness did not decay: %.3f"), W);
+					return Fail(TEXT("wetness not decaying"));
+				}
+				UE_LOG(LogLakeside, Display, TEXT("PaintFeelQA wetness decayed to %.3f"), W);
+				return NextStage();
+			}
+			if (ProbeStage == 5)
+			{
+				// Paint remaining strips sequentially: advance PaintSubStep only after IE_Released processed.
+				if (PaintSubStep >= 6)
+				{
+					Key(EKeys::LeftMouseButton, IE_Released);
+					if (!Wall->IsFullyPainted()) return Fail(TEXT("wall not fully painted after 6 strips"));
+					return NextStage();
+				}
+				if (PaintSubStepFrame > 0 && ProbeFrame < PaintSubStepFrame + 3)
+				{
+					return true;
+				}
+				const int32 TargetStrip = PaintSubStep;
+				AimStripAt(TargetStrip, 0.45f);
+				if (Wall->IsStripCovered(TargetStrip))
+				{
+					Key(EKeys::LeftMouseButton, IE_Released);
+					PaintSubStep++;
+					PaintSubStepFrame = ProbeFrame;
+					return true;
+				}
+				Key(EKeys::LeftMouseButton, IE_Pressed);
+				if (Age - RenoStageAt > 20.0f) return Fail(TEXT("full paint timeout"));
+				return true;
+			}
+			if (ProbeStage == 6)
+			{
+				if (ProbeFrame == 1)
+				{
+					const FVector FaceNormal = Wall->GetActorTransform().TransformVector(FVector(1.0, 0.0, 0.0)).GetSafeNormal();
+					const FVector CenterBase = Wall->GetActorTransform().TransformPosition(FVector(0, 0, 0));
+					Pawn->SetActorLocation(CenterBase + FaceNormal * 320.0f - FVector(0, 0, 40.0f), false, nullptr, ETeleportType::TeleportPhysics);
+				}
+				const FVector Center = Wall->GetActorTransform().TransformPosition(FVector(0, 0, 112.0f));
+				PC->SetControlRotation((Center - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+				if (!Wall->IsFullyPainted()) return Fail(TEXT("wall not fully painted"));
+				if (ProbeFrame < 25) return true;
+				return RequestShot(TEXT("paint_feel_2_blue_done"));
+			}
+			if (ProbeStage == 7)
+			{
+				if (ProbeFrame == 2) Tap(EKeys::C);
+				if (ProbeFrame < 8) return true;
+				if (Pawn->GetCurrentPaintName().ToString() != TEXT("原木暖褐")) return Fail(TEXT("did not select warm brown"));
+				UStaticMeshComponent* Head = Pawn->GetToolHeadMeshComponent();
+				auto* MID = Head ? Cast<UMaterialInstanceDynamic>(Head->GetMaterial(0)) : nullptr;
+				if (!MID) return Fail(TEXT("sleeve MID missing after C"));
+				const FLinearColor SleeveCol = MID->K2_GetVectorParameterValue(TEXT("Color"));
+				if (FMath::Abs(SleeveCol.R - 0.24f) > 0.02f || FMath::Abs(SleeveCol.G - 0.14f) > 0.02f)
+				{
+					UE_LOG(LogLakeside, Error, TEXT("PaintFeelQA brown sleeve=(%.3f,%.3f,%.3f)"), SleeveCol.R, SleeveCol.G, SleeveCol.B);
+					return Fail(TEXT("sleeve did not update to warm brown"));
+				}
+				return RequestShot(TEXT("paint_feel_3_brown_sleeve"));
+			}
+			if (ProbeStage == 8)
+			{
+				UE_LOG(LogLakeside, Display, TEXT("PaintFeelQA complete"));
+				FPlatformMisc::RequestExit(false, TEXT("PaintFeelQA.Done"));
+				return false;
+			}
+			return NextStage();
+		}
+
 		bool TickPaintPersistShot(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
 			UWorld* World = PC->GetWorld();
@@ -3710,7 +3941,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bPaintPersistShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bPaintPersistShot || bPaintFeelShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -3725,6 +3956,7 @@ namespace LakesideDisplayQA
 			if (bHomeFlowShot) return TickHomeFlowShot(PC, Pawn);
 			if (bOrderFlowShot) return TickOrderFlowShot(PC, Pawn);
 			if (bRenoShot) return TickRenoShot(PC, Pawn);
+			if (bPaintFeelShot) return TickPaintFeelShot(PC, Pawn);
 			if (bPaintPersistShot) return TickPaintPersistShot(PC, Pawn);
 			if (bSettlementShot) return TickSettlementShot(PC, Pawn);
 			if (bRepairShot) return TickRepairShot(PC, Pawn);
@@ -3861,6 +4093,7 @@ namespace LakesideDisplayQA
 			Run.bTrashShot = FParse::Param(FCommandLine::Get(), TEXT("TrashShot"));
 			Run.bRenoShot = FParse::Param(FCommandLine::Get(), TEXT("RenoShot"));
 			Run.bPaintPersistShot = FParse::Param(FCommandLine::Get(), TEXT("PaintPersistQA"));
+			Run.bPaintFeelShot = FParse::Param(FCommandLine::Get(), TEXT("PaintFeelQA"));
 			Run.bPaintResume = FParse::Param(FCommandLine::Get(), TEXT("PaintResume"));
 			FParse::Value(FCommandLine::Get(), TEXT("PaintExpectedHome="), Run.PaintExpectedHome);
 			Run.bSettlementShot = FParse::Param(FCommandLine::Get(), TEXT("SettlementShot"));

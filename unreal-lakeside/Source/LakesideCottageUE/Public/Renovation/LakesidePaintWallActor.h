@@ -7,6 +7,7 @@
 
 struct FLakesideSavedWallPaint;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class USceneComponent;
 class UStaticMeshComponent;
 
@@ -84,6 +85,11 @@ private:
 	void BuildStrips();
 	int32 FindNearestStripIndex(const FVector& WorldHitPoint) const;
 	void UpdateStripVisual(int32 Index);
+	UMaterialInterface* LoadWallPaintMaterial();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> WallPaintMaterial;
+	bool bUsingFallbackMaterial = false;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> StripMeshes;
@@ -98,10 +104,11 @@ private:
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> WeatheringMIDs;
 
 	TArray<float> StripProgress;
+	TArray<float> StripWetness;
+	TArray<float> StripPaintWorldZ;
 	TArray<float> WeatheringRemaining;
 	TArray<FLinearColor> StripBaseColors;
 	TArray<FLinearColor> StripTargetColors;
 	TArray<bool> StripCovered;
 	bool bFullyPainted = false;
-	float LastPaintParticleAccum = 0.0f;
 };
