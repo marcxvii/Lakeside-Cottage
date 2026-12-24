@@ -12,6 +12,10 @@
 #include "InputKeyEventArgs.h"
 #include "Core/LakesideHUD.h"
 #include "Interaction/LakesideDoorActor.h"
+#include "Interaction/LakesideLightActor.h"
+#include "Interaction/LakesideSeatActor.h"
+#include "Engine/Light.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Player/LakesideInteractComponent.h"
 #include "Renovation/LakesideRepairSpotActor.h"
 #include "Renovation/LakesidePaintWallActor.h"
@@ -2626,6 +2630,312 @@ namespace LakesideDisplayQA
 			return 0;
 		}
 
+		bool bHomeExtrasShot = false;
+		bool bExtrasPendingShot = false;
+		bool bExtrasActed = false;
+		float ExtrasAt = 0.f;
+		float ExtrasActAt = 0.f;
+		float ExtrasMaxX = -1e20f;
+		float ExtrasMinX = 1e20f;
+		int32 ExtrasSeg = 0;
+		float ExtrasBestDist = 1e20f;
+		float ExtrasProgressAt = 0.f;
+		float ExtrasShotWaitAt = 0.f;
+		TMap<FString, float> ExtrasInit;
+
+		bool TickHomeExtrasShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			auto* World = PC->GetWorld();
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto Fail = [this](const TCHAR* Why) {
+				UE_LOG(LogLakeside, Error, TEXT("HomeExtrasQA failed stage=%d reason=%s"), ProbeStage, Why);
+				FPlatformMisc::RequestExit(false, TEXT("HomeExtrasQA.Failed"));
+				return false;
+			};
+			if (!Save || !Pawn || !Pawn->GetFirstPersonCamera() || !Pawn->GetInteractComponent()) return Fail(TEXT("missing pawn/save"));
+			auto Key = [PC](FKey K, EInputEvent Event) {
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0), K, Event, FPlatformTime::Cycles64()));
+			};
+			auto TapE = [&]() { Key(EKeys::E, IE_Pressed); Key(EKeys::E, IE_Released); };
+			auto CamLoc = [&]() { return Pawn->GetFirstPersonCamera()->GetComponentLocation(); };
+			auto AimAt = [&](const FVector& Target) { PC->SetControlRotation((Target - CamLoc()).Rotation()); };
+			auto Focused = [&]() { return Pawn->GetInteractComponent()->GetFocusedActor(); };
+			auto PromptHas = [&](const TCHAR* Sub) { return Pawn->GetInteractComponent()->GetFocusedPrompt().ToString().Contains(Sub); };
+			auto Advance = [&](bool bShot) {
+				UE_LOG(LogLakeside, Display, TEXT("HomeExtrasQA stage=%d ok loc=%s prompt=%s"),
+					ProbeStage, *Pawn->GetActorLocation().ToString(), *Pawn->GetInteractComponent()->GetFocusedPrompt().ToString());
+				++ProbeStage; ProbeFrame = 0; bExtrasActed = false; ExtrasAt = Age; ExtrasActAt = 0.f;
+				ExtrasSeg = 0; ExtrasBestDist = 1e20f; ExtrasProgressAt = Age;
+				if (bShot) { FScreenshotRequest::RequestScreenshot(true); bExtrasPendingShot = true; ExtrasShotWaitAt = Age; }
+				return true;
+			};
+			auto FindSwitch = [&](const TCHAR* Label) -> ALakesideLightActor* {
+				for (TActorIterator<ALakesideLightActor> It(World); It; ++It)
+					if (It->GetActorLabel() == Label) return *It;
+				return nullptr;
+			};
+			auto FindSeat = [&]() -> ALakesideSeatActor* {
+				for (TActorIterator<ALakesideSeatActor> It(World); It; ++It)
+					if (It->GetActorLabel() == TEXT("Seat_TerraceBench")) return *It;
+				return nullptr;
+			};
+			auto FindDoorBack = [&]() -> ALakesideDoorActor* {
+				ALakesideDoorActor* Best = nullptr; double BestD = 1e20;
+				for (TActorIterator<ALakesideDoorActor> It(World); It; ++It)
+				{
+					const double D = FVector::DistSquared(It->GetActorLocation(), FVector(410, 495, 36));
+					if (D < BestD) { BestD = D; Best = *It; }
+				}
+				return Best;
+			};
+			auto LightIntensity = [&](const TCHAR* Label) -> float {
+				for (TActorIterator<ALight> It(World); It; ++It)
+					if (It->GetActorLabel() == Label)
+						if (ULightComponent* Comp = It->GetLightComponent()) return Comp->Intensity;
+				return -1.f;
+			};
+			auto StandTeleport = [&](float X, float Y) -> bool {
+				const int32 Modes[2] = {0, 3};
+				for (int32 Mode : Modes)
+				{
+					float GroundZ = 0.f;
+					if (FlowStandAt(World, Pawn, X, Y, Mode, GroundZ))
+					{
+						Pawn->SetActorLocation(FVector(X, Y, GroundZ + 88.f), false, nullptr, ETeleportType::TeleportPhysics);
+						return true;
+					}
+				}
+				return false;
+			};
+			auto InteriorLabelsRestored = [&]() {
+				const TCHAR* Labels[] = {TEXT("CABIN_Light_0"), TEXT("CABIN_Light_1"), TEXT("CABIN_Light_2"), TEXT("CABIN_Light_Bedroom"), TEXT("CABIN_Light_Study")};
+				for (const TCHAR* Label : Labels)
+				{
+					const float* Init = ExtrasInit.Find(FString(Label));
+					if (!Init || FMath::Abs(LightIntensity(Label) - *Init) > 1.f) return false;
+				}
+				return true;
+			};
+			if (bExtrasPendingShot)
+			{
+				if (FScreenshotRequest::IsScreenshotRequested() && Age - ExtrasShotWaitAt < 15.f) return true;
+				bExtrasPendingShot = false;
+				return true;
+			}
+			if (ProbeStage >= 12)
+			{
+				UE_LOG(LogLakeside, Display, TEXT("HomeExtrasQA completed doorback switches seat"));
+				FPlatformMisc::RequestExit(false, TEXT("HomeExtrasQA.Done"));
+				return false;
+			}
+			++ProbeFrame;
+			const float StageLimit = (ProbeStage == 9 || ProbeStage == 10) ? 60.f : 25.f;
+			if (Age - ExtrasAt > StageLimit) return Fail(TEXT("timeout"));
+
+			if (ProbeStage == 0)
+			{
+				if (ProbeFrame > 1) return true;
+				Save->ResetSaveData();
+				auto* SwInt = FindSwitch(TEXT("Switch_Interior"));
+				auto* SwPorch = FindSwitch(TEXT("Switch_Porch"));
+				auto* Seat = FindSeat();
+				auto* DoorBack = FindDoorBack();
+				if (!SwInt || !SwPorch || !Seat || !DoorBack) return Fail(TEXT("actor missing"));
+				if (!SwInt->IsLightOn() || !SwPorch->IsLightOn()) return Fail(TEXT("switches start off"));
+				if (DoorBack->IsOpen()) return Fail(TEXT("back door starts open"));
+				const TCHAR* Labels[] = {TEXT("CABIN_Light_0"), TEXT("CABIN_Light_1"), TEXT("CABIN_Light_2"), TEXT("CABIN_Light_Bedroom"), TEXT("CABIN_Light_Study"), TEXT("PorchLight")};
+				for (const TCHAR* Label : Labels)
+				{
+					const float V = LightIntensity(Label);
+					if (V <= 0.f) return Fail(TEXT("initial light intensity missing"));
+					ExtrasInit.Add(FString(Label), V);
+				}
+				if (!StandTeleport(-306.f, -188.f)) return Fail(TEXT("interior switch station blocked"));
+				return Advance(false);
+			}
+			if (ProbeStage == 1)
+			{
+				auto* SwInt = FindSwitch(TEXT("Switch_Interior"));
+				if (!SwInt) return Fail(TEXT("interior switch missing"));
+				AimAt(SwInt->GetActorLocation());
+				if (!bExtrasActed && Focused() == SwInt) { TapE(); bExtrasActed = true; ExtrasActAt = Age; }
+				if (bExtrasActed && Age - ExtrasActAt > 0.4f)
+				{
+					if (SwInt->IsLightOn()) return Fail(TEXT("interior switch stayed on"));
+					const TCHAR* Labels[] = {TEXT("CABIN_Light_0"), TEXT("CABIN_Light_1"), TEXT("CABIN_Light_2"), TEXT("CABIN_Light_Bedroom"), TEXT("CABIN_Light_Study")};
+					for (const TCHAR* Label : Labels)
+						if (LightIntensity(Label) > 0.01f) return Fail(TEXT("interior light not zero"));
+					if (!PromptHas(TEXT("开灯"))) return Fail(TEXT("interior prompt not reopen"));
+					return Advance(true);
+				}
+				return true;
+			}
+			if (ProbeStage == 2)
+			{
+				auto* SwInt = FindSwitch(TEXT("Switch_Interior"));
+				if (!SwInt) return Fail(TEXT("interior switch missing"));
+				AimAt(SwInt->GetActorLocation());
+				if (!bExtrasActed && Focused() == SwInt) { TapE(); bExtrasActed = true; ExtrasActAt = Age; }
+				if (bExtrasActed && Age - ExtrasActAt > 0.4f)
+				{
+					if (!SwInt->IsLightOn()) return Fail(TEXT("interior switch stayed off"));
+					if (!InteriorLabelsRestored()) return Fail(TEXT("interior intensities not restored"));
+					return Advance(false);
+				}
+				return true;
+			}
+			if (ProbeStage == 3)
+			{
+				if (ProbeFrame > 1) return true;
+				if (!StandTeleport(-514.f, -188.f)) return Fail(TEXT("porch switch station blocked"));
+				return Advance(false);
+			}
+			if (ProbeStage == 4)
+			{
+				auto* SwPorch = FindSwitch(TEXT("Switch_Porch"));
+				if (!SwPorch) return Fail(TEXT("porch switch missing"));
+				AimAt(SwPorch->GetActorLocation());
+				if (!bExtrasActed && Focused() == SwPorch) { TapE(); bExtrasActed = true; ExtrasActAt = Age; }
+				if (bExtrasActed && Age - ExtrasActAt > 0.4f)
+				{
+					if (SwPorch->IsLightOn()) return Fail(TEXT("porch switch stayed on"));
+					if (LightIntensity(TEXT("PorchLight")) > 0.01f) return Fail(TEXT("porch light not zero"));
+					if (!PromptHas(TEXT("开灯"))) return Fail(TEXT("porch prompt not reopen"));
+					return Advance(true);
+				}
+				return true;
+			}
+			if (ProbeStage == 5)
+			{
+				auto* SwPorch = FindSwitch(TEXT("Switch_Porch"));
+				if (!SwPorch) return Fail(TEXT("porch switch missing"));
+				AimAt(SwPorch->GetActorLocation());
+				if (!bExtrasActed && Focused() == SwPorch) { TapE(); bExtrasActed = true; ExtrasActAt = Age; }
+				if (bExtrasActed && Age - ExtrasActAt > 0.4f)
+				{
+					if (!SwPorch->IsLightOn()) return Fail(TEXT("porch switch stayed off"));
+					const float* Init = ExtrasInit.Find(TEXT("PorchLight"));
+					if (!Init || FMath::Abs(LightIntensity(TEXT("PorchLight")) - *Init) > 1.f) return Fail(TEXT("porch intensity not restored"));
+					return Advance(false);
+				}
+				return true;
+			}
+			if (ProbeStage == 6)
+			{
+				auto* Seat = FindSeat();
+				if (!Seat) return Fail(TEXT("seat missing"));
+				if (ProbeFrame == 1 && !StandTeleport(-500.f, -340.f)) return Fail(TEXT("seat station blocked"));
+				if (!bExtrasActed) AimAt(FVector(-560, -340, 55));
+				if (!bExtrasActed && Focused() == Seat) { TapE(); bExtrasActed = true; ExtrasActAt = Age; }
+				if (bExtrasActed && Age - ExtrasActAt > 0.6f)
+				{
+					if (Pawn->GetCurrentSeat() != Seat) return Fail(TEXT("not seated"));
+					if (FVector::Dist(CamLoc(), Seat->GetSitCameraTransform().GetLocation()) > 30.f) return Fail(TEXT("camera not at sit eye"));
+					if (Pawn->GetCharacterMovement()->MovementMode != MOVE_None) return Fail(TEXT("movement not disabled while seated"));
+					if (!PromptHas(TEXT("起身"))) return Fail(TEXT("stand prompt missing"));
+					return Advance(true);
+				}
+				return true;
+			}
+			if (ProbeStage == 7)
+			{
+				auto* Seat = FindSeat();
+				if (!Seat) return Fail(TEXT("seat missing"));
+				if (!bExtrasActed && Age - ExtrasAt > 0.4f) { TapE(); bExtrasActed = true; ExtrasActAt = Age; }
+				if (bExtrasActed && Age - ExtrasActAt > 1.6f)
+				{
+					if (Pawn->GetCurrentSeat() != nullptr) return Fail(TEXT("still seated after E"));
+					UCharacterMovementComponent* Move = Pawn->GetCharacterMovement();
+					if (!Move || Move->MovementMode != MOVE_Walking || !Move->IsMovingOnGround()) return Fail(TEXT("not walking on ground after stand"));
+					if (FVector::Dist2D(Pawn->GetActorLocation(), Seat->GetStandLocation()) > 90.f) return Fail(TEXT("stand location far from anchor"));
+					const float Z = Pawn->GetActorLocation().Z;
+					if (Z < 85.f || Z > 165.f) return Fail(TEXT("stand height off terrace"));
+					return Advance(false);
+				}
+				return true;
+			}
+			if (ProbeStage == 8)
+			{
+				auto* DoorBack = FindDoorBack();
+				if (!DoorBack) return Fail(TEXT("back door missing"));
+				if (ProbeFrame == 1 && !StandTeleport(320.f, 465.f)) return Fail(TEXT("back door station blocked"));
+				AimAt(FVector(410, 495, 115));
+				if (!bExtrasActed && Focused() == DoorBack) { TapE(); bExtrasActed = true; ExtrasActAt = Age; }
+				if (bExtrasActed && Age - ExtrasActAt > 1.0f)
+				{
+					if (!DoorBack->IsOpen()) return Fail(TEXT("back door did not open"));
+					if (DoorBack->GetDoorMesh())
+					{
+						const float MeshYaw = DoorBack->GetDoorMesh()->GetComponentRotation().Yaw;
+						if (FMath::Abs(FMath::Abs(MeshYaw) - 90.f) > 20.f) return Fail(TEXT("back door panel did not swing open"));
+						UE_LOG(LogLakeside, Display, TEXT("HomeExtrasQA doorback open mesh=%s yaw=%.1f"),
+							*DoorBack->GetDoorMesh()->GetComponentLocation().ToString(), MeshYaw);
+					}
+					return Advance(false);
+				}
+				return true;
+			}
+			auto SteerSeg = [&](const FVector& Target, float Tol) -> int32 {
+				const FVector Here = Pawn->GetActorLocation();
+				const float D = FVector::Dist2D(Here, Target);
+				if (D < Tol) return 1;
+				if (D < ExtrasBestDist - 12.f) { ExtrasBestDist = D; ExtrasProgressAt = Age; }
+				if (Age - ExtrasProgressAt > 4.f) return -1;
+				const FVector Dir = FVector(Target.X - Here.X, Target.Y - Here.Y, 0.f).GetSafeNormal();
+				PC->SetControlRotation(FRotator(0.f, Dir.Rotation().Yaw, 0.f));
+				Pawn->AddMovementInput(Dir, 1.f);
+				return 0;
+			};
+			if (ProbeStage == 9)
+			{
+				ExtrasMaxX = FMath::Max(ExtrasMaxX, Pawn->GetActorLocation().X);
+				const FVector Segs[2] = {FVector(375, 495, 0), FVector(560, 495, 0)};
+				const int32 R = SteerSeg(Segs[ExtrasSeg], ExtrasSeg == 0 ? 45.f : 50.f);
+				if (R < 0) { UE_LOG(LogLakeside, Error, TEXT("HomeExtrasQA steer out stuck seg=%d loc=%s"), ExtrasSeg, *Pawn->GetActorLocation().ToString()); return Fail(TEXT("walk out stuck")); }
+				if (R == 1)
+				{
+					if (ExtrasSeg == 0) { ++ExtrasSeg; ExtrasBestDist = 1e20f; ExtrasProgressAt = Age; return true; }
+					if (ExtrasMaxX < 450.f) return Fail(TEXT("pawn never exited doorway"));
+					PC->SetControlRotation(FRotator(0.f, 180.f, 0.f));
+					return Advance(true);
+				}
+				return true;
+			}
+			if (ProbeStage == 10)
+			{
+				ExtrasMinX = FMath::Min(ExtrasMinX, Pawn->GetActorLocation().X);
+				const FVector Segs[2] = {FVector(375, 495, 0), FVector(320, 465, 0)};
+				const int32 R = SteerSeg(Segs[ExtrasSeg], ExtrasSeg == 0 ? 45.f : 50.f);
+				if (R < 0) { UE_LOG(LogLakeside, Error, TEXT("HomeExtrasQA steer in stuck seg=%d loc=%s"), ExtrasSeg, *Pawn->GetActorLocation().ToString()); return Fail(TEXT("walk in stuck")); }
+				if (R == 1)
+				{
+					if (ExtrasSeg == 0) { ++ExtrasSeg; ExtrasBestDist = 1e20f; ExtrasProgressAt = Age; return true; }
+					if (ExtrasMinX > 380.f) return Fail(TEXT("pawn never re-entered"));
+					return Advance(false);
+				}
+				return true;
+			}
+			if (ProbeStage == 11)
+			{
+				auto* DoorBack = FindDoorBack();
+				if (!DoorBack || !DoorBack->GetDoorMesh()) return Fail(TEXT("back door missing"));
+				AimAt(DoorBack->GetDoorMesh()->GetComponentLocation() + FVector(0, 0, 45));
+				if (!bExtrasActed && Focused() == DoorBack) { TapE(); bExtrasActed = true; ExtrasActAt = Age; }
+				if (bExtrasActed && Age - ExtrasActAt > 1.2f)
+				{
+					if (DoorBack->IsOpen()) return Fail(TEXT("back door did not close"));
+					if (!DoorBack->GetDoorMesh() || DoorBack->GetDoorMesh()->GetCollisionEnabled() != ECollisionEnabled::QueryAndPhysics)
+						return Fail(TEXT("closed door collision not restored"));
+					if (FMath::Abs(DoorBack->GetDoorMesh()->GetComponentRotation().Yaw) > 20.f)
+						return Fail(TEXT("back door panel did not swing shut"));
+					return Advance(true);
+				}
+				return true;
+			}
+			return Fail(TEXT("invalid stage"));
+		}
+
 		bool bHomeFlowShot = false;
 		bool bHomeResume = false;
 		bool bPaintPersistShot = false;
@@ -4916,7 +5226,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bPaintPersistShot || bPaintFeelShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bPaintPersistShot || bPaintFeelShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot || bHomeExtrasShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -4929,6 +5239,7 @@ namespace LakesideDisplayQA
 			if (bDeviceShot) return TickDeviceShot(PC, Pawn);
 			if (bGuideShot) return TickGuideShot(PC, Pawn);
 			if (bHomeFlowShot) return TickHomeFlowShot(PC, Pawn);
+			if (bHomeExtrasShot) return TickHomeExtrasShot(PC, Pawn);
 			if (bOrderFlowShot) return TickOrderFlowShot(PC, Pawn);
 			if (bRenoShot) return TickRenoShot(PC, Pawn);
 			if (bPaintFeelShot) return TickPaintFeelShot(PC, Pawn);
@@ -5086,6 +5397,7 @@ namespace LakesideDisplayQA
 			Run.bHomeResume = FParse::Param(FCommandLine::Get(), TEXT("HomeResume"));
 			Run.bHomeFinish = FParse::Param(FCommandLine::Get(), TEXT("HomeFinish"));
 			Run.bHomeWalkShot = FParse::Param(FCommandLine::Get(), TEXT("HomeWalkShot"));
+			Run.bHomeExtrasShot = FParse::Param(FCommandLine::Get(), TEXT("HomeExtrasShot"));
 			if (Run.bHomeWalkShot && !Run.bHomeFlowShot)
 			{
 				UE_LOG(LogLakeside, Error, TEXT("DisplayQA HomeWalkShot requires HomeFlowShot"));
