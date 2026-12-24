@@ -81,6 +81,133 @@ namespace LakesideDisplayQA
 		bool bCarryShot = false;
 		bool bFurnitureShot = false;
 		bool bGuideShot = false;
+		bool bDeviceShot = false;
+		int32 DevicePhase = 0;
+		bool bDeviceStartupChecked = false;
+		FVector DeviceMoveStart;
+		float DeviceYawStart = 0;
+
+		bool TickDeviceShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			auto* World = PC->GetWorld();
+			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			auto* Commission = World->GetSubsystem<ULakesideCommissionSubsystem>();
+			ALakesideDirtActor* Dirt = nullptr;
+			for (TActorIterator<ALakesideDirtActor> It(World); It; ++It)
+				if (It->ActorHasTag(TEXT("M2_Dirt_Porch"))) Dirt = *It;
+			auto Fail = [this](const TCHAR* Reason) {
+				UE_LOG(LogLakeside, Error, TEXT("DeviceQA failed phase=%d stage=%d reason=%s"), DevicePhase, ProbeStage, Reason);
+				FPlatformMisc::RequestExit(false, TEXT("DeviceQA.Failed")); return false;
+			};
+			if (!HUD || !Save || !Reno || !Commission || !Dirt) return Fail(TEXT("missing subsystem or dirt"));
+			if (!bDeviceStartupChecked) {
+				bDeviceStartupChecked = true;
+				if (Save->HasLoadedSave() != (DevicePhase > 0) ||
+					(DevicePhase > 0 && (HUD->IsOpeningIntroVisible() || Pawn->IsOpeningIntroLocked() ||
+					FVector::Dist2D(Pawn->GetActorLocation(), FVector(-675,-120,124)) > 20.f ||
+					FMath::Abs(FMath::FindDeltaAngleDegrees(0.f, PC->GetControlRotation().Yaw)) > 1.f))) return Fail(TEXT("resume location or opening"));
+				UE_LOG(LogLakeside, Display, TEXT("DeviceQA startup phase=%d loaded=%d location=%s"), DevicePhase, Save->HasLoadedSave(), *Pawn->GetActorLocation().ToString());
+			}
+			auto Key = [PC](FKey K, EInputEvent Event) {
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0), K, Event, FPlatformTime::Cycles64()));
+			};
+			auto Tap = [&Key](FKey K) { Key(K, IE_Pressed); Key(K, IE_Released); };
+			// Preserve the real arrival timing rather than forcing HUD private state.
+			if (DevicePhase == 0 && Age < 44.f) {
+				Pawn->SetActorLocation(FVector(240,20,124), false, nullptr, ETeleportType::TeleportPhysics);
+				return true;
+			}
+			if (ProbeStage == 12) {
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				UE_LOG(LogLakeside, Display, TEXT("DeviceQA completed phase=%d"), DevicePhase);
+				FPlatformMisc::RequestExit(false, TEXT("DeviceQA.Done")); return false;
+			}
+			if (ProbeFrame++ == 0) {
+				RenoStageAt = Age;
+				if (ProbeStage == 0 && DevicePhase == 0) { Save->ResetSaveData(); Reno->ResetAllForPreview(); }
+				if (ProbeStage == 0 && (HUD->IsDeviceOpen() || PC->IsMoveInputIgnored() || PC->IsLookInputIgnored() || PC->bShowMouseCursor))
+					return Fail(TEXT("startup input"));
+				if (ProbeStage == 1) Tap(EKeys::M);
+				if (ProbeStage == 2) { if (DevicePhase == 3) { HUD->CloseDevice(); HUD->CloseDevice(); } else Tap(DevicePhase == 1 ? EKeys::Escape : EKeys::M); }
+				if (ProbeStage == 3 || ProbeStage == 8) {
+					Pawn->SetActorLocation(FVector(-675,-120,124), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetControlRotation(FRotator(0,0,0));
+					DeviceMoveStart = Pawn->GetActorLocation(); Key(EKeys::D, IE_Pressed);
+				}
+				if (ProbeStage == 4 || ProbeStage == 9) DeviceYawStart = PC->GetControlRotation().Yaw;
+				if (ProbeStage == 5 || ProbeStage == 10) {
+					Pawn->SetActorLocation(FVector(-675,-120,124), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetControlRotation((Dirt->GetActorLocation() - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+					Dirt->ResetDirtState(); Tap(EKeys::Two);
+				}
+				if (ProbeStage == 6) {
+					Pawn->SetActorLocation(FVector(240,20,124), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetControlRotation(FRotator(0,90,0)); Tap(EKeys::F);
+				}
+				if (ProbeStage == 7) { if (DevicePhase == 3) { HUD->CloseDevice(); HUD->CloseDevice(); } else Tap(DevicePhase == 2 ? EKeys::Escape : EKeys::F); }
+				if (ProbeStage == 11) {
+					Pawn->SetActorLocation(FVector(240,20,124), false, nullptr, ETeleportType::TeleportPhysics);
+					Tap(EKeys::F);
+				}
+			}
+			if (ProbeFrame == 4) {
+				if (ProbeStage == 1) { HUD->SetPhoneTab(1); HUD->SetShowShed(DevicePhase < 3); }
+				if (ProbeStage == 6) HUD->SetOsPage(1);
+				if (ProbeStage == 5 || ProbeStage == 10) Key(EKeys::LeftMouseButton, IE_Pressed);
+				if (ProbeStage == 11) {
+					HUD->SetOsPage(0);
+					if (DevicePhase == 0 || DevicePhase >= 2) Tap(EKeys::Enter);
+					if (DevicePhase == 0) {
+						for (TActorIterator<ALakesideDirtActor> It(World); It; ++It)
+							if (It->ActorHasTag(TEXT("M2_Dirt_Shed"))) It->SetCleanedInstant(false);
+					}
+					if (DevicePhase == 1) {
+						for (TActorIterator<ALakesideRepairSpotActor> It(World); It; ++It)
+							if (It->ActorHasTag(TEXT("M2_Repair_Shed"))) It->SetRepairedInstant(false);
+						Tap(EKeys::F);
+					}
+				}
+			}
+			if (ProbeStage == 11 && DevicePhase == 1 && ProbeFrame == 8) Tap(EKeys::M);
+			if (ProbeStage == 4 || ProbeStage == 9) {
+				PC->InputKey(FInputKeyEventArgs(World->GetGameViewport()->Viewport, FInputDeviceId::CreateFromInternalId(0),
+					EKeys::MouseX, 2.f, World->GetDeltaSeconds(), 1, FPlatformTime::Cycles64()));
+			}
+			const float Wait = (ProbeStage == 3 || ProbeStage == 8) ? .2f :
+				(ProbeStage == 4 || ProbeStage == 9 || ProbeStage == 5 || ProbeStage == 10) ? .35f : 1.f;
+			if (Age - RenoStageAt < Wait || ProbeFrame < 12) return true;
+			if (ProbeStage == 3 || ProbeStage == 8) {
+				Key(EKeys::D, IE_Released);
+				if (FVector::Dist2D(DeviceMoveStart, Pawn->GetActorLocation()) < 10.f) return Fail(TEXT("movement did not resume"));
+			}
+			if ((ProbeStage == 4 || ProbeStage == 9) && FMath::Abs(FMath::FindDeltaAngleDegrees(DeviceYawStart, PC->GetControlRotation().Yaw)) < 1.f)
+				return Fail(TEXT("look did not resume"));
+			if (ProbeStage == 5 || ProbeStage == 10) {
+				Key(EKeys::LeftMouseButton, IE_Released);
+				if (Dirt->GetCleanProgress() <= 0 || Dirt->IsCleaned()) return Fail(TEXT("tool did not resume"));
+				Dirt->ResetDirtState();
+			}
+			const bool bOpen = ProbeStage == 1 || ProbeStage == 6 || ProbeStage == 11;
+			if (HUD->IsDeviceOpen() != bOpen || PC->bShowMouseCursor != bOpen || PC->IsMoveInputIgnored() != bOpen || PC->IsLookInputIgnored() != bOpen)
+				return Fail(TEXT("device input pairing"));
+			const auto ExpectedState = DevicePhase == 0 && ProbeStage < 11 ? ELakesideCommissionState::NotAccepted :
+				(DevicePhase == 3 || (DevicePhase == 2 && ProbeStage == 11)) ? ELakesideCommissionState::Delivered : ELakesideCommissionState::Accepted;
+			const int32 Shed = DevicePhase == 0 ? (ProbeStage == 11 ? 1 : 2) : DevicePhase == 1 && ProbeStage < 11 ? 1 : 0;
+			if (Commission->GetState() != ExpectedState || Reno->GetHomeRemainingCount() != 11 || Reno->GetShedRemainingCount() != Shed ||
+				Save->GetBalance() != (ExpectedState == ELakesideCommissionState::Delivered ? 1360 : 160) ||
+				Save->GetToolLevel() != (ExpectedState == ELakesideCommissionState::Delivered ? 2 : 1) ||
+				Save->IsBeaconLit() != (ExpectedState == ELakesideCommissionState::Delivered)) return Fail(TEXT("persistent state"));
+			if (ProbeStage == 1 && (HUD->IsDesktopOpen() || HUD->GetPhoneTabIndex() != 1)) return Fail(TEXT("phone view"));
+			if (ProbeStage == 6 && (!HUD->IsDesktopOpen() || HUD->GetOsPageIndex() != 1)) return Fail(TEXT("desktop view"));
+			UE_LOG(LogLakeside, Display, TEXT("DeviceQA phase=%d stage=%d state=%d home=%d shed=%d balance=%d hint=%s"),
+				DevicePhase, ProbeStage, (int32)Commission->GetState(), Reno->GetHomeRemainingCount(), Shed, Save->GetBalance(), *HUD->GetCommissionNextAction(HUD->IsDesktopOpen()));
+			if ((DevicePhase > 0 && ProbeStage == 1) || (DevicePhase != 0 && DevicePhase != 2 && ProbeStage == 6) || (DevicePhase == 3 && (ProbeStage == 0 || ProbeStage == 7)))
+				FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("device_%d_%02d"), DevicePhase, ProbeStage), true, false);
+			++ProbeStage; ProbeFrame = 0; return true;
+		}
 
 		TWeakObjectPtr<AStaticMeshActor> FurnitureObstacle;
 
@@ -1446,6 +1573,10 @@ namespace LakesideDisplayQA
 			}
 			if (Age < 2) return true;
 			if (bArrivalQA) return TickArrival(PC, Pawn);
+			if (bDeviceShot && DevicePhase > 0 && Pawn->IsOpeningIntroLocked()) {
+				UE_LOG(LogLakeside, Error, TEXT("DeviceQA replayed opening after load"));
+				FPlatformMisc::RequestExit(false, TEXT("DeviceQA.Failed")); return false;
+			}
 			if (Pawn->IsOpeningIntroLocked() && Age > 6)
 			{
 				UE_LOG(LogLakeside, Error, TEXT("DisplayQA could not dismiss the introduction"));
@@ -1453,7 +1584,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bDeviceShot || bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -1461,6 +1592,7 @@ namespace LakesideDisplayQA
 			{
 				return TickPerfSweep(PC, Pawn);
 			}
+			if (bDeviceShot) return TickDeviceShot(PC, Pawn);
 			if (bGuideShot) return TickGuideShot(PC, Pawn);
 			if (bRenoShot) return TickRenoShot(PC, Pawn);
 			if (bSettlementShot) return TickSettlementShot(PC, Pawn);
@@ -1602,6 +1734,8 @@ namespace LakesideDisplayQA
 			Run.bCleanShot = FParse::Param(FCommandLine::Get(), TEXT("CleanShot"));
 			Run.bCarryShot = FParse::Param(FCommandLine::Get(), TEXT("CarryShot"));
 			Run.bGuideShot = FParse::Param(FCommandLine::Get(), TEXT("GuideShot"));
+			Run.bDeviceShot = FParse::Param(FCommandLine::Get(), TEXT("DeviceShot"));
+			FParse::Value(FCommandLine::Get(), TEXT("DevicePhase="), Run.DevicePhase);
 			Run.bFurnitureShot = FParse::Param(FCommandLine::Get(), TEXT("FurnitureShot"));
 			if (Run.bFurnitureShot && FParse::Param(FCommandLine::Get(), TEXT("FurnitureReload"))) Run.ProbeStage = 30;
 			Run.bPolishShot = FParse::Param(FCommandLine::Get(), TEXT("PolishShot"));

@@ -499,6 +499,15 @@ void ALakesideHUD::TryBindToPawn()
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(BindRetryTimer);
+		if (const auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>(); Save && Save->HasLoadedSave())
+		{
+			// A restored journey has already arrived. Do not replay the flight or arrival call.
+			bOpeningIntroFinished = true;
+			bSentCoastNote = true;
+			bSentRevealNote = true;
+			bSentPorchNote = true;
+			RefreshGuide();
+		}
 
 		if (!bOpeningIntroFinished && !bOpeningIntroActive && Char->GetActorLocation().X < -10000.0f)
 		{

@@ -14,4 +14,5 @@ class LAKESIDECOTTAGEUE_API ALakesideGameMode : public AGameModeBase
 
 public:
 	ALakesideGameMode();
+	virtual void RestartPlayer(AController* NewPlayer) override;
 };

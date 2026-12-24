@@ -40,7 +40,7 @@ void ULakesideSaveGameSubsystem::Initialize(FSubsystemCollectionBase& Collection
 	Super::Initialize(Collection);
 	SlotName = ResolveSlotName();
 	EnsureData();
-	LoadFromDisk();
+	bLoadedSave = LoadFromDisk();
 	UE_LOG(LogLakeside, Log, TEXT("SaveGameSubsystem: slot=%s balance=%d toolLevel=%d commission=%d beacon=%d"),
 		*SlotName, GetBalance(), GetToolLevel(), (int32)GetCommissionState(), IsBeaconLit() ? 1 : 0);
 }

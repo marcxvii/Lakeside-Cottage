@@ -20,6 +20,9 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 
+	/** True only when this world's initial load restored a valid save. */
+	bool HasLoadedSave() const { return bLoadedSave; }
+
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
 	bool SaveToDisk();
 
@@ -102,6 +105,7 @@ private:
 	TObjectPtr<ULakesideSaveGame> SaveData;
 
 	FString SlotName = TEXT("LakesideSave01");
+	bool bLoadedSave = false;
 
 	FTimerHandle BeaconRetryTimer;
 	int32 BeaconRetryCount = 0;
