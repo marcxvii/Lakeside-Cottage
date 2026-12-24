@@ -76,6 +76,7 @@ namespace LakesideDisplayQA
 		bool bTrashShot = false;
 		bool bRenoShot = false;
 		bool bSettlementShot = false;
+		bool bRepairShot = false;
 		bool bCleanShot = false;
 		bool bCarryShot = false;
 		bool bFurnitureShot = false;
@@ -336,6 +337,90 @@ namespace LakesideDisplayQA
 		float CleanPausedProgress = 0;
 		float CleanTierOneSeconds = 0;
 		float RenoStageAt = 0;
+
+
+		float RepairFirstSeconds = 0;
+		float RepairClickAt = 0;
+		float RepairHitAt = 0;
+		bool TickRepairShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			auto* World = PC->GetWorld();
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			ALakesideRepairSpotActor* Spot = nullptr;
+			for (TActorIterator<ALakesideRepairSpotActor> It(World); It; ++It)
+				if (It->ActorHasTag(TEXT("M2_Repair_Shed"))) Spot = *It;
+			auto Fail = [this]() {
+				UE_LOG(LogLakeside, Error, TEXT("RepairQA failed stage=%d"), ProbeStage);
+				FPlatformMisc::RequestExit(false, TEXT("RepairQA.Failed")); return false;
+			};
+			if (!Save || !Reno || !Spot) return Fail();
+			auto Key = [PC](FKey K, EInputEvent Event) {
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0), K, Event, FPlatformTime::Cycles64()));
+			};
+			auto Click = [&]() { Key(EKeys::LeftMouseButton, IE_Pressed); Key(EKeys::LeftMouseButton, IE_Released); };
+			if (ProbeStage == 10) {
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				UE_LOG(LogLakeside, Display, TEXT("RepairQA completed input cooldown hold reset reload upgrade"));
+				FPlatformMisc::RequestExit(false, TEXT("RepairQA.Done")); return false;
+			}
+			if (ProbeFrame++ == 0) {
+				RenoStageAt = Age; RepairClickAt = Age; RepairHitAt = 0;
+				if (ProbeStage == 0) {
+					Save->ResetSaveData(); Reno->ResetAllForPreview();
+					Pawn->SetActorLocation(FVector(-2565,5880,124),false,nullptr,ETeleportType::TeleportPhysics);
+					Pawn->SetCurrentTool(ELakesideTool::Hand);
+				}
+				if (ProbeStage == 6) {
+					Spot->ResetRepairState(); Spot->Strike(nullptr);
+				}
+				if (ProbeStage == 8 || ProbeStage == 9) Spot->ResetRepairState();
+				if (ProbeStage == 7) {
+					if (!Save->LoadFromDisk()) return Fail();
+					Reno->RegisterRepairSpot(Spot);
+				}
+				if (ProbeStage >= 8) Save->SetToolLevel(ProbeStage == 9 ? 2 : 1, false);
+				PC->SetControlRotation((Spot->GetActorLocation()+FVector(0,0,5)-Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+			}
+			if (ProbeFrame == 4) {
+				if (ProbeStage == 1) { Key(EKeys::E,IE_Pressed); Key(EKeys::E,IE_Released); }
+				if (ProbeStage == 2) { Click(); Click(); }
+				if (ProbeStage == 3) Key(EKeys::LeftMouseButton,IE_Pressed);
+				if (ProbeStage == 4 || ProbeStage == 5) Click();
+			}
+			if (ProbeStage >= 8 && Age - RepairClickAt >= .02f) {
+				PC->SetControlRotation((Spot->GetActorLocation()+FVector(0,0,5)-Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+				Click(); RepairClickAt = Age;
+			}
+			if (ProbeStage >= 2 && ProbeStage <= 4) {
+				auto* Board = Cast<UStaticMeshComponent>(Spot->GetDefaultSubobjectByName(TEXT("BrokenPlankA")));
+				if (!Board || !Board->GetComponentScale().Equals(Spot->GetActorScale3D() * Board->GetRelativeScale3D(),.001)) return Fail();
+			}
+			const float Elapsed = Age - RenoStageAt;
+			if (ProbeStage == 6 && Elapsed >= .08f && Spot->GetHitsDone() > 0) Spot->ResetRepairState();
+			if (Elapsed > 4) return Fail();
+			if (ProbeStage >= 8) {
+				if (Spot->GetHitsDone() > 0 && RepairHitAt == 0) RepairHitAt = Age;
+				if (!Spot->IsRepaired()) return true;
+				if (ProbeStage == 8) RepairFirstSeconds = Age - RepairHitAt;
+				if (ProbeStage == 9 && Age - RepairHitAt >= RepairFirstSeconds * .9f) return Fail();
+			} else if (Elapsed < .7f || ProbeFrame < 6) return true;
+			Key(EKeys::LeftMouseButton,IE_Released);
+			const int Expected = (ProbeStage == 0 || ProbeStage == 1 || ProbeStage == 6) ? 0 :
+				ProbeStage == 2 ? 1 : ProbeStage == 3 ? 2 : Spot->GetMaxHits();
+			if (Spot->GetHitsDone() != Expected || Spot->IsRepaired() != (Expected == Spot->GetMaxHits())) return Fail();
+			auto* Board = Cast<UStaticMeshComponent>(Spot->GetDefaultSubobjectByName(TEXT("BrokenPlankA")));
+			auto* Pivot = Cast<USceneComponent>(Spot->GetDefaultSubobjectByName(TEXT("VisualPivot")));
+			if (!Board || !Pivot || Board->IsVisible() == Spot->IsRepaired() ||
+				(Board->GetCollisionEnabled() == ECollisionEnabled::NoCollision) != Spot->IsRepaired() ||
+				!Pivot->GetRelativeScale3D().Equals(FVector::OneVector,.001) || Spot->IsActorTickEnabled()) return Fail();
+			if (ProbeStage == 1 && Pawn->GetCurrentTool() != ELakesideTool::Hammer) return Fail();
+			UE_LOG(LogLakeside, Display, TEXT("RepairQA stage=%d hits=%d elapsed=%.3f pitch=%.3f strike_span=%.3f prompt=%s"),
+				ProbeStage, Spot->GetHitsDone(),Elapsed,Board->GetRelativeRotation().Pitch,RepairHitAt > 0 ? Age - RepairHitAt : 0.f,*Pawn->GetInteractComponent()->GetFocusedPrompt().ToString());
+			if (ProbeStage == 0 || ProbeStage == 2 || ProbeStage == 5) FScreenshotRequest::RequestScreenshot(true);
+			ProbeFrame=0; ++ProbeStage; return true;
+		}
 
 		bool TickCleanShot(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
@@ -1189,7 +1274,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bRepairShot || bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -1199,6 +1284,7 @@ namespace LakesideDisplayQA
 			}
 			if (bRenoShot) return TickRenoShot(PC, Pawn);
 			if (bSettlementShot) return TickSettlementShot(PC, Pawn);
+			if (bRepairShot) return TickRepairShot(PC, Pawn);
 			if (bCleanShot) return TickCleanShot(PC, Pawn);
 			if (bCarryShot) return TickCarryShot(PC, Pawn);
 			if (bFurnitureShot) return TickFurnitureShot(PC, Pawn);
@@ -1330,6 +1416,7 @@ namespace LakesideDisplayQA
 			Run.bTrashShot = FParse::Param(FCommandLine::Get(), TEXT("TrashShot"));
 			Run.bRenoShot = FParse::Param(FCommandLine::Get(), TEXT("RenoShot"));
 			Run.bSettlementShot = FParse::Param(FCommandLine::Get(), TEXT("SettlementShot"));
+			Run.bRepairShot = FParse::Param(FCommandLine::Get(), TEXT("RepairShot"));
 			Run.bCleanShot = FParse::Param(FCommandLine::Get(), TEXT("CleanShot"));
 			Run.bCarryShot = FParse::Param(FCommandLine::Get(), TEXT("CarryShot"));
 			Run.bFurnitureShot = FParse::Param(FCommandLine::Get(), TEXT("FurnitureShot"));

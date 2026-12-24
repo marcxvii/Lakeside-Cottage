@@ -1,0 +1,35 @@
+{
+  "run": "Saved/repair-6jp5lttx",
+  "reason": "ok",
+  "exit_code": 0,
+  "exit_request": {
+    "code": 0,
+    "call_site": "RepairQA.Done"
+  },
+  "log": {
+    "errors": 0,
+    "warnings": 38,
+    "errors_by_category": {},
+    "warnings_by_category": {
+      "LogConsoleManager": 2,
+      "LogTextureGraph": 1,
+      "LogModelContextProtocol": 1,
+      "LogEditorDataStorageUI": 23,
+      "LogUObjectGlobals": 10,
+      "LogCsvProfiler": 1
+    },
+    "first_errors": []
+  },
+  "stages": [
+    "RepairQA stage=0 hits=0 elapsed=0.702 pitch=5.800 strike_span=0.000 prompt=",
+    "RepairQA stage=1 hits=0 elapsed=0.704 pitch=5.800 strike_span=0.000 prompt=点击左键钉牢木板",
+    "RepairQA stage=2 hits=1 elapsed=0.701 pitch=3.867 strike_span=0.000 prompt=点击左键钉牢木板",
+    "RepairQA stage=3 hits=2 elapsed=0.705 pitch=1.933 strike_span=0.000 prompt=点击左键钉牢木板",
+    "RepairQA stage=4 hits=3 elapsed=0.702 pitch=0.000 strike_span=0.000 prompt=",
+    "RepairQA stage=5 hits=3 elapsed=0.703 pitch=0.000 strike_span=0.000 prompt=",
+    "RepairQA stage=6 hits=0 elapsed=0.701 pitch=5.800 strike_span=0.000 prompt=点击左键钉牢木板",
+    "RepairQA stage=7 hits=3 elapsed=0.704 pitch=0.000 strike_span=0.000 prompt=",
+    "RepairQA stage=8 hits=3 elapsed=0.521 pitch=0.000 strike_span=0.497 prompt=点击左键钉牢木板",
+    "RepairQA stage=9 hits=3 elapsed=0.599 pitch=0.000 strike_span=0.351 prompt=点击左键钉牢木板"
+  ]
+}

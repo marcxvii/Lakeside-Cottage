@@ -188,8 +188,15 @@ void ALakesideRepairSpotActor::Tick(float DeltaTime)
 	}
 	BounceTimer += DeltaTime;
 	const float T = FMath::Clamp(BounceTimer / 0.16f, 0.0f, 1.0f);
-	const float Squash = FMath::Sin(T * PI) * 0.14f;
-	VisualPivot->SetRelativeScale3D(FVector(1.0f + Squash * 0.15f, 1.0f + Squash * 0.15f, 1.0f - Squash));
+	// Only the non-colliding nails respond to impact. Never squash a rigid plank
+	// or resize its collision under a player standing on it.
+	ApplyDamagePose(1.0f - static_cast<float>(HitsDone) / FMath::Max(1, MaxHits));
+	const float Dip = FMath::Sin(T * PI) * 0.18f;
+	UStaticMeshComponent* Nails[] = { NailShaft0, NailShaft1, NailShaft2, NailHead0, NailHead1, NailHead2 };
+	for (UStaticMeshComponent* Nail : Nails)
+	{
+		if (Nail) Nail->AddRelativeLocation(FVector(0, 0, -Dip));
+	}
 	if (T >= 1.0f)
 	{
 		VisualPivot->SetRelativeScale3D(FVector::OneVector);
@@ -207,7 +214,7 @@ FText ALakesideRepairSpotActor::GetInteractPrompt_Implementation(ALakesideCharac
 	if (IsValid(Interactor) && Interactor->GetCurrentTool() == ELakesideTool::Hammer)
 	{
 		const int32 Left = FMath::Max(1, MaxHits - HitsDone);
-		return FText::Format(FText::FromString(TEXT("点击左键钉牢{0}，还差 {1} 下")), SpotLabel, FText::AsNumber(Left));
+		return FText::Format(FText::FromString(TEXT("点击左键钉牢木板\n还差 {0} 下")), FText::AsNumber(Left));
 	}
 	return FText::Format(FText::FromString(TEXT("E 换锤子修补{0}")), SpotLabel);
 }
