@@ -1019,8 +1019,10 @@ void ALakesideHUD::ToggleDevice(bool bComputer)
 	else
 	{
 		PhoneTab = 0;
+		// While the shed job is active, open the phone on the job the player just took.
+		bShowShed = bAtShed || (GetCommissionState() == ELakesideCommissionState::Accepted &&
+			BoundRenovationSubsystem.IsValid() && !BoundRenovationSubsystem->AreShedErrandsDone());
 	}
-	bShowShed = bAtShed;
 	HideNote();
 
 	if (UWorld* World = GetWorld())
@@ -1358,7 +1360,9 @@ void ALakesideHUD::RebuildQuestTracker()
 	const ELakesideCommissionState CommissionState = GetCommissionState();
 	const bool bAccepted = CommissionState == ELakesideCommissionState::Accepted;
 	const bool bDelivered = CommissionState == ELakesideCommissionState::Delivered;
-	const bool bShedFocus = bAtShed;
+	const ALakesideCharacter* PlayerForCarry = BoundCharacter.Get();
+	const bool bHoldingCottageItem = PlayerForCarry && (PlayerForCarry->GetHeldTrash() || PlayerForCarry->GetCarriedItem());
+	const bool bShedFocus = bAtShed || (bAccepted && !bHoldingCottageItem);
 
 	TArray<ULakesideRenovationSubsystem::FErrand> Pending;
 	TArray<ULakesideRenovationSubsystem::FErrand> Done;
@@ -2009,7 +2013,7 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 			{
 				MailBody = Reno->AreHomeErrandsDone()
 					? TEXT("棚屋和小屋都收拾利索了。现在交房，基础工钱和讲究奖金一起转给你。")
-					: FString::Printf(TEXT("棚屋已经收拾好了。小屋还剩 %d 件家务。现在交房先拿基础工钱，全收拾完再交房还能多拿奖金。"), Reno->GetHomeRemainingCount());
+					: FString::Printf(TEXT("棚屋已经收拾好了。小屋还剩 %d 件家务。现在交房只拿基础工钱，交房后不再补发奖金。先把家务做完再交房，能多拿 ¥%d 讲究奖金。"), Reno->GetHomeRemainingCount(), ULakesideCommissionSubsystem::BonusReward);
 				ActionLabel = TEXT("交房结算");
 			}
 			else
@@ -2336,7 +2340,7 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 				SNew(STextBlock)
 				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
 				.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
-				.Text(FText::FromString(FString::Printf(TEXT("已经买下 %d 件家具，关掉电脑按 5 拿家具工具摆放，收起全额退款"), GetOwnedFurnitureCount())))
+				.Text(FText::FromString(FString::Printf(TEXT("家里已摆 %d 件家具\n关电脑按 5 拿工具，Tab 选家具，左键购买摆放"), GetOwnedFurnitureCount())))
 			]
 		];
 	}

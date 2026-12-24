@@ -1,9 +1,11 @@
 #include "Player/LakesideCharacter.h"
 
 #if !UE_BUILD_SHIPPING
+#include "Algo/Reverse.h"
 #include "Camera/CameraComponent.h"
 #include "Containers/Ticker.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
@@ -32,6 +34,8 @@
 #include "LakesideCottageUE.h"
 #include "Misc/CoreDelegates.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
 #include "UnrealClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Input/Events.h"
@@ -1028,6 +1032,46 @@ namespace LakesideDisplayQA
 			++ProbeStage;
 			return true;
 		}
+		bool bOrderFlowShot = false;
+		int32 OrderPhase = 0;
+		int32 FlowExpectedBalance = 1120;
+		FName FlowPlacedId;
+		int32 FlowSub = 0;
+		float FlowStageAt = 0;
+		float FlowSubAt = 0;
+		float FlowActionAt = 0;
+		float FlowLastAnswerTry = -100.f;
+		float FlowWalkLegCm = 0;
+		float FlowTotalWalkCm = 0;
+		float FlowMinOutdoorZ = 9999.f;
+		FVector FlowPrevFrameLoc = FVector::ZeroVector;
+		bool bFlowPrevLocSet = false;
+		bool bFlowMidShot = false;
+		bool bFlowHaveCandidate = false;
+		bool bFlowSprintDown = false;
+		FVector FlowChosenRot = FVector::ZeroVector;
+		int32 FlowYawIdx = 0;
+		int32 FlowPitchIdx = 0;
+		int32 FlowStandIdx = 0;
+		int32 FlowExpectedPrice = 240;
+		int32 FlowPlacedPrice = 0;
+		FVector FlowPlacedLoc = FVector::ZeroVector;
+		bool bFlowWalkInit = false;
+		FVector WalkGoal = FVector::ZeroVector;
+		FBox WalkBounds = FBox(ForceInit);
+		float WalkCell = 50.f;
+		int32 WalkMode = 0;
+		float WalkTolerance = 25.f;
+		int32 WalkIdx = 0;
+		int32 WalkRepaths = 0;
+		float WalkBestDist = 1e20f;
+		float WalkProgressAt = 0.f;
+		TArray<FVector> WalkPts;
+		TWeakObjectPtr<ALakesideDirtActor> FlowDirt;
+		TWeakObjectPtr<ALakesideRepairSpotActor> FlowSpot;
+		TWeakObjectPtr<ALakesideDoorActor> FlowStudyDoor;
+		TWeakObjectPtr<ALakesideDoorActor> FlowFrontDoor;
+
 		float CleanPausedProgress = 0;
 		float CleanTierOneSeconds = 0;
 		float RenoStageAt = 0;
@@ -2037,6 +2081,898 @@ namespace LakesideDisplayQA
 			return true;
 		}
 
+		// Real collision walk helpers: ground trace plus capsule overlap/sweep, then character AddMovementInput.
+		bool FlowGroundAt(UWorld* World, ALakesideCharacter* Pawn, float X, float Y, int32 Mode, float& OutZ) const
+		{
+			FHitResult Hit;
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(OrderFlowGround), false, Pawn);
+			const float Top = Mode == 0 ? 245.f : 300.f;
+			const float Bot = Mode == 0 ? 20.f : -200.f;
+			if (!World->LineTraceSingleByChannel(Hit, FVector(X, Y, Top), FVector(X, Y, Bot), ECC_Pawn, Q)) return false;
+			OutZ = static_cast<float>(Hit.ImpactPoint.Z);
+			if (Mode == 0) return Hit.ImpactNormal.Z >= 0.9f && OutZ >= 33.f && OutZ <= 39.f;
+			if (Mode == 3) return Hit.ImpactNormal.Z >= 0.85f && OutZ >= 7.f && OutZ <= 42.f;
+			return Hit.ImpactNormal.Z >= 0.72f && OutZ > -115.f && OutZ < 400.f;
+		}
+
+		bool FlowCapsuleFree(UWorld* World, ALakesideCharacter* Pawn, float X, float Y, float Z) const
+		{
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(OrderFlowWalk), false, Pawn);
+			return !World->OverlapBlockingTestByChannel(FVector(X, Y, Z + 86.f), FQuat::Identity, ECC_Pawn,
+				FCollisionShape::MakeCapsule(30.f, 83.f), Q);
+		}
+
+		// Ground point plus capsule clearance allowing a step-up within the character MaxStepHeight (35cm).
+		bool FlowStandAt(UWorld* World, ALakesideCharacter* Pawn, float X, float Y, int32 Mode, float& OutZ) const
+		{
+			float Z = 0.f;
+			if (!FlowGroundAt(World, Pawn, X, Y, Mode, Z)) return false;
+			if (FlowCapsuleFree(World, Pawn, X, Y, Z)) { OutZ = Z; return true; }
+			if (FlowCapsuleFree(World, Pawn, X, Y, Z + 26.f)) { OutZ = Z + 26.f; return true; }
+			return false;
+		}
+
+		bool FlowStraightOk(UWorld* World, ALakesideCharacter* Pawn, const FVector& A, const FVector& B, int32 Mode) const
+		{
+			const float Len = FVector::Dist2D(A, B);
+			if (Len < 1.f) return true;
+			if (Len > 1400.f) return false;
+			float PrevZ = static_cast<float>(A.Z);
+			for (float S = 30.f; S < Len; S += 35.f)
+			{
+				const float T = S / Len;
+				const float X = static_cast<float>(A.X + (B.X - A.X) * T);
+				const float Y = static_cast<float>(A.Y + (B.Y - A.Y) * T);
+				float Z = 0.f;
+				if (!FlowStandAt(World, Pawn, X, Y, Mode, Z) || FMath::Abs(Z - PrevZ) > 28.f) return false;
+				PrevZ = Z;
+			}
+			return true;
+		}
+
+		bool BuildFlowPath(UWorld* World, ALakesideCharacter* Pawn, const FVector& Start, const FVector& Goal,
+			FBox Bounds, float Cell, int32 Mode, TArray<FVector>& OutPts)
+		{
+			OutPts.Reset();
+			const int32 NX = FMath::Clamp(FMath::CeilToInt((Bounds.Max.X - Bounds.Min.X) / Cell) + 1, 2, 260);
+			const int32 NY = FMath::Clamp(FMath::CeilToInt((Bounds.Max.Y - Bounds.Min.Y) / Cell) + 1, 2, 260);
+			TArray<float> NodeZ; NodeZ.Init(0.f, NX * NY);
+			TArray<uint8> NodeState; NodeState.Init(0, NX * NY); // 0 unknown, 1 ok, 2 blocked
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(OrderFlowWalk), false, Pawn);
+			auto Eval = [&](int32 X, int32 Y) -> bool
+			{
+				const int32 I = X * NY + Y;
+				if (NodeState[I] != 0) return NodeState[I] == 1;
+				const float Wx = static_cast<float>(Bounds.Min.X) + X * Cell;
+				const float Wy = static_cast<float>(Bounds.Min.Y) + Y * Cell;
+				float Z = 0.f;
+				const bool bOk = FlowStandAt(World, Pawn, Wx, Wy, Mode, Z);
+				NodeZ[I] = Z; NodeState[I] = bOk ? 1 : 2;
+				return bOk;
+			};
+			auto CellXY = [&](const FVector& P) { return FIntPoint(
+				FMath::Clamp(FMath::RoundToInt((P.X - Bounds.Min.X) / Cell), 0, NX - 1),
+				FMath::Clamp(FMath::RoundToInt((P.Y - Bounds.Min.Y) / Cell), 0, NY - 1)); };
+			auto NearestOk = [&](FIntPoint C) -> FIntPoint
+			{
+				if (Eval(C.X, C.Y)) return C;
+				for (int32 R = 1; R <= 4; ++R)
+					for (int32 DX = -R; DX <= R; ++DX)
+						for (int32 DY = -R; DY <= R; ++DY)
+							if ((FMath::Abs(DX) == R || FMath::Abs(DY) == R) && C.X + DX >= 0 && C.X + DX < NX && C.Y + DY >= 0 && C.Y + DY < NY && Eval(C.X + DX, C.Y + DY))
+								return FIntPoint(C.X + DX, C.Y + DY);
+				return FIntPoint(-1, -1);
+			};
+			auto CanEdge = [&](int32 AX, int32 AY, int32 BX, int32 BY) -> bool
+			{
+				if (BX < 0 || BX >= NX || BY < 0 || BY >= NY || !Eval(BX, BY)) return false;
+				const float ZA = NodeZ[AX * NY + AY], ZB = NodeZ[BX * NY + BY];
+				if (FMath::Abs(ZA - ZB) > 34.f) return false;
+				const float XA = static_cast<float>(Bounds.Min.X) + AX * Cell, YA = static_cast<float>(Bounds.Min.Y) + AY * Cell;
+				const float XB = static_cast<float>(Bounds.Min.X) + BX * Cell, YB = static_cast<float>(Bounds.Min.Y) + BY * Cell;
+				float MidZ = 0.f;
+				if (!FlowStandAt(World, Pawn, 0.5f * (XA + XB), 0.5f * (YA + YB), Mode, MidZ) || FMath::Abs(MidZ - 0.5f * (ZA + ZB)) > 24.f) return false;
+				return true;
+			};
+
+			const FIntPoint StartC = NearestOk(CellXY(Start));
+			const FIntPoint GoalC = NearestOk(CellXY(Goal));
+			if (StartC.X < 0 || GoalC.X < 0) return false;
+			const int32 StartI = StartC.X * NY + StartC.Y, GoalI = GoalC.X * NY + GoalC.Y;
+			const int32 N = NX * NY;
+			TArray<float> G; G.Init(1e20f, N);
+			TArray<int32> Parent; Parent.Init(-1, N);
+			TArray<uint8> Closed; Closed.Init(0, N);
+			TArray<int32> Open;
+			auto H = [&](int32 X, int32 Y) {
+				const float DX = FMath::Abs(static_cast<float>(X - GoalC.X)), DY = FMath::Abs(static_cast<float>(Y - GoalC.Y));
+				return (FMath::Max(DX, DY) + 0.4142f * FMath::Min(DX, DY)) * Cell;
+			};
+			G[StartI] = 0.f; Open.Add(StartI);
+			const int32 Dirs[8][2] = {{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}};
+			bool bFound = StartI == GoalI;
+			while (Open.Num() > 0 && !bFound)
+			{
+				int32 BestK = 0;
+				float BestF = 1e30f;
+				for (int32 K = 0; K < Open.Num(); ++K)
+				{
+					const int32 Cur = Open[K];
+					const float F = G[Cur] + H(Cur / NY, Cur % NY);
+					if (F < BestF) { BestF = F; BestK = K; }
+				}
+				const int32 Cur = Open[BestK]; Open.RemoveAtSwap(BestK);
+				if (Closed[Cur]) continue;
+				Closed[Cur] = 1;
+				if (Cur == GoalI) { bFound = true; break; }
+				const int32 CX = Cur / NY, CY = Cur % NY;
+				for (const auto& D : Dirs)
+				{
+					const int32 BX = CX + D[0], BY = CY + D[1];
+					if (BX < 0 || BX >= NX || BY < 0 || BY >= NY) continue;
+					const int32 BI = BX * NY + BY;
+					if (Closed[BI]) continue;
+					if (D[0] != 0 && D[1] != 0 && (!Eval(CX + D[0], CY) || !Eval(CX, CY + D[1]))) continue;
+					if (!CanEdge(CX, CY, BX, BY)) continue;
+					const float NG = G[Cur] + (D[0] != 0 && D[1] != 0 ? 1.4142f : 1.f) * Cell;
+					if (NG < G[BI]) { G[BI] = NG; Parent[BI] = Cur; Open.Add(BI); }
+				}
+			}
+			if (!bFound && StartI != GoalI)
+			{
+				int32 MinCX = NX, MinCY = NY, MaxCX = -1, MaxCY = -1, ClosedCount = 0, FreeEvalCount = 0;
+				for (int32 S = 0; S < NodeState.Num(); ++S) if (NodeState[S] == 1) ++FreeEvalCount;
+				for (int32 I = 0; I < N; ++I)
+					if (Closed[I]) { ++ClosedCount; MinCX = FMath::Min(MinCX, I / NY); MaxCX = FMath::Max(MaxCX, I / NY); MinCY = FMath::Min(MinCY, I % NY); MaxCY = FMath::Max(MaxCY, I % NY); }
+				UE_LOG(LogLakeside, Error, TEXT("OrderFlowQA AStar frontier closed=%d freeEval=%d/%d startCell=(%d,%d) goalCell=(%d,%d) boxCells=(%d,%d)-(%d,%d) mode=%d"),
+					ClosedCount, FreeEvalCount, NodeState.Num(), StartC.X, StartC.Y, GoalC.X, GoalC.Y, MinCX, MinCY, MaxCX, MaxCY, Mode);
+				return false;
+			}
+			TArray<FVector> Chain;
+			if (StartI != GoalI)
+			{
+				for (int32 Cur = GoalI; Cur != -1; Cur = Parent[Cur])
+				{
+					const int32 CX = Cur / NY, CY = Cur % NY;
+					Chain.Add(FVector(static_cast<float>(Bounds.Min.X) + CX * Cell, static_cast<float>(Bounds.Min.Y) + CY * Cell, NodeZ[Cur]));
+					if (Cur == StartI) break;
+				}
+				const FVector ExpectedStart(static_cast<float>(Bounds.Min.X) + StartC.X * Cell, static_cast<float>(Bounds.Min.Y) + StartC.Y * Cell, Chain.Num() ? Chain.Last().Z : 0.f);
+				if (Chain.Num() == 0 || !Chain.Last().Equals(ExpectedStart, 0.5f)) return false;
+				Algo::Reverse(Chain);
+			}
+			Chain.Insert(FVector(Start.X, Start.Y, NodeZ[StartI]), 0);
+			if (FlowStraightOk(World, Pawn, Chain.Last(), FVector(Goal.X, Goal.Y, NodeZ[GoalI]), Mode))
+				Chain.Add(FVector(Goal.X, Goal.Y, NodeZ[GoalI]));
+			for (int32 Cur = 0; Cur < Chain.Num() - 1;)
+			{
+				int32 BestJ = Cur + 1;
+				for (int32 J = FMath::Min(Chain.Num() - 1, Cur + 20); J > Cur + 1; --J)
+					if (FlowStraightOk(World, Pawn, Chain[Cur], Chain[J], Mode)) { BestJ = J; break; }
+				OutPts.Add(Chain[BestJ]);
+				Cur = BestJ;
+			}
+			return OutPts.Num() > 0;
+		}
+
+		int32 WalkToward(APlayerController* PC, ALakesideCharacter* Pawn, const FVector& Target,
+			FBox Bounds, float Cell, int32 Mode, float Tolerance, bool bSprint = false)
+		{
+			if (bSprint && !bFlowSprintDown)
+			{
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0), EKeys::LeftShift, IE_Pressed, FPlatformTime::Cycles64()));
+				bFlowSprintDown = true;
+			}
+			else if (!bSprint && bFlowSprintDown)
+			{
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0), EKeys::LeftShift, IE_Released, FPlatformTime::Cycles64()));
+				bFlowSprintDown = false;
+			}
+			if (!bFlowWalkInit || !WalkGoal.Equals(Target, 1.f))
+			{
+				bFlowWalkInit = true;
+				WalkGoal = Target; WalkBounds = Bounds; WalkCell = Cell; WalkMode = Mode; WalkTolerance = Tolerance;
+				WalkIdx = 0; WalkRepaths = 0; WalkBestDist = 1e20f; WalkProgressAt = Age;
+				if (!BuildFlowPath(PC->GetWorld(), Pawn, Pawn->GetActorLocation(), Target, Bounds, Cell, Mode, WalkPts))
+				{
+					UE_LOG(LogLakeside, Error, TEXT("OrderFlowQA path not found from %s to %s"), *Pawn->GetActorLocation().ToString(), *Target.ToString());
+					return -1;
+				}
+			}
+			const FVector Here = Pawn->GetActorLocation();
+			while (WalkIdx < WalkPts.Num() - 1 && FVector::Dist2D(Here, WalkPts[WalkIdx]) < FMath::Max(28.f, Cell * 0.6f)) ++WalkIdx;
+			const FVector AimPt = WalkPts[WalkIdx];
+			const float D = FVector::Dist2D(Here, AimPt);
+			if (WalkIdx == WalkPts.Num() - 1 && (FVector::Dist2D(Here, Target) < Tolerance || D < FMath::Max(Tolerance, Cell * 0.55f))) return 1;
+			if (D < WalkBestDist - 12.f) { WalkBestDist = D; WalkProgressAt = Age; }
+			if (Age - WalkProgressAt > 3.0f)
+			{
+				++WalkRepaths;
+				WalkProgressAt = Age; WalkBestDist = 1e20f; WalkIdx = 0;
+				UE_LOG(LogLakeside, Display, TEXT("OrderFlowQA repath %d at %s"), WalkRepaths, *Here.ToString());
+				if (WalkRepaths > 4 || !BuildFlowPath(PC->GetWorld(), Pawn, Here, Target, WalkBounds, WalkCell, WalkMode, WalkPts)) return -1;
+			}
+			const FVector Dir = FVector(AimPt.X - Here.X, AimPt.Y - Here.Y, 0.f).GetSafeNormal();
+			PC->SetControlRotation(FRotator(0.f, Dir.Rotation().Yaw, 0.f));
+			Pawn->AddMovementInput(Dir, 1.f);
+			return 0;
+		}
+
+		bool TickOrderFlowShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			UWorld* World = PC->GetWorld();
+			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			auto* Commission = World->GetSubsystem<ULakesideCommissionSubsystem>();
+			auto* Place = Pawn->GetPlacementComponent();
+			auto Key = [PC](FKey K, EInputEvent E)
+			{
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0), K, E, FPlatformTime::Cycles64()));
+			};
+			auto Tap = [&](FKey K) { Held = K; Key(K, IE_Pressed); };
+			auto Fail = [&](const TCHAR* Why) -> bool
+			{
+				UE_LOG(LogLakeside, Error, TEXT("OrderFlowQA failed phase=%d stage=%d sub=%d why=%s loc=%s"),
+					OrderPhase, ProbeStage, FlowSub, Why, *Pawn->GetActorLocation().ToString());
+				FPlatformMisc::RequestExit(false, TEXT("OrderFlowQA.Failed"));
+				return false;
+			};
+			if (!HUD || !Save || !Reno || !Commission || !Place) return Fail(TEXT("missing subsystem or hud"));
+			++ProbeFrame;
+			const FVector Loc = Pawn->GetActorLocation();
+			if (bFlowPrevLocSet)
+			{
+				const float StepCm = FVector::Dist2D(Loc, FlowPrevFrameLoc);
+				if (StepCm < 50.f) { FlowTotalWalkCm += StepCm; if (ProbeStage == 4 || ProbeStage == 8) FlowWalkLegCm += StepCm; }
+			}
+			FlowPrevFrameLoc = Loc; bFlowPrevLocSet = true;
+			if (Loc.X < -430.f) FlowMinOutdoorZ = FMath::Min(FlowMinOutdoorZ, static_cast<float>(Loc.Z));
+			auto ReleaseSprint = [&]()
+			{
+				if (bFlowSprintDown)
+				{
+					Key(EKeys::LeftShift, IE_Released);
+					bFlowSprintDown = false;
+				}
+			};
+			auto NextStage = [&]()
+			{
+				ReleaseSprint();
+				++ProbeStage; ProbeFrame = 0; FlowSub = 0; FlowStageAt = Age; FlowSubAt = Age; FlowActionAt = Age;
+				bFlowWalkInit = false; WalkPts.Reset(); bRequestedShot = false;
+				bFlowMidShot = false; bFlowHaveCandidate = false; FlowStandIdx = 0;
+			};
+			auto NextSub = [&]()
+			{
+				++FlowSub; FlowSubAt = Age; FlowActionAt = Age; bFlowWalkInit = false; WalkPts.Reset();
+			};
+			auto ShotReady = [&](const TCHAR* Name) -> bool
+			{
+				if (!bRequestedShot)
+				{
+					FScreenshotRequest::RequestScreenshot(FString(Name), true, false);
+					bRequestedShot = true;
+					return false;
+				}
+				if (FScreenshotRequest::IsScreenshotRequested()) return false;
+				bRequestedShot = false;
+				return true;
+			};
+			auto FacePoint = [&](const FVector& Pt)
+			{
+				PC->SetControlRotation((Pt - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+			};
+			auto StraightWalk = [&](const FVector& Target, float Tolerance) -> bool
+			{
+				const float D = FVector::Dist2D(Loc, Target);
+				if (D <= Tolerance) return true;
+				const FVector Dir = FVector(Target.X - Loc.X, Target.Y - Loc.Y, 0.f).GetSafeNormal();
+				PC->SetControlRotation(FRotator(0.f, Dir.Rotation().Yaw, 0.f));
+				Pawn->AddMovementInput(Dir, 1.f);
+				return false;
+			};
+			auto FindDoorNear = [&](const FVector& Approx) -> ALakesideDoorActor*
+			{
+				ALakesideDoorActor* BestD = nullptr; float BestD2 = 1e12f;
+				for (TActorIterator<ALakesideDoorActor> It(World); It; ++It)
+				{
+					const float D2 = FVector::Dist2D(It->GetActorLocation(), Approx);
+					if (D2 < BestD2) { BestD2 = D2; BestD = *It; }
+				}
+				return BestD2 < 120.f ? BestD : nullptr;
+			};
+			auto BeaconOn = [&](bool bExpect) -> bool
+			{
+				bool bFoundGlow = false, bFoundLamp = false, bGlowOk = false, bLampOk = false;
+				for (TActorIterator<AActor> It(World); It; ++It)
+				{
+					const FString Label = It->GetActorNameOrLabel();
+					if (Label == TEXT("Shed_WindowGlow") || It->GetName().StartsWith(TEXT("Shed_WindowGlow")))
+					{
+						bFoundGlow = true; bGlowOk = (It->IsHidden() != bExpect);
+					}
+					else if (Label == TEXT("ShedLight_Main") || It->GetName().StartsWith(TEXT("ShedLight_Main")))
+					{
+						if (UPointLightComponent* Lamp = It->FindComponentByClass<UPointLightComponent>())
+						{
+							bFoundLamp = true;
+							bLampOk = bExpect ? (Lamp->IsVisible() && Lamp->Intensity > 0.1f) : (!Lamp->IsVisible() || Lamp->Intensity < 0.1f);
+						}
+					}
+				}
+				UE_LOG(LogLakeside, Display, TEXT("OrderFlowQA beacon expect=%d glow=%d ok=%d lamp=%d ok=%d"), bExpect, bFoundGlow, bGlowOk, bFoundLamp, bLampOk);
+				return bFoundGlow && bFoundLamp && bGlowOk && bLampOk;
+			};
+			// Answer the delayed arrival call through M so it never blocks phone keys later.
+			if (OrderPhase == 0 && HUD->IsArrivalCallRinging() && !HUD->IsDeviceOpen() && Age - FlowLastAnswerTry > 1.5f)
+			{
+				Tap(EKeys::M); FlowLastAnswerTry = Age;
+			}
+
+			if (OrderPhase == 1)
+			{
+				if (ProbeStage == 0)
+				{
+					if (!Save->HasLoadedSave() || HUD->IsOpeningIntroVisible() || Pawn->IsOpeningIntroLocked()) return Fail(TEXT("phase1 save or intro state"));
+					if (Commission->GetState() != ELakesideCommissionState::Delivered || Save->GetBalance() != FlowExpectedBalance ||
+						Save->GetToolLevel() != 2 || !Save->IsBeaconLit() || Reno->GetShedRemainingCount() != 0 ||
+						Place->GetPlacedCount() != 1 || Save->GetFurnitureRecords().Num() != 1 || Save->GetCompletedTargets().Num() < 2)
+						return Fail(TEXT("phase1 persisted state mismatch"));
+					if (!BeaconOn(true)) return Fail(TEXT("phase1 beacon lights not restored"));
+					PC->SetControlRotation(FRotator(-4.f, 15.f, 0.f));
+					UE_LOG(LogLakeside, Display, TEXT("OrderFlowQA phase1 resume verified balance=%d placed=%d loc=%s"), Save->GetBalance(), Place->GetPlacedCount(), *Loc.ToString());
+					NextStage(); return true;
+				}
+				if (ProbeStage == 1)
+				{
+					// Real short walk after loading to prove movement is unlocked and the loaded HUD shows delivery.
+					if (Age - FlowStageAt < 0.4f) return true;
+					if (FlowSub == 0)
+					{
+						if (!StraightWalk(FVector(-880, -60, 0), 30.f)) { if (Age - FlowStageAt > 8.f) return Fail(TEXT("phase1 deck walk timeout")); return true; }
+						if (FlowTotalWalkCm < 50.f) return Fail(TEXT("phase1 movement did not advance"));
+						const FString ExpectedHint = FString::Printf(TEXT("工钱已到账，小屋还有 %d 件家务可做"), Reno->GetHomeRemainingCount());
+						if (HUD->GetCommissionNextAction(false) != ExpectedHint) return Fail(TEXT("phase1 restored next action mismatch"));
+						NextSub(); return true;
+					}
+					if (FlowSub == 1)
+					{
+						FacePoint(FVector(-300, -60, 80));
+						if (Age - FlowSubAt < 0.6f) return true;
+						if (!ShotReady(TEXT("flow_16_resume_loaded"))) return true;
+						NextSub(); return true;
+					}
+					if (Age - FlowSubAt < 1.2f) return true;
+					UE_LOG(LogLakeside, Display, TEXT("OrderFlowQA phase1 complete balance=%d"), Save->GetBalance());
+					FPlatformMisc::RequestExit(false, TEXT("OrderFlowQA.Phase1Done"));
+					return false;
+				}
+				return Fail(TEXT("phase1 invalid stage"));
+			}
+
+			switch (ProbeStage)
+			{
+			case 0:
+			{
+				if (ProbeFrame == 2)
+				{
+					Save->ResetSaveData(); Reno->ResetAllForPreview();
+					Pawn->SetCurrentTool(ELakesideTool::Hand);
+					// Pick a capsule-clear standing spot in front of the study desk, not inside chair collision.
+					const FVector DeskStands[6] = {
+						FVector(205, -55, 124), FVector(195, -60, 124), FVector(200, 110, 124),
+						FVector(180, -40, 124), FVector(180, 60, 124), FVector(215, -80, 124)};
+					bool bFoundStand = false;
+					FVector StandLoc = DeskStands[0];
+					for (const FVector& Cand : DeskStands)
+					{
+						float GZ = 0.f;
+						if (FlowGroundAt(World, Pawn, Cand.X, Cand.Y, 0, GZ) && FlowCapsuleFree(World, Pawn, Cand.X, Cand.Y, GZ))
+						{ StandLoc = Cand; bFoundStand = true; break; }
+					}
+					UE_LOG(LogLakeside, Display, TEXT("OrderFlowQA study stand free=%d loc=%s"), bFoundStand, *StandLoc.ToString());
+					Pawn->SetActorLocation(StandLoc, false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetControlRotation((FVector(342, 42, 110) - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+					bFlowPrevLocSet = false; FlowMinOutdoorZ = 9999.f;
+					for (TActorIterator<ALakesideDirtActor> It(World); It; ++It) if (It->ActorHasTag(TEXT("M2_Dirt_Shed"))) FlowDirt = *It;
+					for (TActorIterator<ALakesideRepairSpotActor> It(World); It; ++It) if (It->ActorHasTag(TEXT("M2_Repair_Shed"))) FlowSpot = *It;
+					FlowStudyDoor = FindDoorNear(FVector(60, 0, 37));
+					FlowFrontDoor = FindDoorNear(FVector(-410, -120, 37));
+					FlowStageAt = Age; FlowSubAt = Age; FlowActionAt = Age;
+				}
+				if (!FlowDirt.IsValid() || !FlowSpot.IsValid() || !FlowStudyDoor.IsValid() || !FlowFrontDoor.IsValid())
+				{ if (Age - FlowStageAt > 12.f) return Fail(TEXT("missing shed or door fixtures")); return true; }
+				if (Age - FlowStageAt < 1.2f) return true;
+				if (Commission->GetState() != ELakesideCommissionState::NotAccepted || Save->GetBalance() != 160 ||
+					Reno->GetShedRemainingCount() != 2 || Reno->GetHomeRemainingCount() != 11) return Fail(TEXT("stage0 initial values"));
+				if (HUD->GetCommissionNextAction(false) != TEXT("去书房电脑看老顾的委托邮件")) return Fail(TEXT("stage0 guide text"));
+				if (!BeaconOn(false)) return Fail(TEXT("stage0 beacon should be off"));
+				if (!ShotReady(TEXT("flow_00_study_ready"))) return true;
+				NextStage(); return true;
+			}
+			case 1:
+			{
+				if (FlowSub == 0)
+				{
+					if (ProbeFrame == 3) Tap(EKeys::F);
+					if (HUD->IsDesktopOpen())
+					{
+						if (HUD->GetOsPageIndex() != 0) return Fail(TEXT("computer did not open on mail"));
+						NextSub(); return true;
+					}
+					if (Age - FlowSubAt > 4.f) return Fail(TEXT("F open computer timeout"));
+					return true;
+				}
+				if (FlowSub == 1)
+				{
+					if (Age - FlowSubAt < 0.2f) return true;
+					if (Commission->GetState() != ELakesideCommissionState::Accepted)
+					{
+						Tap(EKeys::Enter); FlowActionAt = Age;
+						if (Age - FlowSubAt > 4.f) return Fail(TEXT("Enter accept commission failed"));
+						return true;
+					}
+					if (Save->GetBalance() != 160 || HUD->GetCommissionNextAction(true) != TEXT("去湖边栈桥收拾棚屋，还剩 2 件"))
+						return Fail(TEXT("accepted next action or balance"));
+					if (!ShotReady(TEXT("flow_01_mail_accepted"))) return true;
+					NextSub(); return true;
+				}
+				if (FlowSub == 2)
+				{
+					if (HUD->IsDesktopOpen())
+					{
+						if (Age - FlowActionAt < 0.2f) return true;
+						Tap(EKeys::F); FlowActionAt = Age;
+						if (Age - FlowSubAt > 4.f) return Fail(TEXT("F close computer timeout"));
+						return true;
+					}
+					if (PC->bShowMouseCursor || PC->IsMoveInputIgnored()) return Fail(TEXT("input not restored after closing computer"));
+					NextStage(); return true;
+				}
+				return Fail(TEXT("stage1 sub"));
+			}
+			case 2:
+			{
+				if (FlowSub == 0)
+				{
+					if (Age - FlowSubAt < 0.15f) return true;
+					if (!HUD->IsDeviceOpen())
+					{
+						if (Age - FlowActionAt >= 0.4f) { Tap(EKeys::M); FlowActionAt = Age; }
+						if (Age - FlowSubAt > 4.f) return Fail(TEXT("M open phone timeout"));
+						return true;
+					}
+					if (HUD->IsDesktopOpen()) return Fail(TEXT("phone opened desktop"));
+					if (HUD->GetPhoneTabIndex() != 1)
+					{
+						if (Age - FlowActionAt >= 0.3f) { Tap(EKeys::Tab); FlowActionAt = Age; }
+						if (Age - FlowSubAt > 5.f) return Fail(TEXT("Tab phone tasks timeout"));
+						return true;
+					}
+					if (!HUD->IsShowingShedList()) return Fail(TEXT("phone did not default to active shed list at home"));
+					if (!ShotReady(TEXT("flow_02_phone_shed_at_home"))) return true;
+					NextSub(); return true;
+				}
+				if (FlowSub == 1)
+				{
+					if (HUD->IsDeviceOpen())
+					{
+						if (Age - FlowActionAt < 0.2f) return true;
+						Tap(EKeys::M); FlowActionAt = Age;
+						if (Age - FlowSubAt > 4.f) return Fail(TEXT("M close phone timeout"));
+						return true;
+					}
+					// Tracker intentionally stays folded until the arrival call is answered or missed (bSentCoastNote).
+					if (!HUD->IsQuestTrackerVisible())
+					{
+						if (Age - FlowSubAt > 65.f) return Fail(TEXT("quest tracker still folded after arrival call window"));
+						return true;
+					}
+					if (!bFlowMidShot) { bFlowMidShot = true; PC->SetControlRotation(FRotator(0.f, 100.f, 0.f)); FlowActionAt = Age; return true; }
+					if (Age - FlowActionAt < 0.5f) return true;
+					if (!ShotReady(TEXT("flow_03_tracker_shed_at_home"))) return true;
+					NextStage(); return true;
+				}
+				return Fail(TEXT("stage2 sub"));
+			}
+			case 3:
+			{
+				const FBox Indoor(FVector(-400, -600, 0), FVector(400, 600, 400));
+				if (FlowSub == 0) { const int32 R = WalkToward(PC, Pawn, FVector(130, 0, 36), Indoor, 20.f, 0, 20.f); if (R < 0) return Fail(TEXT("walk inside study door")); if (R == 1) NextSub(); return true; }
+				if (FlowSub == 1)
+				{
+					if (FlowStudyDoor->IsOpen() && Age - FlowActionAt >= 1.1f) { NextSub(); return true; }
+					FacePoint(FlowStudyDoor->GetComponentsBoundingBox(false).GetCenter());
+					if (Pawn->GetInteractComponent()->GetFocusedActor() == FlowStudyDoor && Age - FlowActionAt >= 1.2f) { Tap(EKeys::E); FlowActionAt = Age; }
+					if (Age - FlowSubAt > 8.f) return Fail(TEXT("study door did not open"));
+					return true;
+				}
+				if (FlowSub == 2) { const int32 R = WalkToward(PC, Pawn, FVector(0, 0, 36), Indoor, 20.f, 0, 22.f); if (R < 0) return Fail(TEXT("walk through study door")); if (R == 1) NextSub(); return true; }
+				if (FlowSub == 3) { const int32 R = WalkToward(PC, Pawn, FVector(-320, -120, 36), Indoor, 20.f, 0, 20.f); if (R < 0) return Fail(TEXT("walk inside front door")); if (R == 1) NextSub(); return true; }
+				if (FlowSub == 4)
+				{
+					if (!FlowFrontDoor->IsOpen())
+					{
+						FacePoint(FlowFrontDoor->GetComponentsBoundingBox(false).GetCenter());
+						if (Pawn->GetInteractComponent()->GetFocusedActor() == FlowFrontDoor && Age - FlowActionAt >= 1.2f) { Tap(EKeys::E); FlowActionAt = Age; }
+						if (Age - FlowSubAt > 8.f) return Fail(TEXT("front door did not open"));
+						return true;
+					}
+					if (Age - FlowActionAt < 1.0f) return true;
+					FlowActionAt = Age; NextSub(); return true;
+				}
+				if (FlowSub == 5) { if (!StraightWalk(FVector(-520, -120, 0), 25.f)) { if (Age - FlowSubAt > 12.f) return Fail(TEXT("exit front doorway")); return true; } NextSub(); return true; }
+				if (FlowSub == 6) { if (!StraightWalk(FVector(-720, -120, 0), 30.f)) { if (Age - FlowSubAt > 12.f) return Fail(TEXT("cross west deck")); return true; } NextSub(); return true; }
+				if (FlowSub == 7)
+				{
+					if (!StraightWalk(FVector(-880, -80, 0), 35.f)) { if (Age - FlowSubAt > 12.f) return Fail(TEXT("down west steps")); return true; }
+					if (Loc.X > -800.f) return Fail(TEXT("did not leave cottage"));
+					FlowWalkLegCm = 0.f; FlowMinOutdoorZ = 9999.f; NextStage(); return true;
+				}
+				return Fail(TEXT("stage3 sub"));
+			}
+			case 4:
+			{
+				const FBox Outdoors(FVector(-3300, -400, 0), FVector(300, 6500, 500));
+				FVector LegTargets[4] = { FVector(-800, 2200, 0), FVector(-700, 4600, 0), FVector(-2450, 5650, 0), FVector(-2600, 5870, 0) };
+				if (!bFlowMidShot && Loc.Y > 1700.f && Loc.Y < 4200.f)
+				{
+					bFlowMidShot = true;
+					FScreenshotRequest::RequestScreenshot(TEXT("flow_05_lakeshore_walk"), true, false);
+				}
+				if (FlowSub < 4)
+				{
+					const int32 R = WalkToward(PC, Pawn, LegTargets[FlowSub], Outdoors, 80.f, 1, FlowSub == 3 ? 45.f : 65.f, true);
+					if (R < 0) return Fail(TEXT("outdoor walk leg to shed"));
+					if (R == 1) NextSub();
+					return true;
+				}
+				ReleaseSprint();
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				if (FlowWalkLegCm < 5500.f) return Fail(TEXT("outdoor walk distance too short to be real hiking"));
+				if (FlowMinOutdoorZ < -20.f) return Fail(TEXT("character dipped below dry shoreline during hike"));
+				FacePoint(FVector(-2600, 5985, 110));
+				if (Age - FlowSubAt < 0.8f) return true;
+				if (HUD->GetCommissionNextAction(false) != TEXT("去湖边栈桥收拾棚屋，还剩 2 件")) return Fail(TEXT("guide at shed arrival"));
+				if (!ShotReady(TEXT("flow_06_shed_arrival_hud"))) return true;
+				UE_LOG(LogLakeside, Display, TEXT("OrderFlowQA arrived shed walkCm=%.0f minZ=%.1f age=%.1f callAnswered=%d"), FlowWalkLegCm, FlowMinOutdoorZ, Age, !HUD->IsArrivalCallRinging());
+				NextStage(); return true;
+			}
+			case 5:
+			{
+				if (FlowSub == 0)
+				{
+					if (Age - FlowSubAt < 0.2f) return true;
+					if (!HUD->IsDeviceOpen())
+					{
+						if (Age - FlowActionAt >= 0.4f) { Tap(EKeys::M); FlowActionAt = Age; }
+						if (Age - FlowSubAt > 4.f) return Fail(TEXT("M open phone at shed"));
+						return true;
+					}
+					if (HUD->GetPhoneTabIndex() != 1)
+					{
+						if (Age - FlowActionAt >= 0.3f) { Tap(EKeys::Tab); FlowActionAt = Age; }
+						if (Age - FlowSubAt > 5.f) return Fail(TEXT("Tab phone at shed"));
+						return true;
+					}
+					if (!HUD->IsShowingShedList()) return Fail(TEXT("shed phone list not shed"));
+					if (!ShotReady(TEXT("flow_07_phone_shed_at_shed"))) return true;
+					NextSub(); return true;
+				}
+				if (FlowSub == 1)
+				{
+					if (HUD->IsDeviceOpen())
+					{
+						if (Age - FlowActionAt < 0.2f) return true;
+						Tap(EKeys::M); FlowActionAt = Age;
+						if (Age - FlowSubAt > 4.f) return Fail(TEXT("close phone at shed"));
+						return true;
+					}
+					NextStage(); return true;
+				}
+				return Fail(TEXT("stage5 sub"));
+			}
+			case 6:
+			{
+				auto* Dirt = FlowDirt.Get();
+				if (!Dirt) return Fail(TEXT("dirt actor invalid"));
+				const FBox ShedApron(FVector(-2840, 5880, 0), FVector(-2360, 6410, 400));
+				if (FlowSub == 0)
+				{
+					if (Pawn->GetCurrentTool() != ELakesideTool::Mop)
+					{
+						if (Age - FlowActionAt >= 0.4f) { Tap(EKeys::Two); FlowActionAt = Age; }
+						if (Age - FlowSubAt > 3.f) return Fail(TEXT("key 2 did not equip mop"));
+						return true;
+					}
+					FlowActionAt = Age; NextSub(); return true;
+				}
+				if (FlowSub == 1) { const int32 R = WalkToward(PC, Pawn, FVector(-2690, 6190, 36), ShedApron, 20.f, 3, 20.f); if (R < 0) return Fail(TEXT("walk to dirt stand")); if (R == 1) { FlowActionAt = Age; NextSub(); } return true; }
+				if (FlowSub == 2)
+				{
+					FacePoint(Dirt->GetActorLocation());
+					if (Age - FlowSubAt < 0.25f) return true;
+					if (!bFlowHaveCandidate)
+					{
+						Key(EKeys::LeftMouseButton, IE_Pressed); bFlowHaveCandidate = true; FlowActionAt = Age;
+					}
+					if (Dirt->GetCleanProgress() > 0.35f && Dirt->GetCleanProgress() < 0.85f && !bFlowMidShot)
+					{
+						bFlowMidShot = true;
+						FScreenshotRequest::RequestScreenshot(TEXT("flow_08_scrubbing_shed"), true, false);
+					}
+					if (Dirt->GetCleanProgress() <= 0.f && Age - FlowActionAt > 2.5f) return Fail(TEXT("mop scrub made no progress"));
+					if (!Dirt->IsCleaned()) { if (Age - FlowSubAt > 10.f) return Fail(TEXT("dirt not cleaned")); return true; }
+					Key(EKeys::LeftMouseButton, IE_Released);
+					bFlowHaveCandidate = false; FlowActionAt = Age;
+					if (Reno->GetShedRemainingCount() != 1) return Fail(TEXT("shed remaining after cleaning"));
+					NextSub(); return true;
+				}
+				if (Age - FlowActionAt < 0.4f || FScreenshotRequest::IsScreenshotRequested()) return true;
+				NextStage(); return true;
+			}
+			case 7:
+			{
+				auto* Spot = FlowSpot.Get();
+				if (!Spot) return Fail(TEXT("repair spot invalid"));
+				const FBox ShedApron(FVector(-2840, 5880, 0), FVector(-2360, 6410, 400));
+				if (FlowSub == 0)
+				{
+					const int32 R = WalkToward(PC, Pawn, FVector(-2565, 6215, 36), ShedApron, 20.f, 3, 20.f);
+					if (R < 0) return Fail(TEXT("walk to repair stand"));
+					if (R == 1) { Tap(EKeys::Three); FlowActionAt = Age; NextSub(); }
+					return true;
+				}
+				if (FlowSub == 1)
+				{
+					if (Pawn->GetCurrentTool() != ELakesideTool::Hammer)
+					{
+						if (Age - FlowActionAt >= 0.4f) { Tap(EKeys::Three); FlowActionAt = Age; }
+						if (Age - FlowSubAt > 4.f) return Fail(TEXT("key 3 did not equip hammer"));
+						return true;
+					}
+					FacePoint(Spot->GetActorLocation() + FVector(0, 0, 5));
+					if (Age - FlowSubAt < 0.25f) return true;
+					if (Age - FlowActionAt >= 0.34f && !Spot->IsRepaired())
+					{
+						Tap(EKeys::LeftMouseButton); FlowActionAt = Age;
+					}
+					if (!Spot->IsRepaired()) { if (Age - FlowSubAt > 10.f) return Fail(TEXT("hammer clicks did not finish spot")); return true; }
+					if (Reno->GetShedRemainingCount() != 0 || !Reno->AreShedErrandsDone()) return Fail(TEXT("shed errands not done after hammer"));
+					FlowActionAt = Age; NextSub(); return true;
+				}
+				if (Age - FlowActionAt < 0.5f) return true;
+				if (Pawn->GetCurrentTool() != ELakesideTool::Hand) { Tap(EKeys::One); if (Age - FlowSubAt > 4.f) return Fail(TEXT("key 1 hand tool")); return true; }
+				FacePoint(FVector(-2600, 6060, 55));
+				if (Age - FlowSubAt < 1.0f) return true;
+				if (HUD->GetCommissionNextAction(false) != TEXT("棚屋已修好，回书房电脑交房领工钱")) return Fail(TEXT("post-shed next action"));
+				if (!ShotReady(TEXT("flow_09_shed_done_next_action"))) return true;
+				FlowWalkLegCm = 0.f; FlowMinOutdoorZ = 9999.f; NextStage(); return true;
+			}
+			case 8:
+			{
+				const FBox Outdoors(FVector(-3300, -400, 0), FVector(300, 6500, 500));
+				const FBox ShedApron(FVector(-2840, 5880, 0), FVector(-2360, 6410, 400));
+				if (FlowSub == 0) { ReleaseSprint(); const int32 R = WalkToward(PC, Pawn, FVector(-2600, 5910, 0), ShedApron, 20.f, 3, 25.f); if (R < 0) return Fail(TEXT("exit shed doorway")); if (R == 1) NextSub(); return true; }
+				FVector LegTargets[4] = { FVector(-2450, 5650, 0), FVector(-700, 4600, 0), FVector(-800, 2200, 0), FVector(-880, -80, 0) };
+				if (FlowSub < 5)
+				{
+					const int32 R = WalkToward(PC, Pawn, LegTargets[FlowSub - 1], Outdoors, 80.f, 1, FlowSub == 4 ? 45.f : 65.f, true);
+					if (R < 0) return Fail(TEXT("return outdoor leg"));
+					if (R == 1) NextSub();
+					return true;
+				}
+				ReleaseSprint();
+				if (FlowWalkLegCm < 5500.f) return Fail(TEXT("return walk distance too short"));
+				if (FlowMinOutdoorZ < -20.f) return Fail(TEXT("return dipped into water"));
+				FlowActionAt = Age; NextStage(); return true;
+			}
+			case 9:
+			{
+				const FBox Indoor(FVector(-400, -600, 0), FVector(400, 600, 400));
+				if (FlowSub == 0) { if (!StraightWalk(FVector(-720, -120, 0), 30.f)) { if (Age - FlowSubAt > 12.f) return Fail(TEXT("return up west steps")); return true; } NextSub(); return true; }
+				if (FlowSub == 1) { if (!StraightWalk(FVector(-320, -120, 0), 22.f)) { if (Age - FlowSubAt > 15.f) return Fail(TEXT("return through front door")); return true; } NextSub(); return true; }
+				if (FlowSub == 2)
+				{
+					if (!FlowFrontDoor->IsOpen()) { FacePoint(FlowFrontDoor->GetComponentsBoundingBox(false).GetCenter()); if (Age - FlowActionAt > 1.2f) { Tap(EKeys::E); FlowActionAt = Age; } if (Age - FlowSubAt > 6.f) return Fail(TEXT("front door closed on return")); return true; }
+					if (HUD->GetCommissionNextAction(false) != TEXT("棚屋已修好，回书房电脑交房领工钱")) return Fail(TEXT("return guide text"));
+					PC->SetControlRotation(FRotator(0.f, 0.f, 0.f));
+					if (!ShotReady(TEXT("flow_10_back_at_cottage"))) return true;
+					NextSub(); return true;
+				}
+				if (FlowSub == 3)
+				{
+					const int32 R = WalkToward(PC, Pawn, FVector(240, 20, 36), Indoor, 20.f, 0, 22.f);
+					if (R < 0) return Fail(TEXT("walk back to study desk"));
+					if (R == 1) NextSub(); return true;
+				}
+				if (FlowSub == 4)
+				{
+					FacePoint(FVector(342, 42, 120));
+					if (Age - FlowSubAt < 0.6f) return true;
+					NextStage(); return true;
+				}
+				return Fail(TEXT("stage9 sub"));
+			}
+			case 10:
+			{
+				if (FlowSub == 0)
+				{
+					if (!HUD->IsDesktopOpen())
+					{
+						if (Age - FlowActionAt >= 0.4f) { Tap(EKeys::F); FlowActionAt = Age; }
+						if (Age - FlowSubAt > 4.f) return Fail(TEXT("F open computer to deliver"));
+						return true;
+					}
+					if (!HUD->IsDesktopOpen() || HUD->GetOsPageIndex() != 0) return Fail(TEXT("deliver desktop not mail page"));
+					if (!ShotReady(TEXT("flow_11_mail_ready_deliver"))) return true;
+					NextSub(); return true;
+				}
+				if (FlowSub == 1)
+				{
+					if (Age - FlowSubAt < 0.2f) return true;
+					if (Commission->GetState() != ELakesideCommissionState::Delivered)
+					{
+						if (Age - FlowActionAt >= 0.5f) { Tap(EKeys::Enter); FlowActionAt = Age; }
+						if (Age - FlowSubAt > 5.f) return Fail(TEXT("Enter deliver failed"));
+						return true;
+					}
+					if (Save->GetBalance() != 1360 || Commission->GetLastBasePayout() != 1200 || Commission->GetLastBonusPayout() != 0 ||
+						Save->GetToolLevel() != 2 || !Save->IsBeaconLit() || Reno->GetHomeRemainingCount() != 11)
+						return Fail(TEXT("delivery payout upgrade or beacon state"));
+					if (!BeaconOn(true)) return Fail(TEXT("beacon lights not on after delivery"));
+					if (!ShotReady(TEXT("flow_12_mail_delivered"))) return true;
+					NextSub(); return true;
+				}
+				if (FlowSub == 2)
+				{
+					if (HUD->GetOsPageIndex() != 2)
+					{
+						if (Age - FlowActionAt >= 0.3f) { Tap(EKeys::Tab); FlowActionAt = Age; }
+						if (Age - FlowSubAt > 5.f) return Fail(TEXT("Tab to shop timeout"));
+						return true;
+					}
+					if (Age - FlowActionAt < 0.4f) return true;
+					if (!ShotReady(TEXT("flow_13_shop_after_delivery"))) return true;
+					NextSub(); return true;
+				}
+				if (FlowSub == 3)
+				{
+					if (HUD->IsDeviceOpen())
+					{
+						if (Age - FlowActionAt < 0.2f) return true;
+						Tap(EKeys::F); FlowActionAt = Age;
+						if (Age - FlowSubAt > 4.f) return Fail(TEXT("close computer after shop"));
+						return true;
+					}
+					NextStage(); return true;
+				}
+				return Fail(TEXT("stage10 sub"));
+			}
+			case 11:
+			{
+				static const float FlowYaws[8] = {0.f, 45.f, 90.f, 135.f, 180.f, 225.f, 270.f, 315.f};
+				static const float FlowPitches[4] = {-25.f, -35.f, -45.f, -55.f};
+				const FBox Indoor(FVector(-400, -600, 0), FVector(400, 600, 400));
+				const FVector Stands[5] = { FVector(-60, -125, 36), FVector(-150, -125, 36), FVector(180, -90, 36), FVector(165, 120, 36), FVector(-320, -80, 36) };
+				if (FlowSub == 0)
+				{
+					const int32 R = WalkToward(PC, Pawn, Stands[FMath::Clamp(FlowStandIdx, 0, 4)], Indoor, 20.f, 0, 24.f);
+					if (R < 0)
+					{
+						if (++FlowStandIdx >= 5) return Fail(TEXT("no reachable furniture stand"));
+						bFlowWalkInit = false; FlowActionAt = Age; return true;
+					}
+					if (R == 1) { NextSub(); }
+					return true;
+				}
+				if (FlowSub == 1)
+				{
+					if (!Place->IsPlacementActive())
+					{
+						if (Age - FlowActionAt >= 0.4f) { Tap(EKeys::Five); FlowActionAt = Age; }
+						if (Age - FlowSubAt > 3.f) return Fail(TEXT("key 5 did not open furniture placement"));
+						return true;
+					}
+					if (Place->GetCurrentItem().Id != FName(TEXT("Chair_Dining")))
+					{
+						if (Age - FlowActionAt >= 0.3f) { Tap(EKeys::Tab); FlowActionAt = Age; }
+						if (Age - FlowSubAt > 4.f) return Fail(TEXT("Tab furniture cycle failed"));
+						return true;
+					}
+					FlowExpectedPrice = Place->GetCurrentItem().Price;
+					bFlowHaveCandidate = false; FlowYawIdx = 0; FlowPitchIdx = 0;
+					PC->SetControlRotation(FRotator(FlowPitches[0], FlowYaws[0], 0.f));
+					FlowActionAt = Age;
+					NextSub(); return true;
+				}
+				if (FlowSub == 2)
+				{
+					if (bFlowHaveCandidate)
+					{
+						PC->SetControlRotation(FRotator(static_cast<float>(FlowChosenRot.X), static_cast<float>(FlowChosenRot.Y), 0.f));
+						if (Age - FlowActionAt < 0.4f) return true;
+						if (Place->GetPlacementHint().ToString() != TEXT("点击左键购买并摆放")) { bFlowHaveCandidate = false; FlowActionAt = Age; return true; }
+						if (!ShotReady(TEXT("flow_14_furniture_preview"))) return true;
+						NextSub(); return true;
+					}
+					if (Age - FlowActionAt < 0.1f) return true;
+					UStaticMeshComponent* PrevMesh = nullptr;
+					for (TActorIterator<AActor> It(World); It; ++It)
+						if (UStaticMeshComponent* Mesh = It->FindComponentByClass<UStaticMeshComponent>(); Mesh && Mesh->GetName() == TEXT("PlacementPreviewMesh")) { PrevMesh = Mesh; break; }
+					const FVector PrevLoc = PrevMesh ? PrevMesh->GetComponentLocation() : FVector::ZeroVector;
+					const bool bDoorway = (PrevLoc.X > 15.f && PrevLoc.X < 110.f && PrevLoc.Y > -75.f && PrevLoc.Y < 75.f) ||
+						(PrevLoc.X > -445.f && PrevLoc.X < -350.f && PrevLoc.Y > -190.f && PrevLoc.Y < -50.f) ||
+						(PrevLoc.X > 15.f && PrevLoc.X < 110.f && PrevLoc.Y > -385.f && PrevLoc.Y < -235.f);
+					const bool bInsideHome = PrevLoc.X > -390.f && PrevLoc.X < 390.f && PrevLoc.Y > -560.f && PrevLoc.Y < 560.f;
+					if (Place->GetPlacementHint().ToString() == TEXT("点击左键购买并摆放") && PrevMesh && bInsideHome && !bDoorway)
+					{
+						const FRotator Cur = PC->GetControlRotation();
+						FlowChosenRot = FVector(Cur.Pitch, Cur.Yaw, 0.f);
+						bFlowHaveCandidate = true; FlowActionAt = Age;
+						return true;
+					}
+					++FlowPitchIdx;
+					if (FlowPitchIdx >= 4) { FlowPitchIdx = 0; ++FlowYawIdx; }
+					if (FlowYawIdx >= 8)
+					{
+						++FlowStandIdx; FlowYawIdx = 0; FlowPitchIdx = 0;
+						if (FlowStandIdx >= 5) return Fail(TEXT("no valid furniture placement surface in home"));
+						if (Place->IsPlacementActive()) Tap(EKeys::Five);
+						NextSub(); FlowSub = 0; FlowSubAt = Age; FlowActionAt = Age;
+						return true;
+					}
+					PC->SetControlRotation(FRotator(FlowPitches[FlowPitchIdx], FlowYaws[FlowYawIdx], 0.f));
+					FlowActionAt = Age;
+					return true;
+				}
+				if (FlowSub == 3)
+				{
+					PC->SetControlRotation(FRotator(static_cast<float>(FlowChosenRot.X), static_cast<float>(FlowChosenRot.Y), 0.f));
+					if (Age - FlowActionAt < 0.15f) return true;
+					if (Place->GetPlacedCount() == 0)
+					{
+						Tap(EKeys::LeftMouseButton); FlowActionAt = Age;
+						if (Age - FlowSubAt > 4.f) return Fail(TEXT("left click furniture purchase failed"));
+						return true;
+					}
+					if (Place->GetPlacedCount() != 1 || Save->GetBalance() != 1360 - FlowExpectedPrice || Save->GetFurnitureRecords().Num() != 1)
+						return Fail(TEXT("furniture purchase count or balance mismatch"));
+					FlowPlacedPrice = FlowExpectedPrice;
+					FlowPlacedLoc = FVector::ZeroVector;
+					for (TActorIterator<ALakesidePlacedFurnitureActor> It(World); It; ++It)
+					{
+						FlowPlacedLoc = It->GetActorLocation();
+						FlowPlacedId = It->GetFurnitureId();
+					}
+					NextSub(); return true;
+				}
+				if (FlowSub == 4)
+				{
+					if (Place->IsPlacementActive()) { Tap(EKeys::Five); FlowActionAt = Age; if (Age - FlowSubAt > 3.f) return Fail(TEXT("exit furniture tool")); return true; }
+					if (Age - FlowActionAt < 0.6f) return true;
+					FacePoint(FlowPlacedLoc + FVector(0, 0, 35));
+					if (!ShotReady(TEXT("flow_15_furniture_placed"))) return true;
+					FlowSub = 5; FlowActionAt = Age; return true;
+				}
+				if (FlowSub == 5)
+				{
+					if (Age - FlowActionAt < 1.2f) return true;
+					UE_LOG(LogLakeside, Display, TEXT("OrderFlowQA phase0 complete balance=%d placedPrice=%d placedId=%s loc=%s walkTotalCm=%.0f"),
+						Save->GetBalance(), FlowPlacedPrice, *FlowPlacedId.ToString(), *FlowPlacedLoc.ToString(), FlowTotalWalkCm);
+					FPlatformMisc::RequestExit(false, TEXT("OrderFlowQA.Phase0Done"));
+					return false;
+				}
+				return Fail(TEXT("stage11 sub"));
+			}
+			default: return Fail(TEXT("phase0 invalid stage"));
+			}
+		}
+
 		bool Tick(float Delta)
 		{
 			APlayerController* PC = Player.Get();
@@ -2066,7 +3002,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -2078,6 +3014,7 @@ namespace LakesideDisplayQA
 			if (bDeviceMouseShot) return TickDeviceMouseShot(PC, Pawn);
 			if (bDeviceShot) return TickDeviceShot(PC, Pawn);
 			if (bGuideShot) return TickGuideShot(PC, Pawn);
+			if (bOrderFlowShot) return TickOrderFlowShot(PC, Pawn);
 			if (bRenoShot) return TickRenoShot(PC, Pawn);
 			if (bSettlementShot) return TickSettlementShot(PC, Pawn);
 			if (bRepairShot) return TickRepairShot(PC, Pawn);
@@ -2218,6 +3155,9 @@ namespace LakesideDisplayQA
 			Run.bCleanShot = FParse::Param(FCommandLine::Get(), TEXT("CleanShot"));
 			Run.bCarryShot = FParse::Param(FCommandLine::Get(), TEXT("CarryShot"));
 			Run.bGuideShot = FParse::Param(FCommandLine::Get(), TEXT("GuideShot"));
+			Run.bOrderFlowShot = FParse::Param(FCommandLine::Get(), TEXT("OrderFlowShot"));
+			FParse::Value(FCommandLine::Get(), TEXT("OrderFlowPhase="), Run.OrderPhase);
+			FParse::Value(FCommandLine::Get(), TEXT("OrderExpectedBalance="), Run.FlowExpectedBalance);
 			Run.bDeviceShot = FParse::Param(FCommandLine::Get(), TEXT("DeviceShot"));
 			Run.bDeviceScrollShot = FParse::Param(FCommandLine::Get(), TEXT("DeviceScrollShot"));
 			Run.bDeviceMouseShot = FParse::Param(FCommandLine::Get(), TEXT("DeviceMouseShot"));
