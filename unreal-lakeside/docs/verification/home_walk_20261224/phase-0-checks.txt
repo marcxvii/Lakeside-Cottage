@@ -1,0 +1,29 @@
+2049:[2026.12.24-15.13.30:970][701]LogLakeside: Display: HomeWalkQA stage=0 home=11 loc=X=-268.997 Y=-120.000 Z=126.150 travel=406
+2055:[2026.12.24-15.13.31:683][785]LogLakeside: Display: HomeWalkQA stage=1 home=10 loc=X=-241.790 Y=-117.389 Z=126.150 travel=433
+2060:[2026.12.24-15.13.33:428][ 50]LogLakeside: Display: HomeWalkQA stage=2 home=9 loc=X=-138.610 Y=-31.349 Z=126.150 travel=568
+2063:[2026.12.24-15.13.36:294][431]LogLakeside: Display: HomeWalkQA stage=3 home=8 loc=X=-291.795 Y=-5.297 Z=126.150 travel=880
+2064:[2026.12.24-15.13.39:075][828]LogLakeside: Display: HomeWalkQA stage=4 home=7 loc=X=-292.069 Y=-5.761 Z=126.150 travel=1222
+2065:[2026.12.24-15.13.40:396][ 27]LogLakeside: Display: HomeWalkQA stage=5 home=6 loc=X=-169.085 Y=-141.522 Z=126.150 travel=1406
+2070:[2026.12.24-15.13.42:952][402]LogLakeside: Display: HomeWalkQA stage=6 home=5 loc=X=-169.085 Y=-141.522 Z=126.150 travel=1406
+2072:[2026.12.24-15.13.44:346][625]LogLakeside: Display: HomeWalkQA dining stand at X=21.000 Y=184.000 Z=36.000
+2073:[2026.12.24-15.13.44:660][673]LogLakeside: Display: HomeWalkQA dining waypoint 0 at X=16.995 Y=54.694 Z=126.150
+2074:[2026.12.24-15.13.45:034][732]LogLakeside: Display: HomeWalkQA dining waypoint 1 at X=18.999 Y=158.350 Z=126.150
+2075:[2026.12.24-15.13.45:040][733]LogLakeside: Display: HomeWalkQA dining waypoint 2 at X=18.999 Y=159.843 Z=126.150
+2077:[2026.12.24-15.13.45:666][803]LogLakeside: Display: HomeWalkQA stage=7 home=4 loc=X=18.999 Y=162.345 Z=126.150 travel=1790
+2078:[2026.12.24-15.13.49:479][330]LogLakeside: Display: HomeWalkQA stage=8 home=3 loc=X=-312.177 Y=21.461 Z=126.150 travel=2418
+2079:[2026.12.24-15.13.49:487][332]LogLakeside: Display: HomeWalkQA carry stand at X=21.000 Y=184.000 Z=36.000
+2080:[2026.12.24-15.13.50:170][422]LogLakeside: Display: HomeWalkQA carry waypoint 0 at X=-258.670 Y=-143.302 Z=126.150
+2081:[2026.12.24-15.13.51:030][552]LogLakeside: Display: HomeWalkQA carry waypoint 1 at X=-29.390 Y=-125.543 Z=126.150
+2082:[2026.12.24-15.13.51:738][662]LogLakeside: Display: HomeWalkQA carry waypoint 2 at X=16.912 Y=54.963 Z=126.150
+2083:[2026.12.24-15.13.52:099][719]LogLakeside: Display: HomeWalkQA carry waypoint 3 at X=18.999 Y=155.111 Z=126.150
+2084:[2026.12.24-15.13.52:509][788]LogLakeside: Display: HomeWalkQA firewood picked up at X=18.999 Y=163.340 Z=126.150
+2087:[2026.12.24-15.13.56:337][283]LogLakeside: Display: HomeWalkQA stage=9 home=2 loc=X=-17.391 Y=-370.078 Z=126.150 travel=3671
+2088:[2026.12.24-15.13.58:022][519]LogLakeside: Display: HomeWalkQA stage=10 home=2 loc=X=-296.748 Y=-123.999 Z=126.150 travel=4122
+2090:[2026.12.24-15.13.59:119][658]LogLakeside: Display: HomeWalkQA stage=11 home=1 loc=X=-429.625 Y=-120.078 Z=126.150 travel=4255
+2091:[2026.12.24-15.14.00:341][852]LogLakeside: Display: HomeWalkQA stage=12 home=0 loc=X=-429.625 Y=-120.078 Z=126.150 travel=4255
+2092:[2026.12.24-15.14.00:714][905]LogLakeside: Display: HomeWalkQA stage=13 home=0 loc=X=-344.975 Y=-120.018 Z=126.150 travel=4340
+2094:[2026.12.24-15.14.03:633][299]LogLakeside: Display: HomeWalkQA stage=14 home=0 loc=X=175.599 Y=-49.749 Z=126.150 travel=4888
+2100:[2026.12.24-15.14.05:475][570]LogLakeside: Display: HomeWalkQA stage=15 home=0 loc=X=175.599 Y=-49.749 Z=126.150 travel=4888
+2101:[2026.12.24-15.14.05:684][598]LogLakeside: Display: HomeWalkQA complete resume=0 home=0 balance=1120 bonus=0 travel=4926
+2102:[2026.12.24-15.14.05:684][599]LogWindows: FPlatformMisc::RequestExit(0, HomeWalkQA.Done)
+2103:[2026.12.24-15.14.05:684][599]LogWindows: FPlatformMisc::RequestExitWithStatus(0, 0, HomeWalkQA.Done)

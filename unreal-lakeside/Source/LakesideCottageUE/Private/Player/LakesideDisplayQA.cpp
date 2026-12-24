@@ -2636,6 +2636,20 @@ namespace LakesideDisplayQA
 		int32 PaintSubStepFrame = 0;
 		bool bHomeFinish = false;
 		bool bFinishThrowObserved = false;
+		bool bHomeWalkShot = false;
+		FVector HomeWalkStand = FVector::ZeroVector;
+		bool bHomeWalkStandReady = false;
+		bool bHomeWalkDown = false;
+		bool bHomeWalkPressed = false;
+		bool bHomeWalkStageShot = false;
+		float HomeWalkActAt = 0.f;
+		int32 HomeWalkStrip = 0;
+		int32 HomeWalkWp = 0;
+		float HomeWalkBest = 1e20f;
+		float HomeWalkTravelCm = 0.f;
+		FVector HomeWalkPrevLoc = FVector::ZeroVector;
+		bool bHomeWalkPrevSet = false;
+		FVector HomeWalkCarryFrom = FVector::ZeroVector;
 		bool TickHomeFinish(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
 			auto* World = PC->GetWorld();
@@ -2830,6 +2844,624 @@ namespace LakesideDisplayQA
 			}
 			++ProbeStage; ProbeFrame=0; bRequestedShot=false; return true;
 		}
+		// Continuous on-foot home errands: one process walks every leg between
+		// stations with the collision A* walker (no teleports after load).
+		bool TickHomeWalkShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			auto* World = PC->GetWorld();
+			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			auto* Commission = World->GetSubsystem<ULakesideCommissionSubsystem>();
+			ALakesideTrashActor* Box1 = nullptr;
+			ALakesideTrashActor* Box2 = nullptr;
+			ALakesideTrashActor* Bag = nullptr;
+			ALakesideTrashBinActor* Bin = nullptr;
+			ALakesideDirtActor* DirtEntry = nullptr;
+			ALakesideDirtActor* DirtLiving = nullptr;
+			ALakesideDirtActor* DirtDining = nullptr;
+			ALakesideDirtActor* DirtPorch = nullptr;
+			ALakesideRepairSpotActor* RepairDeck = nullptr;
+			ALakesideRepairSpotActor* RepairEntry = nullptr;
+			ALakesidePaintWallActor* Wall = nullptr;
+			ALakesideCarryItemActor* Carry = nullptr;
+			ALakesideInstallSlotActor* Slot = nullptr;
+			for (TActorIterator<ALakesideTrashActor> It(World); It; ++It)
+			{
+				if (It->ActorHasTag(TEXT("M2_Trash_Box1"))) Box1 = *It;
+				else if (It->ActorHasTag(TEXT("M2_Trash_Box2"))) Box2 = *It;
+				else if (It->ActorHasTag(TEXT("M2_Trash_Bag"))) Bag = *It;
+			}
+			for (TActorIterator<ALakesideTrashBinActor> It(World); It; ++It) Bin = *It;
+			for (TActorIterator<ALakesideDirtActor> It(World); It; ++It)
+			{
+				if (It->ActorHasTag(TEXT("M2_Dirt_Entry"))) DirtEntry = *It;
+				else if (It->ActorHasTag(TEXT("M2_Dirt_Living"))) DirtLiving = *It;
+				else if (It->ActorHasTag(TEXT("M2_Dirt_Dining"))) DirtDining = *It;
+				else if (It->ActorHasTag(TEXT("M2_Dirt_Porch"))) DirtPorch = *It;
+			}
+			for (TActorIterator<ALakesideRepairSpotActor> It(World); It; ++It)
+			{
+				if (It->ActorHasTag(TEXT("M2_Repair_Deck"))) RepairDeck = *It;
+				else if (It->ActorHasTag(TEXT("M2_Repair_Entry"))) RepairEntry = *It;
+			}
+			for (TActorIterator<ALakesidePaintWallActor> It(World); It; ++It)
+				if (It->ActorHasTag(TEXT("M2_PaintWall_Living"))) Wall = *It;
+			for (TActorIterator<ALakesideCarryItemActor> It(World); It; ++It)
+				if (It->ActorHasTag(TEXT("M2_Carry_Firewood"))) Carry = *It;
+			for (TActorIterator<ALakesideInstallSlotActor> It(World); It; ++It)
+				if (It->ActorHasTag(TEXT("M2_CarrySlot_Firewood"))) Slot = *It;
+			auto Fail = [&](const TCHAR* Why) {
+				UE_LOG(LogLakeside, Error, TEXT("HomeWalkQA failed stage=%d sub=%d why=%s loc=%s prompt=%s"), ProbeStage, FlowSub, Why,
+					*Pawn->GetActorLocation().ToString(), *Pawn->GetInteractComponent()->GetFocusedPrompt().ToString());
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0), EKeys::LeftMouseButton, IE_Released, FPlatformTime::Cycles64()));
+				FPlatformMisc::RequestExit(false, TEXT("HomeWalkQA.Failed")); return false;
+			};
+			if (!HUD || !Save || !Reno || !Commission || !Box1 || !Box2 || !Bag || !Bin || !DirtEntry || !DirtLiving ||
+				!DirtDining || !DirtPorch || !RepairDeck || !RepairEntry || !Wall || !Carry || !Slot)
+				return Fail(TEXT("missing actors"));
+			if (Age > 900.f) return Fail(TEXT("overall timeout"));
+			const FVector Loc = Pawn->GetActorLocation();
+			if (bHomeWalkPrevSet && !bHomeResume)
+			{
+				const float StepCm = FVector::Dist2D(Loc, HomeWalkPrevLoc);
+				if (StepCm < 200.f) HomeWalkTravelCm += StepCm;
+			}
+			HomeWalkPrevLoc = Loc; bHomeWalkPrevSet = true;
+			if (ProbeFrame++ == 0) { RenoStageAt = Age; FlowSubAt = Age; HomeWalkActAt = Age; }
+			auto Key = [PC](FKey K, EInputEvent E) {
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0), K, E, FPlatformTime::Cycles64()));
+			};
+			auto Tap = [&](FKey K) { Held = K; Key(K, IE_Pressed); };
+			auto Face = [&](const FVector& P) { PC->SetControlRotation((P - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation()); };
+			const FBox Indoor(FVector(-400, -650, 0), FVector(400, 650, 400));
+			const FBox PorchExt(FVector(-780, -650, 0), FVector(400, 650, 400));
+			auto CheckFixture = [&](int32 ExpectedHome) -> bool {
+				return Save->HasLoadedSave() && Save->GetBalance() == 1120 && Save->GetLastBasePayout() == 1200 &&
+					Save->GetLastBonusPayout() == 0 && Save->GetToolLevel() == 2 && Save->IsBeaconLit() &&
+					Commission->GetState() == ELakesideCommissionState::Delivered && Reno->GetShedRemainingCount() == 0 &&
+					Reno->GetHomeRemainingCount() == ExpectedHome && Save->GetCompletedTargets().Num() == 13 - ExpectedHome;
+			};
+			auto NextStage = [&]() {
+				if (bHomeWalkPressed) { Key(EKeys::LeftMouseButton, IE_Released); bHomeWalkPressed = false; }
+				UE_LOG(LogLakeside, Display, TEXT("HomeWalkQA stage=%d home=%d loc=%s travel=%.0f"), ProbeStage,
+					Reno->GetHomeRemainingCount(), *Pawn->GetActorLocation().ToString(), HomeWalkTravelCm);
+				++ProbeStage; ProbeFrame = 0; FlowSub = 0;
+				bFlowWalkInit = false; WalkPts.Reset();
+				bHomeWalkStandReady = false; bHomeWalkDown = false; bHomeWalkPressed = false; bHomeWalkStageShot = false;
+				bRequestedShot = false; HomeWalkStrip = 0; HomeWalkWp = 0; HomeWalkBest = 1e20f;
+			};
+			auto ShotReady = [&](const TCHAR* Name) -> bool {
+				if (!bRequestedShot)
+				{
+					FScreenshotRequest::RequestScreenshot(FString(Name), true, false);
+					bRequestedShot = true;
+					return false;
+				}
+				if (FScreenshotRequest::IsScreenshotRequested()) return false;
+				bRequestedShot = false;
+				return true;
+			};
+			auto FindStand = [&](AActor* Target, const FVector& Aim) -> bool {
+				const FVector T = Target->GetActorLocation();
+				const FVector EyeOffset = Pawn->GetFirstPersonCamera()->GetComponentLocation() - Pawn->GetActorLocation();
+				for (float Radius : { 90.f, 120.f, 150.f, 185.f, 215.f, 245.f })
+					for (int32 Angle = 0; Angle < 16; ++Angle)
+					{
+						const float A = Angle * PI / 8.f;
+						const FVector XY = T + FVector(FMath::Cos(A) * Radius, FMath::Sin(A) * Radius, 0);
+						float GroundZ = 0.f;
+						if (!FlowGroundAt(World, Pawn, XY.X, XY.Y, 0, GroundZ) || !FlowCapsuleFree(World, Pawn, XY.X, XY.Y, GroundZ)) continue;
+						const FVector Stand(XY.X, XY.Y, GroundZ);
+						FHitResult Hit; FCollisionQueryParams Q(SCENE_QUERY_STAT(HomeWalkStand), false, Pawn);
+						World->LineTraceSingleByChannel(Hit, Stand + EyeOffset + FVector(0, 0, 88.f), Aim, ECC_Visibility, Q);
+						if (Hit.GetActor() != Target) continue;
+						HomeWalkStand = Stand;
+						return true;
+					}
+				return false;
+			};
+			auto FindStandAt = [&](AActor* Target, const FVector& Aim, const FVector& XY) -> bool {
+				const FVector EyeOffset = Pawn->GetFirstPersonCamera()->GetComponentLocation() - Pawn->GetActorLocation();
+				float GroundZ = 0.f;
+				if (!FlowGroundAt(World, Pawn, XY.X, XY.Y, 0, GroundZ) || !FlowCapsuleFree(World, Pawn, XY.X, XY.Y, GroundZ)) return false;
+				const FVector Stand(XY.X, XY.Y, GroundZ);
+				FHitResult Hit; FCollisionQueryParams Q(SCENE_QUERY_STAT(HomeWalkStand), false, Pawn);
+				World->LineTraceSingleByChannel(Hit, Stand + EyeOffset + FVector(0, 0, 88.f), Aim, ECC_Visibility, Q);
+				if (Hit.GetActor() != Target) return false;
+				HomeWalkStand = Stand;
+				return true;
+			};
+			auto WalkLeg = [&](const FVector& Target, const FBox& Bounds, float Tol) -> int32 {
+				return WalkToward(PC, Pawn, Target, Bounds, 20.f, 0, Tol);
+			};
+			auto FindDoorNear = [&](const FVector& Approx) -> ALakesideDoorActor* {
+				ALakesideDoorActor* BestD = nullptr; float BestDist = 1e12f;
+				for (TActorIterator<ALakesideDoorActor> It(World); It; ++It)
+				{
+					const float Dist = FVector::Dist2D(It->GetActorLocation(), Approx);
+					if (Dist < BestDist) { BestDist = Dist; BestD = *It; }
+				}
+				return BestDist < 160.f ? BestD : nullptr;
+			};
+			auto ExpectedAfter = [&](int32 Stage) -> int32 {
+				if (Stage <= 1) return 10;
+				if (Stage == 2) return 9;
+				if (Stage == 3) return 8;
+				if (Stage == 4) return 7;
+				if (Stage == 5) return 6;
+				if (Stage == 6) return 5;
+				if (Stage == 7) return 4;
+				if (Stage == 8) return 3;
+				if (Stage == 9) return 2;
+				if (Stage == 11) return 1;
+				return 0;
+			};
+			if (bHomeResume)
+			{
+				if (Age - RenoStageAt < 1.f) return true;
+				if (Age - RenoStageAt > 90.f) return Fail(TEXT("resume stage timeout"));
+				if (!CheckFixture(0) || !Box1->IsCleared() || !Box2->IsCleared() || !Bag->IsCleared() ||
+					!DirtEntry->IsCleaned() || !DirtLiving->IsCleaned() || !DirtDining->IsCleaned() || !DirtPorch->IsCleaned() ||
+					!RepairEntry->IsRepaired() || !RepairDeck->IsRepaired() || !Wall->IsFullyPainted() ||
+					!Carry->IsInstalled() || !Slot->IsOccupied())
+					return Fail(TEXT("restart progress"));
+				if (FlowSub == 0)
+				{
+					const int32 R = WalkLeg(FVector(-470, -120, 36), PorchExt, 25.f);
+					if (R < 0) return Fail(TEXT("resume walk to front door"));
+					if (R == 1) { FlowSub = 1; FlowSubAt = Age; }
+					return true;
+				}
+				if (FlowSub == 1)
+				{
+					if (!FlowFrontDoor.IsValid()) FlowFrontDoor = FindDoorNear(FVector(-410, -120, 37));
+					auto* Door = FlowFrontDoor.Get();
+					if (!Door) return Fail(TEXT("resume missing front door"));
+					if (Door->IsOpen()) { FlowSub = 2; FlowSubAt = Age; bFlowWalkInit = false; WalkPts.Reset(); return true; }
+					Face(Door->GetComponentsBoundingBox(false).GetCenter());
+					if (Pawn->GetInteractComponent()->GetFocusedActor() == Door && Age - FlowSubAt >= 0.6f) { Tap(EKeys::E); FlowSubAt = Age; }
+					return true;
+				}
+				const int32 R = WalkLeg(FVector(-155, -155, 36), PorchExt, 26.f);
+				if (R < 0) return Fail(TEXT("resume walk"));
+				if (R == 0) return true;
+				Face(Wall->GetActorTransform().TransformPosition(FVector(0, 0, 112)));
+				if (!ShotReady(TEXT("homewalk_16_resume"))) return true;
+				UE_LOG(LogLakeside, Display, TEXT("HomeWalkQA resume complete home=0 balance=1120 bonus=0"));
+				FPlatformMisc::RequestExit(false, TEXT("HomeWalkQA.ResumeDone"));
+				return false;
+			}
+			if (Age - RenoStageAt > 90.f) return Fail(TEXT("stage timeout"));
+			if (ProbeStage == 0)
+			{
+				if (Age - RenoStageAt < 1.5f) return true;
+				if (!CheckFixture(11)) return Fail(TEXT("seed fixture"));
+				if (!bHomeWalkStageShot) { if (!ShotReady(TEXT("homewalk_00_start"))) return true; bHomeWalkStageShot = true; }
+				if (FlowSub == 0)
+				{
+					const int32 R = WalkLeg(FVector(-470, -120, 36), PorchExt, 25.f);
+					if (R < 0) return Fail(TEXT("walk to front door"));
+					if (R == 1) { FlowSub = 1; FlowSubAt = Age; }
+					return true;
+				}
+				if (FlowSub == 1)
+				{
+					if (!FlowFrontDoor.IsValid()) FlowFrontDoor = FindDoorNear(FVector(-410, -120, 37));
+					auto* Door = FlowFrontDoor.Get();
+					if (!Door) return Fail(TEXT("missing front door"));
+					if (Door->IsOpen()) { FlowSub = 2; FlowSubAt = Age; bFlowWalkInit = false; WalkPts.Reset(); return true; }
+					Face(Door->GetComponentsBoundingBox(false).GetCenter());
+					if (Pawn->GetInteractComponent()->GetFocusedActor() == Door && Age - FlowSubAt >= 0.6f) { Tap(EKeys::E); FlowSubAt = Age; }
+					return true;
+				}
+				const int32 R = WalkLeg(FVector(-245, -120, 36), PorchExt, 25.f);
+				if (R < 0) return Fail(TEXT("walk inside front door"));
+				if (R == 1) NextStage();
+				return true;
+			}
+			if (ProbeStage == 7)
+			{
+				// The dining pocket is sealed from the west by table/chairs/bin; the
+				// walkable route goes through the study door and around the island.
+				const FVector Aim = DirtDining->GetActorLocation() + FVector(0, 0, 5);
+				if (FlowSub == 0)
+				{
+					if (!bHomeWalkDown) { Tap(EKeys::Two); bHomeWalkDown = true; }
+					const int32 R = WalkLeg(FVector(0, 0, 36), Indoor, 22.f);
+					if (R < 0) return Fail(TEXT("walk to study door for dining"));
+					if (R == 1) { FlowSub = 1; FlowSubAt = Age; }
+					return true;
+				}
+				if (FlowSub == 1)
+				{
+					if (!FlowStudyDoor.IsValid()) FlowStudyDoor = FindDoorNear(FVector(60, 0, 37));
+					auto* Door = FlowStudyDoor.Get();
+					if (!Door) return Fail(TEXT("missing study door"));
+					if (Door->IsOpen()) { FlowSub = 2; FlowSubAt = Age; HomeWalkActAt = Age; bFlowWalkInit = false; WalkPts.Reset(); return true; }
+					Face(Door->GetComponentsBoundingBox(false).GetCenter());
+					if (Pawn->GetInteractComponent()->GetFocusedActor() == Door && Age - FlowSubAt >= 0.6f) { Tap(EKeys::E); FlowSubAt = Age; }
+					return true;
+				}
+				if (FlowSub == 2)
+				{
+					// The A* grid (20 cm cells, no corner cutting) cannot thread the
+					// staggered chair/stool gaps at the corridor mouth, so steer the
+					// real capsule through waypoints like the outdoor trail legs.
+					if (!bHomeWalkStandReady)
+					{
+						// Mouth stands only: ring-search stands inside the sealed pocket
+						// have a clear ray but cannot be walked to.
+						const FVector MouthStands[3] = { FVector(21, 184, 36), FVector(10, 175, 36), FVector(30, 165, 36) };
+						for (const FVector& Cand : MouthStands) if (FindStandAt(DirtDining, Aim, Cand)) { bHomeWalkStandReady = true; break; }
+						if (!bHomeWalkStandReady) return Fail(TEXT("no clear dining mouth stand"));
+						UE_LOG(LogLakeside, Display, TEXT("HomeWalkQA dining stand at %s"), *HomeWalkStand.ToString());
+					}
+					// The pocket itself is sealed by table/chairs/rack/stools; the
+					// mop ray (300 cm) reaches the dirt from the corridor mouth.
+					const FVector Goals[3] = { FVector(30, 80, 36), FVector(30, 185, 36), HomeWalkStand };
+					const FVector Goal = Goals[FMath::Clamp(HomeWalkWp, 0, 2)];
+					const float D = FVector::Dist2D(Loc, Goal);
+					if (D < HomeWalkBest - 10.f) { HomeWalkBest = D; HomeWalkActAt = Age; }
+					if (Age - HomeWalkActAt > 5.f) return Fail(TEXT("dining waypoint walk blocked"));
+					if (D <= 30.f)
+					{
+						UE_LOG(LogLakeside, Display, TEXT("HomeWalkQA dining waypoint %d at %s"), HomeWalkWp, *Loc.ToString());
+						++HomeWalkWp; HomeWalkBest = 1e20f; HomeWalkActAt = Age;
+						if (HomeWalkWp > 2) { FlowSub = 3; FlowSubAt = Age; }
+						return true;
+					}
+					const FVector Dir = FVector(Goal.X - Loc.X, Goal.Y - Loc.Y, 0.f).GetSafeNormal();
+					PC->SetControlRotation(FRotator(0.f, Dir.Rotation().Yaw, 0.f));
+					Pawn->AddMovementInput(Dir, 1.f);
+					return true;
+				}
+				if (Pawn->GetCurrentTool() != ELakesideTool::Mop) return Fail(TEXT("mop not equipped"));
+				Face(Aim);
+				if (!bHomeWalkPressed)
+				{
+					if (!bHomeWalkStageShot) { if (!ShotReady(TEXT("homewalk_07_scrubbing"))) return true; bHomeWalkStageShot = true; }
+					Key(EKeys::LeftMouseButton, IE_Pressed); bHomeWalkPressed = true;
+				}
+				if (DirtDining->IsCleaned())
+				{
+					Key(EKeys::LeftMouseButton, IE_Released); bHomeWalkPressed = false;
+					if (!CheckFixture(4)) return Fail(TEXT("dining dirt count"));
+					NextStage();
+				}
+				return true;
+			}
+			if (ProbeStage == 1 || ProbeStage == 5 || ProbeStage == 11)
+			{
+				ALakesideDirtActor* Dirt = ProbeStage == 1 ? DirtEntry : ProbeStage == 5 ? DirtLiving : DirtPorch;
+				const FVector Aim = Dirt->GetActorLocation() + FVector(0, 0, 5);
+				if (FlowSub == 0)
+				{
+					if (!bHomeWalkDown) { Tap(EKeys::Two); bHomeWalkDown = true; }
+					if (!bHomeWalkStandReady)
+					{
+						if (!FindStand(Dirt, Aim)) return Fail(TEXT("no clear dirt stand"));
+						bHomeWalkStandReady = true;
+					}
+					const int32 R = WalkLeg(HomeWalkStand, ProbeStage == 11 ? PorchExt : Indoor, 26.f);
+					if (R < 0) return Fail(TEXT("walk to dirt"));
+					if (R == 1) { FlowSub = 1; FlowSubAt = Age; }
+					return true;
+				}
+				if (Pawn->GetCurrentTool() != ELakesideTool::Mop) return Fail(TEXT("mop not equipped"));
+				Face(Aim);
+				if (!bHomeWalkPressed)
+				{
+					if (!bHomeWalkStageShot)
+					{
+						const TCHAR* ShotName = ProbeStage == 1 ? TEXT("homewalk_01_scrubbing") : ProbeStage == 11 ? TEXT("homewalk_11_porch_scrubbing") : nullptr;
+						if (ShotName && !ShotReady(ShotName)) return true;
+						bHomeWalkStageShot = true;
+					}
+					Key(EKeys::LeftMouseButton, IE_Pressed); bHomeWalkPressed = true;
+				}
+				if (Dirt->IsCleaned())
+				{
+					Key(EKeys::LeftMouseButton, IE_Released); bHomeWalkPressed = false;
+					if (!CheckFixture(ExpectedAfter(ProbeStage))) return Fail(TEXT("dirt count"));
+					NextStage();
+				}
+				return true;
+			}
+			if (ProbeStage == 2 || ProbeStage == 12)
+			{
+				ALakesideRepairSpotActor* Spot = ProbeStage == 2 ? RepairEntry : RepairDeck;
+				const FVector Aim = Spot->GetActorLocation() + FVector(0, 0, 5);
+				if (FlowSub == 0)
+				{
+					if (!bHomeWalkDown) { Tap(EKeys::Three); bHomeWalkDown = true; }
+					if (!bHomeWalkStandReady)
+					{
+						if (!FindStand(Spot, Aim)) return Fail(TEXT("no clear repair stand"));
+						bHomeWalkStandReady = true;
+					}
+					const int32 R = WalkLeg(HomeWalkStand, ProbeStage == 12 ? PorchExt : Indoor, 26.f);
+					if (R < 0) return Fail(TEXT("walk to repair"));
+					if (R == 1) { FlowSub = 1; FlowSubAt = Age; HomeWalkActAt = Age; }
+					return true;
+				}
+				if (Pawn->GetCurrentTool() != ELakesideTool::Hammer) return Fail(TEXT("hammer not equipped"));
+				Face(Aim);
+				if (Age - HomeWalkActAt >= 0.4f) { Key(EKeys::LeftMouseButton, IE_Pressed); Key(EKeys::LeftMouseButton, IE_Released); HomeWalkActAt = Age; }
+				if (Spot->IsRepaired())
+				{
+					if (!CheckFixture(ExpectedAfter(ProbeStage))) return Fail(TEXT("repair count"));
+					NextStage();
+				}
+				return true;
+			}
+			if (ProbeStage == 3 || ProbeStage == 4 || ProbeStage == 8)
+			{
+				ALakesideTrashActor* Trash = ProbeStage == 3 ? Box1 : ProbeStage == 4 ? Box2 : Bag;
+				const FVector Center = Trash->GetComponentsBoundingBox(true).GetCenter();
+				if (FlowSub == 0)
+				{
+					if (!bHomeWalkDown) { Tap(EKeys::One); bHomeWalkDown = true; }
+					if (!bHomeWalkStandReady)
+					{
+						if (!FindStand(Trash, Center)) return Fail(TEXT("no clear trash stand"));
+						bHomeWalkStandReady = true;
+					}
+					const int32 R = WalkLeg(HomeWalkStand, Indoor, 26.f);
+					if (R < 0) return Fail(TEXT("walk to trash"));
+					if (R == 1) { FlowSub = 1; FlowSubAt = Age; }
+					return true;
+				}
+				if (FlowSub == 1)
+				{
+					if (Pawn->GetCurrentTool() != ELakesideTool::Hand) return Fail(TEXT("hand not equipped"));
+					Face(Center);
+					if (Pawn->GetHeldTrash() == Trash)
+					{
+						if (ProbeStage == 3 && !bHomeWalkStageShot) { if (!ShotReady(TEXT("homewalk_03_box1_held"))) return true; bHomeWalkStageShot = true; }
+						FlowSub = 2; FlowSubAt = Age; bFlowWalkInit = false; WalkPts.Reset();
+						return true;
+					}
+					if (Pawn->GetInteractComponent()->GetFocusedActor() == Trash && Age - FlowSubAt >= 0.4f) { Tap(EKeys::E); FlowSubAt = Age; }
+					return true;
+				}
+				if (FlowSub == 2)
+				{
+					const int32 R = WalkLeg(FVector(-215, 95, 36), Indoor, 26.f);
+					if (R < 0) return Fail(TEXT("walk to bin"));
+					if (R == 1) { FlowSub = 3; FlowSubAt = Age; }
+					return true;
+				}
+				Face(Bin->GetDropTargetLocation());
+				if (Trash->IsCleared() && !Pawn->GetHeldTrash())
+				{
+					if (!CheckFixture(ExpectedAfter(ProbeStage))) return Fail(TEXT("trash count"));
+					NextStage(); return true;
+				}
+				if (Pawn->GetInteractComponent()->GetFocusedActor() == Bin && Age - FlowSubAt >= 0.8f) { Tap(EKeys::E); FlowSubAt = Age; }
+				return true;
+			}
+			if (ProbeStage == 6)
+			{
+				auto StripPoint = [&](int32 Strip) -> FVector {
+					const float Y = -Wall->WallDimensions.Y * .5f + (Strip + .5f) * Wall->WallDimensions.Y / Wall->GetTotalStripCount();
+					return Wall->GetActorTransform().TransformPosition(FVector(0, Y, 112));
+				};
+				if (FlowSub == 0)
+				{
+					if (!bHomeWalkDown) { Tap(EKeys::Four); bHomeWalkDown = true; }
+					const int32 R = WalkLeg(FVector(-155, -155, 36), Indoor, 26.f);
+					if (R < 0) return Fail(TEXT("walk to paint wall"));
+					if (R == 1) { FlowSub = 1; }
+					return true;
+				}
+				if (Pawn->GetCurrentTool() != ELakesideTool::Roller) return Fail(TEXT("roller not equipped"));
+				if (HomeWalkStrip == 2 && !bHomeWalkStageShot) { if (!ShotReady(TEXT("homewalk_06_paint_mid"))) return true; bHomeWalkStageShot = true; }
+				if (HomeWalkStrip >= Wall->GetTotalStripCount())
+				{
+					if (!CheckFixture(5)) return Fail(TEXT("paint count"));
+					NextStage(); return true;
+				}
+				Face(StripPoint(HomeWalkStrip));
+				if (!bHomeWalkPressed) { Key(EKeys::LeftMouseButton, IE_Pressed); bHomeWalkPressed = true; }
+				if (Wall->GetPaintedStripCount() > HomeWalkStrip)
+				{
+					Key(EKeys::LeftMouseButton, IE_Released); bHomeWalkPressed = false;
+					++HomeWalkStrip;
+				}
+				return true;
+			}
+			if (ProbeStage == 9)
+			{
+				const FVector CarryAim = Carry->GetActorLocation() + FVector(0, 0, 25);
+				if (FlowSub == 0)
+				{
+					if (!bHomeWalkStandReady)
+					{
+						// The rack blocks the pocket mouth; pick it up from the mouth
+						// stand (interact ray reaches it) instead of entering the pocket.
+						if (!FindStandAt(Carry, CarryAim, FVector(21, 184, 36)) && !FindStand(Carry, CarryAim))
+							return Fail(TEXT("no clear carry stand"));
+						bHomeWalkStandReady = true;
+						UE_LOG(LogLakeside, Display, TEXT("HomeWalkQA carry stand at %s"), *HomeWalkStand.ToString());
+					}
+					// Steer the real capsule: around the slat screen west end, then
+					// north through its east gap to the mouth stand.
+					const FVector Goals[4] = { FVector(-250, -170, 36), FVector(0, -120, 36), FVector(30, 80, 36), HomeWalkStand };
+					const FVector Goal = Goals[FMath::Clamp(HomeWalkWp, 0, 3)];
+					const float D = FVector::Dist2D(Loc, Goal);
+					if (D < HomeWalkBest - 10.f) { HomeWalkBest = D; HomeWalkActAt = Age; }
+					if (Age - HomeWalkActAt > 6.f) return Fail(TEXT("walk to firewood blocked"));
+					if (D <= 30.f)
+					{
+						UE_LOG(LogLakeside, Display, TEXT("HomeWalkQA carry waypoint %d at %s"), HomeWalkWp, *Loc.ToString());
+						++HomeWalkWp; HomeWalkBest = 1e20f; HomeWalkActAt = Age;
+						if (HomeWalkWp > 3) { FlowSub = 1; FlowSubAt = Age; }
+						return true;
+					}
+					const FVector Dir = FVector(Goal.X - Loc.X, Goal.Y - Loc.Y, 0.f).GetSafeNormal();
+					PC->SetControlRotation(FRotator(0.f, Dir.Rotation().Yaw, 0.f));
+					Pawn->AddMovementInput(Dir, 1.f);
+					return true;
+				}
+				if (FlowSub == 1)
+				{
+					Face(CarryAim);
+					if (Pawn->GetCarriedItem() == Carry)
+					{
+						HomeWalkCarryFrom = Loc;
+						FlowSub = 2; FlowSubAt = Age; HomeWalkWp = 0; HomeWalkBest = 1e20f; HomeWalkActAt = Age;
+						bFlowWalkInit = false; WalkPts.Reset();
+						UE_LOG(LogLakeside, Display, TEXT("HomeWalkQA firewood picked up at %s"), *Loc.ToString());
+						return true;
+					}
+					if (Pawn->GetInteractComponent()->GetFocusedActor() == Carry && Age - FlowSubAt >= 0.4f) { Tap(EKeys::E); FlowSubAt = Age; }
+					return true;
+				}
+				if (FlowSub == 2)
+				{
+					if (!bHomeWalkStageShot && FVector::Dist2D(Loc, HomeWalkCarryFrom) > 250.f)
+					{
+						if (!ShotReady(TEXT("homewalk_09_carrying"))) return true;
+						bHomeWalkStageShot = true;
+					}
+					if (HomeWalkWp == 0)
+					{
+						// Leave the corridor pocket to the mouth, then take the A* south leg.
+						const FVector Goal(30, 120, 36);
+						const float D = FVector::Dist2D(Loc, Goal);
+						if (D < HomeWalkBest - 10.f) { HomeWalkBest = D; HomeWalkActAt = Age; }
+						if (Age - HomeWalkActAt > 6.f) return Fail(TEXT("carry walk to mouth blocked"));
+						if (D <= 30.f) { HomeWalkWp = 1; HomeWalkActAt = Age; bFlowWalkInit = false; WalkPts.Reset(); return true; }
+						const FVector Dir = FVector(Goal.X - Loc.X, Goal.Y - Loc.Y, 0.f).GetSafeNormal();
+						PC->SetControlRotation(FRotator(0.f, Dir.Rotation().Yaw, 0.f));
+						Pawn->AddMovementInput(Dir, 1.f);
+						return true;
+					}
+					const int32 R = WalkLeg(FVector(-22, -390, 36), Indoor, 26.f);
+					if (R < 0) return Fail(TEXT("carry walk to fireplace"));
+					if (R == 1) { FlowSub = 3; FlowSubAt = Age; }
+					return true;
+				}
+				Face(Slot->GetActorLocation());
+				if (Carry->IsInstalled() && !Pawn->GetCarriedItem())
+				{
+					if (!ShotReady(TEXT("homewalk_09_installed"))) return true;
+					if (!CheckFixture(2)) return Fail(TEXT("carry count"));
+					NextStage(); return true;
+				}
+				if (Pawn->GetInteractComponent()->GetFocusedActor() == Slot && Age - FlowSubAt >= 0.8f) { Tap(EKeys::E); FlowSubAt = Age; }
+				return true;
+			}
+			if (ProbeStage == 10)
+			{
+				if (FlowSub == 0)
+				{
+					const int32 R = WalkLeg(FVector(-320, -120, 36), Indoor, 26.f);
+					if (R < 0) return Fail(TEXT("walk to front door"));
+					if (R == 1) { FlowSub = 1; FlowSubAt = Age; }
+					return true;
+				}
+				if (!FlowFrontDoor.IsValid()) FlowFrontDoor = FindDoorNear(FVector(-410, -120, 37));
+				auto* Door = FlowFrontDoor.Get();
+				if (!Door) return Fail(TEXT("missing front door"));
+				if (Door->IsOpen()) { if (!CheckFixture(2)) return Fail(TEXT("door count")); NextStage(); return true; }
+				Face(Door->GetComponentsBoundingBox(false).GetCenter());
+				if (Pawn->GetInteractComponent()->GetFocusedActor() == Door && Age - FlowSubAt >= 0.6f) { Tap(EKeys::E); FlowSubAt = Age; }
+				return true;
+			}
+			if (ProbeStage == 13)
+			{
+				const int32 R = WalkLeg(FVector(-320, -120, 36), PorchExt, 26.f);
+				if (R < 0) return Fail(TEXT("walk back inside"));
+				if (R == 1) { if (!CheckFixture(0)) return Fail(TEXT("reentry count")); NextStage(); }
+				return true;
+			}
+			if (ProbeStage == 14)
+			{
+				if (FlowSub == 0)
+				{
+					const int32 R = WalkLeg(FVector(0, 0, 36), Indoor, 22.f);
+					if (R < 0) return Fail(TEXT("walk to study door"));
+					if (R == 1) { FlowSub = 1; FlowSubAt = Age; }
+					return true;
+				}
+				if (FlowSub == 1)
+				{
+					if (!FlowStudyDoor.IsValid()) FlowStudyDoor = FindDoorNear(FVector(60, 0, 37));
+					auto* Door = FlowStudyDoor.Get();
+					if (!Door) return Fail(TEXT("missing study door"));
+					if (Door->IsOpen()) { FlowSub = 2; FlowSubAt = Age; bFlowWalkInit = false; WalkPts.Reset(); return true; }
+					Face(Door->GetComponentsBoundingBox(false).GetCenter());
+					if (Pawn->GetInteractComponent()->GetFocusedActor() == Door && Age - FlowSubAt >= 0.6f) { Tap(EKeys::E); FlowSubAt = Age; }
+					return true;
+				}
+				if (FlowSub == 2)
+				{
+					const int32 R = WalkLeg(FVector(195, -60, 36), Indoor, 30.f);
+					if (R < 0) return Fail(TEXT("walk to desk"));
+					if (R == 1) { FlowSub = 3; FlowSubAt = Age; }
+					return true;
+				}
+				Face(FVector(342, 42, 110));
+				if (Age - FlowSubAt < 0.8f) return true;
+				if (!ShotReady(TEXT("homewalk_14_desk"))) return true;
+				if (HUD->GetCommissionNextAction() != TEXT("工钱已到账，去书房电脑挑选家具")) return Fail(TEXT("guide at desk"));
+				if (!CheckFixture(0)) return Fail(TEXT("desk count"));
+				NextStage(); return true;
+			}
+			if (ProbeStage == 15)
+			{
+				if (FlowSub == 0)
+				{
+					Face(FVector(342, 42, 110));
+					if (HUD->IsDesktopOpen())
+					{
+						if (HUD->GetOsPageIndex() != 0) return Fail(TEXT("computer page"));
+						FlowSub = 1; FlowSubAt = Age; return true;
+					}
+					if (Age - HomeWalkActAt >= 0.5f) { Tap(EKeys::F); HomeWalkActAt = Age; }
+					return true;
+				}
+				if (FlowSub == 1)
+				{
+					Face(FVector(342, 42, 110));
+					if (Age - FlowSubAt < 0.8f) return true;
+					if (!WidgetTreeHasText(HUD->GetRootWidget(), TEXT("本次到账 ¥1200")) ||
+						!WidgetTreeHasText(HUD->GetRootWidget(), TEXT("交房时小屋还有家务未完成，本次没有讲究奖金\n拖把和修补锤已升到二级，擦洗和敲钉更快了\n回家看看湖对面，棚屋的灯已经亮了")))
+						return Fail(TEXT("mail text"));
+					if (!ShotReady(TEXT("homewalk_15_mail"))) return true;
+					FlowSub = 2; FlowSubAt = Age; HomeWalkActAt = Age; return true;
+				}
+				if (!HUD->IsDesktopOpen() && !PC->bShowMouseCursor && !PC->IsMoveInputIgnored() && !PC->IsLookInputIgnored())
+				{
+					if (!CheckFixture(0)) return Fail(TEXT("computer close count"));
+					NextStage(); return true;
+				}
+				if (Age - HomeWalkActAt >= 0.5f) { Tap(EKeys::Escape); HomeWalkActAt = Age; }
+				return true;
+			}
+			if (ProbeStage == 16)
+			{
+				const FVector Target(110, -40, 36);
+				if (FVector::Dist2D(Loc, Target) > 30.f)
+				{
+					if (Age - RenoStageAt > 20.f) return Fail(TEXT("final walk timeout"));
+					const FVector Dir = FVector(Target.X - Loc.X, Target.Y - Loc.Y, 0.f).GetSafeNormal();
+					PC->SetControlRotation(FRotator(0.f, Dir.Rotation().Yaw, 0.f));
+					Pawn->AddMovementInput(Dir, 1.f);
+					return true;
+				}
+				if (!CheckFixture(0)) return Fail(TEXT("final count"));
+				UE_LOG(LogLakeside, Display, TEXT("HomeWalkQA complete resume=0 home=0 balance=1120 bonus=0 travel=%.0f"), HomeWalkTravelCm);
+				FPlatformMisc::RequestExit(false, TEXT("HomeWalkQA.Done"));
+				return false;
+			}
+			return Fail(TEXT("invalid stage"));
+		}
+
 		bool TickPaintFeelShot(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
 			UWorld* World = PC->GetWorld();
@@ -3439,6 +4071,7 @@ namespace LakesideDisplayQA
 
 		bool TickHomeFlowShot(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
+			if (bHomeWalkShot) return TickHomeWalkShot(PC,Pawn);
 			if (bHomeFinish) return TickHomeFinish(PC,Pawn);
 			auto* World = PC->GetWorld();
 			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
@@ -4436,6 +5069,17 @@ namespace LakesideDisplayQA
 			Run.bHomeFlowShot = FParse::Param(FCommandLine::Get(), TEXT("HomeFlowShot"));
 			Run.bHomeResume = FParse::Param(FCommandLine::Get(), TEXT("HomeResume"));
 			Run.bHomeFinish = FParse::Param(FCommandLine::Get(), TEXT("HomeFinish"));
+			Run.bHomeWalkShot = FParse::Param(FCommandLine::Get(), TEXT("HomeWalkShot"));
+			if (Run.bHomeWalkShot && !Run.bHomeFlowShot)
+			{
+				UE_LOG(LogLakeside, Error, TEXT("DisplayQA HomeWalkShot requires HomeFlowShot"));
+				return;
+			}
+			if (Run.bHomeWalkShot && Run.bHomeFinish)
+			{
+				UE_LOG(LogLakeside, Error, TEXT("DisplayQA HomeWalkShot and HomeFinish are mutually exclusive"));
+				return;
+			}
 			Run.bOrderFlowShot = FParse::Param(FCommandLine::Get(), TEXT("OrderFlowShot"));
 			FParse::Value(FCommandLine::Get(), TEXT("OrderFlowPhase="), Run.OrderPhase);
 			FParse::Value(FCommandLine::Get(), TEXT("OrderExpectedBalance="), Run.FlowExpectedBalance);
