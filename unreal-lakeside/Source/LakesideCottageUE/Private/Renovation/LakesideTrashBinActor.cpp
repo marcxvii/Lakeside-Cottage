@@ -124,7 +124,9 @@ void ALakesideTrashBinActor::ApplyUpgradedVisuals()
 	if (CatchZone)
 	{
 		CatchZone->SetRelativeLocation(FVector(0.0f, 0.0f, HeightCm + 2.0f));
-		CatchZone->SetBoxExtent(FVector(38.0f, 38.0f, 32.0f));
+		CatchZone->SetBoxExtent(FVector(
+			(LocalBox.Max.X - LocalBox.Min.X) * BinBaseScale.X * 0.5f + 5.0f,
+			(LocalBox.Max.Y - LocalBox.Min.Y) * BinBaseScale.Y * 0.5f + 5.0f, 16.0f));
 	}
 	DropTargetZ = FMath::Max(36.0f, HeightCm - 2.0f);
 }
@@ -187,6 +189,8 @@ void ALakesideTrashBinActor::Interact_Implementation(ALakesideCharacter* Interac
 	}
 	if (ALakesideTrashActor* Held = Interactor->GetHeldTrash())
 	{
+		if (auto* Audio = GetWorld()->GetSubsystem<ULakesideAudioSubsystem>())
+			Audio->PlayTrashBinDeposit(GetActorLocation());
 		Held->DepositIntoBin(GetDropTargetLocation());
 		TriggerBounce();
 	}
@@ -197,7 +201,7 @@ void ALakesideTrashBinActor::HandleCatchOverlap(UPrimitiveComponent* OverlappedC
 {
 	if (ALakesideTrashActor* Trash = Cast<ALakesideTrashActor>(OtherActor))
 	{
-		if (!Trash->IsCleared() && !Trash->IsHeld())
+		if (!Trash->IsCleared() && !Trash->IsHeld() && !Trash->IsDepositing())
 		{
 			if (UWorld* World = GetWorld())
 			{

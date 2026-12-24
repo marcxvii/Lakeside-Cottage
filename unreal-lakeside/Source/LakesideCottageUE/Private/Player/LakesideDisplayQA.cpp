@@ -971,6 +971,100 @@ namespace LakesideDisplayQA
 			return true;
 		}
 
+
+		bool bTrashFlowShot = false;
+		FVector TrashStart = FVector::ZeroVector;
+		bool TickTrashFlowShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			auto* World = PC->GetWorld();
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			ALakesideTrashActor* Item = nullptr;
+			ALakesideTrashActor* Other = nullptr;
+			ALakesideTrashBinActor* Bin = nullptr;
+			for (TActorIterator<ALakesideTrashActor> It(World); It; ++It) {
+				if (It->ActorHasTag(TEXT("M2_Trash_Box1"))) Item = *It;
+				if (It->ActorHasTag(TEXT("M2_Trash_Bag"))) Other = *It;
+			}
+			for (TActorIterator<ALakesideTrashBinActor> It(World); It; ++It) Bin = *It;
+			auto Fail = [this, Item, Pawn]() {
+				UE_LOG(LogLakeside, Error, TEXT("TrashQA failed stage=%d held=%d cleared=%d loc=%s tool=%d"), ProbeStage,
+					Item && Item->IsHeld(), Item && Item->IsCleared(), Item ? *Item->GetActorLocation().ToString() : TEXT("none"), int(Pawn->GetCurrentTool()));
+				FPlatformMisc::RequestExit(false, TEXT("TrashQA.Failed")); return false;
+			};
+			if (!Save || !Reno || !Item || !Other || !Bin) return Fail();
+			auto Input = [PC](FKey K) {
+				for (auto E : {IE_Pressed, IE_Released})
+					PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+						FInputDeviceId::CreateFromInternalId(0), K, E, FPlatformTime::Cycles64()));
+			};
+			if (ProbeStage == 15) {
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				UE_LOG(LogLakeside, Display, TEXT("TrashQA completed pickup miss tool occupied drop boundary reset reload"));
+				FPlatformMisc::RequestExit(false, TEXT("TrashQA.Done")); return false;
+			}
+			if (ProbeFrame++ == 0) {
+				RenoStageAt = Age;
+				if (ProbeStage == 0) {
+					Save->ResetSaveData(); Reno->ResetAllForPreview(); TrashStart = Item->GetActorLocation();
+					Pawn->SetActorLocation(FVector(-180,-160,124), false, nullptr, ETeleportType::TeleportPhysics);
+					Pawn->SetCurrentTool(ELakesideTool::Hand);
+				}
+				if (ProbeStage == 1) PC->SetControlRotation(FRotator(35,0,0));
+				if (ProbeStage == 3 || ProbeStage == 5 || ProbeStage == 7 || ProbeStage == 8 || ProbeStage == 9 || ProbeStage == 10) {
+					Item->ResetTrashState(); Other->ResetTrashState(); Pawn->SetCurrentTool(ELakesideTool::Hand); Item->Grab(Pawn);
+				}
+				if (ProbeStage == 3 || ProbeStage == 5) PC->SetControlRotation(FRotator(35,0,0));
+				if (ProbeStage == 4) { Pawn->SetCurrentTool(ELakesideTool::Hand); Item->Grab(Pawn); Input(EKeys::Two); }
+				if (ProbeStage == 5) { Item->ThrowFromCamera(Pawn); Other->Grab(Pawn); }
+				if (ProbeStage == 6) { Other->ResetTrashState(); Item->Grab(Pawn); }
+				if (ProbeStage == 8) {
+					Item->ThrowFromCamera(Pawn,0); Item->SetActorLocation(Bin->GetDropTargetLocation()+FVector(95,0,0),false,nullptr,ETeleportType::TeleportPhysics);
+				}
+				if (ProbeStage == 9) {
+					Item->ThrowFromCamera(Pawn,0); Item->GetMeshComponent()->SetSimulatePhysics(false);
+					Item->SetActorLocation(Bin->GetDropTargetLocation()+FVector(0,0,80),false,nullptr,ETeleportType::TeleportPhysics);
+					Item->GetMeshComponent()->SetSimulatePhysics(true);
+					Item->GetMeshComponent()->SetPhysicsLinearVelocity(FVector(0,0,-60));
+					Item->GetMeshComponent()->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+				}
+				if (ProbeStage == 10) { Item->DepositIntoBin(Bin->GetDropTargetLocation()); Item->ResetTrashState(); }
+				if (ProbeStage == 11) {
+					Item->Grab(Pawn); Item->DepositIntoBin(Bin->GetDropTargetLocation());
+				}
+				if (ProbeStage == 12) {
+					Item->ResetTrashState(); if (!Save->LoadFromDisk()) return Fail(); Reno->RegisterTrash(Item);
+				}
+				if (ProbeStage == 13) { Item->ResetTrashState(); Other->ResetTrashState(); }
+				if (ProbeStage == 14) { Item->Grab(Pawn); PC->SetControlRotation((Bin->GetDropTargetLocation()-Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation()); }
+			}
+			if (ProbeFrame == 4) {
+				if (ProbeStage == 0) PC->SetControlRotation((Item->GetComponentsBoundingBox(true).GetCenter()-Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+				if (ProbeStage == 6) PC->SetControlRotation(FRotator(0,0,0));
+				if (ProbeStage == 2) Pawn->SetActorLocation(FVector(-215,95,124),false,nullptr,ETeleportType::TeleportPhysics);
+				if (ProbeStage == 2) PC->SetControlRotation((Bin->GetDropTargetLocation()-Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+			}
+			if (ProbeFrame == 12) {
+				if (ProbeStage == 0 || ProbeStage == 2 || ProbeStage == 6 || ProbeStage == 7) Input(EKeys::E);
+				if (ProbeStage == 1 || ProbeStage == 3 || ProbeStage == 14) Input(EKeys::LeftMouseButton);
+				if (ProbeStage == 3) Input(EKeys::Two);
+				if (ProbeStage == 4 || ProbeStage == 7) Item->SetActorLocation(FVector(0,0,-400),false,nullptr,ETeleportType::TeleportPhysics);
+			}
+			const float Wait = (ProbeStage == 1 || ProbeStage == 3 || ProbeStage == 5) ? 3.8f : (ProbeStage == 6 || ProbeStage == 14) ? 2.4f : 1.0f;
+			if (Age-RenoStageAt < Wait || ProbeFrame < 16) return true;
+			if ((ProbeStage == 0 || ProbeStage == 1 || ProbeStage == 7) && (!Item->IsHeld() || Pawn->GetHeldTrash()!=Item)) return Fail();
+			if ((ProbeStage == 2 || ProbeStage == 9 || ProbeStage == 11 || ProbeStage == 12 || ProbeStage == 14) && (!Item->IsCleared() || !Item->IsHidden() || Item->IsActorTickEnabled())) return Fail();
+			if ((ProbeStage == 3 || ProbeStage == 4 || ProbeStage == 5 || ProbeStage == 10 || ProbeStage == 13) &&
+				(Item->IsHeld() || Item->IsCleared() || Item->IsActorTickEnabled() || !Item->GetActorLocation().Equals(TrashStart,.5))) return Fail();
+			if ((ProbeStage == 3 || ProbeStage == 4) && Pawn->GetCurrentTool()!=ELakesideTool::Mop) return Fail();
+			if (ProbeStage == 5 && Pawn->GetHeldTrash()!=Other) return Fail();
+			if (ProbeStage == 8 && Item->IsCleared()) return Fail();
+			if (ProbeStage == 6 && (Item->IsHeld() || Item->IsCleared() || Item->IsActorTickEnabled() || !ILakesideInteractable::Execute_CanInteract(Item,Pawn) || FMath::Abs(Item->GetComponentsBoundingBox(true).Min.Z-36.f)>3.f)) return Fail();
+			UE_LOG(LogLakeside, Display, TEXT("TrashQA stage=%d elapsed=%.3f cleared=%d held=%d"),ProbeStage,Age-RenoStageAt,Item->IsCleared(),Item->IsHeld());
+			if (ProbeStage == 0 || ProbeStage == 1 || ProbeStage == 2 || ProbeStage == 14) FScreenshotRequest::RequestScreenshot(true);
+			ProbeFrame=0; ++ProbeStage; return true;
+		}
+
 		bool TickTrashShot(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
 			struct FShotPose { FVector Loc; FVector Target; const TCHAR* Name; };
@@ -1274,7 +1368,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bRepairShot || bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bTrashFlowShot || bRepairShot || bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -1296,6 +1390,7 @@ namespace LakesideDisplayQA
 			{
 				return TickPolishShot(PC, Pawn);
 			}
+			if (bTrashFlowShot) return TickTrashFlowShot(PC, Pawn);
 			if (bTrashShot)
 			{
 				return TickTrashShot(PC, Pawn);
@@ -1413,6 +1508,7 @@ namespace LakesideDisplayQA
 			Run.bProfileBridge = FParse::Param(FCommandLine::Get(), TEXT("ProfileBridge"));
 			Run.bBridgeProbe = FParse::Param(FCommandLine::Get(), TEXT("BridgeProbe"));
 			Run.bLodgeShot = FParse::Param(FCommandLine::Get(), TEXT("LodgeShot"));
+			Run.bTrashFlowShot = FParse::Param(FCommandLine::Get(), TEXT("TrashFlowShot"));
 			Run.bTrashShot = FParse::Param(FCommandLine::Get(), TEXT("TrashShot"));
 			Run.bRenoShot = FParse::Param(FCommandLine::Get(), TEXT("RenoShot"));
 			Run.bSettlementShot = FParse::Param(FCommandLine::Get(), TEXT("SettlementShot"));

@@ -1,0 +1,91 @@
+{
+  "exit_code": 0,
+  "stages": [
+    [
+      "0",
+      "1.000"
+    ],
+    [
+      "1",
+      "3.805"
+    ],
+    [
+      "2",
+      "1.001"
+    ],
+    [
+      "3",
+      "3.803"
+    ],
+    [
+      "4",
+      "1.002"
+    ],
+    [
+      "5",
+      "3.803"
+    ],
+    [
+      "6",
+      "2.401"
+    ],
+    [
+      "7",
+      "1.000"
+    ],
+    [
+      "8",
+      "1.006"
+    ],
+    [
+      "9",
+      "1.002"
+    ],
+    [
+      "10",
+      "1.000"
+    ],
+    [
+      "11",
+      "1.001"
+    ],
+    [
+      "12",
+      "1.006"
+    ],
+    [
+      "13",
+      "1.007"
+    ],
+    [
+      "14",
+      "2.401"
+    ]
+  ],
+  "screenshots": [
+    "grabbed.png",
+    "returned.png",
+    "deposited.png",
+    "thrown_in.png"
+  ],
+  "source_run": "Saved/trash-w9zjtf53",
+  "reason": "ok",
+  "exit_request": {
+    "code": 0,
+    "call_site": "TrashQA.Done"
+  },
+  "log": {
+    "errors": 0,
+    "warnings": 39,
+    "errors_by_category": {},
+    "warnings_by_category": {
+      "LogConsoleManager": 2,
+      "LogTextureGraph": 1,
+      "LogModelContextProtocol": 1,
+      "LogEditorDataStorageUI": 23,
+      "LogUObjectGlobals": 11,
+      "LogCsvProfiler": 1
+    },
+    "first_errors": []
+  }
+}

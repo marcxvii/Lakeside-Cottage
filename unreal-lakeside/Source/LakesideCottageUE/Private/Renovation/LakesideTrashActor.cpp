@@ -193,7 +193,7 @@ void ALakesideTrashActor::Tick(float DeltaTime)
 		ALakesideCharacter* Char = HoldingCharacter.Get();
 		if (!IsValid(Char) || !Char->GetFirstPersonCamera())
 		{
-			Drop();
+			ResetTrashState();
 			return;
 		}
 		HeldBobTime += DeltaTime * 2.2f;
@@ -214,6 +214,12 @@ void ALakesideTrashActor::Tick(float DeltaTime)
 		const bool bOutOfBounds = GetActorLocation().Z < -300.0f;
 		const bool bSettledMissed = ThrownElapsed > 1.45f && Speed < 22.0f;
 		const bool bTimeout = ThrownElapsed > 3.2f;
+		if (bManualDrop && bSettledMissed && !bOutOfBounds)
+		{
+			bIsThrown = false;
+			SetActorTickEnabled(false);
+			return;
+		}
 
 		if (bOutOfBounds || bSettledMissed || bTimeout)
 		{
@@ -269,7 +275,8 @@ void ALakesideTrashActor::Interact_Implementation(ALakesideCharacter* Interactor
 
 void ALakesideTrashActor::Grab(ALakesideCharacter* Interactor)
 {
-	if (!IsValid(Interactor) || bIsCleared || bIsDepositing)
+	if (!IsValid(Interactor) || bIsCleared || bIsDepositing ||
+		(Interactor->GetHeldTrash() && Interactor->GetHeldTrash() != this) || Interactor->GetCarriedItem())
 	{
 		return;
 	}
@@ -307,6 +314,8 @@ void ALakesideTrashActor::Grab(ALakesideCharacter* Interactor)
 
 void ALakesideTrashActor::Drop(const FVector& Impulse)
 {
+	if (!bIsHeld) return;
+	bManualDrop = true;
 	if (ALakesideCharacter* Char = HoldingCharacter.Get())
 	{
 		if (Char->GetHeldTrash() == this)
@@ -315,7 +324,8 @@ void ALakesideTrashActor::Drop(const FVector& Impulse)
 		}
 	}
 	bIsHeld = false;
-	bIsThrown = false;
+	bIsThrown = true;
+	ThrownElapsed = 0.0f;
 	if (TrashMesh)
 	{
 		TrashMesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
@@ -327,7 +337,7 @@ void ALakesideTrashActor::Drop(const FVector& Impulse)
 			TrashMesh->AddImpulse(Impulse, NAME_None, true);
 		}
 	}
-	SetActorTickEnabled(false);
+	SetActorTickEnabled(true);
 }
 
 void ALakesideTrashActor::ThrowFromCamera(ALakesideCharacter* Interactor, float ThrowSpeed)
@@ -350,6 +360,7 @@ void ALakesideTrashActor::ThrowFromCamera(ALakesideCharacter* Interactor, float 
 		}
 	}
 	HoldingCharacter = Interactor;
+	bManualDrop = false;
 	Interactor->SetHeldTrash(nullptr);
 	bIsHeld = false;
 	bIsThrown = true;
@@ -384,23 +395,12 @@ void ALakesideTrashActor::ThrowFromCamera(ALakesideCharacter* Interactor, float 
 void ALakesideTrashActor::ReturnToHand()
 {
 	ALakesideCharacter* Char = HoldingCharacter.Get();
-	if (!IsValid(Char) || bIsCleared || bIsDepositing)
+	if (bIsCleared || bIsDepositing) return;
+	// Recover without taking away a tool or replacing another held item.
+	if (!IsValid(Char) || Char->GetHeldTrash() || Char->GetCarriedItem() ||
+		Char->GetCurrentTool() != ELakesideTool::Hand)
 	{
-		bIsThrown = false;
-		SetActorTickEnabled(false);
-		return;
-	}
-	// If player is already holding another trash item or heavy prop, safely return this piece to its start spot.
-	if (Char->GetHeldTrash() || Char->GetCarriedItem())
-	{
-		bIsThrown = false;
-		SetActorTransform(InitialTransform, false, nullptr, ETeleportType::TeleportPhysics);
-		if (TrashMesh)
-		{
-			TrashMesh->SetSimulatePhysics(false);
-			TrashMesh->SetPhysicsLinearVelocity(FVector::ZeroVector);
-		}
-		SetActorTickEnabled(false);
+		ResetTrashState();
 		return;
 	}
 	Grab(Char);
@@ -481,6 +481,8 @@ void ALakesideTrashActor::ResetTrashState()
 	bIsThrown = false;
 	bIsDepositing = false;
 	bIsCleared = false;
+	HoldingCharacter.Reset();
+	bManualDrop = false;
 	ThrownElapsed = 0.0f;
 	DepositAlpha = 0.0f;
 	SetActorHiddenInGame(false);

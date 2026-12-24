@@ -51,6 +51,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
 	bool IsHeld() const { return bIsHeld; }
 
+	bool IsDepositing() const { return bIsDepositing; }
+
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
 	UStaticMeshComponent* GetMeshComponent() const { return TrashMesh; }
 
@@ -90,6 +92,7 @@ private:
 
 	bool bIsHeld = false;
 	bool bIsThrown = false;
+	bool bManualDrop = false;
 	bool bIsDepositing = false;
 	bool bIsCleared = false;
 	float ThrownElapsed = 0.0f;
