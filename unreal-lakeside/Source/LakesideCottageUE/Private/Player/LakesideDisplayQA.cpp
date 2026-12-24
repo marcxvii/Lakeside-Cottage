@@ -33,6 +33,12 @@
 #include "Misc/CoreDelegates.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "UnrealClient.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Input/Events.h"
+#include "Layout/Children.h"
+#include "Widgets/SWidget.h"
+#include "Widgets/SViewport.h"
+#include "Widgets/Text/STextBlock.h"
 
 namespace LakesideDisplayQA
 {
@@ -82,6 +88,12 @@ namespace LakesideDisplayQA
 		bool bFurnitureShot = false;
 		bool bGuideShot = false;
 		bool bDeviceShot = false;
+		bool bDeviceMouseShot = false;
+		FVector2D MouseLastPos = FVector2D::ZeroVector;
+		FVector2D PendingClickPos = FVector2D::ZeroVector;
+		TSet<FKey> SlateMouseButtons;
+		bool bRequestedShot = false;
+		FVector MoveStartMouseQA = FVector::ZeroVector;
 		int32 DevicePhase = 0;
 		bool bDeviceStartupChecked = false;
 		FVector DeviceMoveStart;
@@ -207,6 +219,324 @@ namespace LakesideDisplayQA
 			if ((DevicePhase > 0 && ProbeStage == 1) || (DevicePhase != 0 && DevicePhase != 2 && ProbeStage == 6) || (DevicePhase == 3 && (ProbeStage == 0 || ProbeStage == 7)))
 				FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("device_%d_%02d"), DevicePhase, ProbeStage), true, false);
 			++ProbeStage; ProbeFrame = 0; return true;
+		}
+
+		void SlateKey(FKey K, bool bDown)
+		{
+			const FKeyEvent Ev(K, FModifierKeysState(), FInputDeviceId::CreateFromInternalId(0), false, 0u, 0u, 0);
+			if (bDown) FSlateApplication::Get().ProcessKeyDownEvent(Ev);
+			else FSlateApplication::Get().ProcessKeyUpEvent(Ev);
+		}
+
+		void SlateTap(FKey K) { SlateKey(K, true); SlateKey(K, false); }
+
+		void SlateMouseMove(FVector2D Pos)
+		{
+			const FPointerEvent Ev(0u, Pos, MouseLastPos, SlateMouseButtons, EKeys::Invalid, 0.f, FModifierKeysState());
+			FSlateApplication::Get().ProcessMouseMoveEvent(Ev, true);
+			MouseLastPos = Pos;
+		}
+
+		bool SlateMouseDown(FVector2D Pos)
+		{
+			SlateMouseMove(Pos);
+			SlateMouseButtons.Add(EKeys::LeftMouseButton);
+			const FPointerEvent Ev(0u, Pos, MouseLastPos, SlateMouseButtons, EKeys::LeftMouseButton, 0.f, FModifierKeysState());
+			const bool bHandled = FSlateApplication::Get().ProcessMouseButtonDownEvent(nullptr, Ev);
+			MouseLastPos = Pos;
+			return bHandled;
+		}
+
+		void SlateMouseUp(FVector2D Pos)
+		{
+			SlateMouseButtons.Remove(EKeys::LeftMouseButton);
+			const FPointerEvent Ev(0u, Pos, MouseLastPos, SlateMouseButtons, EKeys::LeftMouseButton, 0.f, FModifierKeysState());
+			FSlateApplication::Get().ProcessMouseButtonUpEvent(Ev);
+			MouseLastPos = Pos;
+		}
+
+		static bool WidgetTreeHasText(const TSharedPtr<SWidget>& Node, const FString& Label)
+		{
+			if (!Node.IsValid() || !Node->GetVisibility().IsVisible()) return false;
+			if (Node->GetType() == FName(TEXT("STextBlock")))
+				if (static_cast<STextBlock*>(Node.Get())->GetText().ToString() == Label) return true;
+			if (FChildren* Children = Node->GetChildren())
+			{
+				for (int32 i = 0; i < Children->Num(); ++i)
+					if (WidgetTreeHasText(Children->GetChildAt(i), Label)) return true;
+			}
+			return false;
+		}
+
+		static TSharedPtr<SWidget> FindSlateButton(const TSharedPtr<SWidget>& Node, const FString& Label)
+		{
+			if (!Node.IsValid() || !Node->GetVisibility().IsVisible()) return nullptr;
+			if (Node->GetType() == FName(TEXT("SButton")) && WidgetTreeHasText(Node, Label)) return Node;
+			if (FChildren* Children = Node->GetChildren())
+			{
+				for (int32 i = 0; i < Children->Num(); ++i)
+					if (TSharedPtr<SWidget> Found = FindSlateButton(Children->GetChildAt(i), Label)) return Found;
+			}
+			return nullptr;
+		}
+
+		bool BeginSlateButtonClick(AHUD* BaseHUD, const FString& Label)
+		{
+			ALakesideHUD* HUD = Cast<ALakesideHUD>(BaseHUD);
+			if (!HUD || !HUD->IsDeviceOpen()) return false;
+			TSharedPtr<SWidget> Btn = FindSlateButton(HUD->GetRootWidget(), Label);
+			if (!Btn.IsValid()) return false;
+			const FGeometry Geo = Btn->GetCachedGeometry();
+			PendingClickPos = Geo.LocalToAbsolute(Geo.GetLocalSize() * 0.5f);
+			return SlateMouseDown(PendingClickPos);
+		}
+
+		bool FocusOnGameViewport(UWorld* World)
+		{
+			UGameViewportClient* VP = World ? World->GetGameViewport() : nullptr;
+			if (!VP || !FSlateApplication::IsInitialized()) return false;
+			TSharedPtr<SViewport> VPW = VP->GetGameViewportWidget();
+			return VPW.IsValid() && FSlateApplication::Get().GetKeyboardFocusedWidget() == VPW;
+		}
+
+		bool TickDeviceMouseShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			auto* World = PC->GetWorld();
+			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			auto* Commission = World->GetSubsystem<ULakesideCommissionSubsystem>();
+			ALakesideDirtActor* Dirt = nullptr;
+			for (TActorIterator<ALakesideDirtActor> It(World); It; ++It)
+				if (It->ActorHasTag(TEXT("M2_Dirt_Porch"))) Dirt = *It;
+			auto Fail = [this](const TCHAR* Reason) {
+				UE_LOG(LogLakeside, Error, TEXT("DeviceMouseQA failed stage=%d frame=%d reason=%s"), ProbeStage, ProbeFrame, Reason);
+				FPlatformMisc::RequestExit(false, TEXT("DeviceMouseQA.Failed")); return false;
+			};
+			if (!HUD || !Save || !Reno || !Commission || !Dirt) return Fail(TEXT("missing subsystem or dirt"));
+			if (ProbeFrame == 0) {
+				RenoStageAt = Age;
+				bRequestedShot = false;
+				UE_LOG(LogLakeside, Display, TEXT("DeviceMouseQA begin stage=%d age=%.2f"), ProbeStage, Age);
+			}
+			++ProbeFrame;
+			auto ClickAt = [this, HUD, &Fail](int32 DownFrame, int32 UpFrame, const TCHAR* Label) -> bool {
+				if (ProbeFrame == DownFrame)
+					if (!BeginSlateButtonClick(HUD, Label)) { Fail(TEXT("button not found")); return false; }
+				if (ProbeFrame == UpFrame) SlateMouseUp(PendingClickPos);
+				return true;
+			};
+			auto Advance = [this, HUD, Save, Commission]() {
+				UE_LOG(LogLakeside, Display, TEXT("DeviceMouseQA stage=%d ok page=%d tab=%d shed=%d state=%d balance=%d"),
+					ProbeStage, HUD->GetOsPageIndex(), HUD->GetPhoneTabIndex(), int32(HUD->IsShowingShedList()),
+					int32(Commission->GetState()), Save->GetBalance());
+				++ProbeStage; ProbeFrame = 0; bRequestedShot = false;
+				return true;
+			};
+			auto MaybeShot = [&](const TCHAR* Name) -> bool {
+				if (!bRequestedShot) {
+					bRequestedShot = true;
+					FScreenshotRequest::RequestScreenshot(FString(Name), true, false);
+					return true;
+				}
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				return Advance();
+			};
+
+			const int32 S = ProbeStage;
+			if (S == 0) {
+				if (ProbeFrame == 1) { Save->ResetSaveData(); Reno->ResetAllForPreview(); }
+				if (ProbeFrame == 2) {
+					Pawn->SetActorLocation(FVector(-675,-120,124), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetControlRotation((Dirt->GetActorLocation() - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+					SlateTap(EKeys::Two);
+				}
+				if (ProbeFrame >= 24 && Age - RenoStageAt >= 0.45f) {
+					if (HUD->IsDeviceOpen() || Pawn->GetCurrentTool() != ELakesideTool::Mop) return Fail(TEXT("mop slate key"));
+					if (!HUD->IsToolPromptVisible() || !HUD->IsContextPromptVisible() || !HUD->IsReticleVisible()) return Fail(TEXT("initial tool or context prompt"));
+					if (!FocusOnGameViewport(World)) return Fail(TEXT("initial viewport focus"));
+					return Advance();
+				}
+			} else if (S == 1) {
+				if (ProbeFrame == 3) SlateTap(EKeys::M);
+				if (ProbeFrame >= 20 && Age - RenoStageAt >= 0.3f) {
+					if (!HUD->IsDeviceOpen() || HUD->IsDesktopOpen() || HUD->GetPhoneTabIndex() != 0) return Fail(TEXT("phone open via M"));
+					if (!PC->bShowMouseCursor || !PC->IsMoveInputIgnored() || !PC->IsLookInputIgnored()) return Fail(TEXT("phone input pairing"));
+					if (HUD->IsToolPromptVisible() || HUD->IsContextPromptVisible() || HUD->IsReticleVisible() || HUD->IsQuestTrackerVisible())
+						return Fail(TEXT("world prompts not hidden on phone"));
+					if (!FocusOnGameViewport(World)) return Fail(TEXT("phone focus"));
+					return MaybeShot(TEXT("devmouse_01_phone_no_world_prompts"));
+				}
+			} else if (S == 2) {
+				if (!ClickAt(3, 6, TEXT("任务"))) return false;
+				if (ProbeFrame == 10 && HUD->GetPhoneTabIndex() != 1) return Fail(TEXT("phone task tab click"));
+				if (!ClickAt(12, 15, TEXT("棚屋清单"))) return false;
+				if (ProbeFrame >= 32 && Age - RenoStageAt >= 0.35f) {
+					if (!HUD->IsShowingShedList() || HUD->GetPhoneTabIndex() != 1) return Fail(TEXT("shed list button click"));
+					if (!FocusOnGameViewport(World)) return Fail(TEXT("focus after phone buttons"));
+					return MaybeShot(TEXT("devmouse_02_phone_shed_list_clicked"));
+				}
+			} else if (S == 3) {
+				if (!ClickAt(3, 6, TEXT("小屋清单"))) return false;
+				if (ProbeFrame == 10 && HUD->IsShowingShedList()) return Fail(TEXT("home list button click"));
+				if (ProbeFrame == 12) SlateTap(EKeys::Tab);
+				if (ProbeFrame == 16) SlateTap(EKeys::Tab);
+				if (ProbeFrame >= 24 && Age - RenoStageAt >= 0.3f) {
+					if (HUD->GetPhoneTabIndex() != 0) return Fail(TEXT("phone Tab after button clicks"));
+					if (!FocusOnGameViewport(World)) return Fail(TEXT("focus after phone Tab"));
+					return Advance();
+				}
+			} else if (S == 4) {
+				if (ProbeFrame == 3) {
+					UGameViewportClient* VP = World->GetGameViewport();
+					PendingClickPos = VP->GetGameViewportWidget()->GetCachedGeometry().LocalToAbsolute(FVector2D(18.f, 18.f));
+					Dirt->ResetDirtState();
+					if (!SlateMouseDown(PendingClickPos)) return Fail(TEXT("backdrop mouse down not handled"));
+				}
+				if (ProbeFrame == 6) SlateMouseUp(PendingClickPos);
+				if (ProbeFrame == 12 && !HUD->IsDeviceOpen()) return Fail(TEXT("backdrop click closed phone"));
+				if (ProbeFrame == 14) {
+					if (!BeginSlateButtonClick(HUD, TEXT("收起"))) return Fail(TEXT("phone collapse button missing"));
+				}
+				if (ProbeFrame == 17) SlateMouseUp(PendingClickPos);
+				if (ProbeFrame >= 28 && Age - RenoStageAt >= 0.3f) {
+					if (HUD->IsDeviceOpen() || PC->bShowMouseCursor || PC->IsMoveInputIgnored() || PC->IsLookInputIgnored())
+						return Fail(TEXT("phone close button state"));
+					if (!HUD->IsToolPromptVisible() || !HUD->IsContextPromptVisible() || !HUD->IsReticleVisible()) return Fail(TEXT("prompts not restored after phone close"));
+					if (Dirt->GetCleanProgress() > 0.f) return Fail(TEXT("backdrop click scrubbed dirt"));
+					if (!FocusOnGameViewport(World)) return Fail(TEXT("focus after phone close button"));
+					return Advance();
+				}
+			} else if (S == 5) {
+				if (ProbeFrame == 2) { MoveStartMouseQA = Pawn->GetActorLocation(); SlateKey(EKeys::D, true); }
+				if (ProbeFrame == 12) {
+					PC->InputKey(FInputKeyEventArgs(World->GetGameViewport()->Viewport, FInputDeviceId::CreateFromInternalId(0),
+						EKeys::MouseX, 3.f, World->GetDeltaSeconds(), 1, FPlatformTime::Cycles64()));
+				}
+				if (ProbeFrame >= 26 && Age - RenoStageAt >= 0.3f) {
+					SlateKey(EKeys::D, false);
+					if (FVector::Dist2D(MoveStartMouseQA, Pawn->GetActorLocation()) < 10.f) return Fail(TEXT("movement blocked after click close"));
+					Dirt->ResetDirtState();
+					Pawn->SetActorLocation(FVector(-675,-120,124), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetControlRotation((Dirt->GetActorLocation() - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+					return Advance();
+				}
+			} else if (S == 6) {
+				if (ProbeFrame == 2) SlateTap(EKeys::M);
+				if (ProbeFrame == 8 && !HUD->IsDeviceOpen()) return Fail(TEXT("phone reopen M"));
+				if (!ClickAt(10, 13, TEXT("家具"))) return false;
+				if (ProbeFrame == 18 && HUD->GetPhoneTabIndex() != 2) return Fail(TEXT("furniture tab click"));
+				if (ProbeFrame == 19) PC->SetControlRotation(FRotator(-5,180,0));
+				if (ProbeFrame == 24) SlateTap(EKeys::M);
+				if (ProbeFrame >= 34 && Age - RenoStageAt >= 0.4f) {
+					if (HUD->IsDeviceOpen() || !HUD->IsToolPromptVisible()) return Fail(TEXT("M close after phone tab click"));
+					if (HUD->IsContextPromptVisible()) return Fail(TEXT("context prompt did not follow target change during device"));
+					return Advance();
+				}
+			} else if (S == 7) {
+				if (ProbeFrame == 2) {
+					Pawn->SetActorLocation(FVector(240,20,124), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetControlRotation(FRotator(0,90,0));
+				}
+				if (ProbeFrame == 6) SlateTap(EKeys::F);
+				if (ProbeFrame >= 22 && Age - RenoStageAt >= 0.3f) {
+					if (!HUD->IsDesktopOpen() || !PC->bShowMouseCursor || !PC->IsMoveInputIgnored() || !PC->IsLookInputIgnored())
+						return Fail(TEXT("desktop open F"));
+					if (HUD->IsToolPromptVisible() || HUD->IsContextPromptVisible() || HUD->IsReticleVisible() || HUD->IsQuestTrackerVisible())
+						return Fail(TEXT("world prompts not hidden on desktop"));
+					if (!FocusOnGameViewport(World)) return Fail(TEXT("desktop focus"));
+					return MaybeShot(TEXT("devmouse_07_desktop_no_tool_prompt"));
+				}
+			} else if (S == 8) {
+				if (!ClickAt(3, 6, TEXT("委托"))) return false;
+				if (ProbeFrame == 10 && HUD->GetOsPageIndex() != 1) return Fail(TEXT("commission nav click"));
+				if (ProbeFrame == 12) SlateTap(EKeys::Tab);
+				if (ProbeFrame == 16) SlateTap(EKeys::Tab);
+				if (ProbeFrame >= 26 && Age - RenoStageAt >= 0.3f) {
+					if (HUD->GetOsPageIndex() != 3) return Fail(TEXT("desktop Tab after nav click"));
+					if (!FocusOnGameViewport(World)) return Fail(TEXT("desktop focus after Tab"));
+					return Advance();
+				}
+			} else if (S == 9) {
+				if (!ClickAt(3, 6, TEXT("邮件"))) return false;
+				if (ProbeFrame == 10 && HUD->GetOsPageIndex() != 0) return Fail(TEXT("mail nav click"));
+				if (ProbeFrame == 12) SlateTap(EKeys::Enter);
+				if (ProbeFrame >= 26 && Age - RenoStageAt >= 0.3f) {
+					if (Commission->GetState() != ELakesideCommissionState::Accepted) return Fail(TEXT("Enter did not accept after mail click"));
+					if (!FocusOnGameViewport(World)) return Fail(TEXT("focus after Enter accept"));
+					return MaybeShot(TEXT("devmouse_09_mail_enter_after_click"));
+				}
+			} else if (S == 10) {
+				if (!ClickAt(3, 6, TEXT("财务"))) return false;
+				if (ProbeFrame == 10 && HUD->GetOsPageIndex() != 3) return Fail(TEXT("finance nav click"));
+				if (ProbeFrame == 12) SlateTap(EKeys::Enter);
+				if (ProbeFrame >= 24 && Age - RenoStageAt >= 0.3f) {
+					if (Commission->GetState() != ELakesideCommissionState::Accepted || Save->GetBalance() != 160)
+						return Fail(TEXT("finance Enter delivered commission"));
+					return Advance();
+				}
+			} else if (S == 11) {
+				if (!ClickAt(3, 6, TEXT("委托"))) return false;
+				if (ProbeFrame == 10 && HUD->GetOsPageIndex() != 1) return Fail(TEXT("commission nav second click"));
+				if (ProbeFrame == 12) SlateTap(EKeys::F);
+				if (ProbeFrame >= 24 && Age - RenoStageAt >= 0.3f) {
+					if (HUD->IsDeviceOpen() || PC->bShowMouseCursor || PC->IsMoveInputIgnored() || PC->IsLookInputIgnored())
+						return Fail(TEXT("F close after nav click"));
+					return Advance();
+				}
+			} else if (S == 12) {
+				if (ProbeFrame == 2) SlateTap(EKeys::F);
+				if (ProbeFrame == 8 && !HUD->IsDesktopOpen()) return Fail(TEXT("desktop reopen F"));
+				if (!ClickAt(10, 13, TEXT("关闭"))) return false;
+				if (ProbeFrame == 20) {
+					Pawn->SetActorLocation(FVector(-675,-120,124), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetControlRotation(FRotator(0,0,0));
+					MoveStartMouseQA = Pawn->GetActorLocation();
+					SlateKey(EKeys::D, true);
+				}
+				if (ProbeFrame >= 38 && Age - RenoStageAt >= 0.35f) {
+					SlateKey(EKeys::D, false);
+					if (HUD->IsDeviceOpen() || PC->IsMoveInputIgnored()) return Fail(TEXT("desktop close button"));
+					if (FVector::Dist2D(MoveStartMouseQA, Pawn->GetActorLocation()) < 10.f) return Fail(TEXT("movement blocked after close button"));
+					Pawn->SetActorLocation(FVector(240,20,124), false, nullptr, ETeleportType::TeleportPhysics);
+					return Advance();
+				}
+			} else if (S == 13) {
+				if (ProbeFrame == 2) SlateTap(EKeys::F);
+				if (ProbeFrame == 6 && !HUD->IsDesktopOpen()) return Fail(TEXT("desktop not open before shop click"));
+				if (!ClickAt(8, 11, TEXT("家居商城"))) return false;
+				if (ProbeFrame == 16 && HUD->GetOsPageIndex() != 2) return Fail(TEXT("shop nav click"));
+				if (ProbeFrame == 18) SlateTap(EKeys::Escape);
+				if (ProbeFrame >= 28 && Age - RenoStageAt >= 0.3f) {
+					if (HUD->IsDeviceOpen() || PC->IsMoveInputIgnored() || PC->IsLookInputIgnored()) return Fail(TEXT("Esc close after shop click"));
+					if (!FocusOnGameViewport(World)) return Fail(TEXT("focus after Esc close"));
+					return Advance();
+				}
+			} else if (S == 14) {
+				if (ProbeFrame == 2) {
+					Pawn->SetActorLocation(FVector(-675,-120,124), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetControlRotation((Dirt->GetActorLocation() - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+					Dirt->ResetDirtState();
+					SlateTap(EKeys::Two);
+				}
+				if (ProbeFrame == 8) PC->InputKey(FInputKeyEventArgs(World->GetGameViewport()->Viewport, FInputDeviceId::CreateFromInternalId(0),
+					EKeys::LeftMouseButton, IE_Pressed, FPlatformTime::Cycles64()));
+				if (ProbeFrame >= 28 && Age - RenoStageAt >= 0.45f) {
+					PC->InputKey(FInputKeyEventArgs(World->GetGameViewport()->Viewport, FInputDeviceId::CreateFromInternalId(0),
+						EKeys::LeftMouseButton, IE_Released, FPlatformTime::Cycles64()));
+					if (Dirt->GetCleanProgress() <= 0.f) return Fail(TEXT("scrub did not resume after devices"));
+					if (!HUD->IsToolPromptVisible() || HUD->IsDeviceOpen()) return Fail(TEXT("HUD not restored before final shot"));
+					return MaybeShot(TEXT("devmouse_14_scrub_after_devices"));
+				}
+			} else if (S == 15) {
+				if (Age >= 24.f || HUD->IsArrivalCallRinging()) return Fail(TEXT("arrival call interfered with test"));
+				UE_LOG(LogLakeside, Display, TEXT("DeviceMouseQA completed age=%.2f"), Age);
+				FPlatformMisc::RequestExit(false, TEXT("DeviceMouseQA.Done"));
+				return false;
+			}
+
+			if (ProbeFrame >= 90) return Fail(TEXT("stage timed out"));
+			return true;
 		}
 
 		TWeakObjectPtr<AStaticMeshActor> FurnitureObstacle;
@@ -1584,7 +1914,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bDeviceShot || bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bDeviceShot || bDeviceMouseShot || bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -1592,6 +1922,7 @@ namespace LakesideDisplayQA
 			{
 				return TickPerfSweep(PC, Pawn);
 			}
+			if (bDeviceMouseShot) return TickDeviceMouseShot(PC, Pawn);
 			if (bDeviceShot) return TickDeviceShot(PC, Pawn);
 			if (bGuideShot) return TickGuideShot(PC, Pawn);
 			if (bRenoShot) return TickRenoShot(PC, Pawn);
@@ -1735,6 +2066,7 @@ namespace LakesideDisplayQA
 			Run.bCarryShot = FParse::Param(FCommandLine::Get(), TEXT("CarryShot"));
 			Run.bGuideShot = FParse::Param(FCommandLine::Get(), TEXT("GuideShot"));
 			Run.bDeviceShot = FParse::Param(FCommandLine::Get(), TEXT("DeviceShot"));
+			Run.bDeviceMouseShot = FParse::Param(FCommandLine::Get(), TEXT("DeviceMouseShot"));
 			FParse::Value(FCommandLine::Get(), TEXT("DevicePhase="), Run.DevicePhase);
 			Run.bFurnitureShot = FParse::Param(FCommandLine::Get(), TEXT("FurnitureShot"));
 			if (Run.bFurnitureShot && FParse::Param(FCommandLine::Get(), TEXT("FurnitureReload"))) Run.ProbeStage = 30;

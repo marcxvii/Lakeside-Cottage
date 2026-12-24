@@ -90,6 +90,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Lakeside|HUD")
 	bool IsOpeningIntroVisible() const { return bOpeningIntroActive; }
 
+	UFUNCTION(BlueprintPure, Category = "Lakeside|HUD")
+	bool IsShowingShedList() const { return bShowShed; }
+
+	/** Runtime HUD visibility getters (used to verify device overlays hide world prompts). */
+	bool IsContextPromptVisible() const;
+	bool IsToolPromptVisible() const;
+	bool IsReticleVisible() const;
+	bool IsQuestTrackerVisible() const;
+	TSharedPtr<SWidget> GetRootWidget() const { return RootOverlay; }
+
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
 	void ShowNote(const FText& Text, float DurationSeconds = 4.5f);
 
@@ -99,6 +109,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void Tick(float DeltaSeconds) override;
 
 private:
 	struct FChatLine
@@ -122,6 +133,8 @@ private:
 
 	void BuildSlateHUD();
 	void RemoveSlateHUD();
+	void FocusGameViewport();
+	void RefreshHudChromeVisibility();
 	bool IsCommissionAcceptedOrDelivered() const;
 	ELakesideCommissionState GetCommissionState() const;
 	int32 GetWalletBalance() const;
@@ -188,6 +201,7 @@ private:
 	TSharedPtr<FSlateBrush> BrushDotSolid;
 
 	TSharedPtr<SWidget> RootOverlay;
+	TSharedPtr<SWidget> ReticleWidget;
 	TSharedPtr<SBorder> PromptPill;
 	TSharedPtr<STextBlock> PromptLabel;
 
@@ -209,6 +223,8 @@ private:
 
 	bool bDeviceOpen = false;
 	bool bDesktop = false;
+	bool bHasContextPrompt = false;
+	bool bShowToolPrompt = false;
 	bool bQuestTrackerExpanded = true;
 	int32 OsPage = 0;
 	int32 PhoneTab = 0;

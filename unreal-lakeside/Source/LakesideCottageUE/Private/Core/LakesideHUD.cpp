@@ -9,6 +9,7 @@
 #include "Economy/LakesideWalletSubsystem.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/LakesideCharacter.h"
 #include "Player/LakesideInteractComponent.h"
@@ -24,6 +25,7 @@
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
+#include "Widgets/SViewport.h"
 #include "Widgets/Text/STextBlock.h"
 
 namespace LakesideUI
@@ -201,6 +203,8 @@ void ALakesideHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 			PC->SetIgnoreLookInput(false);
 		}
 	}
+	bDeviceOpen = false;
+	SetActorTickEnabled(false);
 	if (bOpeningIntroActive)
 	{
 		bOpeningIntroActive = false;
@@ -538,7 +542,7 @@ void ALakesideHUD::BuildSlateHUD()
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
 		[
-			SNew(SBox)
+			SAssignNew(ReticleWidget, SBox)
 			.WidthOverride(4.0f)
 			.HeightOverride(4.0f)
 			[
@@ -635,6 +639,11 @@ void ALakesideHUD::BuildSlateHUD()
 			.VAlign(VAlign_Center)
 			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
 			.BorderBackgroundColor(FLinearColor(0.006f, 0.014f, 0.020f, 0.62f))
+			.OnMouseButtonDown_Lambda([](const FGeometry&, const FPointerEvent&) -> FReply
+			{
+				// Swallow backdrop clicks so they never fall through to tools or world interaction.
+				return FReply::Handled();
+			})
 			[
 				SNew(SScaleBox)
 				.Stretch(EStretch::ScaleToFit)
@@ -696,6 +705,7 @@ void ALakesideHUD::RemoveSlateHUD()
 		}
 	}
 	RootOverlay.Reset();
+	ReticleWidget.Reset();
 	PromptPill.Reset();
 	PromptLabel.Reset();
 	ToolPill.Reset();
@@ -710,15 +720,85 @@ void ALakesideHUD::RemoveSlateHUD()
 	TimeBadgeLabel.Reset();
 }
 
+bool ALakesideHUD::IsContextPromptVisible() const
+{
+	return PromptPill.IsValid() && PromptPill->GetVisibility().IsVisible();
+}
+
+bool ALakesideHUD::IsToolPromptVisible() const
+{
+	return ToolPill.IsValid() && ToolPill->GetVisibility().IsVisible();
+}
+
+bool ALakesideHUD::IsReticleVisible() const
+{
+	return ReticleWidget.IsValid() && ReticleWidget->GetVisibility().IsVisible();
+}
+
+bool ALakesideHUD::IsQuestTrackerVisible() const
+{
+	return QuestTrackerContainer.IsValid() && QuestTrackerContainer->GetVisibility().IsVisible();
+}
+
+void ALakesideHUD::FocusGameViewport()
+{
+	if (IsActorBeingDestroyed()) return;
+	UWorld* World = GetWorld();
+	UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr;
+	if (!Viewport || !FSlateApplication::IsInitialized())
+	{
+		return;
+	}
+	TSharedPtr<SViewport> ViewportWidget = Viewport->GetGameViewportWidget();
+	if (!ViewportWidget.IsValid())
+	{
+		return;
+	}
+	FSlateApplication& SlateApp = FSlateApplication::Get();
+	if (SlateApp.GetKeyboardFocusedWidget() != ViewportWidget)
+	{
+		SlateApp.SetKeyboardFocus(ViewportWidget, EFocusCause::SetDirectly);
+	}
+}
+
+void ALakesideHUD::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	// Buttons, scrollbars and non-focusable panels must never leave keyboard focus
+	// off the game viewport while a device is open, otherwise Esc/M/F/Tab/Enter
+	// stop reaching the character input bindings.
+	if (bDeviceOpen)
+	{
+		FocusGameViewport();
+	}
+}
+
+void ALakesideHUD::RefreshHudChromeVisibility()
+{
+	if (ReticleWidget.IsValid())
+	{
+		ReticleWidget->SetVisibility(bDeviceOpen ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+	}
+	if (PromptPill.IsValid())
+	{
+		PromptPill->SetVisibility(!bDeviceOpen && bHasContextPrompt ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	}
+	if (ToolPill.IsValid())
+	{
+		ToolPill->SetVisibility(!bDeviceOpen && bShowToolPrompt ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	}
+}
+
 void ALakesideHUD::HandlePromptChanged(bool bHasPrompt, FText PromptText)
 {
+	bHasContextPrompt = bHasPrompt;
 	if (!PromptPill.IsValid() || !PromptLabel.IsValid())
 	{
 		return;
 	}
 
 	PromptLabel->SetText(PromptText);
-	PromptPill->SetVisibility(bHasPrompt ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	PromptPill->SetVisibility(!bDeviceOpen && bHasPrompt ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
 }
 
 void ALakesideHUD::HandleTimePresetChanged(ELakesideTimePreset NewPreset, FText DisplayName)
@@ -755,9 +835,10 @@ void ALakesideHUD::HandleToolChanged(ELakesideTool NewTool, FText DetailText)
 		return;
 	}
 	const bool bShow = (NewTool != ELakesideTool::Hand) && !DetailText.IsEmpty();
+	bShowToolPrompt = bShow;
 	RefreshGuide();
 	ToolLabel->SetText(DetailText);
-	ToolPill->SetVisibility(bShow ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	ToolPill->SetVisibility(!bDeviceOpen && bShow ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
 }
 
 void ALakesideHUD::HandleRenovationStatsChanged(const FLakesideRenovationStats& Stats)
@@ -957,6 +1038,8 @@ void ALakesideHUD::ToggleDevice(bool bComputer)
 	PC->SetIgnoreMoveInput(true);
 	PC->SetIgnoreLookInput(true);
 	DeviceOverlay->SetVisibility(EVisibility::Visible);
+	RefreshHudChromeVisibility();
+	FocusGameViewport();
 	RefreshGuide();
 }
 
@@ -993,6 +1076,7 @@ void ALakesideHUD::CloseDevice()
 	{
 		DeviceOverlay->SetVisibility(EVisibility::Collapsed);
 	}
+	RefreshHudChromeVisibility();
 	RefreshGuide();
 }
 
@@ -1138,13 +1222,19 @@ TSharedRef<SWidget> ALakesideHUD::BuildProgressBar(float Fraction, const FLinear
 TSharedRef<SWidget> ALakesideHUD::BuildActionButton(const FString& Text, const FLinearColor& BgColor, const FLinearColor& TextColor, TFunction<void()> OnClick, int32 FontSize, FMargin Padding)
 {
 	const bool bPrimary = (BgColor.G > 0.45f && BgColor.R < 0.40f);
+	TWeakObjectPtr<ALakesideHUD> WeakHud(this);
 	return SNew(SButton)
 		.ButtonStyle(FCoreStyle::Get(), "NoBorder")
-		.OnClicked_Lambda([Fn = MoveTemp(OnClick)]()
+		.IsFocusable(false)
+		.OnClicked_Lambda([Fn = MoveTemp(OnClick), WeakHud]()
 		{
 			if (Fn)
 			{
 				Fn();
+			}
+			if (WeakHud.IsValid() && WeakHud->bDeviceOpen)
+			{
+				WeakHud->FocusGameViewport();
 			}
 			return FReply::Handled();
 		})

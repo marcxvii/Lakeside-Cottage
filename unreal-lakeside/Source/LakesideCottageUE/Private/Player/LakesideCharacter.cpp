@@ -316,7 +316,7 @@ void ALakesideCharacter::BorderlessWindow() { ApplyPlayWindow(GetWorld(), FIntPo
 
 void ALakesideCharacter::HandleMove(const FInputActionValue& Value)
 {
-	if (!Controller || CurrentSeat.IsValid() || bOpeningIntroLocked)
+	if (!Controller || CurrentSeat.IsValid() || bOpeningIntroLocked || DeviceOpen())
 	{
 		return;
 	}
@@ -334,7 +334,7 @@ void ALakesideCharacter::HandleMove(const FInputActionValue& Value)
 
 void ALakesideCharacter::HandleLook(const FInputActionValue& Value)
 {
-	if (!Controller || bOpeningIntroLocked || !bMouseCaptured)
+	if (!Controller || bOpeningIntroLocked || !bMouseCaptured || DeviceOpen())
 	{
 		return;
 	}
@@ -1104,6 +1104,11 @@ void ALakesideCharacter::HandleRemoveFurniture()
 
 void ALakesideCharacter::UpdateToolAction(float DeltaTime)
 {
+	if (DeviceOpen())
+	{
+		bPrimaryHeld = false;
+		return;
+	}
 	if (HammerCooldown > 0.0f)
 	{
 		HammerCooldown = FMath::Max(0.0f, HammerCooldown - DeltaTime);
