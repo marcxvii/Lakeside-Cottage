@@ -89,6 +89,39 @@ void ULakesidePlacementComponent::RotatePreview(float DeltaYawDegrees)
 	PreviewYaw = FMath::Fmod(PreviewYaw + DeltaYawDegrees + 360.0f, 360.0f);
 }
 
+FText ULakesidePlacementComponent::GetPlacementHint() const
+{
+	switch (PlacementIssue)
+	{
+	case EPlacementIssue::NoSurface: return FText::FromString(TEXT("对准附近的地面"));
+	case EPlacementIssue::WrongSurface: return FText::FromString(TEXT("这件家具要放在地面上"));
+	case EPlacementIssue::Unsupported: return FText::FromString(TEXT("边缘没托住，往里挪一点"));
+	case EPlacementIssue::Blocked: return FText::FromString(TEXT("这里有东西挡着，换个位置"));
+	case EPlacementIssue::Unaffordable: return FText::FromString(TEXT("余额不足，按 Tab 换一件家具"));
+	default: return FText::FromString(TEXT("点击左键购买并摆放"));
+	}
+}
+
+void ULakesidePlacementComponent::UpdatePlacementFeedback(EPlacementIssue Issue)
+{
+	if (Issue == EPlacementIssue::None)
+	{
+		auto* Wallet = GetWorld() ? GetWorld()->GetSubsystem<ULakesideWalletSubsystem>() : nullptr;
+		if (!Wallet || !Wallet->CanAfford(GetCurrentItem().Price)) Issue = EPlacementIssue::Unaffordable;
+	}
+	if (PreviewMID)
+	{
+		PreviewMID->SetVectorParameterValue(TEXT("Color"), Issue == EPlacementIssue::None
+			? FLinearColor(0.18f, 0.82f, 0.42f, 1.0f) : FLinearColor(0.88f, 0.24f, 0.22f, 1.0f));
+	}
+	if (PlacementIssue != Issue)
+	{
+		PlacementIssue = Issue;
+		if (IsValid(OwnerCharacter))
+			OwnerCharacter->OnToolChanged.Broadcast(OwnerCharacter->GetCurrentTool(), OwnerCharacter->GetToolDetailText());
+	}
+}
+
 FLakesideFurnitureItem ULakesidePlacementComponent::GetCurrentItem() const
 {
 	UWorld* World = GetWorld();
@@ -202,6 +235,7 @@ void ULakesidePlacementComponent::UpdatePreviewTransform()
 		bHasValidSurface = false;
 		bCurrentPlacementValid = false;
 		PreviewActor->SetActorHiddenInGame(true);
+		UpdatePlacementFeedback(EPlacementIssue::NoSurface);
 		return;
 	}
 
@@ -232,6 +266,7 @@ void ULakesidePlacementComponent::UpdatePreviewTransform()
 
 	// Overlap validity check (shrink extent slightly so flush floor resting is allowed)
 	bool bBlocked = !bHasValidSurface;
+	EPlacementIssue Issue = bBlocked ? EPlacementIssue::WrongSurface : EPlacementIssue::None;
 	if (!bBlocked)
 	{
 		const FBox Local = PreviewMeshComp->GetStaticMesh()->GetBoundingBox();
@@ -248,7 +283,11 @@ void ULakesidePlacementComponent::UpdatePreviewTransform()
 				Corner.Z = Snapped.Z;
 				FHitResult Support;
 				if (!World->LineTraceSingleByChannel(Support, Corner + FVector(0,0,3), Corner - FVector(0,0,3), ECC_Visibility, Params)
-					|| Support.ImpactNormal.Z < 0.85) bBlocked = true;
+					|| Support.ImpactNormal.Z < 0.85)
+				{
+					bBlocked = true;
+					Issue = EPlacementIssue::Unsupported;
+				}
 			}
 		}
 		TArray<FOverlapResult> Overlaps;
@@ -269,6 +308,7 @@ void ULakesidePlacementComponent::UpdatePreviewTransform()
 						continue;
 					}
 					bBlocked = true;
+					Issue = EPlacementIssue::Blocked;
 					break;
 				}
 			}
@@ -276,12 +316,7 @@ void ULakesidePlacementComponent::UpdatePreviewTransform()
 	}
 
 	bCurrentPlacementValid = !bBlocked;
-	if (PreviewMID)
-	{
-		const FLinearColor ValidCol(0.18f, 0.82f, 0.42f, 1.0f);
-		const FLinearColor InvalidCol(0.88f, 0.24f, 0.22f, 1.0f);
-		PreviewMID->SetVectorParameterValue(TEXT("Color"), bCurrentPlacementValid ? ValidCol : InvalidCol);
-	}
+	UpdatePlacementFeedback(Issue);
 }
 
 bool ULakesidePlacementComponent::TryPlaceCurrentItem()

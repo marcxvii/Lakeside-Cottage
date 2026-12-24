@@ -19,6 +19,9 @@
 #include "Renovation/LakesideDirtActor.h"
 #include "Renovation/LakesideInstallSlotActor.h"
 #include "Renovation/LakesideCarryItemActor.h"
+#include "Renovation/LakesidePlacementComponent.h"
+#include "Renovation/LakesidePlacedFurnitureActor.h"
+#include "Economy/LakesideWalletSubsystem.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
@@ -75,6 +78,131 @@ namespace LakesideDisplayQA
 		bool bSettlementShot = false;
 		bool bCleanShot = false;
 		bool bCarryShot = false;
+		bool bFurnitureShot = false;
+
+		TWeakObjectPtr<AStaticMeshActor> FurnitureObstacle;
+
+		bool TickFurnitureShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			if (ProbeStage == 24 || ProbeStage == 33)
+			{
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				UE_LOG(LogLakeside, Display, TEXT("FurnitureQA completed stage=%d"), ProbeStage);
+				FPlatformMisc::RequestExit(false, TEXT("FurnitureQA.Done")); return false;
+			}
+			auto* World = PC->GetWorld();
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Place = Pawn->GetPlacementComponent();
+			auto Fail = [this]()
+			{
+				UE_LOG(LogLakeside, Error, TEXT("FurnitureQA failed stage=%d frame=%d"), ProbeStage, ProbeFrame);
+				FPlatformMisc::RequestExit(false, TEXT("FurnitureQA.Failed")); return false;
+			};
+			if (!Save || !Place) return Fail();
+			auto Key = [PC](FKey K, EInputEvent Event)
+			{
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0), K, Event, FPlatformTime::Cycles64()));
+			};
+			auto Input = [&Key](FKey K) { Key(K, IE_Pressed); Key(K, IE_Released); };
+			if (ProbeFrame++ == 0)
+			{
+				RenoStageAt = Age;
+				if (ProbeStage == 0) Save->ResetSaveData();
+				if (ProbeStage == 0 || ProbeStage == 21)
+					Pawn->SetActorLocation(FVector(-570,-200,124), false, nullptr, ETeleportType::TeleportPhysics);
+				if (ProbeStage == 1 || ProbeStage == 22 || ProbeStage == 30)
+					Pawn->SetActorLocation(FVector(-570,100,124), false, nullptr, ETeleportType::TeleportPhysics);
+				if (ProbeStage == 9) { Input(EKeys::Five); Save->SetBalance(1000); }
+				if (ProbeStage == 18)
+				{
+					// Offset fixture leaves the centre floor ray clear but blocks the footprint.
+					auto* Obstacle = World->SpawnActor<AStaticMeshActor>(FVector(-535,350,66), FRotator::ZeroRotator);
+					if (!Obstacle) return Fail();
+					auto* Mesh = Obstacle->GetStaticMeshComponent();
+					Mesh->SetMobility(EComponentMobility::Movable);
+					Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
+					Obstacle->SetActorScale3D(FVector(.2,.5,.6));
+					Mesh->SetCollisionProfileName(TEXT("BlockAll"));
+					FurnitureObstacle = Obstacle;
+				}
+				if (ProbeStage == 19 && FurnitureObstacle.IsValid()) FurnitureObstacle->Destroy();
+			}
+			if (ProbeFrame == 4)
+			{
+				if (ProbeStage == 0 || ProbeStage == 21)
+					PC->SetControlRotation((FVector(-570,-420,36)-Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+				if (ProbeStage == 1 || ProbeStage == 22 || ProbeStage == 30)
+					PC->SetControlRotation((FVector(-570,350,36)-Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+				if (ProbeStage == 19)
+					PC->SetControlRotation((FVector(-715,350,36)-Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+				if (ProbeStage == 20)
+				{
+					// Clear the eaves and trees before exercising an empty ray.
+					Pawn->SetActorLocation(FVector(100000,100000,10000), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetControlRotation(FRotator(80,90,0));
+				}
+				if (ProbeStage == 0 || ProbeStage == 10) Input(EKeys::Five);
+				if (ProbeStage == 2) Input(EKeys::R);
+				if (ProbeStage == 3) Key(EKeys::LeftShift, IE_Pressed);
+				if (ProbeStage == 8 || ProbeStage == 12 || ProbeStage == 14 || ProbeStage == 16 || ProbeStage == 23) Input(EKeys::Tab);
+				if (ProbeStage == 6 || ProbeStage == 7 || ProbeStage == 13 || ProbeStage == 15 || ProbeStage == 17 || ProbeStage == 31 || ProbeStage == 32) Input(EKeys::Z);
+				if (ProbeStage == 11) Input(EKeys::X);
+			}
+			if (ProbeStage == 3 && ProbeFrame == 7) Input(EKeys::R);
+			if (ProbeStage == 3 && ProbeFrame == 9) Key(EKeys::LeftShift, IE_Released);
+			if (ProbeFrame == 12 && (ProbeStage == 0 || ProbeStage == 4 || ProbeStage == 5 || ProbeStage == 8 || ProbeStage == 10 || ProbeStage == 12 || ProbeStage == 14 || ProbeStage == 16 || (ProbeStage >= 18 && ProbeStage <= 21) || ProbeStage == 23)) Input(EKeys::LeftMouseButton);
+			if (Age - RenoStageAt < 1.f || ProbeFrame < 15) return true;
+			const TCHAR* ExpectedHint = nullptr;
+			if (ProbeStage == 0 || ProbeStage == 21) ExpectedHint = TEXT("这件家具要放在地面上");
+			if (ProbeStage == 1 || ProbeStage == 22) ExpectedHint = TEXT("点击左键购买并摆放");
+			if (ProbeStage == 8) ExpectedHint = TEXT("余额不足，按 Tab 换一件家具");
+			if (ProbeStage == 18) ExpectedHint = TEXT("这里有东西挡着，换个位置");
+			if (ProbeStage == 19) ExpectedHint = TEXT("边缘没托住，往里挪一点");
+			if (ProbeStage == 20) ExpectedHint = TEXT("对准附近的地面");
+			if (ExpectedHint && Place->GetPlacementHint().ToString() != ExpectedHint) return Fail();
+
+			UStaticMeshComponent* Preview = nullptr;
+			for (TActorIterator<AActor> It(World); It; ++It)
+			{
+				auto* Mesh = It->FindComponentByClass<UStaticMeshComponent>();
+				if (Mesh && Mesh->GetName() == TEXT("PlacementPreviewMesh")) Preview = Mesh;
+			}
+			if (Preview)
+			{
+				auto* MID = Cast<UMaterialInstanceDynamic>(Preview->GetMaterial(0));
+				const FLinearColor Color = MID ? MID->K2_GetVectorParameterValue(TEXT("Color")) : FLinearColor::Black;
+				UE_LOG(LogLakeside, Display, TEXT("FurnitureQA preview stage=%d hidden=%d mesh=%s location=%s yaw=%.1f color=%s hint=%s"),
+					ProbeStage, Preview->GetOwner()->IsHidden(), *GetNameSafe(Preview->GetStaticMesh()), *Preview->GetComponentLocation().ToString(), Preview->GetComponentRotation().Yaw, *Color.ToString(), *Place->GetPlacementHint().ToString());
+				if (ProbeStage == 2 && !FMath::IsNearlyEqual(Preview->GetComponentRotation().Yaw,45.,.1)) return Fail();
+				if (ProbeStage == 3 && !FMath::IsNearlyEqual(Preview->GetComponentRotation().Yaw,60.,.1)) return Fail();
+				if ((ProbeStage == 1 || ProbeStage == 22) && Color.G <= Color.R) return Fail();
+				if ((ProbeStage == 0 || ProbeStage == 8 || ProbeStage == 18 || ProbeStage == 19 || ProbeStage == 21) && Color.R <= Color.G) return Fail();
+				if (ProbeStage == 20 && !Preview->GetOwner()->IsHidden()) return Fail();
+			}
+			else if (ProbeStage < 24 && ProbeStage != 9) return Fail();
+			int32 ExpectedCount = 0, ExpectedBalance = ProbeStage < 9 ? 160 : 1000;
+			if (ProbeStage == 4 || ProbeStage == 5) { ExpectedCount=1; ExpectedBalance=0; }
+			if (ProbeStage == 10) { ExpectedCount=1; ExpectedBalance=760; }
+			if (ProbeStage == 12) { ExpectedCount=1; ExpectedBalance=680; }
+			if (ProbeStage == 14) { ExpectedCount=1; ExpectedBalance=520; }
+			if (ProbeStage == 16) { ExpectedCount=1; ExpectedBalance=320; }
+			if (ProbeStage == 23 || ProbeStage == 30) { ExpectedCount=1; ExpectedBalance=840; }
+			UE_LOG(LogLakeside, Display, TEXT("FurnitureQA stage=%d count=%d balance=%d records=%d"),
+				ProbeStage, Place->GetPlacedCount(), Save->GetBalance(), Save->GetFurnitureRecords().Num());
+			if (Place->GetPlacedCount()!=ExpectedCount || Save->GetBalance()!=ExpectedBalance || Save->GetFurnitureRecords().Num()!=ExpectedCount) return Fail();
+			for (TActorIterator<ALakesidePlacedFurnitureActor> It(World); It; ++It)
+			{
+				auto* Mesh = It->FindComponentByClass<UStaticMeshComponent>();
+				if (!Mesh || !FMath::IsNearlyEqual(Mesh->Bounds.Origin.Z-Mesh->Bounds.BoxExtent.Z,36.,.2) || It->IsActorTickEnabled()) return Fail();
+				UE_LOG(LogLakeside, Display, TEXT("FurnitureQA placed stage=%d id=%s price=%d location=%s yaw=%.1f bottom=%.2f"), ProbeStage, *It->GetFurnitureId().ToString(), It->GetPaidPrice(), *It->GetActorLocation().ToString(), It->GetActorRotation().Yaw, Mesh->Bounds.Origin.Z-Mesh->Bounds.BoxExtent.Z);
+				if (ProbeStage == 30 && (It->GetFurnitureId()!=FName(TEXT("Stool_Round")) || It->GetPaidPrice()!=160 || !It->GetActorLocation().Equals(FVector(-575,350,36),.2) || !FMath::IsNearlyEqual(It->GetActorRotation().Yaw,60.,.1))) return Fail();
+			}
+			if (ProbeStage == 9 && (Place->IsPlacementActive() || Preview)) return Fail();
+			if (ProbeStage == 0 || ProbeStage == 1 || ProbeStage == 8 || ProbeStage == 18 || ProbeStage == 19 || ProbeStage == 20 || ProbeStage == 23 || ProbeStage == 30) FScreenshotRequest::RequestScreenshot(true);
+			ProbeFrame = 0; ++ProbeStage;
+			return true;
+		}
 		TWeakObjectPtr<AStaticMeshActor> CarryObstacle;
 
 		bool TickCarryShot(APlayerController* PC, ALakesideCharacter* Pawn)
@@ -1061,7 +1189,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bRenoShot || bSettlementShot || bCleanShot || bCarryShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -1073,6 +1201,7 @@ namespace LakesideDisplayQA
 			if (bSettlementShot) return TickSettlementShot(PC, Pawn);
 			if (bCleanShot) return TickCleanShot(PC, Pawn);
 			if (bCarryShot) return TickCarryShot(PC, Pawn);
+			if (bFurnitureShot) return TickFurnitureShot(PC, Pawn);
 			if (bLightQA)
 			{
 				return TickLightQA(PC, Pawn);
@@ -1203,6 +1332,8 @@ namespace LakesideDisplayQA
 			Run.bSettlementShot = FParse::Param(FCommandLine::Get(), TEXT("SettlementShot"));
 			Run.bCleanShot = FParse::Param(FCommandLine::Get(), TEXT("CleanShot"));
 			Run.bCarryShot = FParse::Param(FCommandLine::Get(), TEXT("CarryShot"));
+			Run.bFurnitureShot = FParse::Param(FCommandLine::Get(), TEXT("FurnitureShot"));
+			if (Run.bFurnitureShot && FParse::Param(FCommandLine::Get(), TEXT("FurnitureReload"))) Run.ProbeStage = 30;
 			Run.bPolishShot = FParse::Param(FCommandLine::Get(), TEXT("PolishShot"));
 			Run.bLightQA = FParse::Param(FCommandLine::Get(), TEXT("LightQA"));
 			Run.bPerfSweep = FParse::Param(FCommandLine::Get(), TEXT("PerfSweep"));

@@ -49,6 +49,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Furniture")
 	FLakesideFurnitureItem GetCurrentItem() const;
 
+	FText GetPlacementHint() const;
+
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Furniture")
 	int32 GetPlacedCount() const;
 
@@ -66,6 +68,8 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	enum class EPlacementIssue : uint8 { None, NoSurface, WrongSurface, Unsupported, Blocked, Unaffordable };
+	void UpdatePlacementFeedback(EPlacementIssue Issue);
 	void EnsurePreviewActor();
 	void DestroyPreviewActor();
 	bool RestoreSavedFurniture();
@@ -95,4 +99,5 @@ private:
 	bool bHasValidSurface = false;
 	bool bCurrentPlacementValid = false;
 	FVector CurrentPlaceLocation = FVector::ZeroVector;
+	EPlacementIssue PlacementIssue = EPlacementIssue::NoSurface;
 };

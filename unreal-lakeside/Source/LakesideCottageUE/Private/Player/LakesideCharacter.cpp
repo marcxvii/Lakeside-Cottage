@@ -886,7 +886,7 @@ FText ALakesideCharacter::GetToolDetailText() const
 			UWorld* World = GetWorld();
 			ULakesideWalletSubsystem* Wallet = World ? World->GetSubsystem<ULakesideWalletSubsystem>() : nullptr;
 			const int32 Balance = Wallet ? Wallet->GetBalance() : 0;
-			return FText::Format(FText::FromString(TEXT("摆放{0}，¥{1}\n余额 ¥{2}\n按 Q 或 R 旋转，按 Tab 换家具")), Item.DisplayName, FText::AsNumber(Item.Price), FText::AsNumber(Balance));
+			return FText::Format(FText::FromString(TEXT("{0}要 ¥{1}，余额 ¥{2}\n{3}\n按 Q 或 R 旋转，按住 Shift 小幅旋转\n按 Tab 换家具，按 5 退出\n按 Z 撤销，对准家具按 X 收起退款")), Item.DisplayName, FText::AsNumber(Item.Price), FText::AsNumber(Balance), PlacementComponent->GetPlacementHint());
 		}
 		return FText::FromString(TEXT("摆放模式"));
 	default:
