@@ -1,0 +1,11 @@
+[2026.12.24-11.36.36:776][369]LogLakeside: Display: HomeFinishQA stage=11 home=0 completed=13 balance=1120 bonus=0 resume=1
+[2026.12.24-11.36.38:451][582]LogLakeside: Display: HomeFinishQA stage=12 home=0 completed=13 balance=1120 bonus=0 resume=1
+[2026.12.24-11.36.39:959][794]LogLakeside: Display: HomeFinishQA stage=13 home=0 completed=13 balance=1120 bonus=0 resume=1
+[2026.12.24-11.36.41:468][ 19]LogLakeside: Display: HomeFinishQA stage=14 home=0 completed=13 balance=1120 bonus=0 resume=1
+[2026.12.24-11.36.43:098][257]LogLakeside: Display: HomeFinishQA stage=15 home=0 completed=13 balance=1120 bonus=0 resume=1
+[2026.12.24-11.36.44:716][501]LogLakeside: Display: HomeFinishQA stage=16 home=0 completed=13 balance=1120 bonus=0 resume=1
+[2026.12.24-11.36.46:339][737]LogLakeside: Display: HomeFinishQA stage=17 home=0 completed=13 balance=1120 bonus=0 resume=1
+[2026.12.24-11.36.47:849][973]LogLakeside: Display: HomeFinishQA stage=18 home=0 completed=13 balance=1120 bonus=0 resume=1
+[2026.12.24-11.36.47:849][974]LogLakeside: Display: HomeFinishQA complete resume=1 home=0 balance=1120 bonus=0
+[2026.12.24-11.36.47:849][974]LogWindows: FPlatformMisc::RequestExit(0, HomeFinishQA.Done)
+[2026.12.24-11.36.47:849][974]LogWindows: FPlatformMisc::RequestExitWithStatus(0, 0, HomeFinishQA.Done)

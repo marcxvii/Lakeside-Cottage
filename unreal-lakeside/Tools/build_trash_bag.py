@@ -203,6 +203,36 @@ def write_obj(path: Path):
     print(f"Wrote {path} ({len(verts)} verts, {len(faces)} tris)")
 
 
+def ensure_bag_collision(mesh):
+    """Use the mesh bounds for stable pickup rays and simple rigid-body throwing."""
+    import unreal
+    smes = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    body = mesh.get_editor_property('body_setup')
+    if body is None:
+        raise RuntimeError('Bag mesh has no body setup')
+    if smes is not None:
+        smes.remove_collisions(mesh)
+        result = smes.add_simple_collisions(mesh, unreal.ScriptingCollisionShapeType.BOX)
+        if result < 0:
+            raise RuntimeError('Failed to build bag box collision')
+    else:
+        bounds = mesh.get_bounding_box()
+        size = bounds.max - bounds.min
+        box = unreal.KBoxElem()
+        box.set_editor_property('center', (bounds.min + bounds.max) * 0.5)
+        for axis, value in zip(('x', 'y', 'z'), (size.x, size.y, size.z)):
+            box.set_editor_property(axis, max(4.0, value))
+        agg = body.get_editor_property('agg_geom')
+        agg.set_editor_property('convex_elems', [])
+        agg.set_editor_property('box_elems', [box])
+        agg.set_editor_property('sphere_elems', [])
+        agg.set_editor_property('sphyl_elems', [])
+        body.set_editor_property('agg_geom', agg)
+    body.set_editor_property('collision_trace_flag', unreal.CollisionTraceFlag.CTF_USE_SIMPLE_AND_COMPLEX)
+    if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):
+        raise RuntimeError('Failed to save bag collision')
+
+
 def import_into_ue(obj_path: Path):
     import unreal
 
@@ -254,31 +284,7 @@ def import_into_ue(obj_path: Path):
         unreal.EditorAssetLibrary.save_loaded_asset(mi)
         mesh.set_material(0, mi)
 
-    # Ensure simple collision exists for physics throwing (auto_generate_collision already runs on import)
-    smes = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-    if smes is not None:
-        smes.set_convex_decomposition_collisions(mesh, 1, 16, 20000)
-    else:
-        body = mesh.get_editor_property("body_setup")
-        if body is not None:
-            agg = body.get_editor_property("agg_geom")
-            existing = (
-                len(agg.get_editor_property("convex_elems"))
-                + len(agg.get_editor_property("box_elems"))
-                + len(agg.get_editor_property("sphere_elems"))
-            )
-            if existing == 0:
-                bb_tmp = mesh.get_bounding_box()
-                box = unreal.FKBoxElem()
-                box.set_editor_property("center", (bb_tmp.min + bb_tmp.max) * 0.5)
-                sz = bb_tmp.max - bb_tmp.min
-                box.set_editor_property("x", max(4.0, sz.x * 0.85))
-                box.set_editor_property("y", max(4.0, sz.y * 0.85))
-                box.set_editor_property("z", max(4.0, sz.z * 0.90))
-                agg.set_editor_property("box_elems", [box])
-                body.set_editor_property("agg_geom", agg)
-                body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_SIMPLE_AND_COMPLEX)
-    unreal.EditorAssetLibrary.save_loaded_asset(mesh)
+    ensure_bag_collision(mesh)
 
     bb = mesh.get_bounding_box()
     size = bb.max - bb.min

@@ -1,0 +1,28 @@
+[2026.12.24-11.35.27:421][400]LogLakeside: Display: HomeFinishQA stage=0 home=8 completed=5 balance=1120 bonus=0 resume=0
+[2026.12.24-11.35.28:931][641]LogLakeside: Display: HomeFinishQA stage=1 home=8 completed=5 balance=1120 bonus=0 resume=0
+[2026.12.24-11.35.30:447][846]LogLakeside: Display: HomeFinishQA stage=2 home=7 completed=6 balance=1120 bonus=0 resume=0
+[2026.12.24-11.35.30:517][858]LogLakeside: Display: HomeFinishQA bag target=X=-365.000 Y=26.000 Z=36.000 bounds=IsValid=true, Min=(X=-388.064 Y=1.626 Z=36.000), Max=(X=-336.141 Y=53.679 Z=75.902) hit=LakesideTrashActor_2 at=X=-353.069 Y=27.430 Z=75.902
+[2026.12.24-11.35.30:517][858]LogLakeside: Display: HomeFinishQA bag collision actor=1 enabled=3 visibility=2 simple=1 trace=1
+[2026.12.24-11.35.32:067][998]LogLakeside: Display: HomeFinishQA bag throw launched speed=768.00
+[2026.12.24-11.35.35:667][511]LogLakeside: Display: HomeFinishQA bag missed throw returned
+[2026.12.24-11.35.38:072][912]LogLakeside: Display: HomeFinishQA bag drop held=0 cleared=0 minZ=36.00 speed=0.00 loc=X=-205.449 Y=-182.592 Z=36.000
+[2026.12.24-11.35.38:072][912]LogLakeside: Display: HomeFinishQA bag manual drop stable minZ=36.00 speed=0.00
+[2026.12.24-11.35.38:778][ 28]LogLakeside: Display: HomeFinishQA stage=3 home=7 completed=6 balance=1120 bonus=0 resume=0
+[2026.12.24-11.35.40:485][222]LogLakeside: Display: HomeFinishQA stage=4 home=6 completed=7 balance=1120 bonus=0 resume=0
+[2026.12.24-11.35.41:997][443]LogLakeside: Display: HomeFinishQA stage=5 home=5 completed=8 balance=1120 bonus=0 resume=0
+[2026.12.24-11.35.43:510][656]LogLakeside: Display: HomeFinishQA stage=6 home=4 completed=9 balance=1120 bonus=0 resume=0
+[2026.12.24-11.35.45:022][875]LogLakeside: Display: HomeFinishQA stage=7 home=3 completed=10 balance=1120 bonus=0 resume=0
+[2026.12.24-11.35.46:720][ 96]LogLakeside: Display: HomeFinishQA stage=8 home=2 completed=11 balance=1120 bonus=0 resume=0
+[2026.12.24-11.35.48:232][324]LogLakeside: Display: HomeFinishQA stage=9 home=1 completed=12 balance=1120 bonus=0 resume=0
+[2026.12.24-11.35.49:744][531]LogLakeside: Display: HomeFinishQA stage=10 home=0 completed=13 balance=1120 bonus=0 resume=0
+[2026.12.24-11.35.51:416][767]LogLakeside: Display: HomeFinishQA stage=11 home=0 completed=13 balance=1120 bonus=0 resume=0
+[2026.12.24-11.35.53:089][997]LogLakeside: Display: HomeFinishQA stage=12 home=0 completed=13 balance=1120 bonus=0 resume=0
+[2026.12.24-11.35.54:601][239]LogLakeside: Display: HomeFinishQA stage=13 home=0 completed=13 balance=1120 bonus=0 resume=0
+[2026.12.24-11.35.56:113][466]LogLakeside: Display: HomeFinishQA stage=14 home=0 completed=13 balance=1120 bonus=0 resume=0
+[2026.12.24-11.35.57:758][671]LogLakeside: Display: HomeFinishQA stage=15 home=0 completed=13 balance=1120 bonus=0 resume=0
+[2026.12.24-11.35.59:399][889]LogLakeside: Display: HomeFinishQA stage=16 home=0 completed=13 balance=1120 bonus=0 resume=0
+[2026.12.24-11.36.01:036][126]LogLakeside: Display: HomeFinishQA stage=17 home=0 completed=13 balance=1120 bonus=0 resume=0
+[2026.12.24-11.36.02:549][366]LogLakeside: Display: HomeFinishQA stage=18 home=0 completed=13 balance=1120 bonus=0 resume=0
+[2026.12.24-11.36.02:549][366]LogLakeside: Display: HomeFinishQA complete resume=0 home=0 balance=1120 bonus=0
+[2026.12.24-11.36.02:549][366]LogWindows: FPlatformMisc::RequestExit(0, HomeFinishQA.Done)
+[2026.12.24-11.36.02:549][366]LogWindows: FPlatformMisc::RequestExitWithStatus(0, 0, HomeFinishQA.Done)

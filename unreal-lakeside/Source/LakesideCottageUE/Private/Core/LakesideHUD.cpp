@@ -1332,7 +1332,7 @@ FString ALakesideHUD::GetCommissionNextAction(bool bComputer) const
 		return FString::Printf(TEXT("去湖边栈桥收拾棚屋，还剩 %d 件"), Reno->GetShedRemainingCount());
 	}
 	return Reno->AreHomeErrandsDone()
-		? TEXT("工钱已到账，去书房电脑挑选家具")
+		? (bComputer ? TEXT("工钱已到账，去家居商城挑选家具") : TEXT("工钱已到账，去书房电脑挑选家具"))
 		: FString::Printf(TEXT("工钱已到账，小屋还有 %d 件家务可做"), Reno->GetHomeRemainingCount());
 }
 

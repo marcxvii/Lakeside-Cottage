@@ -26,6 +26,7 @@
 #include "Economy/LakesideWalletSubsystem.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Renovation/LakesideTrashActor.h"
@@ -2302,8 +2303,205 @@ namespace LakesideDisplayQA
 
 		bool bHomeFlowShot = false;
 		bool bHomeResume = false;
+		bool bHomeFinish = false;
+		bool bFinishThrowObserved = false;
+		bool TickHomeFinish(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			auto* World = PC->GetWorld();
+			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			auto* Commission = World->GetSubsystem<ULakesideCommissionSubsystem>();
+			auto Fail = [&](const TCHAR* Why) {
+				UE_LOG(LogLakeside,Error,TEXT("HomeFinishQA failed stage=%d why=%s loc=%s prompt=%s"),ProbeStage,Why,
+					*Pawn->GetActorLocation().ToString(),*Pawn->GetInteractComponent()->GetFocusedPrompt().ToString());
+				FPlatformMisc::RequestExit(false,TEXT("HomeFinishQA.Failed")); return false;
+			};
+			if (!HUD || !Save || !Reno || !Commission) return Fail(TEXT("missing subsystems"));
+			auto Key = [PC](FKey K,EInputEvent E) {
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0),K,E,FPlatformTime::Cycles64()));
+			};
+			auto Tap = [&](FKey K) { Held=K; Key(K,IE_Pressed); };
+			auto Face = [&](FVector P) { PC->SetControlRotation((P-Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation()); };
+			ALakesideTrashActor* Trash=nullptr;
+			ALakesideTrashBinActor* Bin=nullptr;
+			ALakesideDirtActor* Dirt=nullptr;
+			ALakesideRepairSpotActor* Repair=nullptr;
+			const FName TrashTag=ProbeStage<=2 ? TEXT("M2_Trash_Box2") : TEXT("M2_Trash_Bag");
+			for (TActorIterator<ALakesideTrashActor> It(World); It; ++It) if (It->ActorHasTag(TrashTag)) Trash=*It;
+			for (TActorIterator<ALakesideTrashBinActor> It(World); It; ++It) Bin=*It;
+			const FName DirtTags[4]={TEXT("M2_Dirt_Entry"),TEXT("M2_Dirt_Living"),TEXT("M2_Dirt_Dining"),TEXT("M2_Dirt_Porch")};
+			if (ProbeStage>=5 && ProbeStage<=8)
+				for (TActorIterator<ALakesideDirtActor> It(World); It; ++It) if (It->ActorHasTag(DirtTags[ProbeStage-5])) Dirt=*It;
+			if (ProbeStage==9 || ProbeStage==10)
+				for (TActorIterator<ALakesideRepairSpotActor> It(World); It; ++It)
+					if (It->ActorHasTag(ProbeStage==9 ? TEXT("M2_Repair_Deck") : TEXT("M2_Repair_Entry"))) Repair=*It;
+			if (!Trash || !Bin || (ProbeStage>=5 && ProbeStage<=8 && !Dirt) || ((ProbeStage==9 || ProbeStage==10) && !Repair)) return Fail(TEXT("missing target"));
+			if (ProbeFrame++==0)
+			{
+				RenoStageAt=Age; RepairClickAt=Age;
+				if (ProbeStage==3) { FlowSub=0; bFinishThrowObserved=false; }
+				if (bHomeResume && ProbeStage==0) { ProbeStage=11; }
+				if (ProbeStage==1 || ProbeStage==3)
+				{
+					Pawn->SetActorLocation(ProbeStage==1 ? FVector(-180,-160,124) : FVector(-295,26,124),false,nullptr,ETeleportType::TeleportPhysics);
+					Face(Trash->GetComponentsBoundingBox(true).GetCenter());
+				}
+				if (ProbeStage==2 || ProbeStage==4)
+				{
+					Pawn->SetActorLocation(FVector(-215,95,124),false,nullptr,ETeleportType::TeleportPhysics); Face(Bin->GetDropTargetLocation());
+				}
+				if (Dirt || Repair)
+				{
+					const FVector Target=Dirt ? Dirt->GetActorLocation() : Repair->GetActorLocation();
+					const FVector Aim=Target+FVector(0,0,5);
+					const FVector EyeOffset=Pawn->GetFirstPersonCamera()->GetComponentLocation()-Pawn->GetActorLocation();
+					bool bFound=false;
+					for (float Radius : {80.f,120.f,160.f})
+					{
+						for (int32 Angle=0; Angle<16; ++Angle)
+						{
+							const float A=Angle*PI/8.f;
+							const FVector XY=Target+FVector(FMath::Cos(A)*Radius,FMath::Sin(A)*Radius,0);
+							float GroundZ=0.f;
+							if (!FlowGroundAt(World,Pawn,XY.X,XY.Y,0,GroundZ) || !FlowCapsuleFree(World,Pawn,XY.X,XY.Y,GroundZ)) continue;
+							const FVector Stand(XY.X,XY.Y,GroundZ+88.f);
+							FHitResult Hit; FCollisionQueryParams Q(SCENE_QUERY_STAT(HomeFinishStand),false,Pawn);
+							World->LineTraceSingleByChannel(Hit,Stand+EyeOffset,Aim,ECC_Visibility,Q);
+							if (Hit.GetActor()!=(Dirt ? static_cast<AActor*>(Dirt) : static_cast<AActor*>(Repair))) continue;
+							Pawn->SetActorLocation(Stand,false,nullptr,ETeleportType::TeleportPhysics); bFound=true; break;
+						}
+						if (bFound) break;
+					}
+					if (!bFound) return Fail(TEXT("no clear standing spot with target visibility"));
+					Face(Aim);
+				}
+				if (ProbeStage==14)
+				{
+					Pawn->SetActorLocation(FVector(205,-55,124),false,nullptr,ETeleportType::TeleportPhysics); Face(FVector(342,42,110));
+				}
+			}
+			if (ProbeStage==3 && ProbeFrame==11)
+			{
+				Face(Trash->GetComponentsBoundingBox(true).GetCenter());
+				FHitResult Hit; FCollisionQueryParams Params(SCENE_QUERY_STAT(HomeFinishBag),false,Pawn);
+				const FVector Eye=Pawn->GetFirstPersonCamera()->GetComponentLocation();
+				World->LineTraceSingleByChannel(Hit,Eye,Trash->GetComponentsBoundingBox(true).GetCenter(),ECC_Visibility,Params);
+				UE_LOG(LogLakeside,Display,TEXT("HomeFinishQA bag target=%s bounds=%s hit=%s at=%s"),*Trash->GetActorLocation().ToString(),
+					*Trash->GetComponentsBoundingBox(true).ToString(),*GetNameSafe(Hit.GetActor()),*Hit.Location.ToString());
+				auto* Mesh=Trash->FindComponentByClass<UStaticMeshComponent>();
+				auto* Body=Mesh ? Mesh->GetBodySetup() : nullptr;
+				UE_LOG(LogLakeside,Display,TEXT("HomeFinishQA bag collision actor=%d enabled=%d visibility=%d simple=%d trace=%d"),Trash->GetActorEnableCollision(),
+					Mesh ? (int32)Mesh->GetCollisionEnabled() : -1,Mesh ? (int32)Mesh->GetCollisionResponseToChannel(ECC_Visibility) : -1,
+					Body ? Body->AggGeom.GetElementCount() : -1,Body ? (int32)Body->CollisionTraceFlag : -1);
+				FScreenshotRequest::RequestScreenshot(FString(TEXT("finish_bag_aim")),true,false);
+			}
+			if (ProbeFrame==12)
+			{
+				if (ProbeStage>=1 && ProbeStage<=4) Tap(EKeys::E);
+				if (Dirt) Tap(EKeys::Two);
+				if (Repair) Tap(EKeys::Three);
+				if (ProbeStage==12) Tap(EKeys::M);
+				if (ProbeStage==13 || ProbeStage==18) Tap(EKeys::Escape);
+				if (ProbeStage==14) Tap(EKeys::F);
+				if (ProbeStage==15) Tap(EKeys::Enter);
+				if (ProbeStage==16 || ProbeStage==17) Tap(EKeys::Tab);
+			}
+			if (ProbeFrame==25 && Dirt) Key(EKeys::LeftMouseButton,IE_Pressed);
+			if (ProbeFrame==25 && ProbeStage==12) Tap(EKeys::Tab);
+			if (Repair && ProbeFrame>25 && Age-RepairClickAt>=.35f)
+			{
+				Key(EKeys::LeftMouseButton,IE_Pressed); Key(EKeys::LeftMouseButton,IE_Released); RepairClickAt=Age;
+			}
+			if (Age-RenoStageAt>(ProbeStage==3 ? 14.f : 6.f)) return Fail(TEXT("operation timeout"));
+			if (Age-RenoStageAt<1.5f || ProbeFrame<35) return true;
+			if (ProbeStage==3)
+			{
+				auto* Mesh=Trash->FindComponentByClass<UStaticMeshComponent>();
+				if (!Mesh) return Fail(TEXT("bag mesh"));
+				if (FlowSub==0)
+				{
+					if (Pawn->GetHeldTrash()!=Trash) return Fail(TEXT("bag pickup"));
+					PC->SetControlRotation(FRotator(-15,0,0)); Tap(EKeys::LeftMouseButton); FlowSub=1; FlowSubAt=Age; return true;
+				}
+				if (FlowSub==1)
+				{
+					if (!bFinishThrowObserved && Age-FlowSubAt>=.1f)
+					{
+						if (Pawn->GetHeldTrash() || Trash->IsHeld() || !Mesh->IsSimulatingPhysics()) return Fail(TEXT("bag throw did not launch"));
+						bFinishThrowObserved=true;
+						UE_LOG(LogLakeside,Display,TEXT("HomeFinishQA bag throw launched speed=%.2f"),Mesh->GetPhysicsLinearVelocity().Size());
+					}
+					if (Age-FlowSubAt<3.7f) return true;
+					if (Pawn->GetHeldTrash()!=Trash || !Trash->IsHeld() || Mesh->IsSimulatingPhysics()) return Fail(TEXT("bag missed throw recovery"));
+					UE_LOG(LogLakeside,Display,TEXT("HomeFinishQA bag missed throw returned"));
+					Pawn->SetActorLocation(FVector(-180,-160,124),false,nullptr,ETeleportType::TeleportPhysics);
+					PC->SetControlRotation(FRotator(-45,180,0)); FlowSub=2; FlowSubAt=Age; return true;
+				}
+				if (FlowSub==2)
+				{
+					if (Age-FlowSubAt<.4f) return true;
+					Tap(EKeys::E); FlowSub=3; FlowSubAt=Age; return true;
+				}
+				if (FlowSub==3)
+				{
+					if (Age-FlowSubAt<2.f) return true;
+					UE_LOG(LogLakeside,Display,TEXT("HomeFinishQA bag drop held=%d cleared=%d minZ=%.2f speed=%.2f loc=%s"),Trash->IsHeld(),Trash->IsCleared(),
+						Trash->GetComponentsBoundingBox(true).Min.Z,Mesh->GetPhysicsLinearVelocity().Size(),*Trash->GetActorLocation().ToString());
+					if (Pawn->GetHeldTrash() || Trash->IsHeld() || Trash->IsCleared() || Mesh->GetPhysicsLinearVelocity().Size()>22.f ||
+					!FMath::IsNearlyEqual(Trash->GetComponentsBoundingBox(true).Min.Z,36.f,8.f)) return Fail(TEXT("bag manual drop floor"));
+					UE_LOG(LogLakeside,Display,TEXT("HomeFinishQA bag manual drop stable minZ=%.2f speed=%.2f"),Trash->GetComponentsBoundingBox(true).Min.Z,Mesh->GetPhysicsLinearVelocity().Size());
+					Face(Trash->GetComponentsBoundingBox(true).GetCenter()); FlowSub=4; FlowSubAt=Age; return true;
+				}
+				if (FlowSub==4)
+				{
+					if (Age-FlowSubAt<.2f) return true;
+					Tap(EKeys::E); FlowSub=5; FlowSubAt=Age; return true;
+				}
+				if (Age-FlowSubAt<.5f) return true;
+			}
+			if (Dirt && !Dirt->IsCleaned()) return true;
+			if (Repair && !Repair->IsRepaired()) return true;
+			if (Dirt) Key(EKeys::LeftMouseButton,IE_Released);
+			const int32 Expected=ProbeStage<2 ? 8 : ProbeStage<4 ? 7 : ProbeStage<5 ? 6 : ProbeStage<=10 ? 10-ProbeStage : 0;
+			if (!Save->HasLoadedSave() || Save->GetBalance()!=1120 || Save->GetLastBasePayout()!=1200 || Save->GetLastBonusPayout()!=0 ||
+				Save->GetToolLevel()!=2 || !Save->IsBeaconLit() || Commission->GetState()!=ELakesideCommissionState::Delivered ||
+				Reno->GetHomeRemainingCount()!=Expected || Reno->GetShedRemainingCount()!=0 || Save->GetCompletedTargets().Num()!=13-Expected)
+				return Fail(TEXT("progress or payout mismatch"));
+			if ((ProbeStage==1 || ProbeStage==3) && Pawn->GetHeldTrash()!=Trash) return Fail(TEXT("pickup"));
+			if ((ProbeStage==2 || ProbeStage==4) && (!Trash->IsCleared() || Pawn->GetHeldTrash())) return Fail(TEXT("deposit"));
+			if (ProbeStage>=11)
+			{
+				if (HUD->GetCommissionNextAction()!=TEXT("工钱已到账，去书房电脑挑选家具")) return Fail(TEXT("completed next action"));
+				if (ProbeStage==11 && (!WidgetTreeHasText(HUD->GetRootWidget(),TEXT("去书房电脑挑选家具")) ||
+					WidgetTreeHasText(HUD->GetRootWidget(),TEXT("对准餐桌旁的废料筐按 E 放入")))) return Fail(TEXT("tracker guidance"));
+				if (ProbeStage==12 && (!HUD->IsDeviceOpen() || HUD->GetPhoneTabIndex()!=1 || HUD->IsShowingShedList())) return Fail(TEXT("phone list"));
+				if (ProbeStage==12 && (!WidgetTreeHasText(HUD->GetRootWidget(),TEXT("已完成 11 件，还剩 0 件")) ||
+					!WidgetTreeHasText(HUD->GetRootWidget(),HUD->GetCommissionNextAction()))) return Fail(TEXT("phone rendered completion"));
+				if (ProbeStage>=14 && ProbeStage<=17 && (!HUD->IsDesktopOpen() || HUD->GetOsPageIndex()!=(ProbeStage<=15 ? 0 : ProbeStage-15))) return Fail(TEXT("computer page"));
+				if (ProbeStage==15 && (!WidgetTreeHasText(HUD->GetRootWidget(),TEXT("本次到账 ¥1200")) ||
+					!WidgetTreeHasText(HUD->GetRootWidget(),TEXT("交房时小屋还有家务未完成，本次没有讲究奖金\n拖把和修补锤已升到二级，擦洗和敲钉更快了\n回家看看湖对面，棚屋的灯已经亮了")))) return Fail(TEXT("mail historical payout"));
+				if (ProbeStage==16 && (!WidgetTreeHasText(HUD->GetRootWidget(),TEXT("已全部完成")) ||
+					!WidgetTreeHasText(HUD->GetRootWidget(),TEXT("工钱已到账，去家居商城挑选家具")))) return Fail(TEXT("computer rendered completion"));
+				if ((ProbeStage==13 || ProbeStage==18) && (HUD->IsDeviceOpen() || PC->bShowMouseCursor || PC->IsMoveInputIgnored() || PC->IsLookInputIgnored())) return Fail(TEXT("device close"));
+			}
+			if (!bRequestedShot && (ProbeStage==4 || ProbeStage==8 || ProbeStage==11 || ProbeStage==12 || ProbeStage==15 || ProbeStage==16 || ProbeStage==17))
+			{
+				FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("finish_%s%02d"),bHomeResume ? TEXT("restart_") : TEXT(""),ProbeStage),true,false); bRequestedShot=true; return true;
+			}
+			if (FScreenshotRequest::IsScreenshotRequested()) return true;
+			UE_LOG(LogLakeside,Display,TEXT("HomeFinishQA stage=%d home=%d completed=%d balance=%d bonus=%d resume=%d"),ProbeStage,Expected,Save->GetCompletedTargets().Num(),Save->GetBalance(),Save->GetLastBonusPayout(),bHomeResume);
+			if (ProbeStage==18)
+			{
+				UE_LOG(LogLakeside,Display,TEXT("HomeFinishQA complete resume=%d home=0 balance=1120 bonus=0"),bHomeResume);
+				FPlatformMisc::RequestExit(false,TEXT("HomeFinishQA.Done")); return false;
+			}
+			++ProbeStage; ProbeFrame=0; bRequestedShot=false; return true;
+		}
 		bool TickHomeFlowShot(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
+			if (bHomeFinish) return TickHomeFinish(PC,Pawn);
 			auto* World = PC->GetWorld();
 			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
 			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
@@ -3286,6 +3484,7 @@ namespace LakesideDisplayQA
 			Run.bGuideShot = FParse::Param(FCommandLine::Get(), TEXT("GuideShot"));
 			Run.bHomeFlowShot = FParse::Param(FCommandLine::Get(), TEXT("HomeFlowShot"));
 			Run.bHomeResume = FParse::Param(FCommandLine::Get(), TEXT("HomeResume"));
+			Run.bHomeFinish = FParse::Param(FCommandLine::Get(), TEXT("HomeFinish"));
 			Run.bOrderFlowShot = FParse::Param(FCommandLine::Get(), TEXT("OrderFlowShot"));
 			FParse::Value(FCommandLine::Get(), TEXT("OrderFlowPhase="), Run.OrderPhase);
 			FParse::Value(FCommandLine::Get(), TEXT("OrderExpectedBalance="), Run.FlowExpectedBalance);

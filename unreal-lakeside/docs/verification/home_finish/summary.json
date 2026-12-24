@@ -1,0 +1,40 @@
+{
+  "run": "unreal-lakeside\\Saved\\home-finish-mqqydltm",
+  "seed": "D:\\Lakeside-Cottage\\unreal-lakeside\\Saved\\home-flow-wrj8ei9c",
+  "seed_sha256": "72d8dfc948f69cdb3109aa002d7c93ea3d7c3a4c8344ae78af1f06abc21eaa8e",
+  "real_saves_unchanged": true,
+  "runs": [
+    {
+      "phase": 0,
+      "exit_code": 0,
+      "reason": "ok",
+      "errors": 0,
+      "warnings": 39,
+      "save_sha256": "685687a370ca6a2d04dc3f12af7b6eedf0c691341c9b483250d730bad75fbef5",
+      "screenshots": [
+        "finish_04.png",
+        "finish_08.png",
+        "finish_11.png",
+        "finish_12.png",
+        "finish_15.png",
+        "finish_16.png",
+        "finish_17.png"
+      ]
+    },
+    {
+      "phase": 1,
+      "exit_code": 0,
+      "reason": "ok",
+      "errors": 0,
+      "warnings": 39,
+      "save_sha256": "685687a370ca6a2d04dc3f12af7b6eedf0c691341c9b483250d730bad75fbef5",
+      "screenshots": [
+        "finish_restart_11.png",
+        "finish_restart_12.png",
+        "finish_restart_15.png",
+        "finish_restart_16.png",
+        "finish_restart_17.png"
+      ]
+    }
+  ]
+}

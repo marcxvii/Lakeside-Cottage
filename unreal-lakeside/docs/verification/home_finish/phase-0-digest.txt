@@ -1,0 +1,44 @@
+unreal-lakeside\Saved\home-finish-mqqydltm\phase-0.log: 0 error line(s) in 0 distinct, 39 warning line(s) in 25 distinct
+
+warnings (most frequent first):
+       7x  line    1821  LogUObjectGlobals: Gamethread hitch waiting for resource cleanup on a UObject (StaticMeshComponent /Game/Maps/Lakeside_Main.Lakeside_Main:PersistentLevel.LakesidePaintWallActor_0.WallWeathering_0) overwrite took   0.00ms. Fix the higher level code so that this does not happen.
+       5x  line    1735  LogEditorDataStorageUI: Unable to register widget factory 'DynamicAssetDataColumnBaseWidgetConstructor' as purpose '0' isn't registered.
+       4x  line    1822  LogUObjectGlobals: Gamethread hitch waiting for resource cleanup on a UObject (StaticMeshComponent /Game/Maps/Lakeside_Main.Lakeside_Main:PersistentLevel.LakesidePaintWallActor_0.PaintStrip_1) overwrite took   0.01ms. Fix the higher level code so that this does not happen.
+       2x  line    1729  LogEditorDataStorageUI: Unable to register widget factory 'ItemAttributeWidgetConstructor' as purpose '0' isn't registered.
+       1x  line     787  LogConsoleManager: Setting the console variable 'r.LumenScene.SurfaceCache.AtlasSize' with 'SetByScalability' was ignored as it is lower priority than the previous 'SetByProjectSetting'. Value remains '4096'
+       1x  line     882  LogConsoleManager: Setting the console variable 'r.Streaming.PoolSize' with 'SetByScalability' was ignored as it is lower priority than the previous 'SetByProjectSetting'. Value remains '3500'
+       1x  line    1587  LogTextureGraph: serialize Var v-1: NOT FOUND for None
+       1x  line    1668  LogModelContextProtocol: Data transmitted via this plugin to your connected LLM service is Licensed Technology under the UE EULA. You are responsible for ensuring your LLM provider does not use it as training input. See Section 6(e) of the UE EULA for full terms.
+       1x  line    1723  LogEditorDataStorageUI: Unable to register widget factory 'ActorLayersWidgetConstructor' as purpose '0' isn't registered.
+       1x  line    1724  LogEditorDataStorageUI: Unable to register widget factory 'AlertWidgetConstructor' as purpose '0' isn't registered.
+       1x  line    1725  LogEditorDataStorageUI: Unable to register widget factory 'AlertHeaderWidgetConstructor' as purpose '0' isn't registered.
+       1x  line    1726  LogEditorDataStorageUI: Unable to register widget factory 'UObjectLabelWidgetConstructor' as purpose '0' isn't registered.
+       1x  line    1727  LogEditorDataStorageUI: Unable to register widget factory 'FolderCompatibilityWidgetConstructor' as purpose '0' isn't registered.
+       1x  line    1728  LogEditorDataStorageUI: Unable to register widget factory 'DiskSizeWidgetConstructor' as purpose '0' isn't registered.
+       1x  line    1731  LogEditorDataStorageUI: Unable to register widget factory 'AssetDataItemTypeWidgetConstructor' as purpose '0' isn't registered.
+       1x  line    1732  LogEditorDataStorageUI: Unable to register widget factory 'AssetDataLabelWidgetConstructor' as purpose '0' isn't registered.
+       1x  line    1733  LogEditorDataStorageUI: Unable to register widget factory 'AssetDataVirtualPathWidgetConstructor' as purpose '0' isn't registered.
+       1x  line    1734  LogEditorDataStorageUI: Unable to register widget factory 'AssetNameWidgetConstructor' as purpose '0' isn't registered.
+       1x  line    1740  LogEditorDataStorageUI: Unable to register widget factory 'StaticMeshTrianglesWidgetConstructor' as purpose '0' isn't registered.
+       1x  line    1741  LogEditorDataStorageUI: Unable to register widget factory 'OutlinerUnsavedWidgetConstructor' as purpose '0' isn't registered.
+
+flood (lines per category):
+       521   23.9 %  LogModuleManager
+       359   16.5 %  LogConfig
+       329   15.1 %  LogPluginManager
+       106    4.9 %  RHIResources
+        80    3.7 %  LogInit
+        66    3.0 %  LogD3D12RHI
+        57    2.6 %  LogPython
+        55    2.5 %  LogStaticMesh
+        49    2.2 %  LogSlate
+        37    1.7 %  LogDevObjectVersion
+
+markers:
+  line    1680  UE_RUN CONFIG {"build": "Development", "command_line": "-windowed -ResX=1600 -ResY=900 -nosplash -AgentMode -unattended -ExitTimeout=180 -NoProgressTimeout=60 -UserDir=D:\\Lakeside-Cottage\\unreal-...
+  line    1681  UE_RUN SEED 763269789 t=13539
+  line    2179  UE_RUN DONE 0 t=64501
+
+exit (the process's own words; check them against its exit code):
+  line    2109  Engine exit requested (reason: Win RequestExit)
+  line    2111  Engine exit requested (reason: EngineExit() was called; note: exit was already requested)
