@@ -93,6 +93,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
 	void ShowNote(const FText& Text, float DurationSeconds = 4.5f);
 
+	/** Shared current commission action for tracker and device views. */
+	FString GetCommissionNextAction(bool bComputer = false) const;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

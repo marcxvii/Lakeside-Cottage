@@ -1,0 +1,92 @@
+{
+  "exit_code": 0,
+  "reason": "ok",
+  "log": {
+    "errors": 0,
+    "warnings": 40,
+    "errors_by_category": {},
+    "warnings_by_category": {
+      "LogConsoleManager": 2,
+      "LogTextureGraph": 1,
+      "LogModelContextProtocol": 1,
+      "LogEditorDataStorageUI": 23,
+      "LogUObjectGlobals": 12,
+      "LogCsvProfiler": 1
+    },
+    "first_errors": []
+  },
+  "stages": [
+    [
+      "0",
+      "11",
+      "2"
+    ],
+    [
+      "1",
+      "11",
+      "2"
+    ],
+    [
+      "2",
+      "11",
+      "0"
+    ],
+    [
+      "3",
+      "11",
+      "0"
+    ],
+    [
+      "4",
+      "11",
+      "0"
+    ],
+    [
+      "5",
+      "11",
+      "0"
+    ],
+    [
+      "6",
+      "11",
+      "0"
+    ],
+    [
+      "7",
+      "11",
+      "0"
+    ],
+    [
+      "8",
+      "11",
+      "0"
+    ],
+    [
+      "9",
+      "0",
+      "0"
+    ]
+  ],
+  "evidence": [
+    "guide_00.png",
+    "guide_01.png",
+    "guide_02.png",
+    "guide_03.png",
+    "guide_07.png",
+    "guide_08.png",
+    "guide_09.png"
+  ],
+  "checks": [
+    "GuideQA stage=0 home=11 shed=2 hint=去书房电脑看老顾的委托邮件",
+    "GuideQA stage=1 home=11 shed=2 hint=去湖边栈桥收拾棚屋，还剩 2 件",
+    "GuideQA stage=2 home=11 shed=0 hint=棚屋已修好，去邮件页交房领工钱",
+    "GuideQA stage=3 home=11 shed=0 hint=棚屋已修好，回书房电脑交房领工钱",
+    "GuideQA stage=4 home=11 shed=0 hint=棚屋已修好，回书房电脑交房领工钱",
+    "GuideQA stage=5 home=11 shed=0 hint=棚屋已修好，去邮件页交房领工钱",
+    "GuideQA stage=6 home=11 shed=0 hint=工钱已到账，小屋还有 11 件家务可做",
+    "GuideQA stage=7 home=11 shed=0 hint=工钱已到账，小屋还有 11 件家务可做",
+    "GuideQA stage=8 home=11 shed=0 hint=工钱已到账，小屋还有 11 件家务可做",
+    "GuideQA stage=9 home=0 shed=0 hint=工钱已到账，去书房电脑挑选家具",
+    "GuideQA completed commission states and live progress"
+  ]
+}

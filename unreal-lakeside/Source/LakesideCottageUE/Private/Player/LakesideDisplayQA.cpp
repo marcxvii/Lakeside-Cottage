@@ -80,8 +80,93 @@ namespace LakesideDisplayQA
 		bool bCleanShot = false;
 		bool bCarryShot = false;
 		bool bFurnitureShot = false;
+		bool bGuideShot = false;
 
 		TWeakObjectPtr<AStaticMeshActor> FurnitureObstacle;
+
+		bool TickGuideShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			auto* World = PC->GetWorld();
+			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			auto* Commission = World->GetSubsystem<ULakesideCommissionSubsystem>();
+			auto Fail = [this]() {
+				UE_LOG(LogLakeside, Error, TEXT("GuideQA failed stage=%d"), ProbeStage);
+				FPlatformMisc::RequestExit(false, TEXT("GuideQA.Failed")); return false;
+			};
+			if (!HUD || !Save || !Reno || !Commission) return Fail();
+			auto Input = [PC](FKey Key) {
+				for (EInputEvent Event : {IE_Pressed, IE_Released})
+					PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+						FInputDeviceId::CreateFromInternalId(0), Key, Event, FPlatformTime::Cycles64()));
+			};
+			// Let the real delayed call time out before checking arrival-dependent tracker UI.
+			if (Age < 44.f)
+			{
+				Pawn->SetActorLocation(FVector(240,20,124), false, nullptr, ETeleportType::TeleportPhysics);
+				return true;
+			}
+			if (ProbeStage == 10)
+			{
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				UE_LOG(LogLakeside, Display, TEXT("GuideQA completed commission states and live progress"));
+				FPlatformMisc::RequestExit(false, TEXT("GuideQA.Done")); return false;
+			}
+			if (ProbeFrame++ == 0)
+			{
+				RenoStageAt = Age;
+				if (ProbeStage == 0) { Save->ResetSaveData(); Reno->ResetAllForPreview(); Input(EKeys::M); }
+				if (ProbeStage == 1) { Input(EKeys::M); Input(EKeys::F); HUD->SetOsPage(0); Input(EKeys::Enter); Input(EKeys::Tab); }
+				if (ProbeStage == 2)
+				{
+					// Canonical actor fixtures isolate guide refresh from previously tested tool mechanics.
+					for (TActorIterator<ALakesideDirtActor> It(World); It; ++It)
+						if (It->ActorHasTag(TEXT("M2_Dirt_Shed"))) It->SetCleanedInstant(true);
+					for (TActorIterator<ALakesideRepairSpotActor> It(World); It; ++It)
+						if (It->ActorHasTag(TEXT("M2_Repair_Shed"))) It->SetRepairedInstant(false);
+				}
+				if (ProbeStage == 3) { Input(EKeys::F); Input(EKeys::M); }
+				if (ProbeStage == 4) Input(EKeys::M);
+				if (ProbeStage == 5) { Input(EKeys::F); }
+				if (ProbeStage == 6) { HUD->SetOsPage(0); Input(EKeys::Enter); Input(EKeys::Tab); }
+				if (ProbeStage == 7) { Input(EKeys::F); Input(EKeys::M); }
+				if (ProbeStage == 8) Input(EKeys::M);
+				if (ProbeStage == 9)
+				{
+					Reno->CompleteAllForPreview();
+					for (TActorIterator<ALakesideTrashActor> It(World); It; ++It) It->SetClearedInstant();
+					for (TActorIterator<ALakesideInstallSlotActor> It(World); It; ++It) { It->MarkInstalled(nullptr, true); Reno->NotifyCarryInstalled(*It); }
+					Input(EKeys::M);
+				}
+			}
+			// InputKey is consumed on the next player-input frame; select pages after opening.
+			if (ProbeFrame == 3)
+			{
+				if (ProbeStage == 0 || ProbeStage == 3 || ProbeStage == 7 || ProbeStage == 9)
+				{ HUD->SetPhoneTab(1); HUD->SetShowShed(ProbeStage == 3); }
+				if (ProbeStage == 5) HUD->SetOsPage(1);
+			}
+			if (Age - RenoStageAt < 1.2f) return true;
+			const auto ExpectedState = ProbeStage == 0 ? ELakesideCommissionState::NotAccepted :
+				ProbeStage < 6 ? ELakesideCommissionState::Accepted : ELakesideCommissionState::Delivered;
+			if (Commission->GetState() != ExpectedState || Reno->GetHomeRemainingCount() != (ProbeStage == 9 ? 0 : 11) ||
+				Reno->GetShedRemainingCount() != (ProbeStage < 2 ? 2 : 0)) return Fail();
+			const bool bDesktop = ProbeStage == 1 || ProbeStage == 2 || ProbeStage == 5 || ProbeStage == 6;
+			const bool bPhone = ProbeStage == 0 || ProbeStage == 3 || ProbeStage == 7 || ProbeStage == 9;
+			if (HUD->IsDesktopOpen() != bDesktop || HUD->IsDeviceOpen() != (bDesktop || bPhone)) return Fail();
+			if ((bPhone && HUD->GetPhoneTabIndex() != 1) || (bDesktop && HUD->GetOsPageIndex() != 1)) return Fail();
+			const FString Expected = ProbeStage == 0 ? TEXT("去书房电脑看老顾的委托邮件") :
+				ProbeStage == 1 ? TEXT("去湖边栈桥收拾棚屋，还剩 2 件") :
+				ProbeStage < 6 ? (bDesktop ? TEXT("棚屋已修好，去邮件页交房领工钱") : TEXT("棚屋已修好，回书房电脑交房领工钱")) :
+				ProbeStage < 9 ? TEXT("工钱已到账，小屋还有 11 件家务可做") : TEXT("工钱已到账，去书房电脑挑选家具");
+			if (HUD->GetCommissionNextAction(bDesktop) != Expected) return Fail();
+			UE_LOG(LogLakeside, Display, TEXT("GuideQA stage=%d home=%d shed=%d hint=%s"), ProbeStage,
+				Reno->GetHomeRemainingCount(), Reno->GetShedRemainingCount(), *Expected);
+			if (ProbeStage != 4 && ProbeStage != 5 && ProbeStage != 6)
+				FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("guide_%02d"), ProbeStage), true, false);
+			++ProbeStage; ProbeFrame = 0; return true;
+		}
 
 		bool TickFurnitureShot(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
@@ -1368,7 +1453,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bTrashFlowShot || bRepairShot || bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -1376,6 +1461,7 @@ namespace LakesideDisplayQA
 			{
 				return TickPerfSweep(PC, Pawn);
 			}
+			if (bGuideShot) return TickGuideShot(PC, Pawn);
 			if (bRenoShot) return TickRenoShot(PC, Pawn);
 			if (bSettlementShot) return TickSettlementShot(PC, Pawn);
 			if (bRepairShot) return TickRepairShot(PC, Pawn);
@@ -1515,6 +1601,7 @@ namespace LakesideDisplayQA
 			Run.bRepairShot = FParse::Param(FCommandLine::Get(), TEXT("RepairShot"));
 			Run.bCleanShot = FParse::Param(FCommandLine::Get(), TEXT("CleanShot"));
 			Run.bCarryShot = FParse::Param(FCommandLine::Get(), TEXT("CarryShot"));
+			Run.bGuideShot = FParse::Param(FCommandLine::Get(), TEXT("GuideShot"));
 			Run.bFurnitureShot = FParse::Param(FCommandLine::Get(), TEXT("FurnitureShot"));
 			if (Run.bFurnitureShot && FParse::Param(FCommandLine::Get(), TEXT("FurnitureReload"))) Run.ProbeStage = 30;
 			Run.bPolishShot = FParse::Param(FCommandLine::Get(), TEXT("PolishShot"));

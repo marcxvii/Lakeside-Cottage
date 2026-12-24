@@ -1217,6 +1217,24 @@ TSharedRef<SWidget> ALakesideHUD::BuildObjectiveRow(const FString& Text, const F
 		];
 }
 
+FString ALakesideHUD::GetCommissionNextAction(bool bComputer) const
+{
+	const auto* Reno = BoundRenovationSubsystem.Get();
+	if (!Reno) return FString();
+	const auto State = GetCommissionState();
+	if (State == ELakesideCommissionState::NotAccepted)
+		return bComputer ? TEXT("去邮件页接老顾的棚屋委托") : TEXT("去书房电脑看老顾的委托邮件");
+	if (State == ELakesideCommissionState::Accepted)
+	{
+		if (Reno->AreShedErrandsDone())
+			return bComputer ? TEXT("棚屋已修好，去邮件页交房领工钱") : TEXT("棚屋已修好，回书房电脑交房领工钱");
+		return FString::Printf(TEXT("去湖边栈桥收拾棚屋，还剩 %d 件"), Reno->GetShedRemainingCount());
+	}
+	return Reno->AreHomeErrandsDone()
+		? TEXT("工钱已到账，去书房电脑挑选家具")
+		: FString::Printf(TEXT("工钱已到账，小屋还有 %d 件家务可做"), Reno->GetHomeRemainingCount());
+}
+
 void ALakesideHUD::RebuildQuestTracker()
 {
 	if (!QuestTrackerContainer.IsValid())
@@ -1283,10 +1301,10 @@ void ALakesideHUD::RebuildQuestTracker()
 
 	FString QuestTitle = TEXT("前往湖边小屋");
 	FString StatusSummary;
-	if (bDelivered && !bShedFocus)
+	if (bDelivered && !bShedFocus && Reno->AreHomeErrandsDone())
 	{
 		QuestTitle = TEXT("老顾的棚屋已交房");
-		StatusSummary = TEXT("推窗可见对岸亮灯");
+		StatusSummary = TEXT("去书房电脑挑选家具");
 	}
 	else if (bShedFocus || bSentPorchNote)
 	{
@@ -1299,7 +1317,7 @@ void ALakesideHUD::RebuildQuestTracker()
 		{
 			StatusSummary = bShedFocus
 				? (bAccepted ? TEXT("回书房电脑交房") : TEXT("棚屋已经修好"))
-				: ((bAccepted || bDelivered) ? TEXT("小屋已经收拾好") : TEXT("去书房看老顾的邮件"));
+				: GetCommissionNextAction();
 		}
 	}
 	else
@@ -1404,15 +1422,7 @@ void ALakesideHUD::RebuildQuestTracker()
 		}
 
 		// Secondary shortcut line for commission delivery or devices
-		FString FooterLine = bNearDesk ? TEXT("按 F 使用书房电脑") : TEXT("按 M 打开随身手机");
-		if (bAccepted && !bShedFocus && Reno->AreShedErrandsDone() && !bNearDesk)
-		{
-			FooterLine = TEXT("棚屋已完成，回书房交房");
-		}
-		else if (bAccepted && !bShedFocus && !Reno->AreShedErrandsDone())
-		{
-			FooterLine = FString::Printf(TEXT("棚屋还剩 %d 件，按 M 查看"), Reno->GetShedRemainingCount());
-		}
+		const FString FooterLine = GetCommissionNextAction();
 
 		ObjBox->AddSlot()
 			.AutoHeight()
@@ -1425,6 +1435,7 @@ void ALakesideHUD::RebuildQuestTracker()
 					SNew(STextBlock)
 					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
 					.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+					.WrapTextAt(290.0f)
 					.Text(FText::FromString(FooterLine))
 				]
 			];
@@ -1587,6 +1598,15 @@ TSharedRef<SWidget> ALakesideHUD::BuildPhoneView()
 			[
 				BuildActionButton(TEXT("棚屋清单"), bShowShed ? LakesideUI::AccentMint : LakesideUI::BgCard, bShowShed ? LakesideUI::TextPrimary : LakesideUI::TextSecondary, [WeakThis]() { if (WeakThis.IsValid()) WeakThis->SetShowShed(true); }, 12, FMargin(8.0f, 7.0f))
 			]
+		];
+
+		Body->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 10.0f)
+		[
+			SNew(STextBlock)
+			.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+			.ColorAndOpacity(FSlateColor(LakesideUI::AccentMint))
+			.WrapTextAt(280.0f)
+			.Text(FText::FromString(GetCommissionNextAction()))
 		];
 
 		int32 PendingCount = 0;
@@ -2130,8 +2150,7 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 			.Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
 			.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
 			.Text(FText::FromString(
-				CommissionState == ELakesideCommissionState::NotAccepted ? TEXT("还没接老顾的委托，去邮件页答应他") :
-				(CommissionState == ELakesideCommissionState::Accepted ? TEXT("老顾的棚屋正在修整中") : TEXT("老顾的棚屋已经交房"))))
+				GetCommissionNextAction(true)))
 		];
 
 		Main->AddSlot().FillHeight(1.0f)
