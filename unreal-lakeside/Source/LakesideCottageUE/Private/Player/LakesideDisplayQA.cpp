@@ -77,6 +77,23 @@ namespace LakesideDisplayQA
 		float TurnStart = 0;
 		double Best = DBL_MAX;
 		bool bArrivalQA = false;
+		bool bArrivalWalkQA = false;
+		float AWStageAt = 0.f;
+		float AWActionAt = 0.f;
+		float AWSpawnYaw = 0.f;
+		float AWWalkStartAt = 0.f;
+		float AWCallAt = 0.f;
+		float AWAnswerAt = 0.f;
+		float AWOutdoorCm = 0.f;
+		float AWOutdoorMinZ = 9999.f;
+		float AWAnswerMoveCm = 0.f;
+		FVector AWPrevLoc = FVector::ZeroVector;
+		FVector AWAnswerLoc = FVector::ZeroVector;
+		bool bAWPrevSet = false;
+		bool bAWAnswered = false;
+		bool bAWAnswerMoveDone = false;
+		bool bAWCallShot = false;
+		bool bAWRevealShot = false;
 		bool bCallSeen = false;
 		bool bQuietWalkShot = false;
 		float CallSeenAt = 0;
@@ -2082,6 +2099,314 @@ namespace LakesideDisplayQA
 			return true;
 		}
 
+		// One continuous new-journey run: mouse-clicked opening pages, turn back at the
+		// spawn, walk the painted trail answering the arrival call while moving, open the
+		// front and study doors, then accept the first commission at the study computer.
+		// No teleports; outdoor legs steer along Trail, indoor legs reuse the A* walker.
+		bool TickArrivalWalk(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			UWorld* World = PC->GetWorld();
+			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Commission = World->GetSubsystem<ULakesideCommissionSubsystem>();
+			auto Fail = [&](const TCHAR* Why) {
+				UE_LOG(LogLakeside, Error, TEXT("ArrivalWalkQA failed stage=%d why=%s loc=%s"), ProbeStage, Why, *Pawn->GetActorLocation().ToString());
+				FPlatformMisc::RequestExit(false, TEXT("ArrivalWalkQA.Failed"));
+				return false;
+			};
+			if (!HUD || !Save || !Commission) return Fail(TEXT("missing hud or subsystems"));
+			if (Age > 360.f) return Fail(TEXT("overall timeout"));
+			auto Key = [PC](FKey K, EInputEvent E)
+			{
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0), K, E, FPlatformTime::Cycles64()));
+			};
+			auto TapNow = [&](FKey K) { Key(K, IE_Pressed); Key(K, IE_Released); };
+			auto Tap = [&](FKey K) { Held = K; Key(K, IE_Pressed); };
+			auto NextStage = [&]()
+			{
+				++ProbeStage; ProbeFrame = 0; AWStageAt = Age; AWActionAt = Age;
+				bRequestedShot = false; bFlowWalkInit = false; WalkPts.Reset();
+			};
+			auto ShotReady = [&](const TCHAR* Name) -> bool
+			{
+				if (!bRequestedShot)
+				{
+					FScreenshotRequest::RequestScreenshot(FString(Name), true, false);
+					bRequestedShot = true;
+					return false;
+				}
+				if (FScreenshotRequest::IsScreenshotRequested()) return false;
+				bRequestedShot = false;
+				return true;
+			};
+			auto FacePoint = [&](const FVector& Pt)
+			{
+				PC->SetControlRotation((Pt - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+			};
+			auto StraightWalk = [&](const FVector& Target, float Tolerance) -> bool
+			{
+				const FVector Here = Pawn->GetActorLocation();
+				if (FVector::Dist2D(Here, Target) <= Tolerance) return true;
+				const FVector Dir = FVector(Target.X - Here.X, Target.Y - Here.Y, 0.f).GetSafeNormal();
+				PC->SetControlRotation(FRotator(0.f, Dir.Rotation().Yaw, 0.f));
+				Pawn->AddMovementInput(Dir, 1.f);
+				return false;
+			};
+			auto FindDoorNear = [&](const FVector& Approx) -> ALakesideDoorActor*
+			{
+				ALakesideDoorActor* BestD = nullptr; float BestDist = 1e12f;
+				for (TActorIterator<ALakesideDoorActor> It(World); It; ++It)
+				{
+					const float Dist = FVector::Dist2D(It->GetActorLocation(), Approx);
+					if (Dist < BestDist) { BestDist = Dist; BestD = *It; }
+				}
+				return BestDist < 160.f ? BestD : nullptr;
+			};
+			const FVector Loc = Pawn->GetActorLocation();
+			if (bAWPrevSet && ProbeStage >= 2 && ProbeStage <= 3)
+			{
+				const float StepCm = FVector::Dist2D(Loc, AWPrevLoc);
+				if (StepCm < 200.f) AWOutdoorCm += StepCm;
+				if (Loc.X < -800.f) AWOutdoorMinZ = FMath::Min(AWOutdoorMinZ, static_cast<float>(Loc.Z));
+			}
+			AWPrevLoc = Loc; bAWPrevSet = true;
+			if (ProbeStage == 0 && AWStageAt == 0.f) { AWStageAt = Age; PageAt = Age + 0.5f; }
+
+			if (ProbeStage == 0)
+			{
+				if (Age - AWStageAt > 20.f) return Fail(TEXT("intro stage timeout"));
+				if (!HUD->IsOpeningIntroVisible())
+				{
+					// The HUD activates the intro when it binds the pawn; give that a grace window.
+					if (PageClicks == 0 && Age - AWStageAt < 10.f) return true;
+					if (PageClicks != 4) return Fail(TEXT("intro did not take four clicks"));
+					AWSpawnYaw = PC->GetControlRotation().Yaw;
+					AWWalkStartAt = Age;
+					UE_LOG(LogLakeside, Display, TEXT("ArrivalWalkQA four left clicks unlocked walking at %s yaw=%.1f"), *Loc.ToString(), AWSpawnYaw);
+					NextStage(); return true;
+				}
+				if (PageClicks == 0 && ProbeFrame == 0)
+				{
+					ProbeFrame = 1;
+					if (!ShotReady(TEXT("arrivalwalk_00_page1"))) return true;
+					PageAt = Age + 1.2f;
+					return true;
+				}
+				if (bRequestedShot && !ShotReady(TEXT("arrivalwalk_00_page1"))) return true;
+				if (Age < PageAt) return true;
+				if (HUD->GetOpeningPage() != PageClicks) return Fail(TEXT("intro page changed without a click"));
+				TapNow(EKeys::LeftMouseButton);
+				++PageClicks; ProbeFrame = 0; PageAt = Age + 0.8f;
+				return true;
+			}
+			if (ProbeStage == 1)
+			{
+				if (Age - AWStageAt > 8.f) return Fail(TEXT("spawn turn-back stage timeout"));
+				PC->SetControlRotation(FRotator(0.f, AWSpawnYaw + 180.f, 0.f));
+				if (!ShotReady(TEXT("arrivalwalk_01_spawn_sea"))) return true;
+				if (Age - AWStageAt < 1.2f) return true;
+				Index = 0; Best = DBL_MAX; LastProgress = Age;
+				NextStage(); return true;
+			}
+			if (ProbeStage == 2)
+			{
+				if (HUD->IsArrivalCallRinging() && !bAWAnswered)
+				{
+					if (AWCallAt == 0.f)
+					{
+						AWCallAt = Age;
+						UE_LOG(LogLakeside, Display, TEXT("ArrivalWalkQA ringing after %.2fs walk at %s"), Age - AWWalkStartAt, *Loc.ToString());
+						FScreenshotRequest::RequestScreenshot(TEXT("arrivalwalk_03_ringing"), true, false);
+					}
+					if (Age - AWCallAt > 12.f) return Fail(TEXT("arrival call not answered in window"));
+					// Press M, then confirm on the game side that ringing stopped before
+					// counting the call as answered; retry while the ring window lasts.
+					if (AWAnswerAt == 0.f && Age - AWCallAt > 2.f) { TapNow(EKeys::M); AWAnswerAt = Age; }
+					else if (AWAnswerAt > 0.f && Age - AWAnswerAt > 1.f) { TapNow(EKeys::M); AWAnswerAt = Age; }
+				}
+				else if (!bAWAnswered && AWAnswerAt > 0.f && !HUD->IsDeviceOpen())
+				{
+					bAWAnswered = true; AWAnswerAt = Age; AWAnswerLoc = Loc;
+					UE_LOG(LogLakeside, Display, TEXT("ArrivalWalkQA answered while walking at %s"), *Loc.ToString());
+				}
+				if (bAWAnswered && !bAWAnswerMoveDone && Age - AWAnswerAt > 3.5f)
+				{
+					bAWAnswerMoveDone = true;
+					AWAnswerMoveCm = FVector::Dist2D(Loc, AWAnswerLoc);
+					UE_LOG(LogLakeside, Display, TEXT("ArrivalWalkQA moved %.0fcm in 3.5s after answering at %s"), AWAnswerMoveCm, *Loc.ToString());
+				}
+				if (bAWAnswered && !bAWCallShot && Age - AWAnswerAt > 8.f)
+				{
+					bAWCallShot = true;
+					FScreenshotRequest::RequestScreenshot(TEXT("arrivalwalk_04_call_walk"), true, false);
+				}
+				if (!bQuietWalkShot && Age - AWWalkStartAt > 6.f)
+				{
+					bQuietWalkShot = true;
+					FScreenshotRequest::RequestScreenshot(TEXT("arrivalwalk_02_quiet_walk"), true, false);
+				}
+				if (Index >= 10) { NextStage(); return true; }
+				const FVector2D Offset = Trail[Index] - FVector2D(Loc);
+				const float Dist = static_cast<float>(Offset.Size());
+				if (Dist < Best - 8.f) { Best = Dist; LastProgress = Age; }
+				if (Age - LastProgress > 5.f) return Fail(TEXT("trail blocked"));
+				if (Dist < 30.f)
+				{
+					UE_LOG(LogLakeside, Display, TEXT("ArrivalWalkQA reached trail %d at %s time=%.2f"), Index, *Loc.ToString(), Age - AWWalkStartAt);
+					if (Index == 2) FScreenshotRequest::RequestScreenshot(TEXT("arrivalwalk_05_bridge_approach"), true, false);
+					++Index; Best = DBL_MAX; LastProgress = Age;
+					return true;
+				}
+				if (Index == 6 && !bAWRevealShot && Dist < 900.f)
+				{
+					bAWRevealShot = true;
+					FScreenshotRequest::RequestScreenshot(TEXT("arrivalwalk_06_reveal"), true, false);
+				}
+				const FVector Dir(Offset.GetSafeNormal(), 0);
+				PC->SetControlRotation(Dir.Rotation());
+				Pawn->AddMovementInput(Dir);
+				return true;
+			}
+			if (ProbeStage == 3)
+			{
+				if (Age - AWStageAt > 12.f) return Fail(TEXT("front door stage timeout"));
+				if (!FlowFrontDoor.IsValid()) FlowFrontDoor = FindDoorNear(FVector(-410, -120, 37));
+				auto* Door = FlowFrontDoor.Get();
+				if (!Door) { if (Age - AWStageAt > 5.f) return Fail(TEXT("missing front door")); return true; }
+				if (Door->IsOpen())
+				{
+					if (!ShotReady(TEXT("arrivalwalk_07_front_door"))) return true;
+					if (Age - AWActionAt < 0.6f) return true;
+					UE_LOG(LogLakeside, Display, TEXT("ArrivalWalkQA front door open at %s"), *Loc.ToString());
+					NextStage(); return true;
+				}
+				if (Pawn->GetInteractComponent()->GetFocusedActor() != Door
+					&& FVector::Dist2D(Loc, FVector(-470, -120, 36)) > 25.f)
+				{
+					if (!StraightWalk(FVector(-470, -120, 36), 25.f)) return true;
+				}
+				FacePoint(Door->GetComponentsBoundingBox(false).GetCenter());
+				if (Pawn->GetInteractComponent()->GetFocusedActor() == Door && Age - AWActionAt >= 0.8f) { Tap(EKeys::E); AWActionAt = Age; }
+				return true;
+			}
+			if (ProbeStage == 4)
+			{
+				if (!StraightWalk(FVector(-245, -120, 36), 25.f)) { if (Age - AWStageAt > 12.f) return Fail(TEXT("enter front doorway timeout")); return true; }
+				NextStage(); return true;
+			}
+			if (ProbeStage == 5)
+			{
+				if (Age - AWStageAt > 30.f) return Fail(TEXT("walk to study door stage timeout"));
+				const FBox Indoor(FVector(-400, -600, 0), FVector(400, 600, 400));
+				const int32 R = WalkToward(PC, Pawn, FVector(0, 0, 36), Indoor, 20.f, 0, 20.f);
+				if (R < 0) return Fail(TEXT("walk to study door"));
+				if (R == 1) NextStage();
+				return true;
+			}
+			if (ProbeStage == 6)
+			{
+				if (Age - AWStageAt > 10.f) return Fail(TEXT("study door stage timeout"));
+				if (!FlowStudyDoor.IsValid()) FlowStudyDoor = FindDoorNear(FVector(60, 0, 37));
+				auto* Door = FlowStudyDoor.Get();
+				if (!Door) { if (Age - AWStageAt > 5.f) return Fail(TEXT("missing study door")); return true; }
+				if (Door->IsOpen())
+				{
+					if (Age - AWActionAt < 0.6f) return true;
+					UE_LOG(LogLakeside, Display, TEXT("ArrivalWalkQA study door open at %s"), *Loc.ToString());
+					NextStage(); return true;
+				}
+				FacePoint(Door->GetComponentsBoundingBox(false).GetCenter());
+				if (Pawn->GetInteractComponent()->GetFocusedActor() == Door && Age - AWActionAt >= 0.8f) { Tap(EKeys::E); AWActionAt = Age; }
+				if (Age - AWStageAt > 10.f) return Fail(TEXT("study door did not open"));
+				return true;
+			}
+			if (ProbeStage == 7)
+			{
+				if (Age - AWStageAt > 30.f) return Fail(TEXT("walk through study door stage timeout"));
+				const FBox Indoor(FVector(-400, -600, 0), FVector(400, 600, 400));
+				const int32 R = WalkToward(PC, Pawn, FVector(130, 0, 36), Indoor, 20.f, 0, 20.f);
+				if (R < 0) return Fail(TEXT("walk through study door"));
+				if (R == 1) NextStage();
+				return true;
+			}
+			if (ProbeStage == 8)
+			{
+				if (Age - AWStageAt > 30.f) return Fail(TEXT("walk to study desk stage timeout"));
+				const FBox Indoor(FVector(-400, -600, 0), FVector(400, 600, 400));
+				const int32 R = WalkToward(PC, Pawn, FVector(195, -60, 36), Indoor, 20.f, 0, 45.f);
+				if (R < 0) return Fail(TEXT("walk to study desk"));
+				if (R == 1) NextStage();
+				return true;
+			}
+			if (ProbeStage == 9)
+			{
+				if (Age - AWStageAt > 10.f) return Fail(TEXT("at desk stage timeout"));
+				FacePoint(FVector(342, 42, 110));
+				if (Age - AWStageAt < 0.8f) return true;
+				if (Commission->GetState() != ELakesideCommissionState::NotAccepted || Save->GetBalance() != 160) return Fail(TEXT("state at desk"));
+				if (!ShotReady(TEXT("arrivalwalk_08_at_desk"))) return true;
+				const FString Guide = HUD->GetCommissionNextAction(false);
+				UE_LOG(LogLakeside, Display, TEXT("ArrivalWalkQA at desk tracker=%d guide=%s loc=%s"), HUD->IsQuestTrackerVisible(), *Guide, *Loc.ToString());
+				if (Guide != TEXT("去书房电脑看老顾的委托邮件")) return Fail(TEXT("guide at desk"));
+				if (!HUD->IsQuestTrackerVisible()) return Fail(TEXT("quest tracker hidden at desk"));
+				NextStage(); return true;
+			}
+			if (ProbeStage == 10)
+			{
+				if (Age - AWStageAt > 8.f) return Fail(TEXT("open computer stage timeout"));
+				FacePoint(FVector(342, 42, 110));
+				if (!HUD->IsDesktopOpen())
+				{
+					if (Age - AWActionAt >= 0.4f) { Tap(EKeys::F); AWActionAt = Age; }
+					if (Age - AWStageAt > 6.f) return Fail(TEXT("F open computer timeout"));
+					return true;
+				}
+				if (HUD->GetOsPageIndex() != 0) return Fail(TEXT("computer did not open on mail page"));
+				if (!ShotReady(TEXT("arrivalwalk_09_mail_open"))) return true;
+				NextStage(); return true;
+			}
+			if (ProbeStage == 11)
+			{
+				if (Age - AWStageAt > 8.f) return Fail(TEXT("accept commission stage timeout"));
+				FacePoint(FVector(342, 42, 110));
+				if (Commission->GetState() != ELakesideCommissionState::Accepted)
+				{
+					if (Age - AWActionAt >= 0.4f) { Tap(EKeys::Enter); AWActionAt = Age; }
+					if (Age - AWStageAt > 6.f) return Fail(TEXT("Enter accept commission timeout"));
+					return true;
+				}
+				if (Save->GetBalance() != 160) return Fail(TEXT("balance changed on accept"));
+				if (!ShotReady(TEXT("arrivalwalk_10_mail_accepted"))) return true;
+				NextStage(); return true;
+			}
+			if (ProbeStage == 12)
+			{
+				if (Age - AWStageAt > 8.f) return Fail(TEXT("close computer stage timeout"));
+				if (HUD->IsDesktopOpen())
+				{
+					if (Age - AWActionAt >= 0.4f) { Tap(EKeys::F); AWActionAt = Age; }
+					if (Age - AWStageAt > 6.f) return Fail(TEXT("F close computer timeout"));
+					return true;
+				}
+				if (PC->bShowMouseCursor || PC->IsMoveInputIgnored()) return Fail(TEXT("input not restored after computer"));
+				NextStage(); return true;
+			}
+			if (ProbeStage == 13)
+			{
+				if (!StraightWalk(FVector(110, -40, 36), 30.f))
+				{
+					if (Age - AWStageAt > 8.f) return Fail(TEXT("walk after computer timeout"));
+					return true;
+				}
+				UE_LOG(LogLakeside, Display, TEXT("ArrivalWalkQA complete walkSeconds=%.1f outdoorCm=%.0f outdoorMinZ=%.1f ringAfterSeconds=%.1f answerMoveCm=%.0f balance=%d state=%d"),
+					Age - AWWalkStartAt, AWOutdoorCm, AWOutdoorMinZ, AWCallAt > 0.f ? AWCallAt - AWWalkStartAt : -1.f, AWAnswerMoveCm, Save->GetBalance(), int32(Commission->GetState()));
+				FPlatformMisc::RequestExit(false);
+				return false;
+			}
+			return Fail(TEXT("invalid stage"));
+		}
+
 		// Real collision walk helpers: ground trace plus capsule overlap/sweep, then character AddMovementInput.
 		bool FlowGroundAt(UWorld* World, ALakesideCharacter* Pawn, float X, float Y, int32 Mode, float& OutZ) const
 		{
@@ -3930,6 +4255,7 @@ namespace LakesideDisplayQA
 			}
 			if (Age < 2) return true;
 			if (bArrivalQA) return TickArrival(PC, Pawn);
+			if (bArrivalWalkQA) return TickArrivalWalk(PC, Pawn);
 			if (bDeviceShot && DevicePhase > 0 && Pawn->IsOpeningIntroLocked()) {
 				UE_LOG(LogLakeside, Error, TEXT("DeviceQA replayed opening after load"));
 				FPlatformMisc::RequestExit(false, TEXT("DeviceQA.Failed")); return false;
@@ -4085,6 +4411,12 @@ namespace LakesideDisplayQA
 			FRun Run;
 			Run.Player = World->GetFirstPlayerController();
 			Run.bArrivalQA = FParse::Param(FCommandLine::Get(), TEXT("ArrivalQA"));
+			Run.bArrivalWalkQA = FParse::Param(FCommandLine::Get(), TEXT("ArrivalWalkQA"));
+			if (Run.bArrivalQA && Run.bArrivalWalkQA)
+			{
+				UE_LOG(LogLakeside, Error, TEXT("DisplayQA ArrivalQA and ArrivalWalkQA are mutually exclusive"));
+				return;
+			}
 			Run.bModes = FParse::Param(FCommandLine::Get(), TEXT("DisplayModes"));
 			Run.bProfileBridge = FParse::Param(FCommandLine::Get(), TEXT("ProfileBridge"));
 			Run.bBridgeProbe = FParse::Param(FCommandLine::Get(), TEXT("BridgeProbe"));

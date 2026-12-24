@@ -1,0 +1,25 @@
+{
+  "exit_code": 0,
+  "walk_seconds": 84.2,
+  "outdoor_cm": 20873.0,
+  "outdoor_min_z": 90.2,
+  "ring_after_seconds": 25.8,
+  "answer_move_cm": 973.0,
+  "balance": 160,
+  "commission_state": 1,
+  "real_saves_unchanged": true,
+  "screenshots": [
+    "arrivalwalk_00_page1.png",
+    "arrivalwalk_01_spawn_sea.png",
+    "arrivalwalk_02_quiet_walk.png",
+    "arrivalwalk_03_ringing.png",
+    "arrivalwalk_04_call_walk.png",
+    "arrivalwalk_05_bridge_approach.png",
+    "arrivalwalk_06_reveal.png",
+    "arrivalwalk_07_front_door.png",
+    "arrivalwalk_08_at_desk.png",
+    "arrivalwalk_09_mail_open.png",
+    "arrivalwalk_10_mail_accepted.png"
+  ],
+  "archived_to": "unreal-lakeside\\docs\\verification\\arrival_walk_20261224"
+}
