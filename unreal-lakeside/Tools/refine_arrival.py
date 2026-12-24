@@ -57,7 +57,8 @@ for key, actor in actors.items():
 
 # Keep the traffic lane open between the sofa and the bedroom.
 actors['M2_CarrySlot_Firewood'].set_actor_location(V(-22,-528,36),False,True)
-move('M2_Carry_Firewood', -5, 238, 36)
+actors['M2_Carry_Firewood'].set_actor_rotation(u.Rotator(roll=0.0,pitch=0.0,yaw=0.0),False)
+move('M2_Carry_Firewood', 20, 285, 36)
 actors['M2_Dirt_Dining'].set_actor_location(V(-178,266,36),False,True)
 actors['M2_Dirt_Living'].set_actor_location(V(-222,-217,38),False,True)
 move('M2_Trash_Box1', -310, -168, 36)

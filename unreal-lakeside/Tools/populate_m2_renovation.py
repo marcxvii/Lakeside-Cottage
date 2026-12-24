@@ -162,7 +162,7 @@ def main():
     for comp in slot.get_components_by_class(unreal.StaticMeshComponent):
         apply_mid(comp, mat_solid, (0.06, 0.28, 0.16), rough=0.65)
 
-    carry = spawn_m2_actor("LakesideCarryItemActor", "M2_Carry_Firewood", (-5.0, 238.0, FLOOR_Z), yaw=15.0)
+    carry = spawn_m2_actor("LakesideCarryItemActor", "M2_Carry_Firewood", (20.0, 285.0, FLOOR_Z), yaw=0.0)
     carry.set_editor_property("CarryTag", "FirewoodRack")
     carry.set_editor_property("ItemLabel", "柴火木架")
     carry.set_editor_property("ItemScale", unreal.Vector(0.66, 0.42, 0.44))

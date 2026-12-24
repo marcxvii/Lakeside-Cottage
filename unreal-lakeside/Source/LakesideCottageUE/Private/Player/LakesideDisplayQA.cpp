@@ -957,13 +957,13 @@ namespace LakesideDisplayQA
 				if (ProbeStage == 0)
 				{
 					Save->ResetSaveData(); Reno->ResetAllForPreview();
-					Pawn->SetActorLocation(FVector(-5, 100, 124), false, nullptr, ETeleportType::TeleportPhysics);
+					Pawn->SetActorLocation(FVector(20, 147, 124), false, nullptr, ETeleportType::TeleportPhysics);
 					Pawn->SetCurrentTool(ELakesideTool::Hand);
 				}
 				if (ProbeStage == 2)
 				{
 					// A narrow raised surface catches the old centre-only floor trace.
-					auto* Obstacle = World->SpawnActor<AStaticMeshActor>(FVector(-5,205,66), FRotator::ZeroRotator);
+					auto* Obstacle = World->SpawnActor<AStaticMeshActor>(FVector(20,252,66), FRotator::ZeroRotator);
 					if (!Obstacle) return Fail();
 					Obstacle->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
 					Obstacle->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
@@ -988,14 +988,14 @@ namespace LakesideDisplayQA
 				if (ProbeStage == 9)
 				{
 					Slot->ResetSlotState();
-					Pawn->SetActorLocation(FVector(-5,100,124), false, nullptr, ETeleportType::TeleportPhysics);
+					Pawn->SetActorLocation(FVector(20,147,124), false, nullptr, ETeleportType::TeleportPhysics);
 					Item->PickUp(Pawn);
 					Item->PutDown(FVector(100000,100000,10000), FRotator::ZeroRotator);
 				}
 				if (ProbeStage == 10 || ProbeStage == 11)
 				{
 					if (CarryObstacle.IsValid()) CarryObstacle->Destroy();
-					const FVector Pos = ProbeStage == 10 ? FVector(14,205,66) : FVector(-5,160,170);
+					const FVector Pos = ProbeStage == 10 ? FVector(39,252,66) : FVector(20,207,170);
 					auto* Obstacle = World->SpawnActor<AStaticMeshActor>(Pos, FRotator::ZeroRotator);
 					if (!Obstacle) return Fail();
 					auto* Mesh = Obstacle->GetStaticMeshComponent();
@@ -1028,7 +1028,7 @@ namespace LakesideDisplayQA
 					FHitResult Hit;
 					FCollisionQueryParams Params;
 					Params.AddIgnoredActor(Pawn); Params.AddIgnoredActor(Item);
-					if (!World->LineTraceSingleByChannel(Hit,FVector(-5,205,150),FVector(-5,205,35),ECC_Visibility,Params)
+					if (!World->LineTraceSingleByChannel(Hit,FVector(20,252,150),FVector(20,252,35),ECC_Visibility,Params)
 						|| Hit.GetActor() != CarryObstacle.Get()) return Fail();
 				}
 				if (ProbeStage == 1 || ProbeStage == 2 || ProbeStage == 4 || ProbeStage == 5 || ProbeStage == 6 || ProbeStage == 10 || ProbeStage == 11) Input(EKeys::E);
@@ -1045,7 +1045,7 @@ namespace LakesideDisplayQA
 				!Item->GetActorLocation().Equals(Slot->GetActorLocation(),0.1))) return Fail();
 			if (ProbeStage == 7 && (Item->IsInstalled() || Item->IsActorTickEnabled())) return Fail();
 			if (ProbeStage == 12 && (Item->IsCarried() || Item->IsActorTickEnabled() || Pawn->GetCarriedItem() ||
-				!Item->GetActorLocation().Equals(FVector(-5,238,36),0.1))) return Fail();
+				!Item->GetActorLocation().Equals(FVector(20,285,36),0.1))) return Fail();
 			ProbeFrame = 0;
 			++ProbeStage;
 			return true;
@@ -3064,8 +3064,8 @@ namespace LakesideDisplayQA
 			}
 			if (ProbeStage == 7)
 			{
-				// The dining pocket is sealed from the west by table/chairs/bin; the
-				// walkable route goes through the study door and around the island.
+				// The firewood rack moved from the pocket mouth to the island south
+				// face, so the walkable route now enters the pocket on foot.
 				const FVector Aim = DirtDining->GetActorLocation() + FVector(0, 0, 5);
 				if (FlowSub == 0)
 				{
@@ -3087,22 +3087,21 @@ namespace LakesideDisplayQA
 				}
 				if (FlowSub == 2)
 				{
-					// The A* grid (20 cm cells, no corner cutting) cannot thread the
-					// staggered chair/stool gaps at the corridor mouth, so steer the
-					// real capsule through waypoints like the outdoor trail legs.
+					// Steer the real capsule through waypoints into the pocket, past
+					// the east chair and the relocated rack, like the outdoor legs.
 					if (!bHomeWalkStandReady)
 					{
-						// Mouth stands only: ring-search stands inside the sealed pocket
-						// have a clear ray but cannot be walked to.
-						const FVector MouthStands[3] = { FVector(21, 184, 36), FVector(10, 175, 36), FVector(30, 165, 36) };
-						for (const FVector& Cand : MouthStands) if (FindStandAt(DirtDining, Aim, Cand)) { bHomeWalkStandReady = true; break; }
-						if (!bHomeWalkStandReady) return Fail(TEXT("no clear dining mouth stand"));
+						// Stands inside the pocket itself: the dirt is scrubbed from
+						// on foot inside the pocket, not from the corridor mouth.
+						const FVector PocketStands[3] = { FVector(-80, 266, 36), FVector(-95, 238, 36), FVector(-65, 290, 36) };
+						for (const FVector& Cand : PocketStands) if (FindStandAt(DirtDining, Aim, Cand)) { bHomeWalkStandReady = true; break; }
+						if (!bHomeWalkStandReady) return Fail(TEXT("no clear dining pocket stand"));
 						UE_LOG(LogLakeside, Display, TEXT("HomeWalkQA dining stand at %s"), *HomeWalkStand.ToString());
 					}
-					// The pocket itself is sealed by table/chairs/rack/stools; the
-					// mop ray (300 cm) reaches the dirt from the corridor mouth.
-					const FVector Goals[3] = { FVector(30, 80, 36), FVector(30, 185, 36), HomeWalkStand };
-					const FVector Goal = Goals[FMath::Clamp(HomeWalkWp, 0, 2)];
+					// Detour north into the kitchen west corridor (-205,360) and
+					// back before scrubbing, proving the kitchen is reachable.
+					const FVector Goals[9] = { FVector(30, 80, 36), FVector(30, 170, 36), FVector(-40, 235, 36), FVector(-150, 270, 36), FVector(-205, 285, 36), FVector(-205, 360, 36), FVector(-205, 285, 36), FVector(-150, 270, 36), HomeWalkStand };
+					const FVector Goal = Goals[FMath::Clamp(HomeWalkWp, 0, 8)];
 					const float D = FVector::Dist2D(Loc, Goal);
 					if (D < HomeWalkBest - 10.f) { HomeWalkBest = D; HomeWalkActAt = Age; }
 					if (Age - HomeWalkActAt > 5.f) return Fail(TEXT("dining waypoint walk blocked"));
@@ -3110,7 +3109,7 @@ namespace LakesideDisplayQA
 					{
 						UE_LOG(LogLakeside, Display, TEXT("HomeWalkQA dining waypoint %d at %s"), HomeWalkWp, *Loc.ToString());
 						++HomeWalkWp; HomeWalkBest = 1e20f; HomeWalkActAt = Age;
-						if (HomeWalkWp > 2) { FlowSub = 3; FlowSubAt = Age; }
+						if (HomeWalkWp > 8) { FlowSub = 3; FlowSubAt = Age; }
 						return true;
 					}
 					const FVector Dir = FVector(Goal.X - Loc.X, Goal.Y - Loc.Y, 0.f).GetSafeNormal();
@@ -3280,15 +3279,15 @@ namespace LakesideDisplayQA
 				{
 					if (!bHomeWalkStandReady)
 					{
-						// The rack blocks the pocket mouth; pick it up from the mouth
-						// stand (interact ray reaches it) instead of entering the pocket.
-						if (!FindStandAt(Carry, CarryAim, FVector(21, 184, 36)) && !FindStand(Carry, CarryAim))
+						// The rack now stands against the island south face; pick it
+						// up from directly in front of it.
+						if (!FindStandAt(Carry, CarryAim, FVector(20, 220, 36)) && !FindStand(Carry, CarryAim))
 							return Fail(TEXT("no clear carry stand"));
 						bHomeWalkStandReady = true;
 						UE_LOG(LogLakeside, Display, TEXT("HomeWalkQA carry stand at %s"), *HomeWalkStand.ToString());
 					}
 					// Steer the real capsule: around the slat screen west end, then
-					// north through its east gap to the mouth stand.
+					// north through its east gap to the island south face.
 					const FVector Goals[4] = { FVector(-250, -170, 36), FVector(0, -120, 36), FVector(30, 80, 36), HomeWalkStand };
 					const FVector Goal = Goals[FMath::Clamp(HomeWalkWp, 0, 3)];
 					const float D = FVector::Dist2D(Loc, Goal);
@@ -3329,7 +3328,7 @@ namespace LakesideDisplayQA
 					}
 					if (HomeWalkWp == 0)
 					{
-						// Leave the corridor pocket to the mouth, then take the A* south leg.
+						// Leave the island face for the corridor, then take the A* south leg.
 						const FVector Goal(30, 120, 36);
 						const float D = FVector::Dist2D(Loc, Goal);
 						if (D < HomeWalkBest - 10.f) { HomeWalkBest = D; HomeWalkActAt = Age; }
@@ -4111,7 +4110,7 @@ namespace LakesideDisplayQA
 				if (ProbeStage == 0) { Stand(FVector(-180,-160,124)); Face(Trash->GetComponentsBoundingBox(true).GetCenter()); }
 				if (ProbeStage == 3) { Stand(FVector(-180,-160,124)); Face(Trash->GetComponentsBoundingBox(true).GetCenter()); }
 				if (ProbeStage == 4) { Stand(FVector(-215,95,124)); Face(Bin->GetDropTargetLocation()); }
-				if (ProbeStage == 6) { Stand(FVector(-5,100,124)); Face(Carry->GetActorLocation()+FVector(0,0,25)); }
+				if (ProbeStage == 6) { Stand(FVector(20,147,124)); Face(Carry->GetActorLocation()+FVector(0,0,25)); }
 				if (ProbeStage == 9) { Stand(FVector(-22,-390,124)); Face(Slot->GetActorLocation()); }
 				if (bPaint)
 				{
