@@ -188,6 +188,8 @@ bool ULakesideSaveGameSubsystem::LoadFromDisk()
 	SaveData->LastBonusPayout = Typed->LastBonusPayout;
 	SaveData->Furniture = Typed->Furniture;
 	SaveData->CompletedTargets = Typed->CompletedTargets;
+	SaveData->PaintedWalls = Typed->PaintedWalls;
+	SaveData->SelectedPaintIndex = FMath::Max(0, Typed->SelectedPaintIndex);
 	SaveData->BrightnessOffsetEV = FMath::Clamp(Typed->BrightnessOffsetEV, -1.5f, 1.0f);
 	SaveData->ContrastScale = FMath::Clamp(Typed->ContrastScale, 0.90f, 1.20f);
 	return true;
@@ -215,6 +217,8 @@ void ULakesideSaveGameSubsystem::ResetSaveData()
 	SaveData->LastBonusPayout = 0;
 	SaveData->Furniture.Reset();
 	SaveData->CompletedTargets.Reset();
+	SaveData->PaintedWalls.Reset();
+	SaveData->SelectedPaintIndex = 0;
 	SaveToDisk();
 	UE_LOG(LogLakeside, Log, TEXT("SaveGameSubsystem: save reset (slot=%s)"), *SlotName);
 }
@@ -320,6 +324,49 @@ void ULakesideSaveGameSubsystem::SetCompletedTargets(const TArray<FName>& Target
 {
 	EnsureData();
 	SaveData->CompletedTargets = Targets;
+	if (bSave)
+	{
+		SaveToDisk();
+	}
+}
+
+const TArray<FLakesideSavedWallPaint>& ULakesideSaveGameSubsystem::GetWallPaintRecords() const
+{
+	static const TArray<FLakesideSavedWallPaint> Empty;
+	return SaveData ? SaveData->PaintedWalls : Empty;
+}
+
+const FLakesideSavedWallPaint* ULakesideSaveGameSubsystem::FindWallPaintRecord(FName WallId) const
+{
+	if (!SaveData || WallId.IsNone())
+	{
+		return nullptr;
+	}
+	return SaveData->PaintedWalls.FindByPredicate([WallId](const FLakesideSavedWallPaint& Record)
+	{
+		return Record.WallId == WallId;
+	});
+}
+
+void ULakesideSaveGameSubsystem::SyncWallPaintRecords(const TArray<FLakesideSavedWallPaint>& Records, bool bSave)
+{
+	EnsureData();
+	SaveData->PaintedWalls = Records;
+	if (bSave)
+	{
+		SaveToDisk();
+	}
+}
+
+int32 ULakesideSaveGameSubsystem::GetSelectedPaintIndex() const
+{
+	return SaveData ? FMath::Max(0, SaveData->SelectedPaintIndex) : 0;
+}
+
+void ULakesideSaveGameSubsystem::SetSelectedPaintIndex(int32 NewIndex, bool bSave)
+{
+	EnsureData();
+	SaveData->SelectedPaintIndex = FMath::Max(0, NewIndex);
 	if (bSave)
 	{
 		SaveToDisk();

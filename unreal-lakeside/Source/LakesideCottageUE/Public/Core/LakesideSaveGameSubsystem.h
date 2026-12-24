@@ -75,6 +75,20 @@ public:
 	void SetCompletedTargets(const TArray<FName>& Targets, bool bSave = true);
 
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	const TArray<FLakesideSavedWallPaint>& GetWallPaintRecords() const;
+
+	const FLakesideSavedWallPaint* FindWallPaintRecord(FName WallId) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	void SyncWallPaintRecords(const TArray<FLakesideSavedWallPaint>& Records, bool bSave = true);
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	int32 GetSelectedPaintIndex() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	void SetSelectedPaintIndex(int32 NewIndex, bool bSave = true);
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
 	float GetBrightnessOffsetEV() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")

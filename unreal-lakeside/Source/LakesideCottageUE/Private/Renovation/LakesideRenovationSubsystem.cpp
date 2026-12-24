@@ -607,7 +607,93 @@ void ULakesideRenovationSubsystem::PersistCompletedTargets()
 		}
 	}
 
-	SaveSub->SetCompletedTargets(Done, true);
+	TArray<FLakesideSavedWallPaint> WallRecords;
+	TSet<FName> RegisteredWalls;
+	for (const TWeakObjectPtr<ALakesidePaintWallActor>& Ptr : PaintWallActors)
+	{
+		if (ALakesidePaintWallActor* Actor = Ptr.Get())
+		{
+			const FName WallId(*Actor->GetActorNameOrLabel());
+			RegisteredWalls.Add(WallId);
+			FLakesideSavedWallPaint Record = Actor->CapturePaintState(WallId);
+			bool bHasPaint = Record.StripCovered.Contains(true);
+			for (float P : Record.StripProgress)
+			{
+				if (P > 0.001f)
+				{
+					bHasPaint = true;
+					break;
+				}
+			}
+			if (bHasPaint)
+			{
+				WallRecords.Add(MoveTemp(Record));
+			}
+		}
+	}
+	// Keep wall paint records whose actors have not registered yet.
+	for (const FLakesideSavedWallPaint& SavedRecord : SaveSub->GetWallPaintRecords())
+	{
+		if (!RegisteredWalls.Contains(SavedRecord.WallId))
+		{
+			WallRecords.Add(SavedRecord);
+		}
+	}
+
+	// Single atomic write covering both completion labels and wall paint states.
+	SaveSub->SetCompletedTargets(Done, false);
+	SaveSub->SyncWallPaintRecords(WallRecords, false);
+	if (SaveSub->SaveToDisk())
+	{
+		bWallPaintDirty = false;
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(WallPaintSaveTimer);
+		}
+	}
+	else
+	{
+		// Keep dirty and retry shortly so transient disk locks do not drop paint progress.
+		bWallPaintDirty = true;
+		UE_LOG(LogLakeside, Warning, TEXT("RenovationSubsystem: wall paint save failed, scheduling retry"));
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().SetTimer(WallPaintSaveTimer, this, &ULakesideRenovationSubsystem::FlushWallPaintSave, 1.5f, false);
+		}
+	}
+}
+
+void ULakesideRenovationSubsystem::ScheduleWallPaintSave()
+{
+	if (bPersistSuppressedForPreview)
+	{
+		return;
+	}
+	bWallPaintDirty = true;
+	if (UWorld* World = GetWorld())
+	{
+		// Do not push the timer out on every tick: fires 0.6s after the stroke starts
+		// and re-arms periodically while the player keeps holding the roller.
+		FTimerManager& Timers = World->GetTimerManager();
+		if (!Timers.IsTimerActive(WallPaintSaveTimer))
+		{
+			Timers.SetTimer(WallPaintSaveTimer, this, &ULakesideRenovationSubsystem::FlushWallPaintSave, 0.6f, false);
+		}
+	}
+}
+
+void ULakesideRenovationSubsystem::FlushWallPaintSave()
+{
+	if (!bWallPaintDirty)
+	{
+		return;
+	}
+	if (bPersistSuppressedForPreview)
+	{
+		bWallPaintDirty = false;
+		return;
+	}
+	PersistCompletedTargets();
 }
 
 void ULakesideRenovationSubsystem::ApplySavedProgressTo(AActor* Actor)
@@ -622,6 +708,20 @@ void ULakesideRenovationSubsystem::ApplySavedProgressTo(AActor* Actor)
 		return;
 	}
 	const FName Label(*Actor->GetActorNameOrLabel());
+	if (ALakesidePaintWallActor* Wall = Cast<ALakesidePaintWallActor>(Actor))
+	{
+		if (const FLakesideSavedWallPaint* Record = SaveSub->FindWallPaintRecord(Label))
+		{
+			Wall->RestorePaintState(*Record);
+		}
+		else if (SaveSub->GetCompletedTargets().Contains(Label))
+		{
+			// Legacy saves recorded only the completed flag and used sage green after reload.
+			const FLinearColor Color = PaintSwatches.IsValidIndex(2) ? PaintSwatches[2].Color : FLinearColor(0.11f, 0.24f, 0.14f, 1.0f);
+			Wall->PaintWholeWallInstant(Color, true);
+		}
+		return;
+	}
 	if (!SaveSub->GetCompletedTargets().Contains(Label))
 	{
 		return;
@@ -638,11 +738,6 @@ void ULakesideRenovationSubsystem::ApplySavedProgressTo(AActor* Actor)
 	else if (ALakesideRepairSpotActor* Repair = Cast<ALakesideRepairSpotActor>(Actor))
 	{
 		Repair->SetRepairedInstant(true);
-	}
-	else if (ALakesidePaintWallActor* Wall = Cast<ALakesidePaintWallActor>(Actor))
-	{
-		const FLinearColor Color = PaintSwatches.IsValidIndex(2) ? PaintSwatches[2].Color : FLinearColor(0.11f, 0.24f, 0.14f, 1.0f);
-		Wall->PaintWholeWallInstant(Color, true);
 	}
 	else if (ALakesideInstallSlotActor* Slot = Cast<ALakesideInstallSlotActor>(Actor))
 	{
@@ -708,6 +803,11 @@ void ULakesideRenovationSubsystem::CompleteAllForPreview()
 void ULakesideRenovationSubsystem::ResetAllForPreview()
 {
 	bPersistSuppressedForPreview = false;
+	bWallPaintDirty = false;
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(WallPaintSaveTimer);
+	}
 	bDirtChainClearTriggered = false;
 	bDirtHintTriggered = false;
 

@@ -113,6 +113,15 @@ void ALakesideCharacter::BeginPlay()
 		ToolHandleMesh->SetMaterial(0, ToolHandleMID);
 		ToolHeadMesh->SetMaterial(0, ToolHeadMID);
 	}
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideSaveGameSubsystem* SaveSub = World->GetSubsystem<ULakesideSaveGameSubsystem>())
+		{
+			ULakesideRenovationSubsystem* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			const int32 SwatchCount = Reno ? Reno->GetPaintSwatches().Num() : 5;
+			CurrentPaintIndex = SwatchCount > 0 ? SaveSub->GetSelectedPaintIndex() % SwatchCount : 0;
+		}
+	}
 	RefreshToolVisualGeometry();
 }
 
@@ -560,7 +569,7 @@ void ALakesideCharacter::ToggleSeat(ALakesideSeatActor* Seat)
 	}
 
 	// Sit down
-	bPrimaryHeld = false;
+	HandlePrimaryEnd();
 	PreSeatLocation = GetActorLocation();
 	PreSeatRotation = Controller ? Controller->GetControlRotation() : GetActorRotation();
 	CurrentSeat = Seat;
@@ -596,7 +605,7 @@ void ALakesideCharacter::SetOpeningIntroLocked(bool bLocked)
 	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
 	if (bOpeningIntroLocked)
 	{
-		bPrimaryHeld = false;
+		HandlePrimaryEnd();
 		if (MoveComp)
 		{
 			MoveComp->StopMovementImmediately();
@@ -780,6 +789,16 @@ void ALakesideCharacter::SetCurrentTool(ELakesideTool NewTool)
 		return;
 	}
 
+	if (bPrimaryHeld && CurrentTool == ELakesideTool::Roller)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (ULakesideRenovationSubsystem* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>())
+			{
+				Reno->FlushWallPaintSave();
+			}
+		}
+	}
 	bPrimaryHeld = false;
 	if (NewTool != ELakesideTool::Hand)
 	{
@@ -816,6 +835,10 @@ void ALakesideCharacter::CyclePaintColor()
 		return;
 	}
 	CurrentPaintIndex = (CurrentPaintIndex + 1) % Sub->GetPaintSwatches().Num();
+	if (ULakesideSaveGameSubsystem* SaveSub = GetWorld() ? GetWorld()->GetSubsystem<ULakesideSaveGameSubsystem>() : nullptr)
+	{
+		SaveSub->SetSelectedPaintIndex(CurrentPaintIndex, !Sub->IsPersistSuppressedForPreview());
+	}
 	RefreshToolVisualGeometry();
 	OnToolChanged.Broadcast(CurrentTool, GetToolDetailText());
 	Sub->EmitToast(FText::Format(FText::FromString(TEXT("漆色已换为 {0}")), GetCurrentPaintName()), 2.0f);
@@ -878,7 +901,7 @@ FText ALakesideCharacter::GetToolDetailText() const
 	case ELakesideTool::Hammer:
 		return FText::FromString(bTier2 ? TEXT("点击左键钉牢木板\n二级锤子，敲得更快") : TEXT("点击左键钉牢木板"));
 	case ELakesideTool::Roller:
-		return FText::Format(FText::FromString(TEXT("当前用的是{0}，按 C 换色")), GetCurrentPaintName());
+		return FText::Format(FText::FromString(TEXT("按住左键刷墙，按 C 换色\n当前漆色 {0}")), GetCurrentPaintName());
 	case ELakesideTool::Furniture:
 		if (PlacementComponent)
 		{
@@ -1013,7 +1036,18 @@ void ALakesideCharacter::HandlePrimaryStart()
 
 void ALakesideCharacter::HandlePrimaryEnd()
 {
+	const bool bWasRolling = bPrimaryHeld && CurrentTool == ELakesideTool::Roller;
 	bPrimaryHeld = false;
+	if (bWasRolling)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (ULakesideRenovationSubsystem* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>())
+			{
+				Reno->FlushWallPaintSave();
+			}
+		}
+	}
 }
 
 void ALakesideCharacter::HandleToolHand() { if (!DeviceOpen() && !bOpeningIntroLocked && !CurrentSeat.IsValid()) SetCurrentTool(ELakesideTool::Hand); }
@@ -1106,7 +1140,7 @@ void ALakesideCharacter::UpdateToolAction(float DeltaTime)
 {
 	if (DeviceOpen())
 	{
-		bPrimaryHeld = false;
+		HandlePrimaryEnd();
 		return;
 	}
 	if (HammerCooldown > 0.0f)

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Renovation/LakesideRenovationTypes.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "TimerManager.h"
 #include "LakesideRenovationSubsystem.generated.h"
 
 class ALakesideCarryItemActor;
@@ -112,9 +113,19 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
 	int32 GetHomeRemainingCount() const;
 
-	/** Writes the labels of all completed renovation targets into the save payload. */
+	/** Writes the labels of all completed renovation targets and per-wall paint states into the save payload. */
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
 	void PersistCompletedTargets();
+
+	/** Debounced paint persistence so holding the roller does not write disk every frame. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void ScheduleWallPaintSave();
+
+	/** Immediately flushes pending wall paint progress to disk (no-op when clean). */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void FlushWallPaintSave();
+
+	bool IsPersistSuppressedForPreview() const { return bPersistSuppressedForPreview; }
 
 	UPROPERTY(BlueprintAssignable, Category = "Lakeside|Renovation")
 	FOnRenovationStatsChanged OnStatsChanged;
@@ -135,6 +146,9 @@ private:
 	void InitDefaults();
 	void CheckDirtMilestones();
 	void ApplySavedProgressTo(AActor* Actor);
+
+	FTimerHandle WallPaintSaveTimer;
+	bool bWallPaintDirty = false;
 
 	TArray<TWeakObjectPtr<ALakesideTrashActor>> TrashActors;
 	TArray<TWeakObjectPtr<ALakesideDirtActor>> DirtActors;

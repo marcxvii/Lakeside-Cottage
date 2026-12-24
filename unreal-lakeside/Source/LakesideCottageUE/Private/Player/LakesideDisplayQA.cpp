@@ -2303,6 +2303,11 @@ namespace LakesideDisplayQA
 
 		bool bHomeFlowShot = false;
 		bool bHomeResume = false;
+		bool bPaintPersistShot = false;
+		bool bPaintResume = false;
+		int32 PaintExpectedHome = -1;
+		int32 PaintSubStep = 0;
+		int32 PaintSubStepFrame = 0;
 		bool bHomeFinish = false;
 		bool bFinishThrowObserved = false;
 		bool TickHomeFinish(APlayerController* PC, ALakesideCharacter* Pawn)
@@ -2499,6 +2504,383 @@ namespace LakesideDisplayQA
 			}
 			++ProbeStage; ProbeFrame=0; bRequestedShot=false; return true;
 		}
+		bool TickPaintPersistShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			UWorld* World = PC->GetWorld();
+			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			ALakesidePaintWallActor* Wall = nullptr;
+			for (TActorIterator<ALakesidePaintWallActor> It(World); It; ++It)
+			{
+				if (It->ActorHasTag(TEXT("M2_PaintWall_Living"))) Wall = *It;
+			}
+			if (!Wall || !Save || !Reno || !HUD)
+			{
+				UE_LOG(LogLakeside, Error, TEXT("PaintPersistQA missing wall or subsystems"));
+				FPlatformMisc::RequestExit(false, TEXT("PaintPersistQA.Failed"));
+				return false;
+			}
+			auto Key = [PC](FKey K, EInputEvent Event)
+			{
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0), K, Event, FPlatformTime::Cycles64()));
+			};
+			auto Tap = [&Key](FKey K) { Key(K, IE_Pressed); Key(K, IE_Released); };
+			auto AimStrip = [&](int32 Strip)
+			{
+				const float LocalY = -Wall->WallDimensions.Y * 0.5f +
+					(Strip + 0.5f) * Wall->WallDimensions.Y / Wall->GetTotalStripCount();
+				const FVector Eye = Pawn->GetFirstPersonCamera()->GetComponentLocation();
+				PC->SetControlRotation((Wall->GetActorTransform().TransformPosition(FVector(0, LocalY, 112)) - Eye).Rotation());
+			};
+			auto WeatheringVisible = [&]() -> int32
+			{
+				int32 Visible = 0;
+				for (UStaticMeshComponent* Mesh : TInlineComponentArray<UStaticMeshComponent*>(Wall))
+				{
+					if (Mesh->GetName().StartsWith(TEXT("WallWeathering_")) && Mesh->IsVisible()) ++Visible;
+				}
+				return Visible;
+			};
+			auto ColorDist = [](const FLinearColor& A, const FLinearColor& B) -> float
+			{
+				return FMath::Sqrt(FMath::Square(A.R - B.R) + FMath::Square(A.G - B.G) + FMath::Square(A.B - B.B));
+			};
+			auto Fail = [&](const TCHAR* Why)
+			{
+				Key(EKeys::LeftMouseButton, IE_Released);
+				UE_LOG(LogLakeside, Error, TEXT("PaintPersistQA failed phase=%d stage=%d frame=%d why=%s progress0=%.4f painted=%d full=%d home=%d"),
+					bPaintResume ? 1 : 0, ProbeStage, ProbeFrame, Why, Wall->GetStripProgress(0),
+					Wall->GetPaintedStripCount(), Wall->IsFullyPainted() ? 1 : 0, Reno->GetHomeRemainingCount());
+				FPlatformMisc::RequestExit(false, TEXT("PaintPersistQA.Failed"));
+				return false;
+			};
+			auto NextStage = [&]()
+			{
+				++ProbeStage; ProbeFrame = 0; PaintSubStep = 0; PaintSubStepFrame = 0;
+				bRequestedShot = false; RenoStageAt = Age;
+				return true;
+			};
+			auto RequestShot = [&](const TCHAR* Name)
+			{
+				FScreenshotRequest::RequestScreenshot(FString(Name), true, false);
+				bRequestedShot = true;
+				return true;
+			};
+
+			const FName WallLabel(*Wall->GetActorNameOrLabel());
+			const FLinearColor LakeBlue = Reno->GetPaintSwatches().IsValidIndex(3) ? Reno->GetPaintSwatches()[3].Color : FLinearColor::Blue;
+			const FLinearColor WarmBrown = Reno->GetPaintSwatches().IsValidIndex(4) ? Reno->GetPaintSwatches()[4].Color : FLinearColor::Yellow;
+			const FLinearColor WarmWhite = Reno->GetPaintSwatches().IsValidIndex(0) ? Reno->GetPaintSwatches()[0].Color : FLinearColor::White;
+
+			if (ProbeFrame == 0) RenoStageAt = Age;
+			++ProbeFrame;
+			if (bRequestedShot)
+			{
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				return NextStage();
+			}
+
+			if (!bPaintResume)
+			{
+				if (ProbeStage == 0)
+				{
+					if (ProbeFrame == 1)
+					{
+						Pawn->SetActorLocation(FVector(-155, -155, 124), false, nullptr, ETeleportType::TeleportPhysics);
+						Tap(EKeys::Four);
+					}
+					AimStrip(0);
+					if (Age - RenoStageAt < 0.4f || ProbeFrame < 8) return true;
+					if (Pawn->GetCurrentTool() != ELakesideTool::Roller) return Fail(TEXT("key 4 did not equip roller"));
+					if (Wall->GetPaintedStripCount() != 0 || Wall->IsFullyPainted() || WeatheringVisible() != 6) return Fail(TEXT("initial wall not unpainted"));
+					if (Pawn->GetInteractComponent()->GetFocusedActor() != Wall ||
+						!Pawn->GetInteractComponent()->GetFocusedPrompt().ToString().Contains(TEXT("已刷 0 条，还剩 6 条")))
+					{
+						UE_LOG(LogLakeside, Error, TEXT("PaintPersistQA prompt='%s'"),
+							*Pawn->GetInteractComponent()->GetFocusedPrompt().ToString());
+						return Fail(TEXT("initial prompt progress missing"));
+					}
+					PaintExpectedHome = Reno->GetHomeRemainingCount();
+					UE_LOG(LogLakeside, Display, TEXT("PaintPersistQA home_start=%d"), PaintExpectedHome);
+					return RequestShot(TEXT("paint_00_unpainted"));
+				}
+				if (ProbeStage == 1)
+				{
+					if (ProbeFrame == 2 || ProbeFrame == 5 || ProbeFrame == 8) Tap(EKeys::C);
+					if (ProbeFrame < 14) return true;
+					if (Pawn->GetCurrentPaintName().ToString() != TEXT("湖蓝灰") || Save->GetSelectedPaintIndex() != 3)
+						return Fail(TEXT("three C presses did not select lake blue"));
+					if (!Pawn->GetToolDetailText().ToString().Contains(TEXT("当前漆色 湖蓝灰"))) return Fail(TEXT("roller detail text"));
+					return NextStage();
+				}
+				if (ProbeStage >= 2 && ProbeStage <= 8)
+				{
+					const int32 Strip = (ProbeStage == 2) ? 0 : (ProbeStage == 3) ? 1 :
+						(ProbeStage == 4 || ProbeStage == 5) ? 2 : ProbeStage - 3;
+					const bool bPartialOnly = (ProbeStage == 4);
+					AimStrip(Strip);
+					if (PaintSubStep == 0)
+					{
+						if (ProbeFrame == 3) Key(EKeys::LeftMouseButton, IE_Pressed);
+						if (ProbeFrame >= 3)
+						{
+							const float P = Wall->GetStripProgress(Strip);
+							const bool bStop = bPartialOnly ? (P >= 0.30f) : Wall->IsStripCovered(Strip);
+							if (bStop)
+							{
+								Key(EKeys::LeftMouseButton, IE_Released);
+								PaintSubStep = 1; PaintSubStepFrame = ProbeFrame;
+								return true;
+							}
+						}
+						if (Age - RenoStageAt > 8.0f) return Fail(TEXT("paint stage timeout"));
+						return true;
+					}
+					// PC->InputKey queues events; wait for IE_Released to reach HandlePrimaryEnd.
+					if (ProbeFrame < PaintSubStepFrame + 3) return true;
+					const float P = Wall->GetStripProgress(Strip);
+					if (P > 0.85f && bPartialOnly) return Fail(TEXT("partial strip overshot coverage"));
+					const int32 ExpectedDone = (ProbeStage == 2) ? 1 : (ProbeStage == 3) ? 2 :
+						(ProbeStage == 4 || ProbeStage == 5) ? (bPartialOnly ? 2 : 3) : (ProbeStage <= 6 ? 4 : ProbeStage == 7 ? 5 : 6);
+					if (Wall->GetPaintedStripCount() != ExpectedDone) return Fail(TEXT("painted strip count mismatch"));
+					const bool bShouldFull = (ProbeStage == 8);
+					if (Wall->IsFullyPainted() != bShouldFull || Save->GetCompletedTargets().Contains(WallLabel) != bShouldFull)
+						return Fail(TEXT("completion flag mismatch after painting"));
+					if (Reno->GetHomeRemainingCount() != (PaintExpectedHome - (bShouldFull ? 1 : 0)))
+						return Fail(TEXT("home remaining mismatch after painting"));
+					if (bShouldFull && WeatheringVisible() != 0) return Fail(TEXT("weathering visible on finished wall"));
+					if (bPartialOnly)
+					{
+						if (P < 0.25f || Wall->IsStripCovered(Strip)) return Fail(TEXT("partial progress not partial"));
+						if (!Save->LoadFromDisk()) return Fail(TEXT("load disk after release failed"));
+						const FLakesideSavedWallPaint* Rec = Save->FindWallPaintRecord(WallLabel);
+						if (!Rec || Rec->StripProgress.Num() != 6 || Rec->StripCovered.Num() != 6 ||
+							!Rec->StripCovered[0] || !Rec->StripCovered[1] || Rec->StripProgress[Strip] < 0.20f ||
+							Rec->StripProgress[Strip] > 0.85f)
+							return Fail(TEXT("release did not persist partial strip to disk"));
+						if (Save->GetSelectedPaintIndex() != 3) return Fail(TEXT("selected paint index not persisted"));
+					}
+					UE_LOG(LogLakeside, Display, TEXT("PaintPersistQA paint stage=%d strip=%d progress=%.4f done=%d"), ProbeStage, Strip, P, ExpectedDone);
+					if (bPartialOnly) return RequestShot(TEXT("paint_01_partial_blue"));
+					if (bShouldFull) return RequestShot(TEXT("paint_02_blue_done"));
+					return NextStage();
+				}
+				if (ProbeStage == 9)
+				{
+					if (ProbeFrame == 2) Tap(EKeys::C);
+					if (ProbeFrame < 8) return true;
+					if (Pawn->GetCurrentPaintName().ToString() != TEXT("原木暖褐") || Save->GetSelectedPaintIndex() != 4)
+						return Fail(TEXT("C press did not select warm brown"));
+					return NextStage();
+				}
+				if (ProbeStage == 10)
+				{
+					AimStrip(0);
+					if (PaintSubStep == 0)
+					{
+						if (ProbeFrame == 3) Key(EKeys::LeftMouseButton, IE_Pressed);
+						if (ProbeFrame >= 4)
+						{
+							if (!Wall->IsFullyPainted()) return Fail(TEXT("recolor lost full painted state"));
+							if (Wall->GetPaintedStripCount() != 6 || !Save->GetCompletedTargets().Contains(WallLabel))
+								return Fail(TEXT("recolor dropped completed target"));
+							if (Reno->GetHomeRemainingCount() != PaintExpectedHome - 1)
+								return Fail(TEXT("recolor changed home remaining count"));
+							if (WeatheringVisible() != 0) return Fail(TEXT("recolor brought back weathering"));
+							const FLinearColor ExpectedColor = FMath::Lerp(LakeBlue, WarmBrown, Wall->GetStripProgress(0));
+							if (ColorDist(Wall->GetStripVisualColor(0), ExpectedColor) > 0.03)
+								return Fail(TEXT("strip visual color mismatch during recolor"));
+							const FLinearColor Unpainted = Wall->UnpaintedColor;
+							if (ColorDist(Wall->GetStripVisualColor(0), Unpainted) < 0.03f && Wall->GetStripProgress(0) < 0.5f)
+								return Fail(TEXT("recolor flashed unpainted base color"));
+							if (Wall->GetStripProgress(0) >= 0.30f)
+							{
+								Key(EKeys::LeftMouseButton, IE_Released);
+								PaintSubStep = 1; PaintSubStepFrame = ProbeFrame;
+								return true;
+							}
+						}
+						if (Age - RenoStageAt > 8.0f) return Fail(TEXT("recolor timeout"));
+						return true;
+					}
+					if (ProbeFrame < PaintSubStepFrame + 3) return true;
+					const float P0 = Wall->GetStripProgress(0);
+					if (P0 < 0.25f || P0 >= 0.95f) return Fail(TEXT("recolor strip progress out of partial range"));
+					if (!Save->LoadFromDisk()) return Fail(TEXT("load disk after recolor release failed"));
+					const FLakesideSavedWallPaint* Rec = Save->FindWallPaintRecord(WallLabel);
+					if (!Rec || !Rec->StripProgress.IsValidIndex(0) || Rec->StripProgress[0] < 0.25f ||
+						!Rec->StripTargetColors.IsValidIndex(0) || ColorDist(Rec->StripTargetColors[0], WarmBrown) > 0.02)
+						return Fail(TEXT("recolor progress not persisted on release"));
+					UE_LOG(LogLakeside, Display, TEXT("PaintPersistQA recolored progress0=%.4f home=%d"), P0, Reno->GetHomeRemainingCount());
+					return RequestShot(TEXT("paint_03_recolor_partial"));
+				}
+				if (ProbeStage == 11)
+				{
+					UE_LOG(LogLakeside, Display, TEXT("PaintPersistQA complete resume=0 progress0=%.4f"), Wall->GetStripProgress(0));
+					FPlatformMisc::RequestExit(false, TEXT("PaintPersistQA.Phase0"));
+					return false;
+				}
+				return Fail(TEXT("unknown phase 0 stage"));
+			}
+
+			// Phase 1: fresh process resumed from the saved slot.
+			if (ProbeStage == 0)
+			{
+				if (ProbeFrame == 1)
+				{
+					Pawn->SetActorLocation(FVector(-155, -155, 124), false, nullptr, ETeleportType::TeleportPhysics);
+					Tap(EKeys::Four);
+				}
+				AimStrip(2);
+				if (Age - RenoStageAt < 0.4f || ProbeFrame < 8) return true;
+				if (Pawn->IsOpeningIntroLocked() || !Save->HasLoadedSave()) return Fail(TEXT("loaded save replayed intro"));
+				if (Save->GetSelectedPaintIndex() != 4 || Pawn->GetCurrentPaintName().ToString() != TEXT("原木暖褐"))
+					return Fail(TEXT("selected paint color not restored on character"));
+				if (!Wall->IsFullyPainted() || Wall->GetPaintedStripCount() != 6 || WeatheringVisible() != 0)
+					return Fail(TEXT("wall not fully restored after restart"));
+				if (Reno->GetHomeRemainingCount() != PaintExpectedHome - 1) return Fail(TEXT("home remaining not restored"));
+				const float P0 = Wall->GetStripProgress(0);
+				if (P0 <= 0.20f || P0 >= 0.90f || !Wall->IsStripCovered(0)) return Fail(TEXT("mid-recolor progress not restored"));
+				if (ColorDist(Wall->GetStripVisualColor(0), FMath::Lerp(LakeBlue, WarmBrown, P0)) > 0.03)
+					return Fail(TEXT("restored strip 0 color mismatch"));
+				for (int32 i = 1; i < 6; ++i)
+				{
+					if (ColorDist(Wall->GetStripVisualColor(i), LakeBlue) > 0.03)
+						return Fail(TEXT("restored other strip not lake blue"));
+				}
+				UE_LOG(LogLakeside, Display, TEXT("PaintPersistQA restored progress0=%.4f home=%d paint=%s"),
+					P0, Reno->GetHomeRemainingCount(), *Pawn->GetCurrentPaintName().ToString());
+				return RequestShot(TEXT("paint_04_reload_restored"));
+			}
+			if (ProbeStage == 1)
+			{
+				AimStrip(0);
+				if (PaintSubStep == 0)
+				{
+					if (ProbeFrame == 3) Key(EKeys::LeftMouseButton, IE_Pressed);
+					if (ProbeFrame >= 4 && Wall->GetStripProgress(0) >= 1.0f)
+					{
+						Key(EKeys::LeftMouseButton, IE_Released);
+						PaintSubStep = 1; PaintSubStepFrame = ProbeFrame;
+						return true;
+					}
+					if (Age - RenoStageAt > 8.0f) return Fail(TEXT("finishing restored strip timeout"));
+					return true;
+				}
+				if (ProbeFrame < PaintSubStepFrame + 3) return true;
+				if (!Wall->IsFullyPainted() || !Wall->IsStripCovered(0)) return Fail(TEXT("finishing restored strip lost completion"));
+				if (ColorDist(Wall->GetStripVisualColor(0), WarmBrown) > 0.02) return Fail(TEXT("strip 0 not full warm brown"));
+				UE_LOG(LogLakeside, Display, TEXT("PaintPersistQA finished restored strip 0 progress=%.4f"), Wall->GetStripProgress(0));
+				return RequestShot(TEXT("paint_05_reload_recolor_done"));
+			}
+			if (ProbeStage == 2)
+			{
+				// Switching tool away mid-recolor must flush pending wall paint too.
+				AimStrip(4);
+				if (ProbeFrame == 3) { Tap(EKeys::C); Key(EKeys::LeftMouseButton, IE_Pressed); }
+				if (PaintSubStep == 0 && ProbeFrame >= 8)
+				{
+					Tap(EKeys::One);
+					PaintSubStep = 1; PaintSubStepFrame = ProbeFrame;
+					return true;
+				}
+				if (PaintSubStep == 1 && ProbeFrame >= PaintSubStepFrame + 3)
+				{
+					if (Pawn->GetCurrentTool() != ELakesideTool::Hand) return Fail(TEXT("key 1 did not switch to hand"));
+					const FLakesideSavedWallPaint* Rec = Save->FindWallPaintRecord(WallLabel);
+					if (!Rec || !Rec->StripTargetColors.IsValidIndex(4) || ColorDist(Rec->StripTargetColors[4], WarmWhite) > 0.02 ||
+						!Rec->StripProgress.IsValidIndex(4) || Rec->StripProgress[4] <= 0.0f || Rec->StripProgress[4] >= 1.0f)
+						return Fail(TEXT("tool switch did not flush partial recolor"));
+					UE_LOG(LogLakeside, Display, TEXT("PaintPersistQA tool-switch flush progress4=%.4f"), Rec->StripProgress[4]);
+					Tap(EKeys::Four);
+					return NextStage();
+				}
+				return true;
+			}
+			if (ProbeStage == 3)
+			{
+				// Debounce timer must persist to disk even while LMB is still held (aimed away).
+				if (PaintSubStep == 0)
+				{
+					if (ProbeFrame == 2) Tap(EKeys::C);
+					AimStrip(3);
+					if (ProbeFrame == 6) Key(EKeys::LeftMouseButton, IE_Pressed);
+					if (ProbeFrame >= 8 && Wall->GetStripProgress(3) >= 0.06f)
+					{
+						PC->SetControlRotation(((Wall->GetActorLocation() + FVector(0.0f, 0.0f, 800.0f)) - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+						PaintSubStep = 1; PaintSubStepFrame = ProbeFrame;
+						return true;
+					}
+					if (Age - RenoStageAt > 8.0f) return Fail(TEXT("debounce prep paint timeout"));
+					return true;
+				}
+				const FVector AwayPoint = Wall->GetActorLocation() + FVector(0.0f, 0.0f, 800.0f);
+				PC->SetControlRotation((AwayPoint - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+				if (PaintSubStep == 1)
+				{
+					// Allow camera manager to apply the new rotation before recording baseline.
+					if (ProbeFrame < PaintSubStepFrame + 4) return true;
+					TurnStart = Wall->GetStripProgress(3);
+					RenoStageAt = Age;
+					PaintSubStep = 2;
+					return true;
+				}
+				if (Age - RenoStageAt < 0.9f) return true;
+				if (FMath::Abs(Wall->GetStripProgress(3) - TurnStart) > 0.01f)
+					return Fail(TEXT("strip kept painting while aimed away"));
+				if (!Save->LoadFromDisk()) return Fail(TEXT("load disk after debounce failed"));
+				const FLakesideSavedWallPaint* Rec = Save->FindWallPaintRecord(WallLabel);
+				const FLinearColor MistGrey = Reno->GetPaintSwatches().IsValidIndex(1) ? Reno->GetPaintSwatches()[1].Color : FLinearColor::Gray;
+				if (!Rec || Rec->StripProgress.Num() != 6 || !Rec->StripTargetColors.IsValidIndex(3) ||
+					ColorDist(Rec->StripTargetColors[3], MistGrey) > 0.02 ||
+					Rec->StripProgress[3] < 0.02f || Rec->StripProgress[3] > 0.98f)
+					return Fail(TEXT("debounce timer did not persist to disk without release"));
+				UE_LOG(LogLakeside, Display, TEXT("PaintPersistQA debounce saved without release progress3=%.4f"), Rec->StripProgress[3]);
+				Key(EKeys::LeftMouseButton, IE_Released);
+				return NextStage();
+			}
+			if (ProbeStage == 4)
+			{
+				Wall->ResetWallState();
+				Reno->PersistCompletedTargets();
+				if (Wall->IsFullyPainted() || Wall->GetPaintedStripCount() != 0 || WeatheringVisible() != 6)
+					return Fail(TEXT("reset did not restore unpainted wall and weathering"));
+				if (Save->GetCompletedTargets().Contains(WallLabel) || Save->FindWallPaintRecord(WallLabel) != nullptr)
+					return Fail(TEXT("reset did not clear saved wall record"));
+				if (!Save->LoadFromDisk()) return Fail(TEXT("load disk after reset failed"));
+				if (Save->GetCompletedTargets().Contains(WallLabel) || Save->FindWallPaintRecord(WallLabel) != nullptr)
+					return Fail(TEXT("reset state not on disk"));
+				UE_LOG(LogLakeside, Display, TEXT("PaintPersistQA reset persisted cleanly"));
+				return NextStage();
+			}
+			if (ProbeStage == 5)
+			{
+				// Legacy save with only CompletedTargets label and no wall paint record.
+				Save->SyncWallPaintRecords(TArray<FLakesideSavedWallPaint>(), false);
+				TArray<FName> Labels = Save->GetCompletedTargets();
+				if (!Labels.Contains(WallLabel)) Labels.Add(WallLabel);
+				Save->SetCompletedTargets(Labels, false);
+				if (!Save->SaveToDisk()) return Fail(TEXT("legacy seed save failed"));
+				Wall->ResetWallState();
+				Reno->RegisterPaintWall(Wall);
+				const FLinearColor LegacySage = Reno->GetPaintSwatches().IsValidIndex(2) ? Reno->GetPaintSwatches()[2].Color : FLinearColor::Green;
+				if (!Wall->IsFullyPainted() || Wall->GetPaintedStripCount() != 6 || WeatheringVisible() != 0 ||
+					ColorDist(Wall->GetStripVisualColor(0), LegacySage) > 0.02)
+					return Fail(TEXT("legacy completed-label fallback did not paint sage green"));
+				UE_LOG(LogLakeside, Display, TEXT("PaintPersistQA legacy completed label restored sage green"));
+				return NextStage();
+			}
+			if (ProbeStage == 6)
+			{
+				UE_LOG(LogLakeside, Display, TEXT("PaintPersistQA complete resume=1 home=%d"), Reno->GetHomeRemainingCount());
+				FPlatformMisc::RequestExit(false, TEXT("PaintPersistQA.Phase1"));
+				return false;
+			}
+			return Fail(TEXT("unknown phase 1 stage"));
+		}
+
 		bool TickHomeFlowShot(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
 			if (bHomeFinish) return TickHomeFinish(PC,Pawn);
@@ -3328,7 +3710,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bPaintPersistShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -3343,6 +3725,7 @@ namespace LakesideDisplayQA
 			if (bHomeFlowShot) return TickHomeFlowShot(PC, Pawn);
 			if (bOrderFlowShot) return TickOrderFlowShot(PC, Pawn);
 			if (bRenoShot) return TickRenoShot(PC, Pawn);
+			if (bPaintPersistShot) return TickPaintPersistShot(PC, Pawn);
 			if (bSettlementShot) return TickSettlementShot(PC, Pawn);
 			if (bRepairShot) return TickRepairShot(PC, Pawn);
 			if (bCleanShot) return TickCleanShot(PC, Pawn);
@@ -3477,6 +3860,9 @@ namespace LakesideDisplayQA
 			Run.bTrashFlowShot = FParse::Param(FCommandLine::Get(), TEXT("TrashFlowShot"));
 			Run.bTrashShot = FParse::Param(FCommandLine::Get(), TEXT("TrashShot"));
 			Run.bRenoShot = FParse::Param(FCommandLine::Get(), TEXT("RenoShot"));
+			Run.bPaintPersistShot = FParse::Param(FCommandLine::Get(), TEXT("PaintPersistQA"));
+			Run.bPaintResume = FParse::Param(FCommandLine::Get(), TEXT("PaintResume"));
+			FParse::Value(FCommandLine::Get(), TEXT("PaintExpectedHome="), Run.PaintExpectedHome);
 			Run.bSettlementShot = FParse::Param(FCommandLine::Get(), TEXT("SettlementShot"));
 			Run.bRepairShot = FParse::Param(FCommandLine::Get(), TEXT("RepairShot"));
 			Run.bCleanShot = FParse::Param(FCommandLine::Get(), TEXT("CleanShot"));

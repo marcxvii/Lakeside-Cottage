@@ -5,6 +5,7 @@
 #include "Interaction/LakesideInteractable.h"
 #include "LakesidePaintWallActor.generated.h"
 
+struct FLakesideSavedWallPaint;
 class UMaterialInstanceDynamic;
 class USceneComponent;
 class UStaticMeshComponent;
@@ -50,6 +51,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
 	int32 GetTotalStripCount() const { return StripCount; }
 
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	float GetStripProgress(int32 Index) const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	bool IsStripCovered(int32 Index) const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	FLinearColor GetStripVisualColor(int32 Index) const;
+
+	FLakesideSavedWallPaint CapturePaintState(FName WallId) const;
+	void RestorePaintState(const FLakesideSavedWallPaint& Record);
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lakeside|Renovation")
 	FVector WallDimensions = FVector(3.0f, 240.0f, 220.0f);
 
@@ -86,7 +99,9 @@ private:
 
 	TArray<float> StripProgress;
 	TArray<float> WeatheringRemaining;
+	TArray<FLinearColor> StripBaseColors;
 	TArray<FLinearColor> StripTargetColors;
+	TArray<bool> StripCovered;
 	bool bFullyPainted = false;
 	float LastPaintParticleAccum = 0.0f;
 };

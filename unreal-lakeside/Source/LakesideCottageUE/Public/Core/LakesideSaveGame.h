@@ -30,6 +30,32 @@ struct FLakesideSavedFurniture
 	FRotator Rotation = FRotator::ZeroRotator;
 };
 
+USTRUCT(BlueprintType)
+struct FLakesideSavedWallPaint
+{
+	GENERATED_BODY()
+
+	/** Same key as CompletedTargets (Actor->GetActorNameOrLabel()). */
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	FName WallId = NAME_None;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	TArray<float> StripProgress;
+
+	/** True once a strip has received one full coat; recoloring keeps it painted. */
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	TArray<bool> StripCovered;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	TArray<FLinearColor> StripBaseColors;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	TArray<FLinearColor> StripTargetColors;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	TArray<float> WeatheringRemaining;
+};
+
 /**
  * Single atomic save payload for M3: wallet balance, Lao Gu commission state,
  * placed furniture (with paid prices), tool tier, renovation target progress
@@ -65,6 +91,14 @@ public:
 	/** Actor labels of renovation targets already completed (trash, dirt, repair, paint, carry). */
 	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
 	TArray<FName> CompletedTargets;
+
+	/** Per-wall paint colors and partial coat progress for walls that have paint on them. */
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	TArray<FLakesideSavedWallPaint> PaintedWalls;
+
+	/** Paint swatch index currently selected on the roller. */
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	int32 SelectedPaintIndex = 0;
 
 	/** Player display brightness offset in EV stops (applied over preset base bias). */
 	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
