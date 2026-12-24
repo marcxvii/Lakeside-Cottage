@@ -2323,7 +2323,8 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 
 		Main->AddSlot().FillHeight(1.0f)
 		[
-			Grid
+			SNew(SScrollBox)
+			+ SScrollBox::Slot()[Grid]
 		];
 
 		Main->AddSlot().AutoHeight().Padding(0.0f, 10.0f, 0.0f, 0.0f)
@@ -2531,6 +2532,13 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 		];
 	}
 
+	TSharedRef<SWidget> MainContent = Main;
+	if (OsPage == 0)
+	{
+		MainContent = SNew(SScrollBox)
+			+ SScrollBox::Slot()[Main];
+	}
+
 	return SNew(SBox)
 		.WidthOverride(1040.0f)
 		.HeightOverride(640.0f)
@@ -2612,7 +2620,7 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 					]
 					+ SHorizontalBox::Slot().FillWidth(1.0f)
 					[
-						Main
+						MainContent
 					]
 				]
 				// Bottom taskbar

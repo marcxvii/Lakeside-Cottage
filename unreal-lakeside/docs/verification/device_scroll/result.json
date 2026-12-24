@@ -1,0 +1,77 @@
+{
+  "exit_code": 0,
+  "reason": "ok",
+  "log_errors": 0,
+  "stages": [
+    [
+      "0",
+      "102.13",
+      "102.13",
+      "102.13"
+    ],
+    [
+      "1",
+      "0.00",
+      "0.00",
+      "0.00"
+    ],
+    [
+      "2",
+      "0.00",
+      "0.00",
+      "0.00"
+    ],
+    [
+      "3",
+      "0.00",
+      "0.00",
+      "0.00"
+    ],
+    [
+      "4",
+      "0.00",
+      "0.00",
+      "0.00"
+    ],
+    [
+      "5",
+      "0.00",
+      "0.00",
+      "0.00"
+    ],
+    [
+      "6",
+      "0.00",
+      "0.00",
+      "0.00"
+    ],
+    [
+      "7",
+      "204.20",
+      "204.20",
+      "204.20"
+    ]
+  ],
+  "overflow_stages": [
+    0,
+    7
+  ],
+  "fitting_stages": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "real_saves_unchanged": true,
+  "screenshots": [
+    "docs/verification/device_scroll/scroll_00_bottom.png",
+    "docs/verification/device_scroll/scroll_01_bottom.png",
+    "docs/verification/device_scroll/scroll_04_bottom.png",
+    "docs/verification/device_scroll/scroll_05_bottom.png",
+    "docs/verification/device_scroll/scroll_06_bottom.png",
+    "docs/verification/device_scroll/scroll_07_bottom.png"
+  ],
+  "log_digest": " for None\n       1x  line    1670  LogModelContextProtocol: Data transmitted via this plugin to your connected LLM service is Licensed Technology under the UE EULA. You are responsible for ensuring your LLM provider does not use it as training input. See Section 6(e) of the UE EULA for full terms.\n       1x  line    1725  LogEditorDataStorageUI: Unable to register widget factory 'ActorLayersWidgetConstructor' as purpose '0' isn't registered.\n       1x  line    1726  LogEditorDataStorageUI: Unable to register widget factory 'AlertWidgetConstructor' as purpose '0' isn't registered.\n       1x  line    1727  LogEditorDataStorageUI: Unable to register widget factory 'AlertHeaderWidgetConstructor' as purpose '0' isn't registered.\n       1x  line    1728  LogEditorDataStorageUI: Unable to register widget factory 'UObjectLabelWidgetConstructor' as purpose '0' isn't registered.\n       1x  line    1729  LogEditorDataStorageUI: Unable to register widget factory 'FolderCompatibilityWidgetConstructor' as purpose '0' isn't registered.\n       1x  line    1730  LogEditorDataStorageUI: Unable to register widget factory 'DiskSizeWidgetConstructor' as purpose '0' isn't registered.\n       1x  line    1733  LogEditorDataStorageUI: Unable to register widget factory 'AssetDataItemTypeWidgetConstructor' as purpose '0' isn't registered.\n       1x  line    1734  LogEditorDataStorageUI: Unable to register widget factory 'AssetDataLabelWidgetConstructor' as purpose '0' isn't registered.\n       1x  line    1735  LogEditorDataStorageUI: Unable to register widget factory 'AssetDataVirtualPathWidgetConstructor' as purpose '0' isn't registered.\n       1x  line    1736  LogEditorDataStorageUI: Unable to register widget factory 'AssetNameWidgetConstructor' as purpose '0' isn't registered.\n       1x  line    1742  LogEditorDataStorageUI: Unable to register widget factory 'StaticMeshTrianglesWidgetConstructor' as purpose '0' isn't registered.\n       1x  line    1743  LogEditorDataStorageUI: Unable to register widget factory 'OutlinerUnsavedWidgetConstructor' as purpose '0' isn't registered.\n\nflood (lines per category):\n       521   23.6 %  LogModuleManager\n       359   16.2 %  LogConfig\n       329   14.9 %  LogPluginManager\n       106    4.8 %  RHIResources\n        80    3.6 %  LogInit\n        66    3.0 %  LogD3D12RHI\n        57    2.6 %  LogPython\n        52    2.4 %  LogStaticMesh\n        45    2.0 %  LogSlate\n        43    1.9 %  LogLakeside\n\nmarkers:\n  line    1682  UE_RUN CONFIG {\"build\": \"Development\", \"command_line\": \"-windowed -ResX=1600 -ResY=900 -nosplash -AgentMode -unattended -ExitTimeout=120 -NoProgressTimeout=60 -UserDir=D:\\\\Lakeside-Cottage\\\\unreal-...\n  line    1683  UE_RUN SEED 951469099 t=22283\n  line    2210  UE_RUN DONE 0 t=86909\n\nexit (the process's own words; check them against its exit code):\n  line    2139  Engine exit requested (reason: Win RequestExit)\n  line    2141  Engine exit requested (reason: EngineExit() was called; note: exit was already requested)\n"
+}

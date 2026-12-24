@@ -38,6 +38,8 @@
 #include "Layout/Children.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/SViewport.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SScrollBar.h"
 #include "Widgets/Text/STextBlock.h"
 
 namespace LakesideDisplayQA
@@ -89,6 +91,10 @@ namespace LakesideDisplayQA
 		bool bGuideShot = false;
 		bool bDeviceShot = false;
 		bool bDeviceMouseShot = false;
+		bool bDeviceScrollShot = false;
+		TSharedPtr<SScrollBox> ScrollProbe;
+		float ScrollEnd = 0;
+		float ScrollWheelOffset = 0;
 		FVector2D MouseLastPos = FVector2D::ZeroVector;
 		FVector2D PendingClickPos = FVector2D::ZeroVector;
 		TSet<FKey> SlateMouseButtons;
@@ -230,10 +236,10 @@ namespace LakesideDisplayQA
 
 		void SlateTap(FKey K) { SlateKey(K, true); SlateKey(K, false); }
 
-		void SlateMouseMove(FVector2D Pos)
+		void SlateMouseMove(FVector2D Pos, bool bSynthetic = true)
 		{
 			const FPointerEvent Ev(0u, Pos, MouseLastPos, SlateMouseButtons, EKeys::Invalid, 0.f, FModifierKeysState());
-			FSlateApplication::Get().ProcessMouseMoveEvent(Ev, true);
+			FSlateApplication::Get().ProcessMouseMoveEvent(Ev, bSynthetic);
 			MouseLastPos = Pos;
 		}
 
@@ -297,6 +303,152 @@ namespace LakesideDisplayQA
 			if (!VP || !FSlateApplication::IsInitialized()) return false;
 			TSharedPtr<SViewport> VPW = VP->GetGameViewportWidget();
 			return VPW.IsValid() && FSlateApplication::Get().GetKeyboardFocusedWidget() == VPW;
+		}
+
+
+		static TSharedPtr<SWidget> FindSlateType(const TSharedPtr<SWidget>& Node, FName Type)
+		{
+			if (!Node.IsValid() || !Node->GetVisibility().IsVisible()) return nullptr;
+			if (Node->GetType() == Type) return Node;
+			if (FChildren* Children = Node->GetChildren())
+				for (int32 i = 0; i < Children->Num(); ++i)
+					if (auto Found = FindSlateType(Children->GetChildAt(i), Type)) return Found;
+			return nullptr;
+		}
+
+		static TSharedPtr<SWidget> LastSlateText(const TSharedPtr<SWidget>& Node)
+		{
+			if (!Node.IsValid() || !Node->GetVisibility().IsVisible()) return nullptr;
+			TSharedPtr<SWidget> Last;
+			if (Node->GetType() == FName(TEXT("STextBlock"))) Last = Node;
+			if (FChildren* Children = Node->GetChildren())
+				for (int32 i = 0; i < Children->Num(); ++i)
+					if (auto Found = LastSlateText(Children->GetChildAt(i))) Last = Found;
+			return Last;
+		}
+
+		void SlateWheel(FVector2D Pos, float Delta)
+		{
+			SlateMouseMove(Pos);
+			const FPointerEvent Ev(0u, Pos, Pos, SlateMouseButtons, EKeys::Invalid, Delta, FModifierKeysState());
+			FSlateApplication::Get().ProcessMouseWheelOrGestureEvent(Ev, nullptr);
+		}
+
+		bool TickDeviceScrollShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			auto* World = PC->GetWorld();
+			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			auto* Commission = World->GetSubsystem<ULakesideCommissionSubsystem>();
+			auto Fail = [this](const TCHAR* Why) {
+				UE_LOG(LogLakeside, Error, TEXT("DeviceScrollQA failed stage=%d frame=%d reason=%s"), ProbeStage, ProbeFrame, Why);
+				FPlatformMisc::RequestExit(false, TEXT("DeviceScrollQA.Failed")); return false;
+			};
+			if (!HUD || !Save || !Reno || !Commission) return Fail(TEXT("missing context"));
+			// Allow the existing missed call and landmark messages to populate real chat content.
+			if (ProbeStage == 1 && Age < 44.f) {
+				Pawn->SetActorLocation(FVector(240,20,124), false, nullptr, ETeleportType::TeleportPhysics);
+				return true;
+			}
+			if (ProbeStage == 8) {
+				UE_LOG(LogLakeside, Display, TEXT("DeviceScrollQA completed"));
+				FPlatformMisc::RequestExit(false, TEXT("DeviceScrollQA.Done")); return false;
+			}
+			++ProbeFrame;
+			const bool bPhone = ProbeStage < 3 || ProbeStage == 7;
+			if (ProbeFrame == 1) {
+				bRequestedShot = false; ScrollProbe.Reset();
+				if (ProbeStage == 6) {
+					for (TActorIterator<ALakesideDirtActor> It(World); It; ++It)
+						if (It->ActorHasTag(TEXT("M2_Dirt_Shed"))) It->SetCleanedInstant(false);
+					for (TActorIterator<ALakesideRepairSpotActor> It(World); It; ++It)
+						if (It->ActorHasTag(TEXT("M2_Repair_Shed"))) It->SetRepairedInstant(false);
+				}
+				PC->SetControlRotation(FRotator(0,90,0));
+				SlateTap(bPhone ? EKeys::M : EKeys::F);
+			}
+			if (ProbeFrame == 8) {
+				if (!HUD->IsDeviceOpen() || HUD->IsDesktopOpen() == bPhone) return Fail(TEXT("open input routing"));
+				if (ProbeStage == 1) SlateTap(EKeys::Enter);
+				if (bPhone) { HUD->SetPhoneTab(ProbeStage == 0 ? 1 : (ProbeStage == 1 || ProbeStage == 7) ? 0 : 2); HUD->SetShowShed(false); }
+				else HUD->SetOsPage(ProbeStage == 3 ? 1 : ProbeStage == 5 ? 2 : 0);
+			}
+			if (ProbeFrame == 10 && (ProbeStage == 4 || ProbeStage == 6)) SlateTap(EKeys::Enter);
+			if (ProbeFrame == 20) {
+				if (ProbeStage == 4 && Commission->GetState() != ELakesideCommissionState::Accepted) return Fail(TEXT("mail accept input"));
+				if (ProbeStage == 6 && !Commission->IsDelivered()) return Fail(TEXT("mail settlement input"));
+				ScrollProbe = StaticCastSharedPtr<SScrollBox>(FindSlateType(HUD->GetRootWidget(), TEXT("SScrollBox")));
+				if (!ScrollProbe.IsValid()) {
+					return Fail(TEXT("missing scroll container"));
+				} else {
+					ScrollEnd = ScrollProbe->GetScrollOffsetOfEnd();
+					const auto Geo = ScrollProbe->GetCachedGeometry();
+					PendingClickPos = Geo.LocalToAbsolute(Geo.GetLocalSize() * .5f);
+					SlateWheel(PendingClickPos, -100.f);
+				}
+			}
+			if (ProbeFrame == 60 && ScrollProbe.IsValid()) {
+				ScrollWheelOffset = ScrollProbe->GetScrollOffset();
+				if (ScrollEnd > 1 && FMath::Abs(ScrollWheelOffset - ScrollEnd) > 2.f) return Fail(TEXT("wheel did not reach end"));
+				SlateWheel(PendingClickPos, 100.f);
+			}
+			if (ProbeFrame == 100 && ScrollProbe.IsValid() && ScrollEnd > 1) {
+				if (ScrollProbe->GetScrollOffset() > 2.f) return Fail(TEXT("wheel did not return to top"));
+				auto Bar = StaticCastSharedPtr<SScrollBar>(FindSlateType(ScrollProbe, TEXT("SScrollBar")));
+				if (!Bar.IsValid()) return Fail(TEXT("missing scrollbar"));
+				const auto Geo = Bar->GetCachedGeometry();
+				PendingClickPos = Geo.LocalToAbsolute(FVector2D(Geo.GetLocalSize().X * .5f, Geo.GetLocalSize().Y * Bar->ThumbSizeFraction() * .5f));
+				if (!SlateMouseDown(PendingClickPos)) return Fail(TEXT("scrollbar down unhandled"));
+			}
+			if (ProbeFrame == 104 && ScrollProbe.IsValid() && ScrollEnd > 1) {
+				auto Bar = FindSlateType(ScrollProbe, TEXT("SScrollBar"));
+				if (!Bar.IsValid() || !Bar->HasMouseCapture()) return Fail(TEXT("scrollbar did not capture drag"));
+				const auto Geo = Bar->GetCachedGeometry();
+				PendingClickPos = Geo.LocalToAbsolute(FVector2D(Geo.GetLocalSize().X * .5f, Geo.GetLocalSize().Y));
+				// Slate intentionally suppresses synthetic moves while a widget owns capture.
+				SlateMouseMove(PendingClickPos, false);
+			}
+			if (ProbeFrame == 108 && ScrollProbe.IsValid() && ScrollEnd > 1) SlateMouseUp(PendingClickPos);
+			if (ProbeFrame == 140) {
+				if (ScrollProbe.IsValid()) {
+					UE_LOG(LogLakeside, Display, TEXT("DeviceScrollQA dragcheck stage=%d end=%.2f actual=%.2f"), ProbeStage, ScrollEnd, ScrollProbe->GetScrollOffset());
+					if (ScrollEnd > 1 && FMath::Abs(ScrollProbe->GetScrollOffset() - ScrollEnd) > 2.f) return Fail(TEXT("drag did not reach end"));
+					auto LastText = LastSlateText(ScrollProbe);
+					if (!LastText.IsValid()) return Fail(TEXT("missing final text"));
+					const auto TextGeo = LastText->GetCachedGeometry();
+					const auto ViewGeo = ScrollProbe->GetCachedGeometry();
+					const FVector2D Bottom = ViewGeo.AbsoluteToLocal(TextGeo.LocalToAbsolute(TextGeo.GetLocalSize()));
+					if (Bottom.Y > ViewGeo.GetLocalSize().Y + 2.f || Bottom.Y < 0.f) return Fail(TEXT("last text clipped at end"));
+					UE_LOG(LogLakeside, Display, TEXT("DeviceScrollQA stage=%d end=%.2f wheel=%.2f drag=%.2f"),
+						ProbeStage, ScrollEnd, ScrollWheelOffset, ScrollProbe->GetScrollOffset());
+				}
+				if (ProbeStage == 0 || ProbeStage == 1 || ProbeStage == 4 || ProbeStage == 5 || ProbeStage == 6 || ProbeStage == 7) {
+					FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("scroll_%02d_bottom"), ProbeStage), true, false);
+				}
+			}
+			if (ProbeFrame == 150) {
+				if (FScreenshotRequest::IsScreenshotRequested()) { --ProbeFrame; return true; }
+				SlateTap(EKeys::Escape);
+			}
+			if (ProbeFrame == 154) {
+				if (HUD->IsDeviceOpen() || PC->IsMoveInputIgnored() || PC->IsLookInputIgnored() || PC->bShowMouseCursor || !FocusOnGameViewport(World))
+					return Fail(TEXT("close focus or input"));
+				Pawn->SetActorLocation(FVector(-675,-120,124), false, nullptr, ETeleportType::TeleportPhysics);
+				DeviceMoveStart = Pawn->GetActorLocation(); DeviceYawStart = PC->GetControlRotation().Yaw;
+				SlateKey(EKeys::D, true);
+			}
+			if (ProbeFrame > 154 && ProbeFrame < 165)
+				PC->InputKey(FInputKeyEventArgs(World->GetGameViewport()->Viewport, FInputDeviceId::CreateFromInternalId(0), EKeys::MouseX, 2.f, World->GetDeltaSeconds(), 1, FPlatformTime::Cycles64()));
+			if (ProbeFrame == 170) {
+				SlateKey(EKeys::D, false);
+				if (FVector::Dist2D(DeviceMoveStart, Pawn->GetActorLocation()) < 5.f || FMath::Abs(FMath::FindDeltaAngleDegrees(DeviceYawStart, PC->GetControlRotation().Yaw)) < 1.f)
+					return Fail(TEXT("movement or look did not resume"));
+				Pawn->SetActorLocation(FVector(240,20,124), false, nullptr, ETeleportType::TeleportPhysics);
+				UE_LOG(LogLakeside, Display, TEXT("DeviceScrollQA stage=%d closed ok"), ProbeStage);
+				++ProbeStage; ProbeFrame = 0;
+			}
+			return true;
 		}
 
 		bool TickDeviceMouseShot(APlayerController* PC, ALakesideCharacter* Pawn)
@@ -1914,7 +2066,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bDeviceShot || bDeviceMouseShot || bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -1922,6 +2074,7 @@ namespace LakesideDisplayQA
 			{
 				return TickPerfSweep(PC, Pawn);
 			}
+			if (bDeviceScrollShot) return TickDeviceScrollShot(PC, Pawn);
 			if (bDeviceMouseShot) return TickDeviceMouseShot(PC, Pawn);
 			if (bDeviceShot) return TickDeviceShot(PC, Pawn);
 			if (bGuideShot) return TickGuideShot(PC, Pawn);
@@ -2066,6 +2219,7 @@ namespace LakesideDisplayQA
 			Run.bCarryShot = FParse::Param(FCommandLine::Get(), TEXT("CarryShot"));
 			Run.bGuideShot = FParse::Param(FCommandLine::Get(), TEXT("GuideShot"));
 			Run.bDeviceShot = FParse::Param(FCommandLine::Get(), TEXT("DeviceShot"));
+			Run.bDeviceScrollShot = FParse::Param(FCommandLine::Get(), TEXT("DeviceScrollShot"));
 			Run.bDeviceMouseShot = FParse::Param(FCommandLine::Get(), TEXT("DeviceMouseShot"));
 			FParse::Value(FCommandLine::Get(), TEXT("DevicePhase="), Run.DevicePhase);
 			Run.bFurnitureShot = FParse::Param(FCommandLine::Get(), TEXT("FurnitureShot"));
