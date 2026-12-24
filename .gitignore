@@ -16,6 +16,7 @@ godot-lakeside/build/
 # IDE
 .idea/
 .vscode/
+/.workbuddy-ai/
 
 # Python cache
 __pycache__/
