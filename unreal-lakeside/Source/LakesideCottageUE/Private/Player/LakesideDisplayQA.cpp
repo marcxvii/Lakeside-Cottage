@@ -2300,6 +2300,134 @@ namespace LakesideDisplayQA
 			return 0;
 		}
 
+		bool bHomeFlowShot = false;
+		bool bHomeResume = false;
+		bool TickHomeFlowShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			auto* World = PC->GetWorld();
+			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			auto* Commission = World->GetSubsystem<ULakesideCommissionSubsystem>();
+			ALakesideTrashActor* Trash = nullptr;
+			ALakesideTrashBinActor* Bin = nullptr;
+			ALakesideCarryItemActor* Carry = nullptr;
+			ALakesideInstallSlotActor* Slot = nullptr;
+			ALakesidePaintWallActor* Wall = nullptr;
+			for (TActorIterator<ALakesideTrashActor> It(World); It; ++It) if (It->ActorHasTag(TEXT("M2_Trash_Box1"))) Trash = *It;
+			for (TActorIterator<ALakesideTrashBinActor> It(World); It; ++It) Bin = *It;
+			for (TActorIterator<ALakesideCarryItemActor> It(World); It; ++It) if (It->ActorHasTag(TEXT("M2_Carry_Firewood"))) Carry = *It;
+			for (TActorIterator<ALakesideInstallSlotActor> It(World); It; ++It) if (It->ActorHasTag(TEXT("M2_CarrySlot_Firewood"))) Slot = *It;
+			for (TActorIterator<ALakesidePaintWallActor> It(World); It; ++It) if (It->ActorHasTag(TEXT("M2_PaintWall_Living"))) Wall = *It;
+			auto Fail = [&](const TCHAR* Why) {
+				UE_LOG(LogLakeside, Error, TEXT("HomeFlowQA failed stage=%d why=%s prompt=%s loc=%s"), ProbeStage, Why,
+					*Pawn->GetInteractComponent()->GetFocusedPrompt().ToString(), *Pawn->GetActorLocation().ToString());
+				FPlatformMisc::RequestExit(false, TEXT("HomeFlowQA.Failed")); return false;
+			};
+			if (!HUD || !Save || !Reno || !Commission || !Trash || !Bin || !Carry || !Slot || !Wall) return Fail(TEXT("missing actors"));
+			auto Key = [PC](FKey K, EInputEvent E) {
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0), K, E, FPlatformTime::Cycles64()));
+			};
+			auto Tap = [&](FKey K) { Held = K; Key(K, IE_Pressed); };
+			auto Stand = [&](FVector P) { Pawn->SetActorLocation(P, false, nullptr, ETeleportType::TeleportPhysics); };
+			auto Face = [&](FVector P) { PC->SetControlRotation((P - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation()); };
+			const bool bPaint = ProbeStage == 5 || (ProbeStage >= 10 && ProbeStage <= 14) || ProbeStage == 16;
+			if (ProbeFrame++ == 0)
+			{
+				RenoStageAt = Age;
+				if (!Save->HasLoadedSave() || Commission->GetState() != ELakesideCommissionState::Delivered ||
+					Save->GetBalance() != 1120 || Save->GetToolLevel() != 2 || !Save->IsBeaconLit() || Reno->GetShedRemainingCount() != 0)
+					return Fail(TEXT("delivered save fixture mismatch"));
+				if (ProbeStage == 0) { Stand(FVector(-180,-160,124)); Face(Trash->GetComponentsBoundingBox(true).GetCenter()); }
+				if (ProbeStage == 3) { Stand(FVector(-180,-160,124)); Face(Trash->GetComponentsBoundingBox(true).GetCenter()); }
+				if (ProbeStage == 4) { Stand(FVector(-215,95,124)); Face(Bin->GetDropTargetLocation()); }
+				if (ProbeStage == 6) { Stand(FVector(-5,100,124)); Face(Carry->GetActorLocation()+FVector(0,0,25)); }
+				if (ProbeStage == 9) { Stand(FVector(-22,-390,124)); Face(Slot->GetActorLocation()); }
+				if (bPaint)
+				{
+					Stand(FVector(-155,-155,124));
+					const int32 Strip = ProbeStage == 5 || ProbeStage == 16 ? 0 : ProbeStage - 9;
+					const float Y = -Wall->WallDimensions.Y*.5f+(Strip+.5f)*Wall->WallDimensions.Y/Wall->GetTotalStripCount();
+					Face(Wall->GetActorTransform().TransformPosition(FVector(0,Y,112)));
+				}
+			}
+			if (bHomeResume)
+			{
+				if (Age-RenoStageAt < 1.f) return true;
+				if (Reno->GetHomeRemainingCount()!=8 || !Trash->IsCleared() || !Carry->IsInstalled() || !Slot->IsOccupied() || !Wall->IsFullyPainted() ||
+					Pawn->GetHeldTrash() || Pawn->GetCarriedItem() || Save->GetCompletedTargets().Num()!=5) return Fail(TEXT("restart progress"));
+				if (!bRequestedShot) { FScreenshotRequest::RequestScreenshot(FString(TEXT("home_19_restart")),true,false); bRequestedShot=true; return true; }
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				UE_LOG(LogLakeside, Display, TEXT("HomeFlowQA resume complete home=8 completed=5 balance=1120"));
+				FPlatformMisc::RequestExit(false,TEXT("HomeFlowQA.ResumeDone")); return false;
+			}
+			if (ProbeFrame == 12)
+			{
+				if (ProbeStage==1 || ProbeStage==3 || ProbeStage==4 || ProbeStage==6 || ProbeStage==9) Tap(EKeys::E);
+				if (ProbeStage==2) Tap(EKeys::Two);
+				if (ProbeStage==5 || ProbeStage==10) Tap(EKeys::Four);
+				if (ProbeStage==7) Tap(EKeys::M);
+				if (ProbeStage==8 || ProbeStage==18) Tap(EKeys::Escape);
+				if (ProbeStage==16) Tap(EKeys::C);
+				if (ProbeStage==17) Tap(EKeys::M);
+			}
+			// After closing the phone, change tools while carrying, then pick up again.
+			// The same unobstructed floor position is covered by CarryQA safe-drop checks.
+			if (ProbeStage==8 && ProbeFrame==24) PC->SetControlRotation(FRotator(10,90,0));
+			if (ProbeStage==8 && ProbeFrame==25) Tap(EKeys::Four);
+			if (ProbeStage==8 && ProbeFrame==35)
+			{
+				if (Carry->IsCarried() || Pawn->GetCarriedItem() || Carry->IsInstalled() || Pawn->GetCurrentTool()!=ELakesideTool::Roller)
+					return Fail(TEXT("carry tool switch did not safely drop"));
+				if (!FMath::IsNearlyEqual(Carry->GetActorLocation().Z,36.,1.)) return Fail(TEXT("carry drop floor"));
+				UE_LOG(LogLakeside,Display,TEXT("HomeFlowQA carry tool switch safe drop tool=4 home=%d"),Reno->GetHomeRemainingCount());
+				Face(Carry->GetActorLocation()+FVector(0,0,25));
+			}
+			if (ProbeStage==8 && ProbeFrame==50) Tap(EKeys::E);
+			if (ProbeFrame==25 && bPaint) Key(EKeys::LeftMouseButton, IE_Pressed);
+			if ((ProbeStage==7 || ProbeStage==17) && ProbeFrame==25) Tap(EKeys::Tab);
+			if (Age-RenoStageAt < 1.5f || ProbeFrame < (ProbeStage==8 ? 60 : 35)) return true;
+			if (bPaint) Key(EKeys::LeftMouseButton, IE_Released);
+			const int32 ExpectedHome = ProbeStage<4 ? 11 : ProbeStage<9 ? 10 : ProbeStage<14 ? 9 : 8;
+			if (Reno->GetHomeRemainingCount()!=ExpectedHome) return Fail(TEXT("home counter changed incorrectly"));
+			if ((ProbeStage==1 || ProbeStage==3) && (Pawn->GetHeldTrash()!=Trash || Pawn->GetCurrentTool()!=ELakesideTool::Hand)) return Fail(TEXT("pickup"));
+			if (ProbeStage==2 && (Pawn->GetHeldTrash() || Trash->IsCleared() || Pawn->GetCurrentTool()!=ELakesideTool::Mop)) return Fail(TEXT("tool switch dropped trash"));
+			if (ProbeStage>=4 && (!Trash->IsCleared() || Pawn->GetHeldTrash())) return Fail(TEXT("deposit"));
+			if (ProbeStage>=6 && ProbeStage<=8 && (Pawn->GetCarriedItem()!=Carry || !Carry->IsCarried())) return Fail(TEXT("carry lost"));
+			if (ProbeStage>=9 && (!Carry->IsInstalled() || !Slot->IsOccupied() || Pawn->GetCarriedItem())) return Fail(TEXT("install"));
+			const int32 ExpectedStrips = ProbeStage<5 ? 0 : ProbeStage<10 ? 1 : ProbeStage<15 ? ProbeStage-8 : 6;
+			if (Wall->GetPaintedStripCount()!=ExpectedStrips) return Fail(TEXT("paint progress lost across activities"));
+			if ((ProbeStage==7 || ProbeStage==17) && (!HUD->IsDeviceOpen() || HUD->GetPhoneTabIndex()!=1 || HUD->IsShowingShedList() || HUD->IsContextPromptVisible() || HUD->IsToolPromptVisible())) return Fail(TEXT("phone list or visibility"));
+			if ((ProbeStage==8 || ProbeStage==18) && HUD->IsDeviceOpen()) return Fail(TEXT("phone close"));
+			const FString ExpectedAction=FString::Printf(TEXT("工钱已到账，小屋还有 %d 件家务可做"),ExpectedHome);
+			if (HUD->GetCommissionNextAction()!=ExpectedAction) return Fail(TEXT("next action"));
+			if (!HUD->IsDeviceOpen())
+			{
+				const bool bTrashHint = WidgetTreeHasText(HUD->GetRootWidget(), TEXT("对准餐桌旁的废料筐按 E 放入"));
+				const bool bCarryHint = WidgetTreeHasText(HUD->GetRootWidget(), TEXT("对准壁炉右侧标记按 E 安放"));
+				if (bTrashHint != (Pawn->GetHeldTrash()!=nullptr) || bCarryHint != (Pawn->GetCarriedItem()!=nullptr))
+					return Fail(TEXT("stale or missing held-item guidance"));
+				const FString Summary=FString::Printf(TEXT("已完成 %d 件，还剩 %d 件"),11-ExpectedHome,ExpectedHome);
+				if (!WidgetTreeHasText(HUD->GetRootWidget(),Summary) || !WidgetTreeHasText(HUD->GetRootWidget(),ExpectedAction))
+					return Fail(TEXT("rendered tracker count or action"));
+			}
+			if (!bRequestedShot && (ProbeStage==1 || ProbeStage==6 || ProbeStage==8 || ProbeStage==15 || ProbeStage==17))
+			{
+				FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("home_%02d"),ProbeStage),true,false); bRequestedShot=true; return true;
+			}
+			if (FScreenshotRequest::IsScreenshotRequested()) return true;
+			UE_LOG(LogLakeside, Display,TEXT("HomeFlowQA stage=%d home=%d strips=%d held=%d carried=%d prompt=%s"),ProbeStage,ExpectedHome,ExpectedStrips,
+				Pawn->GetHeldTrash()!=nullptr,Pawn->GetCarriedItem()!=nullptr,*Pawn->GetInteractComponent()->GetFocusedPrompt().ToString());
+			if (ProbeStage==18)
+			{
+				if (Save->GetCompletedTargets().Num()!=5) return Fail(TEXT("completed IDs"));
+				UE_LOG(LogLakeside,Display,TEXT("HomeFlowQA complete home=8 completed=5 balance=1120"));
+				FPlatformMisc::RequestExit(false,TEXT("HomeFlowQA.Done")); return false;
+			}
+			++ProbeStage; ProbeFrame=0; bRequestedShot=false; return true;
+		}
+
 		bool TickOrderFlowShot(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
 			UWorld* World = PC->GetWorld();
@@ -3002,7 +3130,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -3014,6 +3142,7 @@ namespace LakesideDisplayQA
 			if (bDeviceMouseShot) return TickDeviceMouseShot(PC, Pawn);
 			if (bDeviceShot) return TickDeviceShot(PC, Pawn);
 			if (bGuideShot) return TickGuideShot(PC, Pawn);
+			if (bHomeFlowShot) return TickHomeFlowShot(PC, Pawn);
 			if (bOrderFlowShot) return TickOrderFlowShot(PC, Pawn);
 			if (bRenoShot) return TickRenoShot(PC, Pawn);
 			if (bSettlementShot) return TickSettlementShot(PC, Pawn);
@@ -3155,6 +3284,8 @@ namespace LakesideDisplayQA
 			Run.bCleanShot = FParse::Param(FCommandLine::Get(), TEXT("CleanShot"));
 			Run.bCarryShot = FParse::Param(FCommandLine::Get(), TEXT("CarryShot"));
 			Run.bGuideShot = FParse::Param(FCommandLine::Get(), TEXT("GuideShot"));
+			Run.bHomeFlowShot = FParse::Param(FCommandLine::Get(), TEXT("HomeFlowShot"));
+			Run.bHomeResume = FParse::Param(FCommandLine::Get(), TEXT("HomeResume"));
 			Run.bOrderFlowShot = FParse::Param(FCommandLine::Get(), TEXT("OrderFlowShot"));
 			FParse::Value(FCommandLine::Get(), TEXT("OrderFlowPhase="), Run.OrderPhase);
 			FParse::Value(FCommandLine::Get(), TEXT("OrderExpectedBalance="), Run.FlowExpectedBalance);

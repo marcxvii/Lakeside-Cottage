@@ -1382,7 +1382,7 @@ void ALakesideHUD::RebuildQuestTracker()
 		}
 	}
 
-	// Override top pending guidance if the player is actively holding trash or carrying firewood.
+	// Keep the held-item action separate from unrelated pending errands.
 	FString ActiveHintOverride;
 	if (!bShedFocus)
 	{
@@ -1489,15 +1489,25 @@ void ALakesideHUD::RebuildQuestTracker()
 	{
 		TSharedRef<SVerticalBox> ObjBox = SNew(SVerticalBox);
 
+		if (!ActiveHintOverride.IsEmpty())
+		{
+			ObjBox->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 7.0f)
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+				.ColorAndOpacity(FSlateColor(LakesideUI::AccentAmber))
+				.WrapTextAt(270.0f)
+				.Text(FText::FromString(ActiveHintOverride))
+			];
+		}
 		for (int32 i = 0; i < Pending.Num(); ++i)
 		{
-			const bool bIsFirst = (i == 0);
-			const FString UseHint = (bIsFirst && !ActiveHintOverride.IsEmpty()) ? ActiveHintOverride : Pending[i].Hint;
+			const bool bShowHint = (i == 0) && ActiveHintOverride.IsEmpty();
 			ObjBox->AddSlot()
 				.AutoHeight()
 				.Padding(0.0f, 0.0f, 0.0f, 5.0f)
 				[
-					BuildObjectiveRow(Pending[i].Action, UseHint, false, bIsFirst, 232.0f)
+					BuildObjectiveRow(Pending[i].Action, Pending[i].Hint, false, bShowHint, 232.0f)
 				];
 		}
 

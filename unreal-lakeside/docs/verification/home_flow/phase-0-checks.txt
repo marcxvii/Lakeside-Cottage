@@ -1,0 +1,23 @@
+[2026.12.24-11.05.22:125][460]LogLakeside: Display: HomeFlowQA stage=0 home=11 strips=0 held=0 carried=0 prompt=E 拾取旧纸箱
+[2026.12.24-11.05.24:136][704]LogLakeside: Display: HomeFlowQA stage=1 home=11 strips=0 held=1 carried=0 prompt=
+[2026.12.24-11.05.25:643][943]LogLakeside: Display: HomeFlowQA stage=2 home=11 strips=0 held=0 carried=0 prompt=
+[2026.12.24-11.05.27:153][179]LogLakeside: Display: HomeFlowQA stage=3 home=11 strips=0 held=1 carried=0 prompt=E 换拖把擦洗
+[2026.12.24-11.05.28:667][385]LogLakeside: Display: HomeFlowQA stage=4 home=10 strips=0 held=0 carried=0 prompt=
+[2026.12.24-11.05.30:179][569]LogLakeside: Display: HomeFlowQA stage=5 home=10 strips=1 held=0 carried=0 prompt=按住左键刷上暖米白
+[2026.12.24-11.05.31:850][754]LogLakeside: Display: HomeFlowQA stage=6 home=10 strips=1 held=0 carried=1 prompt=
+[2026.12.24-11.05.33:357][995]LogLakeside: Display: HomeFlowQA stage=7 home=10 strips=1 held=0 carried=1 prompt=
+[2026.12.24-11.05.33:581][ 29]LogLakeside: Display: HomeFlowQA carry tool switch safe drop tool=4 home=10
+[2026.12.24-11.05.35:039][220]LogLakeside: Display: HomeFlowQA stage=8 home=10 strips=1 held=0 carried=1 prompt=
+[2026.12.24-11.05.36:550][435]LogLakeside: Display: HomeFlowQA stage=9 home=9 strips=1 held=0 carried=0 prompt=
+[2026.12.24-11.05.38:060][646]LogLakeside: Display: HomeFlowQA stage=10 home=9 strips=2 held=0 carried=0 prompt=按住左键刷上暖米白
+[2026.12.24-11.05.39:569][855]LogLakeside: Display: HomeFlowQA stage=11 home=9 strips=3 held=0 carried=0 prompt=按住左键刷上暖米白
+[2026.12.24-11.05.41:082][ 82]LogLakeside: Display: HomeFlowQA stage=12 home=9 strips=4 held=0 carried=0 prompt=按住左键刷上暖米白
+[2026.12.24-11.05.42:587][320]LogLakeside: Display: HomeFlowQA stage=13 home=9 strips=5 held=0 carried=0 prompt=按住左键刷上暖米白
+[2026.12.24-11.05.44:098][556]LogLakeside: Display: HomeFlowQA stage=14 home=8 strips=6 held=0 carried=0 prompt=按住左键重新刷上暖米白
+[2026.12.24-11.05.45:769][797]LogLakeside: Display: HomeFlowQA stage=15 home=8 strips=6 held=0 carried=0 prompt=按住左键重新刷上暖米白
+[2026.12.24-11.05.47:280][ 36]LogLakeside: Display: HomeFlowQA stage=16 home=8 strips=6 held=0 carried=0 prompt=按住左键重新刷上雾浅灰
+[2026.12.24-11.05.48:906][276]LogLakeside: Display: HomeFlowQA stage=17 home=8 strips=6 held=0 carried=0 prompt=按住左键重新刷上雾浅灰
+[2026.12.24-11.05.50:415][519]LogLakeside: Display: HomeFlowQA stage=18 home=8 strips=6 held=0 carried=0 prompt=按住左键重新刷上雾浅灰
+[2026.12.24-11.05.50:415][519]LogLakeside: Display: HomeFlowQA complete home=8 completed=5 balance=1120
+[2026.12.24-11.05.50:415][520]LogWindows: FPlatformMisc::RequestExit(0, HomeFlowQA.Done)
+[2026.12.24-11.05.50:415][520]LogWindows: FPlatformMisc::RequestExitWithStatus(0, 0, HomeFlowQA.Done)

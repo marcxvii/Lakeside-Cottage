@@ -1,0 +1,37 @@
+{
+  "run": "Saved/home-flow-wrj8ei9c",
+  "seed": "Saved/order-flow-yp8g198m",
+  "seed_sha256": "2d2109a0cc09fcb3a86c9f8610df0b1b9f147ef3592dabc4929a22450368b8c0",
+  "final_save_sha256": "72d8dfc948f69cdb3109aa002d7c93ea3d7c3a4c8344ae78af1f06abc21eaa8e",
+  "real_saves_unchanged": true,
+  "stages": 19,
+  "runs": [
+    {
+      "phase": 0,
+      "exit_code": 0,
+      "reason": "ok",
+      "errors": 0,
+      "screenshots": [
+        "home_01.png",
+        "home_06.png",
+        "home_08.png",
+        "home_15.png",
+        "home_17.png"
+      ]
+    },
+    {
+      "phase": 1,
+      "exit_code": 0,
+      "reason": "ok",
+      "errors": 0,
+      "screenshots": [
+        "home_01.png",
+        "home_06.png",
+        "home_08.png",
+        "home_15.png",
+        "home_17.png",
+        "home_19_restart.png"
+      ]
+    }
+  ]
+}
