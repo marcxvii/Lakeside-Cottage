@@ -3323,6 +3323,18 @@ namespace LakesideDisplayQA
 		float ExtrasProgressAt = 0.f;
 		float ExtrasShotWaitAt = 0.f;
 		TMap<FString, float> ExtrasInit;
+		bool bExtrasMidSampled = false;
+		bool bExtrasReversed = false;
+		float ExtrasMidFactor = -1.f;
+		float ExtrasMidPitch = 0.f;
+		float ExtrasOnPitch = 0.f;
+		float ExtrasOffPitch = 0.f;
+		float ExtrasPorchOnPitch = 0.f;
+		int32 ExtrasFadeAttempts = 0;
+		int32 ExtrasRetrySeg = 0;
+		float ExtrasReverseFactor = -1.f;
+		float ExtrasReversePitch = 0.f;
+		bool bExtrasRecoverySampled = false;
 
 		bool TickHomeExtrasShot(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
@@ -3348,6 +3360,8 @@ namespace LakesideDisplayQA
 					ProbeStage, *Pawn->GetActorLocation().ToString(), *Pawn->GetInteractComponent()->GetFocusedPrompt().ToString());
 				++ProbeStage; ProbeFrame = 0; bExtrasActed = false; ExtrasAt = Age; ExtrasActAt = 0.f;
 				ExtrasSeg = 0; ExtrasBestDist = 1e20f; ExtrasProgressAt = Age;
+				bExtrasMidSampled = false; bExtrasReversed = false; ExtrasMidFactor = -1.f;
+				ExtrasFadeAttempts = 0; ExtrasRetrySeg = 0; ExtrasReverseFactor = -1.f; bExtrasRecoverySampled = false;
 				if (bShot) { FScreenshotRequest::RequestScreenshot(true); bExtrasPendingShot = true; ExtrasShotWaitAt = Age; }
 				return true;
 			};
@@ -3424,6 +3438,10 @@ namespace LakesideDisplayQA
 				auto* DoorBack = FindDoorBack();
 				if (!SwInt || !SwPorch || !Seat || !DoorBack) return Fail(TEXT("actor missing"));
 				if (!SwInt->IsLightOn() || !SwPorch->IsLightOn()) return Fail(TEXT("switches start off"));
+				if (SwInt->IsTransitioning() || SwPorch->IsTransitioning()) return Fail(TEXT("switches not snapped at load"));
+				if (FMath::Abs(SwInt->GetCurrentIntensityFactor() - 1.f) > 0.001f) return Fail(TEXT("interior factor not snapped on at load"));
+				ExtrasOnPitch = SwInt->GetTogglePitchDegrees();
+				ExtrasPorchOnPitch = SwPorch->GetTogglePitchDegrees();
 				if (DoorBack->IsOpen()) return Fail(TEXT("back door starts open"));
 				const TCHAR* Labels[] = {TEXT("CABIN_Light_0"), TEXT("CABIN_Light_1"), TEXT("CABIN_Light_2"), TEXT("CABIN_Light_Bedroom"), TEXT("CABIN_Light_Study"), TEXT("PorchLight")};
 				for (const TCHAR* Label : Labels)
@@ -3440,14 +3458,49 @@ namespace LakesideDisplayQA
 				auto* SwInt = FindSwitch(TEXT("Switch_Interior"));
 				if (!SwInt) return Fail(TEXT("interior switch missing"));
 				AimAt(SwInt->GetActorLocation());
+				if (ExtrasSeg == 2)
+				{
+					// Retry loop-back after a frame gap skipped the sample window: return to on, then fade again.
+					if (!bExtrasActed && Focused() == SwInt) { TapE(); bExtrasActed = true; ExtrasActAt = Age; }
+					if (bExtrasActed && Age - ExtrasActAt > 0.4f)
+					{
+						if (!SwInt->IsLightOn() || SwInt->IsTransitioning()) return Fail(TEXT("interior retry back-on failed"));
+						ExtrasSeg = 0; bExtrasActed = false; ExtrasActAt = 0.f;
+					}
+					return true;
+				}
 				if (!bExtrasActed && Focused() == SwInt) { TapE(); bExtrasActed = true; ExtrasActAt = Age; }
+				if (bExtrasActed && !bExtrasMidSampled)
+				{
+					const float* Init0 = ExtrasInit.Find(TEXT("CABIN_Light_0"));
+					const float I0 = LightIntensity(TEXT("CABIN_Light_0"));
+					if (Init0 && *Init0 > 0.f && I0 > 0.01f)
+					{
+						const float FactorNow = I0 / (*Init0);
+						if (FactorNow > 0.05f && FactorNow < 0.95f)
+						{
+							bExtrasMidSampled = true; ExtrasMidFactor = FactorNow; ExtrasMidPitch = SwInt->GetTogglePitchDegrees();
+						}
+					}
+				}
 				if (bExtrasActed && Age - ExtrasActAt > 0.4f)
 				{
+					if (!bExtrasMidSampled)
+					{
+						if (ExtrasFadeAttempts == 0) { ExtrasFadeAttempts = 1; ExtrasSeg = 2; bExtrasActed = false; ExtrasActAt = 0.f; return true; }
+						return Fail(TEXT("interior fade mid sample missing after retry"));
+					}
 					if (SwInt->IsLightOn()) return Fail(TEXT("interior switch stayed on"));
+					if (SwInt->IsTransitioning()) return Fail(TEXT("interior still transitioning"));
+					if (FMath::Abs(SwInt->GetCurrentIntensityFactor()) > 0.001f) return Fail(TEXT("interior factor residual"));
+					ExtrasOffPitch = SwInt->GetTogglePitchDegrees();
+					if (FMath::Abs(ExtrasOffPitch - ExtrasOnPitch) < 20.f) return Fail(TEXT("toggle pitch did not change"));
 					const TCHAR* Labels[] = {TEXT("CABIN_Light_0"), TEXT("CABIN_Light_1"), TEXT("CABIN_Light_2"), TEXT("CABIN_Light_Bedroom"), TEXT("CABIN_Light_Study")};
 					for (const TCHAR* Label : Labels)
 						if (LightIntensity(Label) > 0.01f) return Fail(TEXT("interior light not zero"));
 					if (!PromptHas(TEXT("开灯"))) return Fail(TEXT("interior prompt not reopen"));
+					UE_LOG(LogLakeside, Display, TEXT("HomeExtrasQA lightfade stage=1 midFactor=%.3f startPitch=%.1f midPitch=%.1f endPitch=%.1f"),
+						ExtrasMidFactor, ExtrasOnPitch, ExtrasMidPitch, ExtrasOffPitch);
 					return Advance(true);
 				}
 				return true;
@@ -3457,12 +3510,77 @@ namespace LakesideDisplayQA
 				auto* SwInt = FindSwitch(TEXT("Switch_Interior"));
 				if (!SwInt) return Fail(TEXT("interior switch missing"));
 				AimAt(SwInt->GetActorLocation());
+				const float* Init0 = ExtrasInit.Find(TEXT("CABIN_Light_0"));
+				if (!Init0 || *Init0 <= 0.f) return Fail(TEXT("interior init missing"));
+				if (ExtrasSeg == 3)
+				{
+					// Retry loop-back to off after a frame gap skipped the sample window.
+					if (!bExtrasActed && Focused() == SwInt) { TapE(); bExtrasActed = true; ExtrasActAt = Age; }
+					if (bExtrasActed && Age - ExtrasActAt > 0.4f)
+					{
+						if (SwInt->IsLightOn() || SwInt->IsTransitioning()) return Fail(TEXT("interior retry back-off failed"));
+						ExtrasSeg = ExtrasRetrySeg; bExtrasActed = false; ExtrasActAt = 0.f;
+					}
+					return true;
+				}
+				if (ExtrasSeg == 0)
+				{
+					if (!bExtrasActed && Focused() == SwInt) { TapE(); bExtrasActed = true; ExtrasActAt = Age; }
+					if (bExtrasActed && !bExtrasReversed)
+					{
+						const float FactorNow = LightIntensity(TEXT("CABIN_Light_0")) / (*Init0);
+						if (FactorNow > 0.2f && FactorNow < 0.8f)
+						{
+							ExtrasReverseFactor = FactorNow; ExtrasReversePitch = SwInt->GetTogglePitchDegrees();
+							TapE(); bExtrasReversed = true; ++ExtrasSeg; ExtrasActAt = Age;
+							UE_LOG(LogLakeside, Display, TEXT("HomeExtrasQA lightreverse stage=2 reverseFactor=%.3f reversePitch=%.1f startPitch=%.1f targetPitch=%.1f"),
+								ExtrasReverseFactor, ExtrasReversePitch, ExtrasOnPitch, ExtrasOffPitch);
+						}
+					}
+					if (bExtrasActed && !bExtrasReversed && Age - ExtrasActAt > 0.4f)
+					{
+						if (ExtrasFadeAttempts == 0) { ExtrasFadeAttempts = 1; ExtrasRetrySeg = 0; ExtrasSeg = 3; bExtrasActed = false; ExtrasActAt = 0.f; return true; }
+						return Fail(TEXT("interior fade-in mid sample missing after retry"));
+					}
+					return true;
+				}
+				if (ExtrasSeg == 1)
+				{
+					if (Age - ExtrasActAt > 0.4f)
+					{
+						if (SwInt->IsLightOn()) return Fail(TEXT("reverse did not turn off"));
+						if (SwInt->IsTransitioning()) return Fail(TEXT("reverse still transitioning"));
+						if (FMath::Abs(SwInt->GetCurrentIntensityFactor()) > 0.001f) return Fail(TEXT("reverse factor residual"));
+						if (LightIntensity(TEXT("CABIN_Light_0")) > 0.01f) return Fail(TEXT("reverse light residual"));
+						if (FMath::Abs(SwInt->GetTogglePitchDegrees() - ExtrasOffPitch) > 0.5f) return Fail(TEXT("reverse pitch not at off"));
+						++ExtrasSeg; bExtrasActed = false; ExtrasActAt = 0.f;
+					}
+					return true;
+				}
 				if (!bExtrasActed && Focused() == SwInt) { TapE(); bExtrasActed = true; ExtrasActAt = Age; }
+				if (bExtrasActed && !bExtrasRecoverySampled)
+				{
+					const float FactorNow = LightIntensity(TEXT("CABIN_Light_0")) / (*Init0);
+					if (FactorNow > 0.05f && FactorNow < 0.95f)
+					{
+						bExtrasRecoverySampled = true; ExtrasMidFactor = FactorNow; ExtrasMidPitch = SwInt->GetTogglePitchDegrees();
+					}
+				}
 				if (bExtrasActed && Age - ExtrasActAt > 0.4f)
 				{
+					if (!bExtrasRecoverySampled)
+					{
+						if (ExtrasFadeAttempts == 0) { ExtrasFadeAttempts = 1; ExtrasRetrySeg = 2; ExtrasSeg = 3; bExtrasActed = false; ExtrasActAt = 0.f; return true; }
+						return Fail(TEXT("interior recovery mid sample missing after retry"));
+					}
 					if (!SwInt->IsLightOn()) return Fail(TEXT("interior switch stayed off"));
+					if (SwInt->IsTransitioning()) return Fail(TEXT("interior still transitioning after restore"));
+					if (FMath::Abs(SwInt->GetCurrentIntensityFactor() - 1.f) > 0.001f) return Fail(TEXT("factor not restored to one"));
+					if (FMath::Abs(SwInt->GetTogglePitchDegrees() - ExtrasOnPitch) > 0.5f) return Fail(TEXT("pitch not restored to on"));
 					if (!InteriorLabelsRestored()) return Fail(TEXT("interior intensities not restored"));
-					return Advance(false);
+					UE_LOG(LogLakeside, Display, TEXT("HomeExtrasQA lightfade stage=2 reverseFactor=%.3f recoveryFactor=%.3f startPitch=%.1f midPitch=%.1f endPitch=%.1f"),
+						ExtrasReverseFactor, ExtrasMidFactor, ExtrasOffPitch, ExtrasMidPitch, ExtrasOnPitch);
+					return Advance(true);
 				}
 				return true;
 			}
@@ -3477,12 +3595,46 @@ namespace LakesideDisplayQA
 				auto* SwPorch = FindSwitch(TEXT("Switch_Porch"));
 				if (!SwPorch) return Fail(TEXT("porch switch missing"));
 				AimAt(SwPorch->GetActorLocation());
+				if (ExtrasSeg == 2)
+				{
+					if (!bExtrasActed && Focused() == SwPorch) { TapE(); bExtrasActed = true; ExtrasActAt = Age; }
+					if (bExtrasActed && Age - ExtrasActAt > 0.4f)
+					{
+						if (!SwPorch->IsLightOn() || SwPorch->IsTransitioning()) return Fail(TEXT("porch retry back-on failed"));
+						ExtrasSeg = 0; bExtrasActed = false; ExtrasActAt = 0.f;
+					}
+					return true;
+				}
 				if (!bExtrasActed && Focused() == SwPorch) { TapE(); bExtrasActed = true; ExtrasActAt = Age; }
+				if (bExtrasActed && !bExtrasMidSampled)
+				{
+					const float* InitP = ExtrasInit.Find(TEXT("PorchLight"));
+					const float IP = LightIntensity(TEXT("PorchLight"));
+					if (InitP && *InitP > 0.f && IP > 0.01f)
+					{
+						const float FactorNow = IP / (*InitP);
+						if (FactorNow > 0.05f && FactorNow < 0.95f)
+						{
+							bExtrasMidSampled = true; ExtrasMidFactor = FactorNow; ExtrasMidPitch = SwPorch->GetTogglePitchDegrees();
+						}
+					}
+				}
 				if (bExtrasActed && Age - ExtrasActAt > 0.4f)
 				{
+					if (!bExtrasMidSampled)
+					{
+						if (ExtrasFadeAttempts == 0) { ExtrasFadeAttempts = 1; ExtrasSeg = 2; bExtrasActed = false; ExtrasActAt = 0.f; return true; }
+						return Fail(TEXT("porch fade mid sample missing after retry"));
+					}
 					if (SwPorch->IsLightOn()) return Fail(TEXT("porch switch stayed on"));
+					if (SwPorch->IsTransitioning()) return Fail(TEXT("porch still transitioning"));
+					if (FMath::Abs(SwPorch->GetCurrentIntensityFactor()) > 0.001f) return Fail(TEXT("porch factor residual"));
+					const float PorchOffPitch = SwPorch->GetTogglePitchDegrees();
+					if (FMath::Abs(PorchOffPitch - ExtrasPorchOnPitch) < 20.f) return Fail(TEXT("porch toggle pitch did not change"));
 					if (LightIntensity(TEXT("PorchLight")) > 0.01f) return Fail(TEXT("porch light not zero"));
 					if (!PromptHas(TEXT("开灯"))) return Fail(TEXT("porch prompt not reopen"));
+					UE_LOG(LogLakeside, Display, TEXT("HomeExtrasQA lightfade stage=4 midFactor=%.3f startPitch=%.1f midPitch=%.1f endPitch=%.1f"),
+						ExtrasMidFactor, ExtrasPorchOnPitch, ExtrasMidPitch, PorchOffPitch);
 					return Advance(true);
 				}
 				return true;

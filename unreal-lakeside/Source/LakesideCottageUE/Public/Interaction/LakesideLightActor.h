@@ -6,6 +6,8 @@
 #include "LakesideLightActor.generated.h"
 
 class ALight;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class UPointLightComponent;
 class USceneComponent;
 class UStaticMeshComponent;
@@ -28,11 +30,30 @@ public:
 	virtual bool CanInteract_Implementation(ALakesideCharacter* Interactor) const override;
 	virtual void Interact_Implementation(ALakesideCharacter* Interactor) override;
 
+	/** Animated toggle used by player interaction: fades from the current intensity over about 0.18s. */
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Light")
 	void SetLightOn(bool bNewOn);
 
+	/** Direct snap used by initial load / save restore so a scene never fades in from the wrong state. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Light")
+	void SetLightOnImmediate(bool bNewOn);
+
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Light")
 	bool IsLightOn() const { return bIsOn; }
+
+	/** 0 when fully off, 1 when fully on, between those values while a fade is running. */
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Light")
+	float GetCurrentIntensityFactor() const { return CurrentIntensityFactor; }
+
+	/** Current rocker pitch in degrees: negative is the on position, positive is off. */
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Light")
+	float GetTogglePitchDegrees() const { return CurrentTogglePitch; }
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Light")
+	bool IsTransitioning() const { return bLightTransitioning || bToggleTransitioning; }
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Light")
+	UStaticMeshComponent* GetToggleMesh() const { return ToggleMesh; }
 
 	UPROPERTY(BlueprintAssignable, Category = "Lakeside|Light")
 	FOnLightStateChanged OnLightStateChanged;
@@ -58,7 +79,9 @@ public:
 	FText TurnOffPromptText;
 
 protected:
+	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USceneComponent> SceneRoot;
@@ -66,13 +89,49 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> SwitchMesh;
 
+	/** Visual-only rocker pivot on +X panel face; rotation is about local pitch (Y) axis. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<USceneComponent> TogglePivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> ToggleMesh;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPointLightComponent> OwnPointLight;
 
 private:
 	void EnsureCachedIntensities();
-	void ApplyLightState();
+	void ApplyIntensityFactor(float Factor);
+	void SnapToState(bool bNewOn);
+	void UpdateToggleMaterial();
+
+	static constexpr float ToggleOnPitch = -16.0f;
+	static constexpr float ToggleOffPitch = 16.0f;
+	static constexpr float LightFadeSeconds = 0.18f;
+	static constexpr float ToggleFlipSeconds = 0.10f;
 
 	bool bIsOn = true;
 	TArray<float> CachedIntensities;
+
+	float CurrentIntensityFactor = 1.0f;
+	float CurrentTogglePitch = ToggleOnPitch;
+	float FromIntensityFactor = 1.0f;
+	float ToIntensityFactor = 1.0f;
+	float LightTransitionElapsed = 0.0f;
+	float LightTransitionDuration = 0.0f;
+	bool bLightTransitioning = false;
+	float FromTogglePitch = ToggleOnPitch;
+	float ToTogglePitch = ToggleOnPitch;
+	float ToggleTransitionElapsed = 0.0f;
+	float ToggleTransitionDuration = 0.0f;
+	bool bToggleTransitioning = false;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> ToggleMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> PanelMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> ToggleParentMaterial;
 };
