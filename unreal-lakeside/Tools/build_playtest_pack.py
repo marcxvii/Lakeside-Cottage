@@ -4,10 +4,14 @@
     python unreal-lakeside/Tools/build_playtest_pack.py
     python unreal-lakeside/Tools/build_playtest_pack.py --dry-run
     python unreal-lakeside/Tools/build_playtest_pack.py --out D:/Lakeside-Playtest --clientconfig Shipping
+    python unreal-lakeside/Tools/build_playtest_pack.py --skip-build --skip-cook
 
 正式打包前会检查编辑器占用、目标盘剩余空间和 CC0Import 目录。
 打包成功后会在目标目录生成 Play-Lakeside-Standalone.cmd。
 试玩存档固定写入目标目录下的 UserData，不碰开发工程的 Saved/SaveGames。
+本机试玩包固定加 -skipiostore 走遗留 Pak，不读 ZenServer oplog。
+注意 Saved/Cooked 若是旧 Zen cook 产物，直接 --skip-cook 会被 Staging 的
+zenfs.manifest 检查拦下，必须先按无 Zen 方式完整重 Cook 一次。
 """
 
 from __future__ import annotations
@@ -156,23 +160,34 @@ def launcher_cmd_text() -> str:
     return "\r\n".join(lines) + "\r\n"
 
 
-def build_command(uproject: Path, out_dir: Path, clientconfig: str) -> list[str]:
-    return [
+def build_command(
+    uproject: Path,
+    out_dir: Path,
+    clientconfig: str,
+    skip_build: bool = False,
+    skip_cook: bool = False,
+) -> list[str]:
+    # UAT 参数语义见 ProjectParams.cs：-skipbuild 置 Build=false，
+    # -skipcook 置 SkipCook=true 且 Cook=true；-skipiostore 让 Staging
+    # 不创建 IoStore 容器并跳过 Zen oplog 读取。不要传 -zenstore。
+    command = [
         str(RUNUAT_BAT),
         "BuildCookRun",
         f"-project={uproject}",
         "-noP4",
         "-platform=Win64",
         f"-clientconfig={clientconfig}",
-        "-build",
-        "-cook",
+        "-skipbuild" if skip_build else "-build",
+        "-skipcook" if skip_cook else "-cook",
         "-stage",
         "-pak",
+        "-skipiostore",
         "-archive",
         f"-archivedirectory={out_dir}",
         "-unattended",
         "-utf8output",
     ]
+    return command
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -195,10 +210,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--min-free-gb", type=int, default=MIN_FREE_GB, help="目标盘最少剩余空间 GB"
     )
+    parser.add_argument(
+        "--skip-build",
+        action="store_true",
+        help="跳过重新编译游戏二进制，即 RunUAT 的 -skipbuild",
+    )
+    parser.add_argument(
+        "--skip-cook",
+        action="store_true",
+        help="跳过 Cook，即 RunUAT 的 -skipcook。仅 Saved/Cooked 已是无 Zen 遗留 Cook 时可用",
+    )
     args = parser.parse_args(argv)
 
     uproject = find_uproject(PROJECT_DIR)
-    command = build_command(uproject, args.out, args.clientconfig)
+    command = build_command(
+        uproject, args.out, args.clientconfig, args.skip_build, args.skip_cook
+    )
 
     print("前置检查：")
     checks = run_checks(uproject, args.out, args.min_free_gb)
