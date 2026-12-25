@@ -31,6 +31,9 @@ public:
 	bool Strike(ALakesideCharacter* Interactor);
 
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	bool StrikeAtWorldPoint(ALakesideCharacter* Interactor, const FVector& WorldHitPoint, const FVector& WorldHitNormal);
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
 	void SetRepairedInstant(bool bSilent = false);
 
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
@@ -44,6 +47,19 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
 	int32 GetMaxHits() const { return MaxHits; }
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	bool IsSinking() const { return bSinking; }
+
+	/** True during the final 0.24s settle: repaired is committed, hiding is deferred. */
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	bool IsSettlingFinal() const { return bSettlingFinal; }
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	bool HasCompletionNotified() const { return bCompletionNotified; }
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	float GetCurrentDamageRatio() const { return CurrentDamageRatio; }
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lakeside|Renovation")
 	FText SpotLabel;
@@ -95,6 +111,8 @@ protected:
 private:
 	void ApplyDamagePose(float DamageRatio);
 	void ApplyRepairedVisibility(bool bRepairedState);
+	void FinalizeSettledRepair();
+	void NotifyRepairCompletedOnce();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> PlankMID;
@@ -104,6 +122,18 @@ private:
 
 	int32 HitsDone = 0;
 	bool bIsRepaired = false;
+	bool bFinalizedHidden = false;
+	bool bCompletionNotified = false;
+	float CurrentDamageRatio = 1.0f;
 	float BounceTimer = 0.0f;
 	bool bBouncing = false;
+	bool bSinking = false;
+	bool bSettlingFinal = false;
+	float SinkElapsed = 0.0f;
+	float SinkDuration = 0.20f;
+	float SinkFrom = 1.0f;
+	float SinkTo = 1.0f;
+	bool bHasPendingHit = false;
+	FVector PendingHitPoint = FVector::ZeroVector;
+	FVector PendingHitNormal = FVector::UpVector;
 };

@@ -33,7 +33,7 @@ assert "RepairQA completed input cooldown hold reset reload upgrade" in log
 stages = re.findall(r"RepairQA stage=(\d+) hits=([\d.]+) elapsed=([\d.]+)", log)
 assert len(stages) == 10, stages
 shots = sorted((saved / "Screenshots/WindowsEditor").glob("*.png"))
-assert len(shots) == 3, shots
+assert len(shots) == 5, shots
 report = {"exit_code": status, "stages": stages, "screenshots": [str(p) for p in shots]}
 (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 print(json.dumps(report, indent=2))

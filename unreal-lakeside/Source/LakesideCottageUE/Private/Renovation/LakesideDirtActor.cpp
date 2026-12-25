@@ -153,23 +153,72 @@ void ALakesideDirtActor::Interact_Implementation(ALakesideCharacter* Interactor)
 
 bool ALakesideDirtActor::Scrub(float DeltaTime, float ScrubSpeedMultiplier)
 {
+	return ScrubInternal(DeltaTime, ScrubSpeedMultiplier, false, FVector::ZeroVector, FVector::ZeroVector);
+}
+
+bool ALakesideDirtActor::ScrubAtWorldPoint(float DeltaTime, float ScrubSpeedMultiplier, const FVector& WorldHitPoint, const FVector& WorldHitNormal)
+{
+	return ScrubInternal(DeltaTime, ScrubSpeedMultiplier, true, WorldHitPoint, WorldHitNormal);
+}
+
+FVector ALakesideDirtActor::ProjectHitToSurface(const FVector& WorldHitPoint) const
+{
+	const FTransform ActorTransform = GetActorTransform();
+	FVector Local = ActorTransform.InverseTransformPosition(WorldHitPoint);
+	const float MarginX = FMath::Max(0.0f, StainExtent.X * 0.85f);
+	const float MarginY = FMath::Max(0.0f, StainExtent.Y * 0.85f);
+	Local.X = FMath::Clamp(Local.X, -MarginX, MarginX);
+	Local.Y = FMath::Clamp(Local.Y, -MarginY, MarginY);
+	Local.Z = 0.8f;
+	return ActorTransform.TransformPosition(Local);
+}
+
+FVector ALakesideDirtActor::GetSurfaceCenterWorld() const
+{
+	return GetActorTransform().TransformPosition(FVector(0.0f, 0.0f, 0.8f));
+}
+
+void ALakesideDirtActor::SpawnScrubParticles(const FVector& WorldPoint, const FVector& WorldNormal, int32 Count, float Speed, float ParticleSize, const FLinearColor& Color)
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
+		{
+			Sub->SpawnBurstParticles(WorldPoint + WorldNormal * 1.0f, WorldNormal, Color, Count, Speed, ParticleSize, 8.0f, 0.30f, 0.85f);
+		}
+	}
+}
+
+bool ALakesideDirtActor::ScrubInternal(float DeltaTime, float ScrubSpeedMultiplier, bool bHasHit, const FVector& WorldHitPoint, const FVector& WorldHitNormal)
+{
 	if (bIsCleaned)
 	{
 		return false;
 	}
 
+	if (bHasHit)
+	{
+		LastHitNormal = (WorldHitNormal.IsNearlyZero() || WorldHitNormal.ContainsNaN()) ? GetActorUpVector() : WorldHitNormal.GetSafeNormal();
+		if (!LastHitNormal.IsNearlyZero())
+		{
+			const FVector SafeHitPoint = WorldHitPoint.ContainsNaN() ? GetActorLocation() : WorldHitPoint;
+			LastHitPoint = ProjectHitToSurface(SafeHitPoint);
+			bHasLastHitPoint = true;
+		}
+	}
+
 	CleanProgress = FMath::Clamp(CleanProgress + (DeltaTime * ScrubSpeedMultiplier) / FMath::Max(0.2f, ScrubDuration), 0.0f, 1.0f);
 	LastParticleAccum += DeltaTime;
+	for (int32 BurstIndex = 0; LastParticleAccum >= 0.14f && BurstIndex < 3; ++BurstIndex)
+	{
+		LastParticleAccum -= 0.14f;
+		const FVector ParticlePoint = bHasLastHitPoint ? LastHitPoint : GetSurfaceCenterWorld();
+		const FVector ParticleNormal = bHasLastHitPoint ? LastHitNormal : GetActorUpVector();
+		SpawnScrubParticles(ParticlePoint, ParticleNormal, 3, 55.0f, 2.0f, FLinearColor(0.76f, 0.85f, 0.90f, 1.0f));
+	}
 	if (LastParticleAccum >= 0.14f)
 	{
 		LastParticleAccum = 0.0f;
-		if (UWorld* World = GetWorld())
-		{
-			if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
-			{
-				Sub->SpawnBurstParticles(GetActorLocation() + FVector(0.0f, 0.0f, 4.0f), FVector::UpVector, FLinearColor(0.76f, 0.85f, 0.90f, 1.0f), 3, 105.0f, 2.0f);
-			}
-		}
 	}
 
 	UpdateVisuals();
@@ -191,6 +240,7 @@ void ALakesideDirtActor::SetCleanedInstant(bool bSilent)
 	bIsCleaned = true;
 	bHintActive = false;
 	CleanProgress = 1.0f;
+	LastParticleAccum = 0.0f;
 	if (TraceBox)
 	{
 		TraceBox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -207,11 +257,13 @@ void ALakesideDirtActor::SetCleanedInstant(bool bSilent)
 
 	if (!bSilent)
 	{
+		const FVector BurstPoint = bHasLastHitPoint ? LastHitPoint : GetSurfaceCenterWorld();
+		const FVector BurstNormal = bHasLastHitPoint ? LastHitNormal : GetActorUpVector();
+		SpawnScrubParticles(BurstPoint, BurstNormal, 6, 75.0f, 2.2f, FLinearColor(0.88f, 0.94f, 0.96f, 1.0f));
 		if (UWorld* World = GetWorld())
 		{
 			if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
 			{
-				Sub->SpawnBurstParticles(GetActorLocation() + FVector(0.0f, 0.0f, 5.0f), FVector::UpVector, FLinearColor(0.88f, 0.94f, 0.96f, 1.0f), 6, 130.0f, 2.2f);
 				Sub->NotifyDirtCleaned(this);
 			}
 		}
@@ -225,6 +277,9 @@ void ALakesideDirtActor::ResetDirtState()
 	CleanProgress = 0.0f;
 	HintPhase = 0.0f;
 	LastParticleAccum = 0.0f;
+	bHasLastHitPoint = false;
+	LastHitPoint = FVector::ZeroVector;
+	LastHitNormal = FVector::UpVector;
 	SetActorTickEnabled(false);
 	if (TraceBox)
 	{

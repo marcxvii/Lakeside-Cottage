@@ -423,7 +423,7 @@ UMaterialInterface* ULakesideRenovationSubsystem::LoadPreviewMaterial()
 	return LoadSolidMaterial();
 }
 
-void ULakesideRenovationSubsystem::SpawnBurstParticles(const FVector& Origin, const FVector& Normal, const FLinearColor& Color, int32 Count, float Speed, float ParticleSize)
+void ULakesideRenovationSubsystem::SpawnBurstParticles(const FVector& Origin, const FVector& Normal, const FLinearColor& Color, int32 Count, float Speed, float ParticleSize, float OriginScatterRadius, float NormalWeight, float RandomWeight)
 {
 	UWorld* World = GetWorld();
 	if (!World || Count <= 0)
@@ -440,12 +440,23 @@ void ULakesideRenovationSubsystem::SpawnBurstParticles(const FVector& Origin, co
 
 	const FVector SafeNormal = Normal.IsNearlyZero() ? FVector::UpVector : Normal.GetSafeNormal();
 	const int32 ClampedCount = FMath::Clamp(Count, 1, 14);
+	const float Scatter = FMath::Max(0.0f, OriginScatterRadius);
+	const FVector TangentSeed = FMath::Abs(SafeNormal.Z) < 0.9f ? FVector::UpVector : FVector::ForwardVector;
+	const FVector Tangent1 = (TangentSeed ^ SafeNormal).GetSafeNormal();
+	const FVector Tangent2 = (SafeNormal ^ Tangent1).GetSafeNormal();
 
 	for (int32 i = 0; i < ClampedCount; ++i)
 	{
+		FVector ChipOrigin = Origin;
+		if (Scatter > 0.0f)
+		{
+			const float Angle = FMath::FRandRange(0.0f, UE_TWO_PI);
+			const float Radius = Scatter * FMath::Sqrt(FMath::FRandRange(0.0f, 1.0f));
+			ChipOrigin += (Tangent1 * FMath::Cos(Angle) + Tangent2 * FMath::Sin(Angle)) * Radius;
+		}
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		AStaticMeshActor* Chip = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Origin, FRotator(FMath::FRandRange(0.0f, 360.0f), FMath::FRandRange(0.0f, 360.0f), 0.0f), Params);
+		AStaticMeshActor* Chip = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), ChipOrigin, FRotator(FMath::FRandRange(0.0f, 360.0f), FMath::FRandRange(0.0f, 360.0f), 0.0f), Params);
 		if (!Chip)
 		{
 			continue;
@@ -468,7 +479,7 @@ void ULakesideRenovationSubsystem::SpawnBurstParticles(const FVector& Origin, co
 		}
 
 		MC->SetSimulatePhysics(true);
-		const FVector Dir = (SafeNormal + FMath::VRand() * 0.65f).GetSafeNormal();
+		const FVector Dir = (SafeNormal * FMath::Max(0.0f, NormalWeight) + FMath::VRand() * FMath::Max(0.0f, RandomWeight)).GetSafeNormal();
 		MC->AddImpulse(Dir * Speed * FMath::FRandRange(0.6f, 1.2f), NAME_None, true);
 		Chip->SetLifeSpan(FMath::FRandRange(0.45f, 0.85f));
 	}

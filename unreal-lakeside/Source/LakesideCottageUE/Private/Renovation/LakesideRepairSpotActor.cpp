@@ -148,7 +148,8 @@ void ALakesideRepairSpotActor::OnConstruction(const FTransform& Transform)
 		}
 	}
 
-	ApplyDamagePose(bIsRepaired ? 0.0f : 1.0f - (static_cast<float>(HitsDone) / FMath::Max(1.0f, static_cast<float>(MaxHits))));
+	CurrentDamageRatio = bIsRepaired ? 0.0f : 1.0f - (static_cast<float>(HitsDone) / FMath::Max(1.0f, static_cast<float>(MaxHits)));
+	ApplyDamagePose(CurrentDamageRatio);
 	ApplyRepairedVisibility(bIsRepaired);
 }
 
@@ -181,26 +182,66 @@ void ALakesideRepairSpotActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void ALakesideRepairSpotActor::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
-	if (!bBouncing)
+	if (!bBouncing && !bSinking && !bSettlingFinal)
 	{
 		SetActorTickEnabled(false);
 		return;
 	}
-	BounceTimer += DeltaTime;
-	const float T = FMath::Clamp(BounceTimer / 0.16f, 0.0f, 1.0f);
-	// Only the non-colliding nails respond to impact. Never squash a rigid plank
-	// or resize its collision under a player standing on it.
-	ApplyDamagePose(1.0f - static_cast<float>(HitsDone) / FMath::Max(1, MaxHits));
-	const float Dip = FMath::Sin(T * PI) * 0.18f;
-	UStaticMeshComponent* Nails[] = { NailShaft0, NailShaft1, NailShaft2, NailHead0, NailHead1, NailHead2 };
-	for (UStaticMeshComponent* Nail : Nails)
+
+	float NailDip = 0.0f;
+	if (bBouncing)
 	{
-		if (Nail) Nail->AddRelativeLocation(FVector(0, 0, -Dip));
+		BounceTimer += DeltaTime;
+		const float BounceT = FMath::Clamp(BounceTimer / 0.16f, 0.0f, 1.0f);
+		NailDip = FMath::Sin(BounceT * PI) * 0.18f;
+		if (BounceT >= 1.0f)
+		{
+			bBouncing = false;
+		}
 	}
-	if (T >= 1.0f)
+
+	bool bSinkFinished = false;
+	if (bSinking)
 	{
-		VisualPivot->SetRelativeScale3D(FVector::OneVector);
-		bBouncing = false;
+		SinkElapsed += DeltaTime;
+		const float T = FMath::Clamp(SinkElapsed / FMath::Max(0.01f, SinkDuration), 0.0f, 1.0f);
+		const float EaseOut = 1.0f - FMath::Pow(1.0f - T, 2.0f);
+		CurrentDamageRatio = FMath::Lerp(SinkFrom, SinkTo, EaseOut);
+		bSinkFinished = (T >= 1.0f);
+	}
+
+	// ApplyDamagePose moves and rotates BrokenPlankA with the pose, so its
+	// collision follows the component transform. The nail dip below only
+	// offsets the separate non-colliding nails. Hiding and collision
+	// shutdown happen once, in FinalizeSettledRepair or instant restore.
+	ApplyDamagePose(CurrentDamageRatio);
+	if (bBouncing || NailDip > 0.0f)
+	{
+		UStaticMeshComponent* Nails[] = { NailShaft0, NailShaft1, NailShaft2, NailHead0, NailHead1, NailHead2 };
+		for (UStaticMeshComponent* Nail : Nails)
+		{
+			if (Nail) Nail->AddRelativeLocation(FVector(0, 0, -NailDip));
+		}
+	}
+
+	if (bSinkFinished)
+	{
+		CurrentDamageRatio = SinkTo;
+		ApplyDamagePose(CurrentDamageRatio);
+		if (bSettlingFinal)
+		{
+			FinalizeSettledRepair();
+			return;
+		}
+		bSinking = false;
+	}
+
+	if (!bBouncing && !bSinking && !bSettlingFinal)
+	{
+		if (VisualPivot)
+		{
+			VisualPivot->SetRelativeScale3D(FVector::OneVector);
+		}
 		SetActorTickEnabled(false);
 	}
 }
@@ -234,14 +275,40 @@ void ALakesideRepairSpotActor::Interact_Implementation(ALakesideCharacter* Inter
 
 bool ALakesideRepairSpotActor::Strike(ALakesideCharacter* Interactor)
 {
+	return StrikeAtWorldPoint(Interactor, GetActorLocation() + FVector(0.0f, 0.0f, 5.0f), FVector::UpVector);
+}
+
+bool ALakesideRepairSpotActor::StrikeAtWorldPoint(ALakesideCharacter* Interactor, const FVector& WorldHitPoint, const FVector& WorldHitNormal)
+{
 	if (bIsRepaired)
 	{
 		return false;
 	}
 
 	HitsDone = FMath::Clamp(HitsDone + 1, 0, MaxHits);
-	const float DamageRatio = 1.0f - (static_cast<float>(HitsDone) / static_cast<float>(MaxHits));
-	ApplyDamagePose(DamageRatio);
+	const bool bFinalHit = (HitsDone >= MaxHits);
+	const float TargetDamage = 1.0f - (static_cast<float>(HitsDone) / FMath::Max(1.0f, static_cast<float>(MaxHits)));
+
+	PendingHitPoint = WorldHitPoint.ContainsNaN() ? GetActorLocation() + FVector(0.0f, 0.0f, 5.0f) : WorldHitPoint;
+	PendingHitNormal = (WorldHitNormal.IsNearlyZero() || WorldHitNormal.ContainsNaN()) ? FVector::UpVector : WorldHitNormal.GetSafeNormal();
+	bHasPendingHit = true;
+
+	// Smooth ease-out sink from the pose on screen right now. A rapid follow-up
+	// strike re-targets from CurrentDamageRatio, so poses never jump or drift.
+	SinkFrom = CurrentDamageRatio;
+	SinkTo = TargetDamage;
+	SinkElapsed = 0.0f;
+	SinkDuration = bFinalHit ? 0.24f : 0.20f;
+	bSinking = true;
+	bSettlingFinal = bFinalHit;
+
+	// Commit completion immediately so counts, prompts and saves during the
+	// settle window already see this spot as repaired. Hiding, collision
+	// shutdown, completion sound and the large chip burst wait for landing.
+	if (bFinalHit)
+	{
+		bIsRepaired = true;
+	}
 
 	bBouncing = true;
 	BounceTimer = 0.0f;
@@ -253,35 +320,86 @@ bool ALakesideRepairSpotActor::Strike(ALakesideCharacter* Interactor)
 		Interactor->TriggerCameraKick(-0.75f - 0.15f * HitsDone, 0.12f);
 	}
 
+	const FVector ChipOrigin = PendingHitPoint + PendingHitNormal * 2.0f;
+	const int32 ChipCount = bFinalHit ? 10 : FMath::Clamp(4 + HitsDone * 2, 6, 8);
 	if (UWorld* World = GetWorld())
 	{
 		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
 		{
-			Sub->SpawnBurstParticles(GetActorLocation() + FVector(0.0f, 0.0f, 5.0f), FVector::UpVector, FLinearColor(0.58f, 0.40f, 0.22f, 1.0f), 8, 175.0f, 2.5f);
+			Sub->SpawnBurstParticles(ChipOrigin, PendingHitNormal, FLinearColor(0.58f, 0.40f, 0.22f, 1.0f), ChipCount, 175.0f, 2.5f);
+			if (bFinalHit)
+			{
+				Sub->RefreshAndBroadcastStats();
+				Sub->PersistCompletedTargets();
+			}
 		}
 		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
 		{
-			Audio->PlayHammerHit(HitsDone, HitsDone >= MaxHits, GetActorLocation());
+			// Per-blow tap now; the completion cue fires when the board lands.
+			Audio->PlayHammerHit(HitsDone, false, PendingHitPoint);
 		}
 	}
 
-	if (HitsDone >= MaxHits)
+	return bFinalHit;
+}
+
+void ALakesideRepairSpotActor::FinalizeSettledRepair()
+{
+	bSettlingFinal = false;
+	bSinking = false;
+	bBouncing = false;
+	CurrentDamageRatio = 0.0f;
+	ApplyDamagePose(0.0f);
+	ApplyRepairedVisibility(true);
+
+	const FVector BurstOrigin = bHasPendingHit ? PendingHitPoint + PendingHitNormal * 2.0f : GetActorLocation() + FVector(0.0f, 0.0f, 5.0f);
+	const FVector BurstNormal = bHasPendingHit ? PendingHitNormal : FVector::UpVector;
+	bHasPendingHit = false;
+	if (UWorld* World = GetWorld())
 	{
-		SetRepairedInstant(false);
-		return true;
+		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
+		{
+			Sub->SpawnBurstParticles(BurstOrigin, BurstNormal, FLinearColor(0.58f, 0.40f, 0.22f, 1.0f), 13, 190.0f, 2.6f);
+		}
+		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+		{
+			Audio->PlayHammerHit(HitsDone, true, BurstOrigin);
+		}
 	}
-	return false;
+	NotifyRepairCompletedOnce();
+	SetActorTickEnabled(false);
+}
+
+void ALakesideRepairSpotActor::NotifyRepairCompletedOnce()
+{
+	if (!bIsRepaired || bCompletionNotified)
+	{
+		return;
+	}
+	bCompletionNotified = true;
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
+		{
+			Sub->NotifyRepairCompleted(this);
+		}
+	}
 }
 
 void ALakesideRepairSpotActor::SetRepairedInstant(bool bSilent)
 {
-	if (bIsRepaired)
+	if (bIsRepaired && !bSinking && !bSettlingFinal && bFinalizedHidden)
 	{
 		return;
 	}
+	// Instant restore cancels every pending sink/settle with no residue.
 	bIsRepaired = true;
 	HitsDone = MaxHits;
+	bSinking = false;
+	bSettlingFinal = false;
 	bBouncing = false;
+	bHasPendingHit = false;
+	CurrentDamageRatio = 0.0f;
 	SetActorTickEnabled(false);
 	if (VisualPivot)
 	{
@@ -292,13 +410,11 @@ void ALakesideRepairSpotActor::SetRepairedInstant(bool bSilent)
 
 	if (!bSilent)
 	{
-		if (UWorld* World = GetWorld())
-		{
-			if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
-			{
-				Sub->NotifyRepairCompleted(this);
-			}
-		}
+		NotifyRepairCompletedOnce();
+	}
+	else
+	{
+		bCompletionNotified = true;
 	}
 }
 
@@ -306,7 +422,13 @@ void ALakesideRepairSpotActor::ResetRepairState()
 {
 	bIsRepaired = false;
 	HitsDone = 0;
+	bCompletionNotified = false;
+	bSinking = false;
+	bSettlingFinal = false;
 	bBouncing = false;
+	bHasPendingHit = false;
+	SinkElapsed = 0.0f;
+	CurrentDamageRatio = 1.0f;
 	SetActorTickEnabled(false);
 	if (VisualPivot)
 	{
@@ -318,6 +440,7 @@ void ALakesideRepairSpotActor::ResetRepairState()
 
 void ALakesideRepairSpotActor::ApplyRepairedVisibility(bool bRepairedState)
 {
+	bFinalizedHidden = bRepairedState;
 	// Once nailed down, hide the entire loose-board overlay and clear collision
 	// so the underlying floor or structure returns completely clean to its original look.
 	if (VisualPivot)
@@ -357,6 +480,8 @@ void ALakesideRepairSpotActor::ApplyDamagePose(float DamageRatio)
 	const float CenterX = -HalfL + HalfL * CosA - HalfH * SinA;
 	const float CenterZ = HalfL * SinA + HalfH * CosA;
 
+	// BrokenPlankA carries collision and follows this pose transform; the
+	// nails below are separate non-colliding parts positioned from the same pose.
 	if (BrokenPlankA)
 	{
 		BrokenPlankA->SetRelativeScale3D(FVector(Len / 100.0f, Wid / 100.0f, Thick / 100.0f));
@@ -367,7 +492,7 @@ void ALakesideRepairSpotActor::ApplyDamagePose(float DamageRatio)
 	// Thin dark shadow seam right underneath the lifted half of the board.
 	if (CrackAccent)
 	{
-		CrackAccent->SetVisibility(D > 0.05f && !bIsRepaired);
+		CrackAccent->SetVisibility(D > 0.05f && !bFinalizedHidden);
 		CrackAccent->SetRelativeScale3D(FVector((Len * 0.68f) / 100.0f, (Wid * 0.90f) / 100.0f, 0.002f));
 		CrackAccent->SetRelativeLocation(FVector(Len * 0.14f, 0.0f, 0.18f));
 		CrackAccent->SetRelativeRotation(FRotator::ZeroRotator);

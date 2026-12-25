@@ -81,7 +81,7 @@ public:
 
 	/** Lightweight procedural particle burst (wood chips, water droplets, dust) using basic meshes. */
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
-	void SpawnBurstParticles(const FVector& Origin, const FVector& Normal, const FLinearColor& Color, int32 Count = 8, float Speed = 180.0f, float ParticleSize = 3.2f);
+	void SpawnBurstParticles(const FVector& Origin, const FVector& Normal, const FLinearColor& Color, int32 Count = 8, float Speed = 180.0f, float ParticleSize = 3.2f, float OriginScatterRadius = 0.0f, float NormalWeight = 1.0f, float RandomWeight = 0.65f);
 
 	/** Editor/automation helper: apply full clean/repaired/painted/installed state for before/after capture. */
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")

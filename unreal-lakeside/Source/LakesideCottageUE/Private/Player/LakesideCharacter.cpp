@@ -377,6 +377,7 @@ void ALakesideCharacter::HandlePhone()
 	auto* PC = Cast<APlayerController>(GetController());
 	if (auto* HUD = PC ? Cast<ALakesideHUD>(PC->GetHUD()) : nullptr)
 	{
+		CancelPendingHammerStrike();
 		HandlePrimaryEnd();
 		if (!HUD->AnswerArrivalCall()) HUD->ToggleDevice(false);
 	}
@@ -387,6 +388,7 @@ void ALakesideCharacter::HandleComputer()
 	auto* PC = Cast<APlayerController>(GetController());
 	if (auto* HUD = PC ? Cast<ALakesideHUD>(PC->GetHUD()) : nullptr)
 	{
+		CancelPendingHammerStrike();
 		HandlePrimaryEnd();
 		HUD->ToggleDevice(true);
 	}
@@ -453,6 +455,7 @@ void ALakesideCharacter::HandleEscape()
 	// window can be moved/resized. Stop any held tool action on release.
 	if (bMouseCaptured)
 	{
+		CancelPendingHammerStrike();
 		HandlePrimaryEnd();
 	}
 	SetMouseCaptured(!bMouseCaptured);
@@ -569,6 +572,7 @@ void ALakesideCharacter::ToggleSeat(ALakesideSeatActor* Seat)
 	}
 
 	// Sit down
+	CancelPendingHammerStrike();
 	HandlePrimaryEnd();
 	PreSeatLocation = GetActorLocation();
 	PreSeatRotation = Controller ? Controller->GetControlRotation() : GetActorRotation();
@@ -605,6 +609,7 @@ void ALakesideCharacter::SetOpeningIntroLocked(bool bLocked)
 	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
 	if (bOpeningIntroLocked)
 	{
+		CancelPendingHammerStrike();
 		HandlePrimaryEnd();
 		if (MoveComp)
 		{
@@ -788,6 +793,8 @@ void ALakesideCharacter::SetCurrentTool(ELakesideTool NewTool)
 	{
 		return;
 	}
+
+	CancelPendingHammerStrike();
 
 	if (bPrimaryHeld && CurrentTool == ELakesideTool::Roller)
 	{
@@ -1012,23 +1019,25 @@ void ALakesideCharacter::HandlePrimaryStart()
 	}
 	if (CurrentTool == ELakesideTool::Hammer)
 	{
-		if (HammerCooldown > 0.0f || !FirstPersonCamera || !GetWorld())
+		if (!FirstPersonCamera || !GetWorld())
 		{
 			return;
 		}
+		if (HammerCooldown > 0.0f)
+		{
+			// Still cooling down (e.g. the second half of a same-frame double
+			// click): ignore this click and let the pending swing land at its peak.
+			return;
+		}
+		if (bHammerStrikePending)
+		{
+			// Cooldown expired yet the previous swing never peaked (frame hitch).
+			// Settle that blow now so it is neither lost nor counted twice.
+			ExecutePendingHammerStrike();
+		}
 		HammerCooldown = GetHammerCooldownSeconds();
 		ToolSwingPhase = 1.0f;
-		FHitResult Hit;
-		FCollisionQueryParams Params(SCENE_QUERY_STAT(LakesideHammer), false, this);
-		const FVector Start = FirstPersonCamera->GetComponentLocation();
-		const FVector End = Start + FirstPersonCamera->GetForwardVector() * 290.0f;
-		if (GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
-		{
-			if (ALakesideRepairSpotActor* Spot = Cast<ALakesideRepairSpotActor>(Hit.GetActor()))
-			{
-				Spot->Strike(this);
-			}
-		}
+		bHammerStrikePending = true;
 		return;
 	}
 	bPrimaryHeld = true;
@@ -1046,6 +1055,31 @@ void ALakesideCharacter::HandlePrimaryEnd()
 			{
 				Reno->FlushWallPaintSave();
 			}
+		}
+	}
+}
+
+void ALakesideCharacter::CancelPendingHammerStrike()
+{
+	bHammerStrikePending = false;
+}
+
+void ALakesideCharacter::ExecutePendingHammerStrike()
+{
+	bHammerStrikePending = false;
+	if (CurrentTool != ELakesideTool::Hammer || DeviceOpen() || bOpeningIntroLocked || CurrentSeat.IsValid() || !FirstPersonCamera || !GetWorld())
+	{
+		return;
+	}
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(LakesideHammer), false, this);
+	const FVector Start = FirstPersonCamera->GetComponentLocation();
+	const FVector End = Start + FirstPersonCamera->GetForwardVector() * 290.0f;
+	if (GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
+	{
+		if (ALakesideRepairSpotActor* Spot = Cast<ALakesideRepairSpotActor>(Hit.GetActor()))
+		{
+			Spot->StrikeAtWorldPoint(this, Hit.ImpactPoint, Hit.ImpactNormal);
 		}
 	}
 }
@@ -1140,6 +1174,7 @@ void ALakesideCharacter::UpdateToolAction(float DeltaTime)
 {
 	if (DeviceOpen())
 	{
+		CancelPendingHammerStrike();
 		HandlePrimaryEnd();
 		return;
 	}
@@ -1164,7 +1199,7 @@ void ALakesideCharacter::UpdateToolAction(float DeltaTime)
 		{
 			if (ALakesideDirtActor* Dirt = Cast<ALakesideDirtActor>(Hit.GetActor()))
 			{
-				Dirt->Scrub(DeltaTime, GetToolSpeedMultiplier());
+				Dirt->ScrubAtWorldPoint(DeltaTime, GetToolSpeedMultiplier(), Hit.ImpactPoint, Hit.ImpactNormal);
 				if (UWorld* World = GetWorld())
 				{
 					if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
@@ -1303,13 +1338,19 @@ void ALakesideCharacter::UpdateToolVisuals(float DeltaTime)
 	{
 		if (ToolSwingPhase > 0.0f)
 		{
+			const float PreviousPhase = ToolSwingPhase;
 			ToolSwingPhase = FMath::Max(0.0f, ToolSwingPhase - DeltaTime * 5.2f);
 			const float Swing = FMath::Sin(ToolSwingPhase * PI);
 			ToolVisualPivot->SetRelativeRotation(FRotator(-Swing * 38.0f, 0.0f, 0.0f));
 			ToolVisualPivot->SetRelativeLocation(FVector(42.0f + Swing * 6.0f, 22.0f, -26.0f - Swing * 4.0f));
+			if (bHammerStrikePending && PreviousPhase > 0.5f && ToolSwingPhase <= 0.5f)
+			{
+				ExecutePendingHammerStrike();
+			}
 		}
 		else
 		{
+			bHammerStrikePending = false;
 			ToolVisualPivot->SetRelativeRotation(FMath::RInterpTo(ToolVisualPivot->GetRelativeRotation(), FRotator::ZeroRotator, DeltaTime, 12.0f));
 			ToolVisualPivot->SetRelativeLocation(FMath::VInterpTo(ToolVisualPivot->GetRelativeLocation(), FVector(42.0f, 22.0f, -26.0f), DeltaTime, 12.0f));
 		}

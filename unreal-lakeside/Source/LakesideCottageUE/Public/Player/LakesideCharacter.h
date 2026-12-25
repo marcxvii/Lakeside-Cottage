@@ -218,6 +218,8 @@ private:
 	int32 GetSaveToolLevel() const;
 	void UpdateToolAction(float DeltaTime);
 	void UpdateToolVisuals(float DeltaTime);
+	void CancelPendingHammerStrike();
+	void ExecutePendingHammerStrike();
 	void RefreshToolVisualGeometry();
 	void UpdateMovementSpeedForCarry();
 	void UpdateCameraKick(float DeltaTime);
@@ -266,6 +268,7 @@ private:
 	int32 CurrentPaintIndex = 0;
 	bool bPrimaryHeld = false;
 	float ToolSwingPhase = 0.0f;
+	bool bHammerStrikePending = false;
 	float HammerCooldown = 0.0f;
 	float CameraKickRemaining = 0.0f;
 	float CameraKickDuration = 0.12f;

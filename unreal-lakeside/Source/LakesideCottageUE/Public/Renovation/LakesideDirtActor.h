@@ -35,6 +35,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
 	bool Scrub(float DeltaTime, float ScrubSpeedMultiplier = 1.0f);
 
+	/** Scrub anchored at a world-space hit point so particles hug the touched spot. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	bool ScrubAtWorldPoint(float DeltaTime, float ScrubSpeedMultiplier, const FVector& WorldHitPoint, const FVector& WorldHitNormal);
+
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
 	void SetCleanedInstant(bool bSilent = false);
 
@@ -49,6 +53,15 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
 	float GetCleanProgress() const { return CleanProgress; }
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	bool HasLastHitPoint() const { return bHasLastHitPoint; }
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	FVector GetLastHitPoint() const { return LastHitPoint; }
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	FVector GetLastHitNormal() const { return LastHitNormal; }
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lakeside|Renovation")
 	FVector StainExtent = FVector(46.0f, 46.0f, 12.0f);
@@ -80,6 +93,10 @@ protected:
 	TObjectPtr<UBoxComponent> TraceBox;
 
 private:
+	bool ScrubInternal(float DeltaTime, float ScrubSpeedMultiplier, bool bHasHit, const FVector& WorldHitPoint, const FVector& WorldHitNormal);
+	FVector ProjectHitToSurface(const FVector& WorldHitPoint) const;
+	FVector GetSurfaceCenterWorld() const;
+	void SpawnScrubParticles(const FVector& WorldPoint, const FVector& WorldNormal, int32 Count, float Speed, float ParticleSize, const FLinearColor& Color);
 	void UpdateVisuals();
 
 	UPROPERTY(Transient)
@@ -93,5 +110,8 @@ private:
 	float CleanProgress = 0.0f;
 	float HintPhase = 0.0f;
 	float LastParticleAccum = 0.0f;
+	bool bHasLastHitPoint = false;
+	FVector LastHitPoint = FVector::ZeroVector;
+	FVector LastHitNormal = FVector::UpVector;
 	FVector BaseOverlayScale = FVector(0.92f, 0.92f, 1.0f);
 };

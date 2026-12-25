@@ -1277,6 +1277,18 @@ namespace LakesideDisplayQA
 		float RepairFirstSeconds = 0;
 		float RepairClickAt = 0;
 		float RepairHitAt = 0;
+		float RepairFinalHitAt = 0;
+		float RepairSyncClickAt = -1.0f;
+		int32 RepairHitsBeforeClick = 0;
+		bool bRepairSyncChecked = false;
+		bool bRepairWasSettling = false;
+		bool bRepairMidSinkShot = false;
+		bool bRepairSettleShot = false;
+		bool bRepairLandShot = false;
+		bool bRepairSawMidSink = false;
+		bool bCleanMidShotRequested = false;
+		float CleanMidShotAt = -1.0f;
+		FVector CleanAimPoint = FVector::ZeroVector;
 		bool TickRepairShot(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
 			auto* World = PC->GetWorld();
@@ -1301,7 +1313,9 @@ namespace LakesideDisplayQA
 				FPlatformMisc::RequestExit(false, TEXT("RepairQA.Done")); return false;
 			}
 			if (ProbeFrame++ == 0) {
-				RenoStageAt = Age; RepairClickAt = Age; RepairHitAt = 0;
+				RenoStageAt = Age; RepairClickAt = Age; RepairHitAt = 0; RepairFinalHitAt = 0;
+				RepairSyncClickAt = -1.0f; bRepairSyncChecked = false; bRepairWasSettling = false;
+				bRepairMidSinkShot = false; bRepairSettleShot = false; bRepairLandShot = false; bRepairSawMidSink = false;
 				if (ProbeStage == 0) {
 					Save->ResetSaveData(); Reno->ResetAllForPreview();
 					Pawn->SetActorLocation(FVector(-2565,5880,124),false,nullptr,ETeleportType::TeleportPhysics);
@@ -1320,9 +1334,10 @@ namespace LakesideDisplayQA
 			}
 			if (ProbeFrame == 4) {
 				if (ProbeStage == 1) { Key(EKeys::E,IE_Pressed); Key(EKeys::E,IE_Released); }
-				if (ProbeStage == 2) { Click(); Click(); }
-				if (ProbeStage == 3) Key(EKeys::LeftMouseButton,IE_Pressed);
-				if (ProbeStage == 4 || ProbeStage == 5) Click();
+				if (ProbeStage == 2) { RepairSyncClickAt = Age; RepairHitsBeforeClick = Spot->GetHitsDone(); Click(); Click(); }
+				if (ProbeStage == 3) { RepairSyncClickAt = Age; RepairHitsBeforeClick = Spot->GetHitsDone(); Key(EKeys::LeftMouseButton,IE_Pressed); }
+				if (ProbeStage == 4) { RepairSyncClickAt = Age; RepairHitsBeforeClick = Spot->GetHitsDone(); Click(); }
+				if (ProbeStage == 5) Click();
 			}
 			if (ProbeStage >= 8 && Age - RepairClickAt >= .02f) {
 				PC->SetControlRotation((Spot->GetActorLocation()+FVector(0,0,5)-Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
@@ -1331,20 +1346,78 @@ namespace LakesideDisplayQA
 			if (ProbeStage >= 2 && ProbeStage <= 4) {
 				auto* Board = Cast<UStaticMeshComponent>(Spot->GetDefaultSubobjectByName(TEXT("BrokenPlankA")));
 				if (!Board || !Board->GetComponentScale().Equals(Spot->GetActorScale3D() * Board->GetRelativeScale3D(),.001)) return Fail();
+				const float Pitch = Board->GetRelativeRotation().Pitch;
+				const int32 HitsNow = Spot->GetHitsDone();
+				if (RepairSyncClickAt >= 0.0f && !bRepairSyncChecked)
+				{
+					if (HitsNow > RepairHitsBeforeClick)
+					{
+						const float SyncDelay = Age - RepairSyncClickAt;
+						if (SyncDelay < 0.05f || SyncDelay > 0.30f) return Fail();
+						bRepairSyncChecked = true;
+					}
+					else if (Age - RepairSyncClickAt >= 0.30f) return Fail();
+				}
+				const float TargetPitch = (1.0f - static_cast<float>(HitsNow) / FMath::Max(1, Spot->GetMaxHits())) * 5.8f;
+				const float PreviousPitch = (1.0f - static_cast<float>(FMath::Max(0, HitsNow - 1)) / FMath::Max(1, Spot->GetMaxHits())) * 5.8f;
+				if (Spot->IsSinking())
+				{
+					if (!Board->IsVisible() || Board->GetCollisionEnabled() == ECollisionEnabled::NoCollision) return Fail();
+					if (Pitch < TargetPitch - 0.01f || Pitch > 5.85f) return Fail();
+					if (Pitch > TargetPitch + 0.05f && Pitch < PreviousPitch - 0.02f)
+					{
+						bRepairSawMidSink = true;
+						if (ProbeStage == 2 && !bRepairMidSinkShot)
+						{
+							bRepairMidSinkShot = true;
+							FScreenshotRequest::RequestScreenshot(true);
+						}
+					}
+				}
+				if (Spot->IsSettlingFinal())
+				{
+					bRepairWasSettling = true;
+					if (!Board->IsVisible() || Board->GetCollisionEnabled() == ECollisionEnabled::NoCollision) return Fail();
+					if (Pitch > 1.95f || Pitch < -0.01f) return Fail();
+					if (Spot->HasCompletionNotified()) return Fail();
+					if (!bRepairSettleShot && Pitch < 0.5f && Pitch > 0.02f)
+					{
+						bRepairSettleShot = true;
+						FScreenshotRequest::RequestScreenshot(true);
+					}
+				}
+				else if (bRepairWasSettling)
+				{
+					bRepairWasSettling = false;
+					if (!bRepairLandShot)
+					{
+						bRepairLandShot = true;
+						FScreenshotRequest::RequestScreenshot(true);
+					}
+					if (Board->IsVisible() || Board->GetCollisionEnabled() != ECollisionEnabled::NoCollision || !Spot->HasCompletionNotified()) return Fail();
+				}
 			}
 			const float Elapsed = Age - RenoStageAt;
 			if (ProbeStage == 6 && Elapsed >= .08f && Spot->GetHitsDone() > 0) Spot->ResetRepairState();
 			if (Elapsed > 4) return Fail();
 			if (ProbeStage >= 8) {
 				if (Spot->GetHitsDone() > 0 && RepairHitAt == 0) RepairHitAt = Age;
-				if (!Spot->IsRepaired()) return true;
-				if (ProbeStage == 8) RepairFirstSeconds = Age - RepairHitAt;
-				if (ProbeStage == 9 && Age - RepairHitAt >= RepairFirstSeconds * .9f) return Fail();
+				if (Spot->GetHitsDone() >= Spot->GetMaxHits() && RepairFinalHitAt == 0) RepairFinalHitAt = Age;
+				if (!Spot->IsRepaired() || Spot->IsSettlingFinal()) return true;
+				// Tier comparison uses first impact to the final HitsDone jump.
+				// Anchoring on that frame (not on a settle probe frame that a
+				// hitch could skip past) keeps the common 0.24s settle, which
+				// would dilute the cooldown difference, out of the comparison.
+				const float ImpactSpan = (RepairFinalHitAt > 0 ? RepairFinalHitAt : Age) - RepairHitAt;
+				if (ProbeStage == 8) RepairFirstSeconds = ImpactSpan;
+				if (ProbeStage == 9 && ImpactSpan >= RepairFirstSeconds * .9f) return Fail();
 			} else if (Elapsed < .7f || ProbeFrame < 6) return true;
 			Key(EKeys::LeftMouseButton,IE_Released);
 			const int Expected = (ProbeStage == 0 || ProbeStage == 1 || ProbeStage == 6) ? 0 :
 				ProbeStage == 2 ? 1 : ProbeStage == 3 ? 2 : Spot->GetMaxHits();
 			if (Spot->GetHitsDone() != Expected || Spot->IsRepaired() != (Expected == Spot->GetMaxHits())) return Fail();
+			if ((ProbeStage == 2 || ProbeStage == 3 || ProbeStage == 4) && (!bRepairSawMidSink || !bRepairSyncChecked)) return Fail();
+			if (ProbeStage == 4 && (Spot->IsSettlingFinal() || !Spot->HasCompletionNotified())) return Fail();
 			auto* Board = Cast<UStaticMeshComponent>(Spot->GetDefaultSubobjectByName(TEXT("BrokenPlankA")));
 			auto* Pivot = Cast<USceneComponent>(Spot->GetDefaultSubobjectByName(TEXT("VisualPivot")));
 			if (!Board || !Pivot || Board->IsVisible() == Spot->IsRepaired() ||
@@ -1353,7 +1426,7 @@ namespace LakesideDisplayQA
 			if (ProbeStage == 1 && Pawn->GetCurrentTool() != ELakesideTool::Hammer) return Fail();
 			UE_LOG(LogLakeside, Display, TEXT("RepairQA stage=%d hits=%d elapsed=%.3f pitch=%.3f strike_span=%.3f prompt=%s"),
 				ProbeStage, Spot->GetHitsDone(),Elapsed,Board->GetRelativeRotation().Pitch,RepairHitAt > 0 ? Age - RepairHitAt : 0.f,*Pawn->GetInteractComponent()->GetFocusedPrompt().ToString());
-			if (ProbeStage == 0 || ProbeStage == 2 || ProbeStage == 5) FScreenshotRequest::RequestScreenshot(true);
+			if (ProbeStage == 0 || ProbeStage == 5) FScreenshotRequest::RequestScreenshot(true);
 			ProbeFrame=0; ++ProbeStage; return true;
 		}
 
@@ -1379,6 +1452,9 @@ namespace LakesideDisplayQA
 			if (ProbeFrame++ == 0)
 			{
 				RenoStageAt = Age;
+				bCleanMidShotRequested = false;
+				CleanMidShotAt = -1.0f;
+				CleanAimPoint = Dirt->GetActorLocation() + FVector(55.0f, 40.0f, 0.0f);
 				if (ProbeStage == 0)
 				{
 					Save->ResetSaveData(); Reno->ResetAllForPreview();
@@ -1405,7 +1481,8 @@ namespace LakesideDisplayQA
 				if (ProbeStage != 4)
 				{
 					const FVector Eye = Pawn->GetFirstPersonCamera()->GetComponentLocation();
-					PC->SetControlRotation((Dirt->GetActorLocation() - Eye).Rotation());
+					const FVector AimTarget = (ProbeStage == 2) ? CleanAimPoint : Dirt->GetActorLocation();
+					PC->SetControlRotation((AimTarget - Eye).Rotation());
 				}
 			}
 			const bool bScrub = ProbeStage == 2 || ProbeStage == 4 || ProbeStage == 5 || ProbeStage == 6 || ProbeStage >= 9;
@@ -1413,7 +1490,21 @@ namespace LakesideDisplayQA
 			if (Age - RenoStageAt > 4) return Fail();
 			if (ProbeStage == 2)
 			{
-				if (Dirt->GetCleanProgress() < 0.45f) return true;
+				if (Dirt->GetCleanProgress() < 0.50f) return true;
+				if (!Dirt->HasLastHitPoint()) return Fail();
+				if ((Dirt->GetLastHitPoint() - Dirt->GetActorLocation()).Size2D() < 12.0f) return Fail();
+				if ((Dirt->GetLastHitPoint() - CleanAimPoint).Size() > 30.0f) return Fail();
+				if (Dirt->GetLastHitNormal().Z < 0.5f) return Fail();
+				// Let the latest burst travel a few centimeters before capturing,
+				// so the chips clear the interact prompt box in the still frame.
+				if (CleanMidShotAt < 0.0f) CleanMidShotAt = Age;
+				if (Age - CleanMidShotAt < 0.07f) return true;
+				if (!bCleanMidShotRequested && FScreenshotRequest::IsScreenshotRequested()) return true;
+				if (!bCleanMidShotRequested)
+				{
+					bCleanMidShotRequested = true;
+					FScreenshotRequest::RequestScreenshot(true);
+				}
 				CleanPausedProgress = Dirt->GetCleanProgress();
 			}
 			else if (ProbeStage == 6 || ProbeStage >= 9)
