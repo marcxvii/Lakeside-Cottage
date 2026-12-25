@@ -41,6 +41,8 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/RectLightComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "UnrealClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Input/Events.h"
@@ -111,6 +113,9 @@ namespace LakesideDisplayQA
 		bool bRenoShot = false;
 		bool bSettlementShot = false;
 		bool bWave1Shot = false;
+		bool bWave2Shot = false;
+		float Wave2DeckTop = -1.0f;
+		float Wave2TerraceTop = -1.0f;
 		bool bRepairShot = false;
 		bool bRepairStandShot = false;
 		bool bToolPillShot = false;
@@ -2195,7 +2200,8 @@ namespace LakesideDisplayQA
 				case 10:
 				{
 					AActor* House = ByLabel(TEXT("MintPavilion_Bench"));
-					if (!House) return Fail(TEXT("far pavilion missing"));
+					if (!House) House = ByLabel(TEXT("LakeHouse2_DeckWest"));
+					if (!House) return Fail(TEXT("far house missing"));
 					FVector Origin, Extent;
 					House->GetActorBounds(false, Origin, Extent);
 					Pawn->SetActorLocation(FVector(Origin.X - 1100.0, Origin.Y - 1100.0, Origin.Z + 250.0), false, nullptr, ETeleportType::TeleportPhysics);
@@ -2320,6 +2326,189 @@ namespace LakesideDisplayQA
 			{
 				UE_LOG(LogLakeside, Display, TEXT("Wave1QA completed pier650 catalog10 overlook pavilion"));
 				FPlatformMisc::RequestExit(false, TEXT("Wave1QA.Done")); return false;
+			}
+			return true;
+		}
+
+		bool TickWave2Shot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			if (!PC || !Pawn || !PC->GetWorld()) return false;
+			UWorld* World = PC->GetWorld();
+			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			auto* TimeSub = World->GetSubsystem<ULakesideTimeOfDaySubsystem>();
+			auto Fail = [this](const TCHAR* Reason)
+			{
+				UE_LOG(LogLakeside, Error, TEXT("Wave2QA failed stage=%d reason=%s"), ProbeStage, Reason);
+				FPlatformMisc::RequestExit(false, TEXT("Wave2QA.Failed")); return false;
+			};
+			if (!HUD || !TimeSub) return Fail(TEXT("missing subsystem"));
+			auto ByLabel = [World](const TCHAR* Label) -> AActor*
+			{
+				for (TActorIterator<AActor> It(World); It; ++It)
+					if (It->GetActorNameOrLabel() == Label) return *It;
+				return nullptr;
+			};
+			auto CountPrefix = [World](const TCHAR* Prefix) -> int32
+			{
+				int32 Count = 0;
+				const FString P(Prefix);
+				for (TActorIterator<AActor> It(World); It; ++It)
+					if (It->GetActorNameOrLabel().StartsWith(P)) ++Count;
+				return Count;
+			};
+			auto VegInstances = [World]() -> int32
+			{
+				int32 Total = 0;
+				for (TActorIterator<AActor> It(World); It; ++It)
+				{
+					if (!It->GetActorNameOrLabel().StartsWith(TEXT("EastRidgeVeg_"))) continue;
+					if (UInstancedStaticMeshComponent* ISM = It->FindComponentByClass<UInstancedStaticMeshComponent>())
+						Total += ISM->GetInstanceCount();
+				}
+				return Total;
+			};
+			auto RectIntensity = [ByLabel](const TCHAR* Label) -> float
+			{
+				AActor* Lamp = ByLabel(Label);
+				URectLightComponent* Comp = Lamp ? Lamp->FindComponentByClass<URectLightComponent>() : nullptr;
+				return Comp ? Comp->Intensity : -1.0f;
+			};
+			auto LookAt = [PC, Pawn](const FVector& Target)
+			{
+				PC->SetControlRotation((Target - Pawn->GetActorLocation()).Rotation());
+			};
+			auto GroundZAt = [World, Pawn](float X, float Y) -> float
+			{
+				FCollisionQueryParams Q(SCENE_QUERY_STAT(Wave2Ground), false, Pawn);
+				FHitResult Hit;
+				if (World->LineTraceSingleByChannel(Hit, FVector(X, Y, 4000.0f), FVector(X, Y, -4000.0f), ECC_WorldStatic, Q))
+					return Hit.ImpactPoint.Z;
+				return 0.0f;
+			};
+			if (ProbeFrame++ == 0)
+			{
+				RenoStageAt = Age;
+				switch (ProbeStage)
+				{
+				case 0:
+				{
+					HUD->CloseDevice();
+					const int32 HouseCount = CountPrefix(TEXT("LakeHouse2_"));
+					const int32 MintCount = CountPrefix(TEXT("MintPavilion_"));
+					const int32 NorthStones = CountPrefix(TEXT("NorthTrail_Stone_"));
+					const int32 VegCount = VegInstances();
+					UE_LOG(LogLakeside, Display, TEXT("Wave2QA counts house=%d mint=%d northStones=%d veg=%d rectHouse=%.2f rectShed=%.2f"),
+						HouseCount, MintCount, NorthStones, VegCount,
+						RectIntensity(TEXT("LakeHouse2_LightRect")), RectIntensity(TEXT("ShedRear_RectLight")));
+					if (HouseCount < 50 || MintCount != 0 || NorthStones < 40 || VegCount < 400)
+						return Fail(TEXT("wave2 counts"));
+					if (!ByLabel(TEXT("Shed_BackWin_Glass")) || ByLabel(TEXT("Shed_WallBack")))
+						return Fail(TEXT("shed rear window missing"));
+					if (RectIntensity(TEXT("LakeHouse2_LightRect")) <= 0.0f || RectIntensity(TEXT("ShedRear_RectLight")) <= 0.0f)
+						return Fail(TEXT("warm rect lights dark"));
+					TimeSub->ApplyPreset(ELakesideTimePreset::Dusk);
+					AActor* Glass = ByLabel(TEXT("LakeHouse2_MainGlass_1"));
+					if (!Glass) return Fail(TEXT("house glass missing"));
+					FVector Origin, Extent;
+					Glass->GetActorBounds(false, Origin, Extent);
+					const float PawnX = Origin.X - 1250.0f;
+					const float PawnY = Origin.Y - 450.0f;
+					Pawn->SetActorLocation(FVector(PawnX, PawnY, GroundZAt(PawnX, PawnY) + 200.0f), false, nullptr, ETeleportType::TeleportPhysics);
+					LookAt(FVector(Origin.X, Origin.Y + 120.0f, Origin.Z + 30.0f));
+					break;
+				}
+				case 1:
+				{
+					TimeSub->ApplyPreset(ELakesideTimePreset::Dusk);
+					AActor* Glass = ByLabel(TEXT("Shed_BackWin_Glass"));
+					if (!Glass) return Fail(TEXT("shed glass missing"));
+					const FVector Win = Glass->GetActorLocation();
+					const float PawnY = Win.Y + 760.0f;
+					Pawn->SetActorLocation(FVector(Win.X, PawnY, GroundZAt(Win.X, PawnY) + 175.0f), false, nullptr, ETeleportType::TeleportPhysics);
+					LookAt(Win);
+					break;
+				}
+				case 2:
+				{
+					TimeSub->ApplyPreset(ELakesideTimePreset::Day);
+					AActor* Deck = ByLabel(TEXT("EastRidge_Platform_Deck"));
+					if (!Deck) return Fail(TEXT("overlook deck missing"));
+					FVector Origin, Extent;
+					Deck->GetActorBounds(false, Origin, Extent);
+					Wave2DeckTop = Origin.Z + Extent.Z;
+					Pawn->SetActorLocation(FVector(Origin.X - Extent.X + 90.0, Origin.Y + Extent.Y - 90.0, Origin.Z + Extent.Z + 92.0), false, nullptr, ETeleportType::TeleportPhysics);
+					LookAt(FVector(-2400.0, 2600.0, 150.0));
+					break;
+				}
+				case 3:
+				{
+					TimeSub->ApplyPreset(ELakesideTimePreset::Day);
+					AActor* Deck = ByLabel(TEXT("EastRidge_Platform_Deck"));
+					AActor* House = ByLabel(TEXT("LakeHouse2_DeckWest"));
+					if (!Deck || !House) return Fail(TEXT("north trail view anchors missing"));
+					FVector Origin, Extent;
+					Deck->GetActorBounds(false, Origin, Extent);
+					Wave2DeckTop = Origin.Z + Extent.Z;
+					Pawn->SetActorLocation(FVector(Origin.X, Origin.Y + Extent.Y - 90.0, Origin.Z + Extent.Z + 92.0), false, nullptr, ETeleportType::TeleportPhysics);
+					FVector HouseOrigin, HouseExtent;
+					House->GetActorBounds(false, HouseOrigin, HouseExtent);
+					LookAt(FVector(HouseOrigin.X, HouseOrigin.Y, HouseOrigin.Z + 180.0f));
+					break;
+				}
+				case 4:
+				{
+					TimeSub->ApplyPreset(ELakesideTimePreset::Day);
+					AActor* Terrace = ByLabel(TEXT("NorthRest_Terrace"));
+					if (!Terrace) return Fail(TEXT("rest terrace missing"));
+					FVector Origin, Extent;
+					Terrace->GetActorBounds(false, Origin, Extent);
+					Wave2TerraceTop = Origin.Z + Extent.Z;
+					Pawn->SetActorLocation(FVector(Origin.X + 300.0, Origin.Y, GroundZAt(Origin.X + 300.0, Origin.Y) + 180.0f), false, nullptr, ETeleportType::TeleportPhysics);
+					LookAt(FVector(-1800.0, 6400.0, 200.0));
+					break;
+				}
+				case 5:
+					break;
+				default: return Fail(TEXT("invalid stage"));
+				}
+			}
+			if (Age - RenoStageAt < 1.0f) return true;
+			switch (ProbeStage)
+			{
+			case 0:
+			case 1:
+				FScreenshotRequest::RequestScreenshot(true);
+				break;
+			case 2:
+			case 3:
+			{
+				const UCharacterMovementComponent* Move = Pawn->GetCharacterMovement();
+				if (Wave2DeckTop < 0.0f || !Move ||
+					FMath::Abs(Pawn->GetActorLocation().Z - Wave2DeckTop) > 130.0 ||
+					!Move->IsMovingOnGround())
+					return Fail(TEXT("overlook grounded"));
+				FScreenshotRequest::RequestScreenshot(true);
+				break;
+			}
+			case 4:
+			{
+				const UCharacterMovementComponent* Move = Pawn->GetCharacterMovement();
+				if (Wave2TerraceTop < 0.0f || !Move ||
+					FMath::Abs(Pawn->GetActorLocation().Z - Wave2TerraceTop) > 130.0 ||
+					!Move->IsMovingOnGround())
+					return Fail(TEXT("rest terrace grounded"));
+				FScreenshotRequest::RequestScreenshot(true);
+				break;
+			}
+			case 5:
+				break;
+			}
+			UE_LOG(LogLakeside, Display, TEXT("Wave2QA stage=%d ok"), ProbeStage);
+			ProbeFrame = 0;
+			if (++ProbeStage == 6)
+			{
+				UE_LOG(LogLakeside, Display, TEXT("Wave2QA completed house shedrear veg north"));
+				FPlatformMisc::RequestExit(false, TEXT("Wave2QA.Done")); return false;
 			}
 			return true;
 		}
@@ -6418,7 +6607,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRepairStandShot || bToolPillShot || bRenoShot || bPaintPersistShot || bPaintFeelShot || bSettlementShot || bWave1Shot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot || bHomeExtrasShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRepairStandShot || bToolPillShot || bRenoShot || bPaintPersistShot || bPaintFeelShot || bSettlementShot || bWave1Shot || bWave2Shot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot || bHomeExtrasShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -6438,6 +6627,7 @@ namespace LakesideDisplayQA
 			if (bPaintPersistShot) return TickPaintPersistShot(PC, Pawn);
 			if (bSettlementShot) return TickSettlementShot(PC, Pawn);
 			if (bWave1Shot) return TickWave1Shot(PC, Pawn);
+			if (bWave2Shot) return TickWave2Shot(PC, Pawn);
 			if (bRepairStandShot) return TickRepairStandShot(PC, Pawn);
 			if (bToolPillShot) return TickToolPillShot(PC, Pawn);
 			if (bRepairShot) return TickRepairShot(PC, Pawn);
@@ -6585,6 +6775,7 @@ namespace LakesideDisplayQA
 			FParse::Value(FCommandLine::Get(), TEXT("PaintExpectedHome="), Run.PaintExpectedHome);
 			Run.bSettlementShot = FParse::Param(FCommandLine::Get(), TEXT("SettlementShot"));
 			Run.bWave1Shot = FParse::Param(FCommandLine::Get(), TEXT("Wave1Shot"));
+			Run.bWave2Shot = FParse::Param(FCommandLine::Get(), TEXT("Wave2Shot"));
 			Run.bRepairShot = FParse::Param(FCommandLine::Get(), TEXT("RepairShot"));
 			Run.bRepairStandShot = FParse::Param(FCommandLine::Get(), TEXT("RepairStandShot"));
 			Run.bToolPillShot = FParse::Param(FCommandLine::Get(), TEXT("ToolPillShot"));

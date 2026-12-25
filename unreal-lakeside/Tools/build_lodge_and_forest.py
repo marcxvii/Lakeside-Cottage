@@ -73,6 +73,20 @@ W1_PLATFORM_SIZE_Y = 1000.0
 W1_MINT_POS = (4600.0, 3800.0)
 W1_VIEW_WEDGE_RANGE = 8200.0
 
+# Wave 2 Turbo content (2026-12-25). Mirrors Tools/expand_wave2_content.py,
+# which is the idempotent in-place editor for an already-built map; keep the
+# parameters in sync so a full rebuild reproduces the same content. The
+# Wave 1 mint clearing at W1_MINT_POS now hosts LakeHouse2.
+W2_HOUSE_POS = (4600.0, 3800.0)
+W2_NORTH_TRAIL_POINTS = [
+    (5900.0, 1800.0), (5900.0, 2100.0), (5750.0, 2650.0), (5450.0, 3150.0),
+    (5100.0, 3400.0), (4820.0, 3320.0), (4750.0, 3380.0), (5150.0, 3600.0),
+    (5250.0, 4150.0), (5100.0, 4750.0), (4700.0, 5300.0), (4200.0, 5750.0),
+    (3650.0, 6150.0), (3050.0, 6500.0), (2400.0, 6750.0), (1700.0, 6950.0),
+    (1050.0, 7050.0),
+]
+W2_REST_TERRACE_POS = (1050.0, 7050.0)
+
 
 def _w1_dist_to_polyline(x, y, pts):
     best = 1e18
@@ -86,14 +100,34 @@ def _w1_dist_to_polyline(x, y, pts):
     return best
 
 
+def _w2_dist_to_segment(x, y, ax, ay, bx, by):
+    vx, vy = bx - ax, by - ay
+    len2 = vx * vx + vy * vy
+    tt = 0.0 if len2 < 1e-6 else max(0.0, min(1.0, ((x - ax) * vx + (y - ay) * vy) / len2))
+    return math.hypot(x - (ax + vx * tt), y - (ay + vy * tt))
+
+
+def _w2_in_rest_view_zone(x, y):
+    if x >= W2_REST_TERRACE_POS[0]:
+        return False
+    return _w2_dist_to_segment(x, y, W2_REST_TERRACE_POS[0], W2_REST_TERRACE_POS[1], -2600.0, 6200.0) < 430.0
+
+
 def _wave1_clear_zone(x, y):
     """Keep pines out of the Wave 1 trail corridor, overlook and mint clearing."""
     if _w1_dist_to_polyline(x, y, W1_TRAIL_POINTS) < 175.0:
         return True
+    if _w1_dist_to_polyline(x, y, W2_NORTH_TRAIL_POINTS) < 175.0:
+        return True
+    if math.hypot(x - W2_REST_TERRACE_POS[0], y - W2_REST_TERRACE_POS[1]) < 380.0:
+        return True
     cx, cy = W1_PLATFORM_CENTER
     if abs(x - cx) < W1_PLATFORM_SIZE_X / 2.0 + 260.0 and abs(y - cy) < W1_PLATFORM_SIZE_Y / 2.0 + 260.0:
         return True
-    if math.hypot(x - W1_MINT_POS[0], y - W1_MINT_POS[1]) < 950.0:
+    hx2, hy2 = W2_HOUSE_POS
+    if hx2 - 850.0 < x < hx2 + 480.0 and hy2 - 580.0 < y < hy2 + 580.0:
+        return True
+    if _w2_in_rest_view_zone(x, y):
         return True
     dx, dy = x - cx, y - cy
     dist = math.hypot(dx, dy)
@@ -775,6 +809,7 @@ def build_materials():
         "fire_glow": make_solid_mat("M_Lodge_FireGlow", (0.95, 0.28, 0.04), rough=0.9, emissive=(6.5, 1.9, 0.25)),
         "lamp_glow": make_solid_mat("M_Lodge_LampGlow", (1.0, 0.88, 0.65), rough=0.4, emissive=(4.2, 2.8, 1.3)),
         "pier_lamp_off": make_solid_mat("M_PierLampOff", (0.13, 0.115, 0.09), rough=0.32),
+        "shed_frosted": make_solid_mat("M_Shed_FrostedWarm", (0.74, 0.57, 0.38), rough=0.72, emissive=(0.20, 0.12, 0.05)),
         "screen_glow": make_solid_mat("M_Lodge_ScreenGlow", (0.06, 0.14, 0.26), rough=0.14, emissive=(0.18, 0.42, 0.72)),
         "leaf_indoor": make_solid_mat("M_Lodge_LeafIndoor", (0.16, 0.34, 0.14), rough=0.58),
         "terracotta": make_solid_mat("M_Lodge_Terracotta", (0.66, 0.38, 0.24), rough=0.78),
@@ -1761,7 +1796,9 @@ def build_wave1_content(m: dict):
             t = pi / (n - 1)
             box(f"{label}Post_{pi}", x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, deck_top, deck_top + 98.0, 9.0, 9.0, m["dark_slat"])
 
-    w1_railing("EastRidge_RailN", cx - half_x + 8.0, cy + half_y - 8.0, cx + half_x - 8.0, cy + half_y - 8.0)
+    # North rail leaves a 300cm gap at the centre for the Wave 2 north trail.
+    w1_railing("EastRidge_RailNW", cx - half_x + 8.0, cy + half_y - 8.0, cx - 150.0, cy + half_y - 8.0)
+    w1_railing("EastRidge_RailNE", cx + 150.0, cy + half_y - 8.0, cx + half_x - 8.0, cy + half_y - 8.0)
     w1_railing("EastRidge_RailE", cx + half_x - 8.0, cy - half_y + 8.0, cx + half_x - 8.0, cy + half_y - 8.0)
     w1_railing("EastRidge_RailS", cx - 120.0, cy - half_y + 8.0, cx + half_x - 8.0, cy - half_y + 8.0)
     bench_x = cx - half_x + 135.0
@@ -1777,23 +1814,1400 @@ def build_wave1_content(m: dict):
     box("EastRidge_PlatformLampGlow", lamp_x, lamp_y, deck_top + 120.0, deck_top + 146.0, 20.0, 20.0, m["lamp_glow"], collision=False)
     point_light("EastRidge_PlatformLampLight", lamp_x, lamp_y, deck_top + 150.0, 10.0, 800.0, (255, 182, 102), cast_shadows=False)
 
-    # 4. Far landmark: realistic timber rest pavilion marking the phase-2
-    #    house site (the mint house asset was withdrawn for style mismatch).
-    hx, hy = W1_MINT_POS
-    ground = island_height(hx, hy)
-    box("MintPavilion_Base", hx, hy, ground - 18.0, ground + 10.0, 640.0, 520.0, m["stone"])
-    for pi, (px, py) in enumerate([
-        (hx - 260.0, hy - 220.0), (hx + 260.0, hy - 220.0),
-        (hx - 260.0, hy + 220.0), (hx + 260.0, hy + 220.0),
-    ]):
-        box(f"MintPavilion_Post_{pi}", px, py, ground - 10.0, ground + 280.0, 16.0, 16.0, m["dark_slat"])
-    box("MintPavilion_RoofS", hx, hy - 130.0, ground + 312.0, ground + 328.0, 640.0, 330.0, m["wood_ext"], roll=-24.0)
-    box("MintPavilion_RoofN", hx, hy + 130.0, ground + 312.0, ground + 328.0, 640.0, 330.0, m["wood_ext"], roll=24.0)
-    box("MintPavilion_Bench", hx, hy, ground + 10.0, ground + 55.0, 380.0, 55.0, m["deck"])
-    box("MintPavilion_BenchBack", hx, hy + 60.0, ground + 85.0, ground + 135.0, 380.0, 10.0, m["wood_ext"])
-    box("MintPavilion_SignPost", hx - 330.0, hy - 260.0, ground - 8.0, ground + 165.0, 12.0, 12.0, m["dark_slat"])
-    box("MintPavilion_SignBoard", hx - 330.0, hy - 260.0, ground + 128.0, ground + 158.0, 120.0, 28.0, m["wood_ext"], yaw=205.0)
-    log("Built Wave 1 pier lamps, East Ridge trail and overlook, far pavilion landmark")
+    # 4. The far pavilion landmark is replaced by LakeHouse2 in
+    #    build_wave2_content below (Wave 2, 2026-12-25).
+    log("Built Wave 1 pier lamps, East Ridge trail and overlook")
+
+
+def build_wave2_content(m: dict):
+    """Wave 2 Turbo content (see Tools/expand_wave2_content.py, the in-place
+    idempotent editor). Same labels and parameters so a rebuild keeps the
+    LakeHouse2 stone and timber glass house, the shed rear warm window, the
+    EastRidgeVeg ISM groups and the north trail to the rest terrace. The
+    overlook north rail gap is built in build_wave1_content above."""
+    island_height = _w1_island_height()
+    warm_2700 = (255, 176, 96)
+    warm_3000 = (255, 190, 118)
+
+    def rect_light(label, x, y, z, yaw, width, height, intensity, color=warm_2700):
+        a = eas.spawn_actor_from_class(
+            unreal.RectLight,
+            unreal.Vector(x, y, z),
+            unreal.Rotator(roll=0.0, pitch=0.0, yaw=yaw),
+        )
+        a.set_actor_label(label)
+        c = a.get_component_by_class(unreal.RectLightComponent)
+        for prop in ("intensity", "source_width", "source_height", "cast_shadows"):
+            val = {
+                "intensity": intensity,
+                "source_width": width,
+                "source_height": height,
+                "cast_shadows": False,
+            }[prop]
+            try:
+                c.set_editor_property(prop, val)
+            except Exception:
+                pass
+        try:
+            c.set_editor_property(
+                "light_color", unreal.Color(r=color[0], g=color[1], b=color[2], a=255)
+            )
+        except Exception:
+            pass
+        return a
+
+    def dist_poly(x, y, pts):
+        return _w1_dist_to_polyline(x, y, pts)
+
+    # 1. Shed rear window retrofit: segmented back wall, frosted warm glass,
+    #    2700K rect light inside, front window softened to the same material.
+    shed_x, shed_y = -2600.0, 6200.0
+    sz = island_height(shed_x, shed_y)
+    for a in list(eas.get_all_level_actors()):
+        if a.get_actor_label() == "Shed_WallBack":
+            eas.destroy_actor(a)
+    wy = shed_y + 215.0
+    box(
+        "Shed_WallBackL",
+        shed_x - 167.5,
+        wy,
+        sz + 12.0,
+        sz + 322.0,
+        165.0,
+        24.0,
+        m["wood_ext"],
+    )
+    box(
+        "Shed_WallBackR",
+        shed_x + 167.5,
+        wy,
+        sz + 12.0,
+        sz + 322.0,
+        165.0,
+        24.0,
+        m["wood_ext"],
+    )
+    box(
+        "Shed_WallBackSill",
+        shed_x,
+        wy,
+        sz + 12.0,
+        sz + 120.0,
+        170.0,
+        24.0,
+        m["wood_ext"],
+    )
+    box(
+        "Shed_WallBackLintel",
+        shed_x,
+        wy,
+        sz + 250.0,
+        sz + 322.0,
+        170.0,
+        24.0,
+        m["wood_ext"],
+    )
+    box(
+        "Shed_BackWin_Glass",
+        shed_x,
+        wy,
+        sz + 122.0,
+        sz + 248.0,
+        166.0,
+        8.0,
+        m["shed_frosted"],
+        collision=False,
+    )
+    box(
+        "Shed_BackWin_FrameT",
+        shed_x,
+        wy + 14.0,
+        sz + 246.0,
+        sz + 256.0,
+        190.0,
+        10.0,
+        m["dark_slat"],
+    )
+    box(
+        "Shed_BackWin_FrameB",
+        shed_x,
+        wy + 14.0,
+        sz + 114.0,
+        sz + 124.0,
+        190.0,
+        10.0,
+        m["dark_slat"],
+    )
+    box(
+        "Shed_BackWin_FrameL",
+        shed_x - 90.0,
+        wy + 14.0,
+        sz + 120.0,
+        sz + 250.0,
+        10.0,
+        10.0,
+        m["dark_slat"],
+    )
+    box(
+        "Shed_BackWin_FrameR",
+        shed_x + 90.0,
+        wy + 14.0,
+        sz + 120.0,
+        sz + 250.0,
+        10.0,
+        10.0,
+        m["dark_slat"],
+    )
+    box(
+        "Shed_BackWin_MullV",
+        shed_x,
+        wy + 10.0,
+        sz + 120.0,
+        sz + 250.0,
+        7.0,
+        8.0,
+        m["dark_slat"],
+        collision=False,
+    )
+    box(
+        "Shed_BackWin_MullH",
+        shed_x,
+        wy + 10.0,
+        sz + 181.0,
+        sz + 188.0,
+        170.0,
+        8.0,
+        m["dark_slat"],
+        collision=False,
+    )
+    box(
+        "Shed_BackWin_SillBoard",
+        shed_x,
+        wy + 18.0,
+        sz + 108.0,
+        sz + 116.0,
+        210.0,
+        26.0,
+        m["wood_ext"],
+    )
+    rect_light(
+        "ShedRear_RectLight",
+        shed_x,
+        shed_y + 110.0,
+        sz + 175.0,
+        90.0,
+        220.0,
+        150.0,
+        6.0,
+        warm_2700,
+    )
+    point_light(
+        "ShedRear_PointLight",
+        shed_x,
+        shed_y + 60.0,
+        sz + 170.0,
+        6.0,
+        1200.0,
+        warm_2700,
+        cast_shadows=False,
+    )
+    front_found = False
+    for a in eas.get_all_level_actors():
+        if a.get_actor_label() == "Shed_WindowGlow":
+            a.static_mesh_component.set_material(0, m["shed_frosted"])
+            front_found = True
+    fy = shed_y - 215.0
+    if front_found:
+        box(
+            "Shed_FrontWin_FrameT",
+            shed_x,
+            fy - 10.0,
+            sz + 231.0,
+            sz + 239.0,
+            195.0,
+            8.0,
+            m["dark_slat"],
+        )
+        box(
+            "Shed_FrontWin_FrameB",
+            shed_x,
+            fy - 10.0,
+            sz + 106.0,
+            sz + 114.0,
+            195.0,
+            8.0,
+            m["dark_slat"],
+        )
+        box(
+            "Shed_FrontWin_MullV",
+            shed_x,
+            fy - 9.0,
+            sz + 110.0,
+            sz + 235.0,
+            7.0,
+            7.0,
+            m["dark_slat"],
+            collision=False,
+        )
+        box(
+            "Shed_FrontWin_MullH",
+            shed_x,
+            fy - 9.0,
+            sz + 169.0,
+            sz + 176.0,
+            175.0,
+            7.0,
+            m["dark_slat"],
+            collision=False,
+        )
+
+    # 2. LakeHouse2 on the north-east terrace (replaces the Wave 1 pavilion).
+    hx, hy = W2_HOUSE_POS
+    samples = [
+        island_height(hx + dx, hy + dy)
+        for dx, dy in ((-300, -410), (300, -410), (-300, 410), (300, 410), (0, 0))
+    ]
+    floor_z = max(samples) + 24.0
+    plinth_bottom = min(samples) - 140.0
+    tanp = math.tan(math.radians(2.0))
+
+    def roof_bottom(x):
+        return floor_z + 338.0 + (x - hx) * tanp
+
+    def seg_top(x):
+        return roof_bottom(x) + 10.0
+
+    west_x, east_x = hx - 290.0, hx + 290.0
+    box(
+        "LakeHouse2_Base",
+        hx,
+        hy,
+        plinth_bottom,
+        floor_z - 24.0,
+        600.0,
+        820.0,
+        m["stone"],
+    )
+    box("LakeHouse2_Floor", hx, hy, floor_z - 24.0, floor_z, 580.0, 800.0, m["parquet"])
+    terr_g = [
+        island_height(hx - 570, hy - 420),
+        island_height(hx - 570, hy + 420),
+        island_height(hx - 290, hy - 420),
+        island_height(hx - 290, hy + 420),
+    ]
+    deck_top = floor_z - 6.0
+    box(
+        "LakeHouse2_TerrSub",
+        hx - 430,
+        hy,
+        min(terr_g) - 120.0,
+        deck_top - 22.0,
+        280.0,
+        840.0,
+        m["stone"],
+    )
+    box(
+        "LakeHouse2_DeckWest",
+        hx - 430,
+        hy,
+        deck_top - 22.0,
+        deck_top,
+        284.0,
+        844.0,
+        m["deck"],
+    )
+    for pi, py in enumerate((hy - 380.0, hy + 380.0)):
+        box(
+            f"LakeHouse2_TerrPost_{pi}",
+            hx - 545,
+            py,
+            deck_top,
+            floor_z + 292.0,
+            20.0,
+            20.0,
+            m["dark_slat"],
+        )
+    box(
+        "LakeHouse2_TerrBeam",
+        hx - 545,
+        hy,
+        floor_z + 276.0,
+        floor_z + 296.0,
+        18.0,
+        800.0,
+        m["dark_slat"],
+    )
+    for ri, (ry0, ry1) in enumerate(
+        ((hy - 420.0, hy - 120.0), (hy + 150.0, hy + 420.0))
+    ):
+        rlen, rcy = ry1 - ry0, 0.5 * (ry0 + ry1)
+        box(
+            f"LakeHouse2_RailTop_{ri}",
+            hx - 558,
+            rcy,
+            deck_top + 92.0,
+            deck_top + 100.0,
+            8.0,
+            rlen,
+            m["dark_slat"],
+        )
+        box(
+            f"LakeHouse2_RailMid_{ri}",
+            hx - 558,
+            rcy,
+            deck_top + 50.0,
+            deck_top + 54.0,
+            5.0,
+            rlen,
+            m["dark_slat"],
+            collision=False,
+        )
+        for pi in range(max(2, int(rlen / 150.0) + 1)):
+            t = pi / (max(2, int(rlen / 150.0) + 1) - 1)
+            box(
+                f"LakeHouse2_RailPost_{ri}_{pi}",
+                hx - 558,
+                ry0 + rlen * t,
+                deck_top,
+                deck_top + 92.0,
+                9.0,
+                9.0,
+                m["dark_slat"],
+            )
+    for si in range(2):
+        sx_c = hx - 605.0 - si * 58.0
+        g = island_height(sx_c, hy + 15.0)
+        top = deck_top - 20.0 - si * 16.0
+        box(
+            f"LakeHouse2_TerrStep_{si}",
+            sx_c,
+            hy + 15.0,
+            min(g, top) - 30.0,
+            top,
+            56.0,
+            270.0,
+            m["stone"],
+        )
+    for si, (px, py) in enumerate(
+        ((hx - 780.0, hy + 30.0), (hx - 900.0, hy - 10.0), (hx - 1020.0, hy - 60.0))
+    ):
+        g = island_height(px, py)
+        box(
+            f"LakeHouse2_PathStoneW_{si}",
+            px,
+            py,
+            g - 8.0,
+            g + 5.0,
+            120.0,
+            85.0,
+            m["stone"],
+            yaw=-8.0 + si * 6.0,
+        )
+    box(
+        "LakeHouse2_WestSill",
+        west_x,
+        hy,
+        floor_z,
+        floor_z + 12.0,
+        28.0,
+        800.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_WestLintel",
+        west_x,
+        hy,
+        floor_z + 322.0,
+        seg_top(west_x),
+        28.0,
+        800.0,
+        m["wood_ext"],
+    )
+    for mi, (my0, my1) in enumerate(
+        ((-400.0, -374.0), (-140.0, -114.0), (114.0, 140.0), (374.0, 400.0))
+    ):
+        box(
+            f"LakeHouse2_WestMull_{mi}",
+            west_x,
+            hy + 0.5 * (my0 + my1),
+            floor_z + 12.0,
+            floor_z + 322.0,
+            28.0,
+            my1 - my0,
+            m["dark_slat"],
+        )
+    for gi, (gy0, gy1) in enumerate(
+        ((-374.0, -140.0), (-114.0, 114.0), (140.0, 374.0))
+    ):
+        box(
+            f"LakeHouse2_MainGlass_{gi}",
+            west_x,
+            hy + 0.5 * (gy0 + gy1),
+            floor_z + 14.0,
+            floor_z + 320.0,
+            5.0,
+            (gy1 - gy0) - 4.0,
+            m["glass"],
+            collision=False,
+        )
+    box(
+        "LakeHouse2_EastS1",
+        east_x,
+        hy - 245.0,
+        floor_z,
+        seg_top(east_x),
+        26.0,
+        310.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_EastS2",
+        east_x,
+        hy + 255.0,
+        floor_z,
+        seg_top(east_x),
+        26.0,
+        290.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_EastSill",
+        east_x,
+        hy + 10.0,
+        floor_z,
+        floor_z + 150.0,
+        26.0,
+        200.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_EastHead",
+        east_x,
+        hy + 10.0,
+        floor_z + 245.0,
+        seg_top(east_x),
+        26.0,
+        200.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_EastWinGlass",
+        east_x,
+        hy + 10.0,
+        floor_z + 152.0,
+        floor_z + 243.0,
+        5.0,
+        192.0,
+        m["glass"],
+        collision=False,
+    )
+    box(
+        "LakeHouse2_EastWinSill",
+        east_x - 4.0,
+        hy + 10.0,
+        floor_z + 144.0,
+        floor_z + 152.0,
+        34.0,
+        216.0,
+        m["dark_slat"],
+    )
+    box(
+        "LakeHouse2_EastWinHead",
+        east_x - 4.0,
+        hy + 10.0,
+        floor_z + 243.0,
+        floor_z + 251.0,
+        34.0,
+        216.0,
+        m["dark_slat"],
+    )
+    syth = hy - 400.0
+    box(
+        "LakeHouse2_SouthPierW",
+        hx - 260.0,
+        syth,
+        floor_z,
+        seg_top(hx - 260.0),
+        60.0,
+        26.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_SouthPierM",
+        hx + 10.0,
+        syth,
+        floor_z,
+        seg_top(hx + 10.0),
+        160.0,
+        26.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_SouthPierE",
+        hx + 245.0,
+        syth,
+        floor_z,
+        seg_top(hx + 245.0),
+        90.0,
+        26.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_SouthWinSill",
+        hx - 150.0,
+        syth,
+        floor_z,
+        floor_z + 120.0,
+        160.0,
+        26.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_SouthWinHead",
+        hx - 150.0,
+        syth,
+        floor_z + 245.0,
+        seg_top(hx - 150.0),
+        160.0,
+        26.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_SouthDoorHead",
+        hx + 145.0,
+        syth,
+        floor_z + 220.0,
+        seg_top(hx + 145.0),
+        110.0,
+        26.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_DoorSlab",
+        hx + 145.0,
+        syth + 8.0,
+        floor_z + 2.0,
+        floor_z + 218.0,
+        104.0,
+        8.0,
+        m["dark_slat"],
+    )
+    box(
+        "LakeHouse2_DoorHandle",
+        hx + 188.0,
+        syth - 6.0,
+        floor_z + 102.0,
+        floor_z + 114.0,
+        8.0,
+        10.0,
+        m["dark_slat"],
+    )
+    box(
+        "LakeHouse2_SouthWinGlass",
+        hx - 150.0,
+        syth,
+        floor_z + 122.0,
+        floor_z + 243.0,
+        154.0,
+        5.0,
+        m["glass"],
+        collision=False,
+    )
+    box(
+        "LakeHouse2_SouthWinFrameB",
+        hx - 150.0,
+        syth - 14.0,
+        floor_z + 116.0,
+        floor_z + 124.0,
+        172.0,
+        8.0,
+        m["dark_slat"],
+    )
+    box(
+        "LakeHouse2_SouthWinFrameT",
+        hx - 150.0,
+        syth - 14.0,
+        floor_z + 241.0,
+        floor_z + 249.0,
+        172.0,
+        8.0,
+        m["dark_slat"],
+    )
+    box(
+        "LakeHouse2_SouthWinMullV",
+        hx - 150.0,
+        syth - 14.0,
+        floor_z + 120.0,
+        floor_z + 245.0,
+        8.0,
+        8.0,
+        m["dark_slat"],
+    )
+    nyth = hy + 400.0
+    box(
+        "LakeHouse2_NorthPierW",
+        hx - 250.0,
+        nyth,
+        floor_z,
+        seg_top(hx - 250.0),
+        80.0,
+        26.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_NorthPierE1",
+        hx - 53.0,
+        nyth,
+        floor_z,
+        seg_top(hx - 53.0),
+        194.0,
+        26.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_NorthPierE2",
+        hx + 193.0,
+        nyth,
+        floor_z,
+        seg_top(hx + 193.0),
+        194.0,
+        26.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_NorthWinSill",
+        hx - 180.0,
+        nyth,
+        floor_z,
+        floor_z + 110.0,
+        60.0,
+        26.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_NorthWinHead",
+        hx - 180.0,
+        nyth,
+        floor_z + 255.0,
+        seg_top(hx - 180.0),
+        60.0,
+        26.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_NorthWinGlass",
+        hx - 180.0,
+        nyth,
+        floor_z + 112.0,
+        floor_z + 253.0,
+        54.0,
+        5.0,
+        m["glass"],
+        collision=False,
+    )
+    box(
+        "LakeHouse2_NorthWinFrame",
+        hx - 180.0,
+        nyth + 14.0,
+        floor_z + 108.0,
+        floor_z + 257.0,
+        8.0,
+        8.0,
+        m["dark_slat"],
+    )
+    chim_x, chim_y = hx + 180.0, hy + 200.0
+    box(
+        "LakeHouse2_Chimney",
+        chim_x,
+        chim_y,
+        plinth_bottom,
+        floor_z + 462.0,
+        180.0,
+        180.0,
+        m["stone"],
+    )
+    box(
+        "LakeHouse2_ChimneyCap",
+        chim_x,
+        chim_y,
+        floor_z + 462.0,
+        floor_z + 480.0,
+        220.0,
+        220.0,
+        m["dark_slat"],
+    )
+    box(
+        "LakeHouse2_Firebox",
+        chim_x - 94.0,
+        chim_y,
+        floor_z + 8.0,
+        floor_z + 112.0,
+        10.0,
+        104.0,
+        m["dark_slat"],
+    )
+    box(
+        "LakeHouse2_FireGlow",
+        chim_x - 102.0,
+        chim_y,
+        floor_z + 14.0,
+        floor_z + 46.0,
+        6.0,
+        58.0,
+        m["fire_glow"],
+        collision=False,
+    )
+    box(
+        "LakeHouse2_Mantel",
+        chim_x - 102.0,
+        chim_y,
+        floor_z + 114.0,
+        floor_z + 132.0,
+        28.0,
+        156.0,
+        m["wood_ext"],
+    )
+    roof_cx = hx - 60.0
+    rb_c = roof_bottom(roof_cx)
+    box(
+        "LakeHouse2_Roof",
+        roof_cx,
+        hy,
+        rb_c,
+        rb_c + 18.0,
+        1160.0,
+        1040.0,
+        m["roof"],
+        pitch=-2.0,
+    )
+    for fi, (fx, fy2, fsx, fsy) in enumerate(
+        (
+            (hx - 640.0, hy, 12.0, 1040.0),
+            (hx + 520.0, hy, 12.0, 1040.0),
+            (roof_cx, hy + 520.0, 1160.0, 12.0),
+            (roof_cx, hy - 520.0, 1160.0, 12.0),
+        )
+    ):
+        fz = roof_bottom(fx) + 4.0
+        box(
+            f"LakeHouse2_Fascia_{fi}",
+            fx,
+            fy2,
+            fz - 16.0,
+            fz + 20.0,
+            fsx,
+            fsy,
+            m["dark_slat"],
+            pitch=-2.0,
+        )
+    ceil_cx = hx - 465.0
+    box(
+        "LakeHouse2_EaveCeil",
+        ceil_cx,
+        hy,
+        roof_bottom(ceil_cx) - 9.0,
+        roof_bottom(ceil_cx) - 1.0,
+        350.0,
+        980.0,
+        m["wood_ceil"],
+        pitch=-2.0,
+        collision=False,
+    )
+    box(
+        "LakeHouse2_Ceil",
+        hx,
+        hy,
+        roof_bottom(hx) - 9.0,
+        roof_bottom(hx) - 1.0,
+        580.0,
+        800.0,
+        m["wood_ceil"],
+        pitch=-2.0,
+        collision=False,
+    )
+    box(
+        "LakeHouse2_InCabinet",
+        hx + 218.0,
+        hy - 180.0,
+        floor_z,
+        floor_z + 72.0,
+        96.0,
+        340.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_InCabinetTop",
+        hx + 212.0,
+        hy - 180.0,
+        floor_z + 72.0,
+        floor_z + 80.0,
+        110.0,
+        356.0,
+        m["dark_slat"],
+    )
+    box(
+        "LakeHouse2_InTable",
+        hx - 20.0,
+        hy - 60.0,
+        floor_z + 70.0,
+        floor_z + 78.0,
+        280.0,
+        118.0,
+        m["wood_ext"],
+    )
+    for li, (lx, ly) in enumerate(
+        (
+            (hx - 135.0, hy - 105.0),
+            (hx + 95.0, hy - 105.0),
+            (hx - 135.0, hy - 15.0),
+            (hx + 95.0, hy - 15.0),
+        )
+    ):
+        box(
+            f"LakeHouse2_InTableLeg_{li}",
+            lx,
+            ly,
+            floor_z,
+            floor_z + 70.0,
+            14.0,
+            14.0,
+            m["dark_slat"],
+        )
+    for ci, (cxm, cym) in enumerate(
+        (
+            (hx - 20.0, hy - 155.0),
+            (hx - 20.0, hy + 35.0),
+            (hx - 165.0, hy - 60.0),
+            (hx + 125.0, hy - 60.0),
+        )
+    ):
+        box(
+            f"LakeHouse2_InChair_{ci}",
+            cxm,
+            cym,
+            floor_z + 40.0,
+            floor_z + 48.0,
+            62.0,
+            54.0,
+            m["wood_ext"],
+        )
+    for si in range(9):
+        box(
+            f"LakeHouse2_InSlat_{si}",
+            hx - 60.0,
+            hy - 300.0 + si * 30.0,
+            floor_z,
+            floor_z + 238.0,
+            7.0,
+            10.0,
+            m["dark_slat"],
+            collision=False,
+        )
+    box(
+        "LakeHouse2_InSofaSeat",
+        hx - 150.0,
+        hy + 235.0,
+        floor_z + 34.0,
+        floor_z + 56.0,
+        190.0,
+        80.0,
+        m["wood_ext"],
+    )
+    box(
+        "LakeHouse2_InSofaBack",
+        hx - 58.0,
+        hy + 235.0,
+        floor_z + 56.0,
+        floor_z + 118.0,
+        14.0,
+        220.0,
+        m["wood_ext"],
+    )
+    cyl(
+        "LakeHouse2_PendantRod",
+        hx - 20.0,
+        hy - 60.0,
+        floor_z + 252.0,
+        floor_z + 322.0,
+        5.0,
+        m["dark_slat"],
+        collision=False,
+    )
+    box(
+        "LakeHouse2_PendantGlow",
+        hx - 20.0,
+        hy - 60.0,
+        floor_z + 230.0,
+        floor_z + 252.0,
+        36.0,
+        36.0,
+        m["lamp_glow"],
+        collision=False,
+    )
+    rect_light(
+        "LakeHouse2_LightRect",
+        hx - 170.0,
+        hy,
+        floor_z + 245.0,
+        180.0,
+        640.0,
+        240.0,
+        9.0,
+        warm_2700,
+    )
+    point_light(
+        "LakeHouse2_LightPendant",
+        hx - 20.0,
+        hy - 60.0,
+        floor_z + 228.0,
+        16.0,
+        1500.0,
+        warm_2700,
+        cast_shadows=False,
+    )
+    point_light(
+        "LakeHouse2_LightFire",
+        hx + 40.0,
+        hy + 200.0,
+        floor_z + 90.0,
+        10.0,
+        1200.0,
+        warm_2700,
+        cast_shadows=False,
+    )
+    step_g = island_height(hx + 145.0, hy - 445.0)
+    box(
+        "LakeHouse2_EntryStep",
+        hx + 145.0,
+        hy - 432.0,
+        step_g - 16.0,
+        floor_z - 10.0,
+        190.0,
+        76.0,
+        m["stone"],
+    )
+    for pi, (px, py, pyaw) in enumerate(
+        ((hx + 150.0, hy - 500.0, -6.0), (hx + 185.0, hy - 545.0, 12.0))
+    ):
+        g = island_height(px, py)
+        box(
+            f"LakeHouse2_EntryStone_{pi}",
+            px,
+            py,
+            g - 8.0,
+            g + 5.0,
+            190.0,
+            130.0,
+            m["stone"],
+            yaw=pyaw,
+        )
+    log(f"Built Wave 2 LakeHouse2 floor={floor_z:.1f} plinthBottom={plinth_bottom:.1f}")
+
+    # 3. North trail from the overlook to the rest terrace.
+    rng_w2 = random.Random(20261226)
+    samples2 = []
+    total2 = 0.0
+    for si in range(len(W2_NORTH_TRAIL_POINTS) - 1):
+        ax, ay = W2_NORTH_TRAIL_POINTS[si]
+        bx, by = W2_NORTH_TRAIL_POINTS[si + 1]
+        seg_len = math.hypot(bx - ax, by - ay)
+        yaw = math.degrees(math.atan2(by - ay, bx - ax))
+        n = max(1, int(seg_len / 170.0))
+        for k in range(n):
+            t = (k + 0.5) / n
+            samples2.append(
+                (ax + (bx - ax) * t, ay + (by - ay) * t, yaw, total2 + seg_len * t)
+            )
+        total2 += seg_len
+    next_lamp_at, lamp_side = 420.0, 1.0
+    for si, (x, y, yaw, along) in enumerate(samples2):
+        h = island_height(x, y)
+        lat = 25.0 if si % 2 == 0 else -25.0
+        na_x, na_y = -math.sin(math.radians(yaw)), math.cos(math.radians(yaw))
+        box(
+            f"NorthTrail_Gravel_{si}",
+            x + na_x * lat,
+            y + na_y * lat,
+            h - 12.0,
+            h - 2.0,
+            135.0,
+            105.0,
+            m["trail"],
+            yaw=yaw + rng_w2.uniform(-4.0, 4.0),
+            collision=False,
+        )
+        box(
+            f"NorthTrail_Stone_{si}",
+            x + na_x * lat,
+            y + na_y * lat,
+            h - 8.0,
+            h + 5.0,
+            95.0,
+            70.0,
+            m["stone"],
+            yaw=yaw + rng_w2.uniform(-4.0, 4.0),
+        )
+        if along >= next_lamp_at:
+            lx, ly = x + na_x * 150.0 * lamp_side, y + na_y * 150.0 * lamp_side
+            lh = island_height(lx, ly)
+            cyl(
+                f"NorthTrail_LampPost_{si}",
+                lx,
+                ly,
+                lh - 6.0,
+                lh + 80.0,
+                11.0,
+                m["dark_slat"],
+            )
+            box(
+                f"NorthTrail_LampGlow_{si}",
+                lx,
+                ly,
+                lh + 80.0,
+                lh + 100.0,
+                18.0,
+                18.0,
+                m["lamp_glow"],
+                collision=False,
+            )
+            point_light(
+                f"NorthTrail_LampLight_{si}",
+                lx,
+                ly,
+                lh + 104.0,
+                7.0,
+                650.0,
+                warm_3000,
+                cast_shadows=False,
+            )
+            lamp_side *= -1.0
+            next_lamp_at += 850.0
+    rx, ry = W2_REST_TERRACE_POS
+    rg = island_height(rx, ry)
+    box("NorthRest_Terrace", rx, ry, rg - 24.0, rg + 18.0, 440.0, 330.0, m["stone"])
+    box(
+        "NorthRest_BenchSeat",
+        rx - 150.0,
+        ry,
+        rg + 18.0,
+        rg + 62.0,
+        58.0,
+        300.0,
+        m["deck"],
+    )
+    for bi, by in enumerate((ry - 110.0, ry + 110.0)):
+        box(
+            f"NorthRest_BenchLeg_{bi}",
+            rx - 150.0,
+            by,
+            rg + 18.0,
+            rg + 44.0,
+            50.0,
+            16.0,
+            m["wood_ext"],
+        )
+    box(
+        "NorthRest_BenchBack",
+        rx - 112.0,
+        ry,
+        rg + 80.0,
+        rg + 130.0,
+        10.0,
+        300.0,
+        m["wood_ext"],
+    )
+    # Backrest posts run from the stone terrace through behind the seat up
+    # into the back board, so nothing floats.
+    for pi, py in enumerate((ry - 110.0, ry, ry + 110.0)):
+        box(
+            f"NorthRest_BenchPost_{pi}",
+            rx - 112.0,
+            py,
+            rg + 18.0,
+            rg + 132.0,
+            14.0,
+            14.0,
+            m["wood_ext"],
+        )
+    cyl(
+        "NorthRest_Stool_0",
+        rx + 60.0,
+        ry - 100.0,
+        rg + 18.0,
+        rg + 64.0,
+        56.0,
+        m["wood_ext"],
+    )
+    cyl(
+        "NorthRest_Stool_1",
+        rx + 60.0,
+        ry + 100.0,
+        rg + 18.0,
+        rg + 64.0,
+        56.0,
+        m["wood_ext"],
+    )
+    box(
+        "NorthRest_SignPost",
+        rx + 190.0,
+        ry + 120.0,
+        rg - 8.0,
+        rg + 150.0,
+        12.0,
+        12.0,
+        m["dark_slat"],
+    )
+    box(
+        "NorthRest_SignBoard",
+        rx + 190.0,
+        ry + 120.0,
+        rg + 112.0,
+        rg + 134.0,
+        115.0,
+        26.0,
+        m["wood_ext"],
+        yaw=215.0,
+    )
+    log(f"Built Wave 2 north trail length={total2:.0f} stones={len(samples2)}")
+
+    # 4. EastRidgeVeg directed ISM groups (same zones, targets and clearances
+    #    as expand_wave2_content.py; pines stay out via _wave1_clear_zone).
+    def _w2_dist_seg(x, y, ax, ay, bx, by):
+        vx, vy = bx - ax, by - ay
+        len2 = vx * vx + vy * vy
+        tt = 0.0 if len2 < 1e-6 else max(0.0, min(1.0, ((x - ax) * vx + (y - ay) * vy) / len2))
+        return math.hypot(x - (ax + vx * tt), y - (ay + vy * tt))
+
+    def _w2_in_house_cam(x, y):
+        if _w2_dist_seg(x, y, 3060.0, 3350.0, 4310.0, 3800.0) >= 320.0:
+            return False
+        return math.hypot(x - 3060.0, y - 3350.0) < 750.0
+
+    def _w2_in_rest_view(x, y):
+        if x >= rx:
+            return False
+        return _w2_dist_seg(x, y, rx, ry, -2600.0, 6200.0) < 430.0
+
+    def veg_rejected(x, y, high):
+        h = island_height(x, y)
+        if h <= WATER_Z + 40.0 or h > 900.0:
+            return True
+        if (
+            dist_poly(x, y, W1_TRAIL_POINTS) < 150.0
+            or dist_poly(x, y, W2_NORTH_TRAIL_POINTS) < 150.0
+        ):
+            return True
+        pcx, pcy = W1_PLATFORM_CENTER
+        if (
+            abs(x - pcx) < W1_PLATFORM_SIZE_X / 2.0 + 90.0
+            and abs(y - pcy) < W1_PLATFORM_SIZE_Y / 2.0 + 90.0
+        ):
+            return True
+        if hx - 1150.0 < x < hx + 430.0 and hy - 560.0 < y < hy + 560.0:
+            return True
+        if math.hypot(x - rx, y - ry) < 320.0:
+            return True
+        if _w2_in_house_cam(x, y):
+            return True
+        if high and _w2_in_rest_view(x, y):
+            return True
+        if high:
+            dx, dy = x - pcx, y - pcy
+            dist = math.hypot(dx, dy)
+            if 0.0 < dist < W1_VIEW_WEDGE_RANGE:
+                wx, wyv = -4000.0 - pcx, 2900.0 - pcy
+                if (dx * wx + dy * wyv) / (dist * math.hypot(wx, wyv)) > math.cos(
+                    math.radians(26.0)
+                ):
+                    return True
+        return False
+
+    rng_v = random.Random(20261227)
+
+    def veg_on_poly(pts):
+        segs, tot = [], 0.0
+        for i in range(len(pts) - 1):
+            ln = math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+            segs.append((pts[i], pts[i + 1], ln, tot))
+            tot += ln
+        pick = rng_v.uniform(0.0, tot)
+        for (ax, ay), (bx, by), ln, start in segs:
+            if start <= pick <= start + ln:
+                t = 0.0 if ln < 1e-6 else (pick - start) / ln
+                yaw = math.degrees(math.atan2(by - ay, bx - ax))
+                off = rng_v.uniform(160.0, 720.0) * rng_v.choice((-1.0, 1.0))
+                return ax + (bx - ax) * t - math.sin(math.radians(yaw)) * off, ay + (
+                    by - ay
+                ) * t + math.cos(math.radians(yaw)) * off
+        return pts[0]
+
+    def veg_point():
+        r = rng_v.random()
+        if r < 0.38:
+            return veg_on_poly(W1_TRAIL_POINTS)
+        if r < 0.63:
+            return veg_on_poly(W2_NORTH_TRAIL_POINTS)
+        if r < 0.81:
+            ang, rad = rng_v.uniform(0.0, math.tau), rng_v.uniform(620.0, 1350.0)
+            return W1_PLATFORM_CENTER[0] + math.cos(ang) * rad, W1_PLATFORM_CENTER[
+                1
+            ] + math.sin(ang) * rad
+        ang, rad = rng_v.uniform(0.0, math.tau), rng_v.uniform(780.0, 1500.0)
+        return hx + math.cos(ang) * rad, hy + math.sin(ang) * rad
+
+    veg_groups = [
+        (
+            "EastRidgeVeg_Grass1",
+            "/Game/Modular_Rural_Cabin/Meshes/Foliage/Grass_Patch_1.Grass_Patch_1",
+            150.0,
+            False,
+            False,
+            300,
+        ),
+        (
+            "EastRidgeVeg_Grass2",
+            "/Game/Modular_Rural_Cabin/Meshes/Foliage/Grass_Patch_2.Grass_Patch_2",
+            150.0,
+            False,
+            False,
+            300,
+        ),
+        (
+            "EastRidgeVeg_Grass3",
+            "/Game/Modular_Rural_Cabin/Meshes/Foliage/Grass_Patch_Long.Grass_Patch_Long",
+            170.0,
+            False,
+            False,
+            260,
+        ),
+        (
+            "EastRidgeVeg_Bush1",
+            "/Game/Modular_Rural_Cabin/Meshes/Foliage/Bush_1.Bush_1",
+            175.0,
+            True,
+            False,
+            28,
+        ),
+        (
+            "EastRidgeVeg_ShrubSingle",
+            "/Game/Modular_Rural_Cabin/Meshes/Foliage/Shrubs_1_Single.Shrubs_1_Single",
+            160.0,
+            True,
+            False,
+            24,
+        ),
+        (
+            "EastRidgeVeg_MossRock",
+            "/Game/CC0Import/models/moss_rocks/StaticMeshes/rock_moss_set_01_rock01.rock_moss_set_01_rock01",
+            115.0,
+            False,
+            True,
+            26,
+        ),
+        (
+            "EastRidgeVeg_Boulder",
+            "/Game/CC0Import/models/boulder_rock_1/StaticMeshes/boulder_rock_1.boulder_rock_1",
+            115.0,
+            False,
+            True,
+            24,
+        ),
+        (
+            "EastRidgeVeg_CC0Shrub",
+            "/Game/CC0Import/models/shrub_meadow/StaticMeshes/shrub_03_a.shrub_03_a",
+            170.0,
+            True,
+            False,
+            20,
+        ),
+    ]
+    for label, path, target_w, high, collision, target_n in veg_groups:
+        mesh = unreal.load_asset(path)
+        if mesh is None:
+            continue
+        bb = mesh.get_bounding_box()
+        width = max(10.0, bb.max.x - bb.min.x, bb.max.y - bb.min.y)
+        transforms = []
+        attempts = 0
+        while len(transforms) < target_n and attempts < target_n * 30:
+            attempts += 1
+            x, y = veg_point()
+            if veg_rejected(x, y, high):
+                continue
+            s = max(0.5, min(2.8, target_w / width * rng_v.uniform(0.75, 1.3)))
+            hh = island_height(x, y)
+            transforms.append(
+                unreal.Transform(
+                    unreal.Vector(x, y, hh - bb.min.z * s - 5.0),
+                    unreal.Rotator(roll=0.0, pitch=0.0, yaw=rng_v.uniform(0.0, 360.0)),
+                    unreal.Vector(s, s, s),
+                )
+            )
+        make_ism_group(label, mesh, transforms, cast_shadow=high, collision=collision)
+        log(f"Wave2 veg {label}: {len(transforms)} instances")
+    # Obstruction post-pass (mirrors clear_wave2_obstructions in expand).
+    _lamps = []
+    for _a in eas.get_all_level_actors():
+        if _a.get_actor_label().startswith(("EastRidge_LampPost_", "NorthTrail_LampPost_", "EastRidge_PlatformLampPost")):
+            _loc = _a.get_actor_location()
+            _lamps.append((_loc.x, _loc.y))
+
+    def _near_lamp(x, y, radius=130.0):
+        return any(math.hypot(x - lx, y - ly) < radius for lx, ly in _lamps)
+
+    _stones = []
+    for _a in eas.get_all_level_actors():
+        if _a.get_actor_label().startswith(("LakeHouse2_PathStoneW_", "LakeHouse2_EntryStone_")):
+            _loc = _a.get_actor_location()
+            _stones.append((_loc.x, _loc.y))
+
+    def _near_stone(x, y, radius=110.0):
+        return any(math.hypot(x - sx2, y - sy2) < radius for sx2, sy2 in _stones)
+
+    for _actor in list(eas.get_all_level_actors()):
+        if _actor.get_actor_label().startswith("EastRidge_Dressing_"):
+            _loc = _actor.get_actor_location()
+            if _near_lamp(_loc.x, _loc.y, 140.0):
+                eas.destroy_actor(_actor)
+    for _actor in eas.get_all_level_actors():
+        _lbl = _actor.get_actor_label()
+        _is_pine = _lbl.startswith("ISM_Pine_")
+        _is_veg = _lbl.startswith("EastRidgeVeg_")
+        _is_shrub = _lbl.startswith("ISM_Shrub")
+        _is_grass = _lbl.startswith("ISM_Grass_")
+        if not (_is_pine or _is_veg or _is_shrub or _is_grass):
+            continue
+        _comps = _actor.get_components_by_class(unreal.InstancedStaticMeshComponent)
+        if not _comps:
+            continue
+        _ism = _comps[0]
+        _doomed = []
+        for _idx in range(_ism.get_instance_count()):
+            try:
+                _tr = _ism.get_instance_transform(_idx, False)
+            except Exception:
+                continue
+            _px, _py = _tr.translation.x, _tr.translation.y
+            _bad = False
+            if _is_pine and (_w2_in_rest_view(_px, _py) or _near_lamp(_px, _py)):
+                _bad = True
+            if _is_veg and (_w2_in_house_cam(_px, _py) or _near_lamp(_px, _py)):
+                _bad = True
+            if _is_veg and _lbl in ("EastRidgeVeg_Bush1", "EastRidgeVeg_ShrubSingle", "EastRidgeVeg_CC0Shrub") and _w2_in_rest_view(_px, _py):
+                _bad = True
+            if _is_shrub and (_w2_in_rest_view(_px, _py) or _w2_in_house_cam(_px, _py)):
+                _bad = True
+            if _is_grass and _w2_in_house_cam(_px, _py):
+                _bad = True
+            if (_is_grass or _lbl.startswith("EastRidgeVeg_Grass")) and _near_stone(_px, _py):
+                _bad = True
+            if _bad:
+                _doomed.append(_idx)
+        for _idx in sorted(_doomed, reverse=True):
+            _ism.remove_instance(_idx)
+        if _doomed:
+            log(f"Wave2 obstructions {_lbl}: cleared {len(_doomed)}")
+    log("Built Wave 2 shed rear window, LakeHouse2, north trail and EastRidgeVeg")
 
 
 def spawn_verification_cameras():
@@ -1832,6 +3246,7 @@ def main():
     build_lodge(mats)
     build_world_and_forest(mats, terrain_mesh)
     build_wave1_content(mats)
+    build_wave2_content(mats)
     spawn_verification_cameras()
     les.save_current_level()
     log("=== DONE: Saved upgraded Lakeside_Main.umap! ===")
