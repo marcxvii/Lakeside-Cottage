@@ -56,6 +56,18 @@
 
 namespace LakesideDisplayQA
 {
+	// GetActorLabel only exists in editor builds; standalone Game targets match name or tag instead.
+	static bool MatchesActorLabelOrName(const AActor* Actor, const FString& Target)
+	{
+		if (!Actor) return false;
+#if WITH_EDITOR
+		if (Actor->GetActorLabel() == Target) return true;
+#endif
+		if (Actor->GetActorNameOrLabel() == Target) return true;
+		if (Actor->GetName() == Target) return true;
+		return Actor->ActorHasTag(FName(*Target));
+	}
+
 	// Follow the painted trail with character collision, including both bridge ends.
 	const FVector2D Trail[] = {
 		{-17200,-4950}, {-14600,-5900}, {-11600,-6400}, {-8600,-6000},
@@ -2665,7 +2677,7 @@ namespace LakesideDisplayQA
 					FVector(2900.0f, 3000.0f, 0.0f), FVector(2900.0f, 4600.0f, 0.0f),
 					FVector(1800.0f, 3600.0f, 0.0f), FVector(1800.0f, 4400.0f, 0.0f),
 					FVector(3300.0f, 2600.0f, 0.0f), FVector(3300.0f, 5000.0f, 0.0f)};
-				FVector ChosenEye;
+				FVector ChosenEye = FVector::ZeroVector;
 				bool bChosen = false;
 				for (const FVector& Cand : Candidates)
 				{
@@ -4624,12 +4636,12 @@ namespace LakesideDisplayQA
 			};
 			auto FindSwitch = [&](const TCHAR* Label) -> ALakesideLightActor* {
 				for (TActorIterator<ALakesideLightActor> It(World); It; ++It)
-					if (It->GetActorLabel() == Label) return *It;
+					if (MatchesActorLabelOrName(*It, Label)) return *It;
 				return nullptr;
 			};
 			auto FindSeat = [&]() -> ALakesideSeatActor* {
 				for (TActorIterator<ALakesideSeatActor> It(World); It; ++It)
-					if (It->GetActorLabel() == TEXT("Seat_TerraceBench")) return *It;
+					if (MatchesActorLabelOrName(*It, TEXT("Seat_TerraceBench"))) return *It;
 				return nullptr;
 			};
 			auto FindDoorBack = [&]() -> ALakesideDoorActor* {
@@ -4643,7 +4655,7 @@ namespace LakesideDisplayQA
 			};
 			auto LightIntensity = [&](const TCHAR* Label) -> float {
 				for (TActorIterator<ALight> It(World); It; ++It)
-					if (It->GetActorLabel() == Label)
+					if (MatchesActorLabelOrName(*It, Label))
 						if (ULightComponent* Comp = It->GetLightComponent()) return Comp->Intensity;
 				return -1.f;
 			};
@@ -4894,7 +4906,7 @@ namespace LakesideDisplayQA
 					bool bFoundSconce = false;
 					for (TActorIterator<AActor> It(World); It; ++It)
 					{
-						if (It->GetActorLabel() == TEXT("Lodge_Sconce_-190"))
+						if (MatchesActorLabelOrName(*It, TEXT("Lodge_Sconce_-190")))
 						{
 							AimAt((SwPorch->GetActorLocation() + It->GetActorLocation()) * 0.5f);
 							bFoundSconce = true;
