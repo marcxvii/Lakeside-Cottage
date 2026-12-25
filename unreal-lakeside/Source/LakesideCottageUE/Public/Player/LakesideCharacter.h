@@ -68,7 +68,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
 	FText GetToolDetailText() const;
 
+	UStaticMeshComponent* GetToolHandleMeshComponent() const { return ToolHandleMesh; }
+
 	UStaticMeshComponent* GetToolHeadMeshComponent() const { return ToolHeadMesh; }
+
+	UStaticMeshComponent* GetToolFrameMeshComponent() const { return ToolFrameMesh; }
 
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
 	void SetHeldTrash(ALakesideTrashActor* Trash);
@@ -175,6 +179,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> ToolHeadMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> ToolFrameMesh;
 
 private:
 	void EnsureInputAssets();

@@ -4664,6 +4664,63 @@ namespace LakesideDisplayQA
 				bRequestedShot = false; RenoStageAt = Age;
 				return true;
 			};
+			auto CheckRollerWhole = [&]() -> bool
+			{
+				UStaticMeshComponent* Whole = Pawn->GetToolHandleMeshComponent();
+				UStaticMeshComponent* Sleeve = Pawn->GetToolHeadMeshComponent();
+				UStaticMeshComponent* Frame = Pawn->GetToolFrameMeshComponent();
+				if (!Whole || !Sleeve || !Frame) return Fail(TEXT("roller whole or sleeve component missing"));
+				UStaticMesh* WholeMesh = Whole->GetStaticMesh();
+				if (!WholeMesh || !WholeMesh->GetPathName().Contains(TEXT("Roller.Roller")))
+					return Fail(TEXT("roller whole Fab mesh not loaded"));
+				if (Frame->IsVisible())
+					return Fail(TEXT("roller frame fallback visible on Fab path"));
+				UStaticMesh* SleeveMesh = Sleeve->GetStaticMesh();
+				if (!SleeveMesh || !SleeveMesh->GetPathName().Contains(TEXT("/Engine/BasicShapes/Cylinder")))
+					return Fail(TEXT("roller sleeve not engine cylinder"));
+				if (!Whole->IsVisible() || !Sleeve->IsVisible())
+					return Fail(TEXT("roller whole or sleeve not visible"));
+				UCameraComponent* Cam = Pawn->GetFirstPersonCamera();
+				if (!Cam) return Fail(TEXT("first person camera missing"));
+				UGameViewportClient* GameViewport = (PC && PC->GetWorld()) ? PC->GetWorld()->GetGameViewport() : nullptr;
+				if (!GameViewport || !GameViewport->Viewport) return Fail(TEXT("game viewport missing"));
+				const FIntPoint ViewSize = GameViewport->Viewport->GetSizeXY();
+				const float Aspect = (ViewSize.X > 0 && ViewSize.Y > 0) ? float(ViewSize.X) / float(ViewSize.Y) : 1.7778f;
+				const float TanH = FMath::Tan(FMath::DegreesToRadians(Cam->FieldOfView * 0.5f));
+				const float TanV = TanH / Aspect;
+				if (TanH <= KINDA_SMALL_NUMBER || TanV <= KINDA_SMALL_NUMBER) return Fail(TEXT("camera fov tangent invalid"));
+				const FTransform CamInv = Cam->GetComponentToWorld().Inverse();
+				const FTransform WholeToWorld = Whole->GetComponentToWorld();
+				const FBoxSphereBounds LocalBounds = WholeMesh->GetBounds();
+				float MinNDCX = 1e9f, MaxNDCX = -1e9f, MinNDCY = 1e9f, MaxNDCY = -1e9f;
+				int32 InView = 0;
+				for (int32 Corner = 0; Corner < 8; ++Corner)
+				{
+					const FVector Local(
+						LocalBounds.Origin.X + ((Corner & 1) ? LocalBounds.BoxExtent.X : -LocalBounds.BoxExtent.X),
+						LocalBounds.Origin.Y + ((Corner & 2) ? LocalBounds.BoxExtent.Y : -LocalBounds.BoxExtent.Y),
+						LocalBounds.Origin.Z + ((Corner & 4) ? LocalBounds.BoxExtent.Z : -LocalBounds.BoxExtent.Z));
+					const FVector CamSpace = CamInv.TransformPosition(WholeToWorld.TransformPosition(Local));
+					if (CamSpace.X <= 1.0f) continue;
+					const float NDCX = (CamSpace.Y / CamSpace.X) / TanH;
+					const float NDCY = (CamSpace.Z / CamSpace.X) / TanV;
+					MinNDCX = FMath::Min(MinNDCX, NDCX); MaxNDCX = FMath::Max(MaxNDCX, NDCX);
+					MinNDCY = FMath::Min(MinNDCY, NDCY); MaxNDCY = FMath::Max(MaxNDCY, NDCY);
+					if (FMath::Abs(NDCX) <= 0.98f && FMath::Abs(NDCY) <= 0.98f) ++InView;
+				}
+				const FVector DrumCenter = WholeToWorld.TransformPosition(FVector(-1.0f, 0.0f, 27.95f));
+				const FVector SleeveCenter = Sleeve->GetComponentToWorld().TransformPosition(FVector::ZeroVector);
+				const float CenterDist = FVector::Dist(DrumCenter, SleeveCenter);
+				const FVector DrumAxis = WholeToWorld.TransformVector(FVector(1.0f, 0.0f, 0.0f)).GetSafeNormal();
+				const FVector SleeveAxis = Sleeve->GetComponentToWorld().TransformVector(FVector(0.0f, 0.0f, 1.0f)).GetSafeNormal();
+				const float AxisDot = FMath::Abs(FVector::DotProduct(DrumAxis, SleeveAxis));
+				UE_LOG(LogLakeside, Display, TEXT("PaintFeelQA roller whole mesh=%s corners=%d/8 ndcX[%.2f,%.2f] ndcY[%.2f,%.2f] sleeveDist=%.2f axisDot=%.3f"),
+					*WholeMesh->GetPathName(), InView, MinNDCX, MaxNDCX, MinNDCY, MaxNDCY, CenterDist, AxisDot);
+				if (InView < 8) return Fail(TEXT("roller whole bounds outside viewport"));
+				if (CenterDist > 2.0f) return Fail(TEXT("roller sleeve off drum centre"));
+				if (AxisDot < 0.95f) return Fail(TEXT("roller sleeve axis off drum"));
+				return true;
+			};
 			auto RequestShot = [&](const TCHAR* Name)
 			{
 				FScreenshotRequest::RequestScreenshot(FString(Name), true, false);
@@ -4693,6 +4750,7 @@ namespace LakesideDisplayQA
 				AimStripAt(0, 0.50f);
 				if (Age - RenoStageAt < 1.2f || ProbeFrame < 30) return true;
 				if (Pawn->GetCurrentTool() != ELakesideTool::Roller) return Fail(TEXT("key 4 did not equip roller"));
+				if (!CheckRollerWhole()) return false;
 				return RequestShot(TEXT("paint_feel_0_before"));
 			}
 			if (ProbeStage == 1)
@@ -4724,6 +4782,7 @@ namespace LakesideDisplayQA
 					const FLinearColor TC = Pawn->GetCurrentPaintColor();
 					if (FMath::Abs(SC.R - TC.R) + FMath::Abs(SC.G - TC.G) + FMath::Abs(SC.B - TC.B) > 0.02f)
 						return Fail(TEXT("re-equipped roller sleeve color mismatch"));
+					if (!CheckRollerWhole()) return false;
 					return NextStage();
 				}
 				if (ProbeFrame == 2 || ProbeFrame == 6 || ProbeFrame == 10) Tap(EKeys::C);
@@ -4742,6 +4801,7 @@ namespace LakesideDisplayQA
 					return Fail(TEXT("roller sleeve color mismatch"));
 				}
 				UE_LOG(LogLakeside, Display, TEXT("PaintFeelQA sleeve color matched paint: %.3f %.3f %.3f"), SleeveCol.R, SleeveCol.G, SleeveCol.B);
+				if (!CheckRollerWhole()) return false;
 				return NextStage();
 			}
 			if (ProbeStage == 2)
@@ -4840,6 +4900,7 @@ namespace LakesideDisplayQA
 					UE_LOG(LogLakeside, Error, TEXT("PaintFeelQA brown sleeve=(%.3f,%.3f,%.3f)"), SleeveCol.R, SleeveCol.G, SleeveCol.B);
 					return Fail(TEXT("sleeve did not update to warm brown"));
 				}
+				if (!CheckRollerWhole()) return false;
 				return RequestShot(TEXT("paint_feel_3_brown_sleeve"));
 			}
 			if (ProbeStage == 8)

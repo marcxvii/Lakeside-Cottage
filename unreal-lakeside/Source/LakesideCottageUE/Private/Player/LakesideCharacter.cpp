@@ -75,6 +75,13 @@ ALakesideCharacter::ALakesideCharacter()
 	ToolHeadMesh->SetCastShadow(false);
 	ToolHeadMesh->bDisallowNanite = true;
 
+	ToolFrameMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ToolFrameMesh"));
+	ToolFrameMesh->SetupAttachment(ToolVisualPivot);
+	ToolFrameMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ToolFrameMesh->SetCastShadow(false);
+	ToolFrameMesh->bDisallowNanite = true;
+	ToolFrameMesh->SetVisibility(false);
+
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationYaw = true;
 	bUseControllerRotationRoll = false;
@@ -106,6 +113,7 @@ void ALakesideCharacter::BeginPlay()
 	{
 		ToolHandleMesh->SetStaticMesh(Cyl);
 		ToolHeadMesh->SetStaticMesh(Cyl);
+		ToolFrameMesh->SetStaticMesh(Cyl);
 	}
 	if (UMaterialInterface* BaseMat = ULakesideRenovationSubsystem::LoadSolidMaterial())
 	{
@@ -1258,7 +1266,7 @@ void ALakesideCharacter::UpdateToolAction(float DeltaTime)
 
 void ALakesideCharacter::RefreshToolVisualGeometry()
 {
-	if (!ToolVisualPivot || !ToolHandleMesh || !ToolHeadMesh)
+	if (!ToolVisualPivot || !ToolHandleMesh || !ToolHeadMesh || !ToolFrameMesh)
 	{
 		return;
 	}
@@ -1281,12 +1289,15 @@ void ALakesideCharacter::RefreshToolVisualGeometry()
 	UStaticMesh* Pad = bMop ? LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Fab/LakeTools/Mop/Mop/StaticMeshes/Object_4.Object_4"), nullptr, LOAD_NoWarn) : nullptr;
 	if (Body && (!bMop || Pad))
 	{
+		// Roller pose keeps the whole Fab mesh (grip tip at the pivot origin,
+		// drum centre at local (-1, 0, 27.95)) inside the first-person view.
 		const FTransform Pose = bMop ? FTransform(FRotator(-49,180,0), FVector(56,-9,-22), FVector(.68))
 			: bHammer ? FTransform(FRotator(0,-32,-90), FVector(0,0,3))
-			: FTransform(FRotator(-1.14f, 86.85f, 105.0f), FVector(-3.85f, 3.67f, -4.12f), FVector(0.82f));
+			: FTransform(FRotator(-2.3218f, 79.4874f, -75.5749f), FVector(6.0f, 2.0f, 9.0f), FVector(0.82f));
 		ToolHandleMesh->EmptyOverrideMaterials();
 		ToolHandleMesh->SetStaticMesh(Body);
 		ToolHandleMesh->SetRelativeTransform(Pose);
+		ToolFrameMesh->SetVisibility(false);
 		ToolHeadMesh->SetVisibility(bMop || CurrentTool == ELakesideTool::Roller);
 		ToolHeadMesh->EmptyOverrideMaterials();
 		if (bMop)
@@ -1299,9 +1310,10 @@ void ALakesideCharacter::RefreshToolVisualGeometry()
 			if (UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
 			{
 				ToolHeadMesh->SetStaticMesh(Cylinder);
-				ToolHeadMesh->SetRelativeLocation(FVector(2.013f, 2.04f, 18.04f));
-				ToolHeadMesh->SetRelativeRotation(FRotator(88.856f, 86.853f, 0.0f));
-				ToolHeadMesh->SetRelativeScale3D(FVector(0.0541f, 0.0541f, 0.1706f));
+				// Sleeve centred on the Fab drum centre with its axis along the drum.
+				ToolHeadMesh->SetRelativeLocation(FVector(27.677f, -2.621f, 14.728f));
+				ToolHeadMesh->SetRelativeRotation(FRotator(0.0f, 169.4874f, -92.3218f));
+				ToolHeadMesh->SetRelativeScale3D(FVector(0.056f, 0.056f, 0.175f));
 				if (ToolHeadMID)
 				{
 					ToolHeadMesh->SetMaterial(0, ToolHeadMID);
@@ -1309,14 +1321,23 @@ void ALakesideCharacter::RefreshToolVisualGeometry()
 					ToolHeadMID->SetScalarParameterValue(TEXT("Roughness"), 0.62f);
 				}
 			}
+			else
+			{
+				ToolHeadMesh->SetVisibility(false);
+				ToolHeadMesh->SetStaticMesh(nullptr);
+				ToolHeadMesh->EmptyOverrideMaterials();
+			}
 		}
 		return;
 	}
 	UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	ToolHandleMesh->SetStaticMesh(Cylinder);
 	ToolHeadMesh->SetStaticMesh(Cylinder);
+	ToolFrameMesh->SetStaticMesh(Cylinder);
+	ToolFrameMesh->SetVisibility(CurrentTool == ELakesideTool::Roller);
 	ToolHeadMesh->SetVisibility(CurrentTool == ELakesideTool::Mop || CurrentTool == ELakesideTool::Roller);
 	ToolHandleMesh->SetMaterial(0,ToolHandleMID);
+	ToolFrameMesh->SetMaterial(0,ToolHandleMID);
 	ToolHeadMesh->SetMaterial(0,ToolHeadMID);
 	if (CurrentTool == ELakesideTool::Mop)
 	{
@@ -1342,12 +1363,16 @@ void ALakesideCharacter::RefreshToolVisualGeometry()
 	}
 	else if (CurrentTool == ELakesideTool::Roller)
 	{
-		ToolHandleMesh->SetRelativeLocation(FVector(0.0f, 0.0f, -2.0f));
-		ToolHandleMesh->SetRelativeRotation(FRotator(-18.0f, 0.0f, 0.0f));
-		ToolHandleMesh->SetRelativeScale3D(FVector(0.028f, 0.028f, 0.28f));
-		ToolHeadMesh->SetRelativeLocation(FVector(7.0f, 0.0f, 12.0f));
-		ToolHeadMesh->SetRelativeRotation(FRotator(0.0f, 0.0f, 90.0f));
-		ToolHeadMesh->SetRelativeScale3D(FVector(0.085f, 0.085f, 0.24f));
+		// Fallback mirrors the Fab layout so a missing asset never leaves a bare cylinder.
+		ToolHandleMesh->SetRelativeLocation(FVector(11.475f, 1.045f, 10.43f));
+		ToolHandleMesh->SetRelativeRotation(FRotator(0.0f, 80.1055f, -75.5707f));
+		ToolHandleMesh->SetRelativeScale3D(FVector(0.022f, 0.022f, 0.1148f));
+		ToolFrameMesh->SetRelativeLocation(FVector(23.135f, 3.165f, 13.11f));
+		ToolFrameMesh->SetRelativeRotation(FRotator(0.0f, 116.4352f, -79.7422f));
+		ToolFrameMesh->SetRelativeScale3D(FVector(0.008f, 0.008f, 0.1404f));
+		ToolHeadMesh->SetRelativeLocation(FVector(27.677f, -2.621f, 14.728f));
+		ToolHeadMesh->SetRelativeRotation(FRotator(0.0f, 169.4874f, -92.3218f));
+		ToolHeadMesh->SetRelativeScale3D(FVector(0.056f, 0.056f, 0.175f));
 		if (ToolHandleMID) { ToolHandleMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.18f, 0.19f, 0.20f, 1.0f)); }
 		if (ToolHeadMID) { ToolHeadMID->SetVectorParameterValue(TEXT("Color"), GetCurrentPaintColor()); }
 	}
