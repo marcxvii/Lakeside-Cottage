@@ -334,10 +334,16 @@ bool ULakesidePlacementComponent::TryPlaceCurrentItem()
 
 	const FLakesideFurnitureItem Item = GetCurrentItem();
 
-	// Charge the wallet before anything is spawned. Money only moves on success,
-	// and undo or pickup refunds the exact paid price.
+	// Charge and record in one transaction: the balance and the furniture
+	// records are only committed by a single save, and any failure rolls
+	// the whole payload (plus the just spawned actor) back.
 	ULakesideWalletSubsystem* Wallet = World->GetSubsystem<ULakesideWalletSubsystem>();
-	if (Wallet && !Wallet->CanAfford(Item.Price))
+	ULakesideSaveGameSubsystem* SaveSub = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+	if (!Wallet || !SaveSub)
+	{
+		return false;
+	}
+	if (!Wallet->CanAfford(Item.Price))
 	{
 		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
 		{
@@ -345,6 +351,8 @@ bool ULakesidePlacementComponent::TryPlaceCurrentItem()
 		}
 		return false;
 	}
+	const FLakesideSaveSnapshot Snapshot = SaveSub->CaptureSaveSnapshot();
+	const int32 NewBalance = Snapshot.Balance - Item.Price;
 
 	UStaticMesh* Mesh = !Item.MeshPath.IsEmpty() ? LoadObject<UStaticMesh>(nullptr, *Item.MeshPath) : nullptr;
 	if (!Mesh)
@@ -368,16 +376,19 @@ bool ULakesidePlacementComponent::TryPlaceCurrentItem()
 	}
 	Placed->InitializeFurniture(Item.Id, Item.DisplayName, Item.Price, Mesh, UseScale, Item.Tint);
 	UndoStack.Add(Placed);
-	if (Wallet && !Wallet->Spend(Item.Price))
+	SaveSub->SetBalance(NewBalance, false);
+	if (!SaveSub->TrySyncFurnitureRecords(GetPlacedFurnitureRecords()))
 	{
+		SaveSub->RestoreSaveSnapshot(Snapshot);
 		UndoStack.RemoveAll([Placed](const TWeakObjectPtr<ALakesidePlacedFurnitureActor>& Ptr)
 		{
 			return !Ptr.IsValid() || Ptr.Get() == Placed;
 		});
 		Placed->Destroy();
+		UE_LOG(LogLakeside, Warning, TEXT("Placement: purchase save failed, rolled back %s"), *Item.Id.ToString());
 		return false;
 	}
-	SyncFurnitureToSave();
+	Wallet->OnBalanceChanged.Broadcast(NewBalance);
 
 	// Placement sound is gameplay feedback, not tied to toast/particles existing.
 	if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
@@ -407,15 +418,38 @@ bool ULakesidePlacementComponent::UndoLastPlacement()
 	}
 	const FText Name = Target->GetDisplayName();
 	const int32 Price = Target->GetPaidPrice();
-	Target->Destroy();
 
-	if (UWorld* World = GetWorld())
+	// Refund and record removal commit together or not at all: on a failed
+	// save the actor stays alive and back on the undo stack.
+	UWorld* World = GetWorld();
+	ULakesideWalletSubsystem* Wallet = World ? World->GetSubsystem<ULakesideWalletSubsystem>() : nullptr;
+	ULakesideSaveGameSubsystem* SaveSub = World ? World->GetSubsystem<ULakesideSaveGameSubsystem>() : nullptr;
+	const FLakesideSaveSnapshot Snapshot = SaveSub ? SaveSub->CaptureSaveSnapshot() : FLakesideSaveSnapshot();
+	const int32 RefundBalance = Snapshot.Balance + Price;
+	bool bCommitted = false;
+	if (SaveSub)
 	{
-		if (ULakesideWalletSubsystem* Wallet = World->GetSubsystem<ULakesideWalletSubsystem>())
+		SaveSub->SetBalance(RefundBalance, false);
+		bCommitted = SaveSub->TrySyncFurnitureRecords(GetPlacedFurnitureRecords());
+	}
+	if (!bCommitted)
+	{
+		if (SaveSub)
 		{
-			Wallet->Earn(Price);
+			SaveSub->RestoreSaveSnapshot(Snapshot);
 		}
-		SyncFurnitureToSave();
+		UndoStack.Add(Target);
+		UE_LOG(LogLakeside, Warning, TEXT("Placement: undo save failed, kept furniture"));
+		return false;
+	}
+	Target->Destroy();
+	if (Wallet)
+	{
+		Wallet->OnBalanceChanged.Broadcast(RefundBalance);
+	}
+
+	if (World)
+	{
 		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
 		{
 			Audio->PlayFurnitureRefund();
@@ -437,19 +471,43 @@ bool ULakesidePlacementComponent::RemoveFurniture(ALakesidePlacedFurnitureActor*
 	}
 	const FText Name = Target->GetDisplayName();
 	const int32 Price = Target->GetPaidPrice();
+	const TArray<TWeakObjectPtr<ALakesidePlacedFurnitureActor>> SavedUndoStack = UndoStack;
 	UndoStack.RemoveAll([Target](const TWeakObjectPtr<ALakesidePlacedFurnitureActor>& Ptr)
 	{
 		return !Ptr.IsValid() || Ptr.Get() == Target;
 	});
-	Target->Destroy();
 
-	if (UWorld* World = GetWorld())
+	// Same single transaction as undo: refund plus record removal commit
+	// together, otherwise the furniture and the balance both stay put.
+	UWorld* World = GetWorld();
+	ULakesideWalletSubsystem* Wallet = World ? World->GetSubsystem<ULakesideWalletSubsystem>() : nullptr;
+	ULakesideSaveGameSubsystem* SaveSub = World ? World->GetSubsystem<ULakesideSaveGameSubsystem>() : nullptr;
+	const FLakesideSaveSnapshot Snapshot = SaveSub ? SaveSub->CaptureSaveSnapshot() : FLakesideSaveSnapshot();
+	const int32 RefundBalance = Snapshot.Balance + Price;
+	bool bCommitted = false;
+	if (SaveSub)
 	{
-		if (ULakesideWalletSubsystem* Wallet = World->GetSubsystem<ULakesideWalletSubsystem>())
+		SaveSub->SetBalance(RefundBalance, false);
+		bCommitted = SaveSub->TrySyncFurnitureRecords(GetPlacedFurnitureRecords());
+	}
+	if (!bCommitted)
+	{
+		if (SaveSub)
 		{
-			Wallet->Earn(Price);
+			SaveSub->RestoreSaveSnapshot(Snapshot);
 		}
-		SyncFurnitureToSave();
+		UndoStack = SavedUndoStack;
+		UE_LOG(LogLakeside, Warning, TEXT("Placement: remove save failed, kept furniture"));
+		return false;
+	}
+	Target->Destroy();
+	if (Wallet)
+	{
+		Wallet->OnBalanceChanged.Broadcast(RefundBalance);
+	}
+
+	if (World)
+	{
 		if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
 		{
 			Audio->PlayFurnitureRefund();
@@ -520,7 +578,7 @@ bool ULakesidePlacementComponent::RestoreSavedFurniture()
 		return false;
 	}
 
-	bool bRefundedUnknown = false;
+	int32 RefundTotal = 0;
 	for (const FLakesideSavedFurniture& Record : SaveSub->GetFurnitureRecords())
 	{
 		const FLakesideFurnitureItem* Found = nullptr;
@@ -537,11 +595,7 @@ bool ULakesidePlacementComponent::RestoreSavedFurniture()
 			// Catalog entry was renamed or removed after purchase: refund the
 			// exact paid price instead of silently deleting the furniture.
 			UE_LOG(LogLakeside, Warning, TEXT("Placement: unknown furniture id %s, refunding ¥%d"), *Record.Id.ToString(), Record.PaidPrice);
-			bRefundedUnknown = true;
-			if (ULakesideWalletSubsystem* Wallet = World->GetSubsystem<ULakesideWalletSubsystem>())
-			{
-				Wallet->Earn(Record.PaidPrice);
-			}
+			RefundTotal += Record.PaidPrice;
 			continue;
 		}
 
@@ -566,9 +620,23 @@ bool ULakesidePlacementComponent::RestoreSavedFurniture()
 		UndoStack.Add(Placed);
 	}
 
-	if (bRefundedUnknown)
+	if (RefundTotal > 0)
 	{
-		SyncFurnitureToSave();
+		// Single snapshot transaction: refund + record sync in one write, so
+		// a failed disk write restores both balance and records (the next
+		// load retries the refund instead of paying it twice).
+		const FLakesideSaveSnapshot Snapshot = SaveSub->CaptureSaveSnapshot();
+		const int32 NewBalance = Snapshot.Balance + RefundTotal;
+		SaveSub->SetBalance(NewBalance, false);
+		if (!SaveSub->TrySyncFurnitureRecords(GetPlacedFurnitureRecords()))
+		{
+			SaveSub->RestoreSaveSnapshot(Snapshot);
+			UE_LOG(LogLakeside, Warning, TEXT("Placement: refund sync failed, snapshot restored"));
+		}
+		else if (ULakesideWalletSubsystem* Wallet = World->GetSubsystem<ULakesideWalletSubsystem>())
+		{
+			Wallet->OnBalanceChanged.Broadcast(NewBalance);
+		}
 	}
 	if (UndoStack.Num() > 0)
 	{

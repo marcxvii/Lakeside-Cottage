@@ -33,6 +33,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Wallet")
 	void Earn(int32 Amount);
 
+	/** Spend that only commits when the save write succeeds. On failure the
+	 *  balance is rolled back and no balance event is broadcast. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Wallet")
+	bool TrySpend(int32 Amount);
+
+	/** Earn counterpart of TrySpend: false and fully rolled back when the
+	 *  save write fails, so money on screen never disagrees with disk. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Wallet")
+	bool TryEarn(int32 Amount);
+
 	UPROPERTY(BlueprintAssignable, Category = "Lakeside|Wallet")
 	FOnLakesideBalanceChanged OnBalanceChanged;
 

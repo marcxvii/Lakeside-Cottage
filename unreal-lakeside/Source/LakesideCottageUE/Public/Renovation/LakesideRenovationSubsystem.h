@@ -42,6 +42,9 @@ public:
 		/** Wave 1 pier lamp repairs: tracked apart from both the shed job and
 		 *  the home chores so neither gate waits on the pier lamps. */
 		bool bPierLamp;
+		/** Wave 3 LakeHouse2 targets: tracked apart from the shed job, the
+		 *  home chores and the pier lamps so no earlier gate waits on them. */
+		bool bLakeHouse2;
 	};
 	const TArray<FErrand>& GetErrands() const { return Errands; }
 
@@ -125,6 +128,20 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
 	int32 GetPierLampTotalCount() const;
+
+	/** Wave 3 LakeHouse2 tidy-up: at least one M3_Repair_LakeHouse2 repair and
+	 *  at least one M3_Dirt_LakeHouse2 clean, all of them finished. */
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	bool AreLakeHouse2TargetsDone() const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	int32 GetLakeHouse2RemainingCount() const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	int32 GetLakeHouse2RepairRemainingCount() const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	int32 GetLakeHouse2DirtRemainingCount() const;
 
 	/** Writes the labels of all completed renovation targets and per-wall paint states into the save payload. */
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")

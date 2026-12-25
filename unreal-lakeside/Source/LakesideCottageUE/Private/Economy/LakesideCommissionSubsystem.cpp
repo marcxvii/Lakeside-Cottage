@@ -101,7 +101,14 @@ bool ULakesideCommissionSubsystem::AcceptCommission()
 	{
 		return false;
 	}
-	Sub->SetCommissionState(ELakesideCommissionState::Accepted, 0, 0, true);
+	const FLakesideSaveSnapshot Snapshot = Sub->CaptureSaveSnapshot();
+	Sub->SetCommissionState(ELakesideCommissionState::Accepted, 0, 0, false);
+	if (!Sub->SaveToDisk())
+	{
+		Sub->RestoreSaveSnapshot(Snapshot);
+		UE_LOG(LogLakeside, Warning, TEXT("Commission: shed accept save failed, rolled back"));
+		return false;
+	}
 	OnCommissionStateChanged.Broadcast(ELakesideCommissionState::Accepted);
 	if (UWorld* World = GetWorld())
 	{
@@ -139,23 +146,16 @@ bool ULakesideCommissionSubsystem::DeliverCommission()
 	// Pay, upgrade, light the beacon and flip the state in memory first, then
 	// persist with a single atomic save. A crash can therefore never land the
 	// payout without the Delivered state (no double payout on the next run).
-	const int32 OldBalance = Wallet->GetBalance();
-	const int32 OldToolLevel = Sub->GetToolLevel();
-	const bool bOldBeaconLit = Sub->IsBeaconLit();
-	const int32 OldBasePayout = Sub->GetLastBasePayout();
-	const int32 OldBonusPayout = Sub->GetLastBonusPayout();
-	const int32 NewBalance = OldBalance + Total;
+	const FLakesideSaveSnapshot Snapshot = Sub->CaptureSaveSnapshot();
+	const int32 NewBalance = Snapshot.Balance + Total;
 	Sub->SetBalance(NewBalance, false);
 	Sub->SetToolLevel(2, false);
 	Sub->SetBeaconLit(true, false);
 	Sub->SetCommissionState(ELakesideCommissionState::Delivered, BaseReward, Bonus, false);
 	if (!Sub->SaveToDisk())
 	{
-		// Disk write failed: roll every in-memory change back and stay silent.
-		Sub->SetBalance(OldBalance, false);
-		Sub->SetToolLevel(OldToolLevel, false);
-		Sub->SetBeaconLit(bOldBeaconLit, false);
-		Sub->SetCommissionState(ELakesideCommissionState::Accepted, OldBasePayout, OldBonusPayout, false);
+		// Disk write failed: roll the whole payload back and stay silent.
+		Sub->RestoreSaveSnapshot(Snapshot);
 		UE_LOG(LogLakeside, Warning, TEXT("Commission: shed delivery save failed, rolled back"));
 		return false;
 	}
@@ -203,7 +203,9 @@ bool ULakesideCommissionSubsystem::AcceptCommissionById(FName CommissionId)
 	{
 		return AcceptCommission();
 	}
-	if (CommissionId != TEXT("pier_lighting"))
+	const bool bIsPier = CommissionId == TEXT("pier_lighting");
+	const bool bIsLakeHouse2 = CommissionId == TEXT("lakehouse2_warm_lights");
+	if (!bIsPier && !bIsLakeHouse2)
 	{
 		return false;
 	}
@@ -212,8 +214,10 @@ bool ULakesideCommissionSubsystem::AcceptCommissionById(FName CommissionId)
 	{
 		return false;
 	}
-	// The pier job only opens after the shed job has been handed in.
-	if (Sub->GetCommissionState() != ELakesideCommissionState::Delivered)
+	// The pier job only opens after the shed job; the LakeHouse2 job only
+	// opens after the pier job has been handed in.
+	const FName GateId = bIsLakeHouse2 ? TEXT("pier_lighting") : TEXT("shed_cleanup");
+	if (Sub->GetCommissionStateById(GateId) != ELakesideCommissionState::Delivered)
 	{
 		return false;
 	}
@@ -221,7 +225,14 @@ bool ULakesideCommissionSubsystem::AcceptCommissionById(FName CommissionId)
 	{
 		return false;
 	}
-	Sub->SetCommissionRecordById(CommissionId, ELakesideCommissionState::Accepted, 0, 0, true);
+	const FLakesideSaveSnapshot Snapshot = Sub->CaptureSaveSnapshot();
+	Sub->SetCommissionRecordById(CommissionId, ELakesideCommissionState::Accepted, 0, 0, false);
+	if (!Sub->SaveToDisk())
+	{
+		Sub->RestoreSaveSnapshot(Snapshot);
+		UE_LOG(LogLakeside, Warning, TEXT("Commission: %s accept save failed, rolled back"), *CommissionId.ToString());
+		return false;
+	}
 	OnCommissionByIdChanged.Broadcast(CommissionId, ELakesideCommissionState::Accepted);
 	if (UWorld* World = GetWorld())
 	{
@@ -230,7 +241,7 @@ bool ULakesideCommissionSubsystem::AcceptCommissionById(FName CommissionId)
 			Audio->PlayCommissionAccept();
 		}
 	}
-	UE_LOG(LogLakeside, Log, TEXT("Commission: accepted pier lighting job"));
+	UE_LOG(LogLakeside, Log, TEXT("Commission: accepted %s job"), *CommissionId.ToString());
 	return true;
 }
 
@@ -240,7 +251,9 @@ bool ULakesideCommissionSubsystem::DeliverCommissionById(FName CommissionId)
 	{
 		return DeliverCommission();
 	}
-	if (CommissionId != TEXT("pier_lighting"))
+	const bool bIsPier = CommissionId == TEXT("pier_lighting");
+	const bool bIsLakeHouse2 = CommissionId == TEXT("lakehouse2_warm_lights");
+	if (!bIsPier && !bIsLakeHouse2)
 	{
 		return false;
 	}
@@ -256,32 +269,46 @@ bool ULakesideCommissionSubsystem::DeliverCommissionById(FName CommissionId)
 	{
 		return false;
 	}
-	if (!Reno->ArePierLampsRepaired())
+	if (bIsPier && !Reno->ArePierLampsRepaired())
+	{
+		return false;
+	}
+	if (bIsLakeHouse2 && !Reno->AreLakeHouse2TargetsDone())
 	{
 		return false;
 	}
 
-	// Pay, mark the pier lit and flip the state in memory first, then persist
-	// with a single atomic save so a crash can never double-pay.
-	const int32 OldBalance = Wallet->GetBalance();
-	const bool bOldPierLit = Sub->IsPierLit();
-	const int32 OldBasePayout = Sub->GetCommissionLastBasePayoutById(CommissionId);
-	const int32 OldBonusPayout = Sub->GetCommissionLastBonusPayoutById(CommissionId);
-	const int32 NewBalance = OldBalance + PierLightingReward;
+	// Pay, mark the lights lit and flip the state in memory first, then
+	// persist with a single atomic save so a crash can never double-pay.
+	const int32 Reward = bIsLakeHouse2 ? LakeHouse2Reward : PierLightingReward;
+	const FLakesideSaveSnapshot Snapshot = Sub->CaptureSaveSnapshot();
+	const int32 NewBalance = Snapshot.Balance + Reward;
 	Sub->SetBalance(NewBalance, false);
-	Sub->SetPierLit(true, false);
-	Sub->SetCommissionRecordById(CommissionId, ELakesideCommissionState::Delivered, PierLightingReward, 0, false);
+	if (bIsLakeHouse2)
+	{
+		Sub->SetLakeHouse2Lit(true, false);
+	}
+	else
+	{
+		Sub->SetPierLit(true, false);
+	}
+	Sub->SetCommissionRecordById(CommissionId, ELakesideCommissionState::Delivered, Reward, 0, false);
 	if (!Sub->SaveToDisk())
 	{
-		// Disk write failed: roll every in-memory change back and stay silent.
-		Sub->SetBalance(OldBalance, false);
-		Sub->SetPierLit(bOldPierLit, false);
-		Sub->SetCommissionRecordById(CommissionId, ELakesideCommissionState::Accepted, OldBasePayout, OldBonusPayout, false);
-		UE_LOG(LogLakeside, Warning, TEXT("Commission: pier delivery save failed, rolled back"));
+		// Disk write failed: roll the whole payload back, lights included.
+		Sub->RestoreSaveSnapshot(Snapshot);
+		UE_LOG(LogLakeside, Warning, TEXT("Commission: %s delivery save failed, rolled back"), *CommissionId.ToString());
 		return false;
 	}
 	Wallet->OnBalanceChanged.Broadcast(NewBalance);
-	Sub->ApplyPierLightingState();
+	if (bIsLakeHouse2)
+	{
+		Sub->ApplyLakeHouse2LightingState();
+	}
+	else
+	{
+		Sub->ApplyPierLightingState();
+	}
 	OnCommissionByIdChanged.Broadcast(CommissionId, ELakesideCommissionState::Delivered);
 	if (UWorld* World = GetWorld())
 	{
@@ -291,7 +318,7 @@ bool ULakesideCommissionSubsystem::DeliverCommissionById(FName CommissionId)
 			Audio->PlayPayoutCoins(P ? P->GetActorLocation() : FVector::ZeroVector);
 		}
 	}
-	Reno->EmitToast(FText::Format(FText::FromString(TEXT("老顾付了 ¥{0}")), FText::AsNumber(PierLightingReward)), 5.0f);
-	UE_LOG(LogLakeside, Log, TEXT("Commission: pier lighting delivered, paid ¥%d, pier lit"), PierLightingReward);
+	Reno->EmitToast(FText::Format(FText::FromString(TEXT("老顾付了 ¥{0}")), FText::AsNumber(Reward)), 5.0f);
+	UE_LOG(LogLakeside, Log, TEXT("Commission: %s delivered, paid ¥%d"), *CommissionId.ToString(), Reward);
 	return true;
 }

@@ -5,6 +5,27 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "LakesideSaveGameSubsystem.generated.h"
 
+/** In-memory copy of the whole save payload, used to roll a failed
+ *  SaveToDisk transaction back to the exact pre-change state. */
+struct FLakesideSaveSnapshot
+{
+	int32 Balance = 160;
+	int32 ToolLevel = 1;
+	ELakesideCommissionState CommissionState = ELakesideCommissionState::NotAccepted;
+	bool bBeaconLit = false;
+	int32 LastBasePayout = 0;
+	int32 LastBonusPayout = 0;
+	TArray<FLakesideSavedFurniture> Furniture;
+	TArray<FName> CompletedTargets;
+	TArray<FLakesideSavedWallPaint> PaintedWalls;
+	int32 SelectedPaintIndex = 0;
+	float BrightnessOffsetEV = 0.0f;
+	float ContrastScale = 1.04f;
+	TArray<FLakesideCommissionRecord> CommissionRecords;
+	bool bPierLit = false;
+	bool bLakeHouse2Lit = false;
+};
+
 /**
  * Owns the single ULakesideSaveGame payload and persists it atomically:
  * the slot is written to a temp file first, then moved over the final file,
@@ -83,10 +104,34 @@ public:
 	void SetPierLit(bool bLit, bool bSave = true);
 
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	bool IsLakeHouse2Lit() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	void SetLakeHouse2Lit(bool bLit, bool bSave = true);
+
+	/** Copies the live payload so a caller can undo a whole transaction. */
+	FLakesideSaveSnapshot CaptureSaveSnapshot() const;
+
+	/** Restores a captured payload in memory only. The disk file keeps the
+	 *  last successfully written state, matching the restored memory. */
+	void RestoreSaveSnapshot(const FLakesideSaveSnapshot& Snapshot);
+
+	/** QA-only switch: when on, SaveToDisk reports failure without writing.
+	 *  Guarded in the implementation: only honored under -AgentMode with the
+	 *  DisplayTrial slot, so real play can never trip it. */
+	void SetForceSaveFailureForTest(bool bForce);
+	bool IsForceSaveFailureForTest() const { return bForceSaveFailureForTest; }
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
 	const TArray<FLakesideSavedFurniture>& GetFurnitureRecords() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
 	void SyncFurnitureRecords(const TArray<FLakesideSavedFurniture>& Records);
+
+	/** Sets the furniture records in memory and persists them in one write.
+	 *  Returns the SaveToDisk result so callers can roll back on failure. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	bool TrySyncFurnitureRecords(const TArray<FLakesideSavedFurniture>& Records);
 
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
 	const TArray<FName>& GetCompletedTargets() const;
@@ -130,6 +175,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
 	bool ApplyPierLightingState();
 
+	/** Third commission delivered: LakeHouse2 lights burn at full warm level,
+	 *  otherwise only the faint watch glow from the contract table.
+	 *  Returns true when at least one LakeHouse2 light actor was found. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	bool ApplyLakeHouse2LightingState();
+
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
 	FString GetSlotName() const { return SlotName; }
 
@@ -149,4 +200,5 @@ private:
 
 	FTimerHandle BeaconRetryTimer;
 	int32 BeaconRetryCount = 0;
+	bool bForceSaveFailureForTest = false;
 };

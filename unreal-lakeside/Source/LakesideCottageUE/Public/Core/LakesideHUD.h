@@ -140,6 +140,7 @@ private:
 	bool IsCommissionAcceptedOrDelivered() const;
 	ELakesideCommissionState GetCommissionState() const;
 	ELakesideCommissionState GetPierCommissionState() const;
+	ELakesideCommissionState GetLakeHouse2CommissionState() const;
 	int32 GetWalletBalance() const;
 	int32 GetToolLevel() const;
 	int32 GetOwnedFurnitureCount() const;

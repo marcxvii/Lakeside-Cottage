@@ -49,13 +49,13 @@ assert result["reason"] == "ok" and result["log"]["errors"] == 0, {
 }
 log = (saved / "Logs/LakesideCottageUE.log").read_text(encoding="utf-8-sig")
 assert "slot=DisplayTrial" in log
-assert "Wave1QA completed pier650 catalog10 overlook pavilion" in log, (
+assert "Wave1QA completed pier650 catalog15 overlook pavilion" in log, (
     "wave1 QA did not complete"
 )
 stages = re.findall(r"Wave1QA stage=(\d+) ok", log)
 assert stages == [str(i) for i in range(13)], stages
 catalog = re.search(r"Wave1QA catalog count=(\d+) sofaPrice=(\d+)", log)
-assert catalog and catalog.groups() == ("10", "1380"), (
+assert catalog and catalog.groups() == ("15", "1380"), (
     catalog.groups() if catalog else None
 )
 shots = sorted((saved / "Screenshots/WindowsEditor").glob("*.png"))

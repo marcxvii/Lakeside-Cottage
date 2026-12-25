@@ -1,5 +1,6 @@
 #include "Core/LakesideSaveGameSubsystem.h"
 #include "Components/PointLightComponent.h"
+#include "Components/RectLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -50,7 +51,7 @@ void ULakesideSaveGameSubsystem::Initialize(FSubsystemCollectionBase& Collection
 void ULakesideSaveGameSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
-	if (!ApplyBeaconState() || !ApplyPierLightingState())
+	if (!ApplyBeaconState() || !ApplyPierLightingState() || !ApplyLakeHouse2LightingState())
 	{
 		BeaconRetryCount = 0;
 		InWorld.GetTimerManager().SetTimer(BeaconRetryTimer, this, &ULakesideSaveGameSubsystem::RetryApplyBeacon, 0.6f, true);
@@ -60,7 +61,7 @@ void ULakesideSaveGameSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 void ULakesideSaveGameSubsystem::RetryApplyBeacon()
 {
 	UWorld* World = GetWorld();
-	if (!World || (ApplyBeaconState() && ApplyPierLightingState()) || ++BeaconRetryCount >= 8)
+	if (!World || (ApplyBeaconState() && ApplyPierLightingState() && ApplyLakeHouse2LightingState()) || ++BeaconRetryCount >= 8)
 	{
 		if (World)
 		{
@@ -73,6 +74,10 @@ void ULakesideSaveGameSubsystem::RetryApplyBeacon()
 		if (!ApplyPierLightingState())
 		{
 			UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: pier lamp actors (PierLamp_Light_N) not found after retries"));
+		}
+		if (!ApplyLakeHouse2LightingState())
+		{
+			UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: LakeHouse2 light actors (LakeHouse2_LightRect) not found after retries"));
 		}
 	}
 }
@@ -105,9 +110,26 @@ FString ULakesideSaveGameSubsystem::GetTempSavePath() const
 	return FPaths::ProjectSavedDir() / TEXT("SaveGames") / (SlotName + TEXT(".tmp"));
 }
 
+void ULakesideSaveGameSubsystem::SetForceSaveFailureForTest(bool bForce)
+{
+	const bool bAllowed = FParse::Param(FCommandLine::Get(), TEXT("AgentMode")) && SlotName == TEXT("DisplayTrial");
+	if (bForce && !bAllowed)
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: QA save-failure hook ignored outside AgentMode DisplayTrial slot (slot=%s)"), *SlotName);
+		bForceSaveFailureForTest = false;
+		return;
+	}
+	bForceSaveFailureForTest = bForce;
+}
+
 bool ULakesideSaveGameSubsystem::SaveToDisk()
 {
 	EnsureData();
+	if (bForceSaveFailureForTest)
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: SaveToDisk forced to fail by QA test hook"));
+		return false;
+	}
 	TArray<uint8> Payload;
 	if (!UGameplayStatics::SaveGameToMemory(SaveData, Payload) || Payload.Num() == 0)
 	{
@@ -209,6 +231,7 @@ bool ULakesideSaveGameSubsystem::LoadFromDisk()
 		Record.LastBonusPayout = FMath::Max(0, Record.LastBonusPayout);
 	}
 	SaveData->bPierLit = Typed->bPierLit;
+	SaveData->bLakeHouse2Lit = Typed->bLakeHouse2Lit;
 	return true;
 }
 
@@ -238,6 +261,7 @@ void ULakesideSaveGameSubsystem::ResetSaveData()
 	SaveData->SelectedPaintIndex = 0;
 	SaveData->CommissionRecords.Reset();
 	SaveData->bPierLit = false;
+	SaveData->bLakeHouse2Lit = false;
 	SaveToDisk();
 	UE_LOG(LogLakeside, Log, TEXT("SaveGameSubsystem: save reset (slot=%s)"), *SlotName);
 }
@@ -437,6 +461,65 @@ void ULakesideSaveGameSubsystem::SetPierLit(bool bLit, bool bSave)
 	}
 }
 
+bool ULakesideSaveGameSubsystem::IsLakeHouse2Lit() const
+{
+	return SaveData && SaveData->bLakeHouse2Lit;
+}
+
+void ULakesideSaveGameSubsystem::SetLakeHouse2Lit(bool bLit, bool bSave)
+{
+	EnsureData();
+	SaveData->bLakeHouse2Lit = bLit;
+	if (bSave)
+	{
+		SaveToDisk();
+	}
+}
+
+FLakesideSaveSnapshot ULakesideSaveGameSubsystem::CaptureSaveSnapshot() const
+{
+	FLakesideSaveSnapshot Snapshot;
+	if (SaveData)
+	{
+		Snapshot.Balance = SaveData->Balance;
+		Snapshot.ToolLevel = SaveData->ToolLevel;
+		Snapshot.CommissionState = SaveData->CommissionState;
+		Snapshot.bBeaconLit = SaveData->bBeaconLit;
+		Snapshot.LastBasePayout = SaveData->LastBasePayout;
+		Snapshot.LastBonusPayout = SaveData->LastBonusPayout;
+		Snapshot.Furniture = SaveData->Furniture;
+		Snapshot.CompletedTargets = SaveData->CompletedTargets;
+		Snapshot.PaintedWalls = SaveData->PaintedWalls;
+		Snapshot.SelectedPaintIndex = SaveData->SelectedPaintIndex;
+		Snapshot.BrightnessOffsetEV = SaveData->BrightnessOffsetEV;
+		Snapshot.ContrastScale = SaveData->ContrastScale;
+		Snapshot.CommissionRecords = SaveData->CommissionRecords;
+		Snapshot.bPierLit = SaveData->bPierLit;
+		Snapshot.bLakeHouse2Lit = SaveData->bLakeHouse2Lit;
+	}
+	return Snapshot;
+}
+
+void ULakesideSaveGameSubsystem::RestoreSaveSnapshot(const FLakesideSaveSnapshot& Snapshot)
+{
+	EnsureData();
+	SaveData->Balance = Snapshot.Balance;
+	SaveData->ToolLevel = Snapshot.ToolLevel;
+	SaveData->CommissionState = Snapshot.CommissionState;
+	SaveData->bBeaconLit = Snapshot.bBeaconLit;
+	SaveData->LastBasePayout = Snapshot.LastBasePayout;
+	SaveData->LastBonusPayout = Snapshot.LastBonusPayout;
+	SaveData->Furniture = Snapshot.Furniture;
+	SaveData->CompletedTargets = Snapshot.CompletedTargets;
+	SaveData->PaintedWalls = Snapshot.PaintedWalls;
+	SaveData->SelectedPaintIndex = Snapshot.SelectedPaintIndex;
+	SaveData->BrightnessOffsetEV = Snapshot.BrightnessOffsetEV;
+	SaveData->ContrastScale = Snapshot.ContrastScale;
+	SaveData->CommissionRecords = Snapshot.CommissionRecords;
+	SaveData->bPierLit = Snapshot.bPierLit;
+	SaveData->bLakeHouse2Lit = Snapshot.bLakeHouse2Lit;
+}
+
 const TArray<FLakesideSavedFurniture>& ULakesideSaveGameSubsystem::GetFurnitureRecords() const
 {
 	static const TArray<FLakesideSavedFurniture> Empty;
@@ -448,6 +531,13 @@ void ULakesideSaveGameSubsystem::SyncFurnitureRecords(const TArray<FLakesideSave
 	EnsureData();
 	SaveData->Furniture = Records;
 	SaveToDisk();
+}
+
+bool ULakesideSaveGameSubsystem::TrySyncFurnitureRecords(const TArray<FLakesideSavedFurniture>& Records)
+{
+	EnsureData();
+	SaveData->Furniture = Records;
+	return SaveToDisk();
 }
 
 const TArray<FName>& ULakesideSaveGameSubsystem::GetCompletedTargets() const
@@ -636,6 +726,99 @@ bool ULakesideSaveGameSubsystem::ApplyPierLightingState()
 					}
 				}
 			}
+		}
+	}
+
+	return FoundLights > 0;
+}
+
+bool ULakesideSaveGameSubsystem::ApplyLakeHouse2LightingState()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	const bool bLit = IsLakeHouse2Lit();
+	int32 FoundLights = 0;
+
+	const auto ApplyLight = [&FoundLights](AActor* Actor, float Intensity, const FColor& Color)
+	{
+		if (URectLightComponent* Rect = Actor->FindComponentByClass<URectLightComponent>())
+		{
+			Rect->SetLightColor(Color);
+			Rect->SetIntensity(Intensity);
+			Rect->SetVisibility(true, true);
+			Rect->MarkRenderStateDirty();
+			++FoundLights;
+			return;
+		}
+		if (UPointLightComponent* Point = Actor->FindComponentByClass<UPointLightComponent>())
+		{
+			Point->SetLightColor(Color);
+			Point->SetIntensity(Intensity);
+			Point->SetVisibility(true, true);
+			Point->MarkRenderStateDirty();
+			++FoundLights;
+		}
+	};
+
+	const auto ApplyShade = [this, bLit](AActor* Actor)
+	{
+		Actor->SetActorHiddenInGame(false);
+		if (UStaticMeshComponent* ShadeMesh = Actor->FindComponentByClass<UStaticMeshComponent>())
+		{
+			UMaterialInterface* ShadeMat = LoadObject<UMaterialInterface>(
+				nullptr,
+				bLit ? TEXT("/Game/Materials/M_Lodge_LampGlow.M_Lodge_LampGlow")
+					 : TEXT("/Game/Materials/M_PierLampOff.M_PierLampOff"));
+			if (ShadeMat)
+			{
+				ShadeMesh->SetMaterial(0, ShadeMat);
+			}
+			else if (UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Reno_Solid.M_Reno_Solid")))
+			{
+				if (UMaterialInstanceDynamic* ShadeMID = UMaterialInstanceDynamic::Create(BaseMat, Actor))
+				{
+					ShadeMID->SetVectorParameterValue(TEXT("Color"),
+						bLit ? FLinearColor(1.0f, 0.82f, 0.52f, 1.0f) : FLinearColor(0.13f, 0.115f, 0.09f, 1.0f));
+					ShadeMID->SetScalarParameterValue(TEXT("Roughness"), bLit ? 0.45f : 0.32f);
+					ShadeMesh->SetMaterial(0, ShadeMID);
+				}
+			}
+		}
+	};
+
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+		const FString Label = Actor->GetActorNameOrLabel();
+		if (Label == TEXT("LakeHouse2_LightRect"))
+		{
+			// Faint watch glow while the job is open, gentle 2700K wash after delivery.
+			ApplyLight(Actor, bLit ? 9.0f : 0.8f, FColor(255, 176, 96));
+		}
+		else if (Label == TEXT("LakeHouse2_LightPendant"))
+		{
+			ApplyLight(Actor, bLit ? 18.0f : 0.0f, FColor(255, 204, 148));
+		}
+		else if (Label == TEXT("LakeHouse2_LightFire"))
+		{
+			// The hearth keeps a weak ember watch before delivery.
+			ApplyLight(Actor, bLit ? 14.0f : 1.5f, FColor(255, 142, 68));
+		}
+		else if (Label == TEXT("LakeHouse2_DeckLight_0") || Label == TEXT("LakeHouse2_DeckLight_1"))
+		{
+			ApplyLight(Actor, bLit ? 10.0f : 0.0f, FColor(255, 176, 96));
+		}
+		else if (Label == TEXT("LakeHouse2_PendantShade") || Label == TEXT("LakeHouse2_DeckGlow_0") || Label == TEXT("LakeHouse2_DeckGlow_1"))
+		{
+			ApplyShade(Actor);
 		}
 	}
 

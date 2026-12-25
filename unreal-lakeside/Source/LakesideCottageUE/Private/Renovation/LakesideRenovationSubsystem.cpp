@@ -154,6 +154,66 @@ void ULakesideRenovationSubsystem::InitDefaults()
 		Item.Tint = FLinearColor(0.82f, 0.78f, 0.68f, 1.0f);
 		FurnitureCatalog.Add(Item);
 	}
+	// Wave 3 pieces from Modular_Rural_Cabin and the Fab corner desk.
+	// Scales come from each mesh's real bounding box (headless probe,
+	// sizes in cm): rocking chair 74x104x143; picnic table 155x163x80;
+	// small wooden table 71x115x85; log pile 72x223x82; corner desk
+	// 120x100x79. CollisionExtent is the scaled half size of each box.
+	{
+		FLakesideFurnitureItem Item;
+		Item.Id = TEXT("RockingChair");
+		Item.DisplayName = FText::FromString(TEXT("原木摇椅"));
+		Item.Price = 520;
+		Item.MeshPath = TEXT("/Game/Modular_Rural_Cabin/Meshes/Props/Rocking_Chair.Rocking_Chair");
+		Item.Scale = FVector(1.0f, 1.0f, 1.0f);
+		Item.CollisionExtent = FVector(36.8f, 52.1f, 71.5f);
+		Item.Tint = FLinearColor(0.62f, 0.47f, 0.32f, 1.0f);
+		FurnitureCatalog.Add(Item);
+	}
+	{
+		FLakesideFurnitureItem Item;
+		Item.Id = TEXT("PicnicTable");
+		Item.DisplayName = FText::FromString(TEXT("露台长木桌"));
+		Item.Price = 780;
+		Item.MeshPath = TEXT("/Game/Modular_Rural_Cabin/Meshes/Props/Picnic_Table.Picnic_Table");
+		Item.Scale = FVector(1.0f, 1.0f, 1.0f);
+		Item.CollisionExtent = FVector(77.4f, 81.4f, 40.0f);
+		Item.Tint = FLinearColor(0.66f, 0.52f, 0.36f, 1.0f);
+		FurnitureCatalog.Add(Item);
+	}
+	{
+		FLakesideFurnitureItem Item;
+		Item.Id = TEXT("SideTable_Small");
+		Item.DisplayName = FText::FromString(TEXT("原木边几"));
+		Item.Price = 340;
+		Item.MeshPath = TEXT("/Game/Modular_Rural_Cabin/Meshes/Props/Wooden_Table_Small.Wooden_Table_Small");
+		Item.Scale = FVector(1.0f, 1.0f, 1.0f);
+		Item.CollisionExtent = FVector(35.4f, 57.4f, 42.3f);
+		Item.Tint = FLinearColor(0.68f, 0.54f, 0.38f, 1.0f);
+		FurnitureCatalog.Add(Item);
+	}
+	{
+		FLakesideFurnitureItem Item;
+		Item.Id = TEXT("Fireplace_LogPile");
+		Item.DisplayName = FText::FromString(TEXT("壁炉木柴架"));
+		Item.Price = 260;
+		Item.MeshPath = TEXT("/Game/Modular_Rural_Cabin/Meshes/Props/Log_Pile_2.Log_Pile_2");
+		Item.Scale = FVector(1.0f, 1.0f, 1.0f);
+		Item.CollisionExtent = FVector(36.0f, 111.4f, 40.8f);
+		Item.Tint = FLinearColor(0.56f, 0.42f, 0.28f, 1.0f);
+		FurnitureCatalog.Add(Item);
+	}
+	{
+		FLakesideFurnitureItem Item;
+		Item.Id = TEXT("CornerDesk_Study");
+		Item.DisplayName = FText::FromString(TEXT("书房转角桌"));
+		Item.Price = 880;
+		Item.MeshPath = TEXT("/Game/Fab/L-Shaped_Corner_Desk/lcornerdesk/StaticMeshes/lcornerdesk.lcornerdesk");
+		Item.Scale = FVector(1.0f, 1.0f, 1.0f);
+		Item.CollisionExtent = FVector(60.0f, 50.0f, 39.5f);
+		Item.Tint = FLinearColor(0.60f, 0.50f, 0.38f, 1.0f);
+		FurnitureCatalog.Add(Item);
+	}
 }
 
 void ULakesideRenovationSubsystem::RegisterTrash(ALakesideTrashActor* Actor)
@@ -218,6 +278,11 @@ void ULakesideRenovationSubsystem::CheckDirtMilestones()
 	{
 		if (ALakesideDirtActor* Dirt = Ptr.Get())
 		{
+			// Wave 3 dirt must never feed the first job chain clear or hints.
+			if (Dirt->ActorHasTag(TEXT("M3_Dirt_LakeHouse2")))
+			{
+				continue;
+			}
 			Total++;
 			if (Dirt->IsCleaned())
 			{
@@ -398,15 +463,22 @@ void ULakesideRenovationSubsystem::RefreshAndBroadcastStats()
 	{
 		if (ALakesideDirtActor* Actor = Ptr.Get())
 		{
-			CachedStats.DirtTotal++;
-			Errands.Add(FErrand{Actor->ActorHasTag("M2_Dirt_Shed") ? TEXT("擦掉棚屋门口的污渍") :
+			const bool bIsLakeHouse2 = Actor->ActorHasTag(TEXT("M3_Dirt_LakeHouse2"));
+			Errands.Add(FErrand{bIsLakeHouse2 ? TEXT("擦净东北湖屋地面的污渍") :
+				Actor->ActorHasTag("M2_Dirt_Shed") ? TEXT("擦掉棚屋门口的污渍") :
 				Actor->ActorHasTag("M2_Dirt_Entry") ? TEXT("擦净门口的地板") :
 				Actor->ActorHasTag("M2_Dirt_Dining") ? TEXT("擦净餐桌和岛台之间的地板") :
 				Actor->ActorHasTag("M2_Dirt_Porch") ? TEXT("擦净门廊的泥印") : TEXT("擦净客厅地毯上的污渍"),
-				TEXT("按 2 拿拖把，再按住左键"), Actor->IsCleaned(), Actor->ActorHasTag("M2_Dirt_Shed"), false});
-			if (Actor->IsCleaned())
+				TEXT("按 2 拿拖把，再按住左键"), Actor->IsCleaned(), Actor->ActorHasTag("M2_Dirt_Shed"), false, bIsLakeHouse2});
+			// Wave 3 dirt belongs to the third commission only: it stays out
+			// of the M2 totals and home gate the first job bonus reads.
+			if (!bIsLakeHouse2)
 			{
-				CachedStats.DirtCleaned++;
+				CachedStats.DirtTotal++;
+				if (Actor->IsCleaned())
+				{
+					CachedStats.DirtCleaned++;
+				}
 			}
 		}
 	}
@@ -416,13 +488,14 @@ void ULakesideRenovationSubsystem::RefreshAndBroadcastStats()
 		if (ALakesideRepairSpotActor* Actor = Ptr.Get())
 		{
 			const bool bIsPierLamp = Actor->ActorHasTag(TEXT("M3_Repair_PierLamp"));
-			Errands.Add(FErrand{bIsPierLamp ? TEXT("钉牢栈桥灯座的木板") :
+			const bool bIsLakeHouse2 = Actor->ActorHasTag(TEXT("M3_Repair_LakeHouse2"));
+			Errands.Add(FErrand{bIsLakeHouse2 ? TEXT("修好东北湖屋壁炉旁的木板") : bIsPierLamp ? TEXT("钉牢栈桥灯座的木板") :
 				Actor->ActorHasTag("M2_Repair_Shed") ? TEXT("钉牢棚屋门口的木板") :
 				Actor->ActorHasTag("M2_Repair_Deck") ? TEXT("钉牢门廊的木板") : TEXT("钉牢进门处的木板"),
-				TEXT("按 3 拿锤子，点击左键敲打"), Actor->IsRepaired(), Actor->ActorHasTag("M2_Repair_Shed"), bIsPierLamp});
-			// Pier lamp repairs belong to the second commission only: they stay
-			// out of the M2 repair totals the home and shed gates read.
-			if (!bIsPierLamp)
+				TEXT("按 3 拿锤子，点击左键敲打"), Actor->IsRepaired(), Actor->ActorHasTag("M2_Repair_Shed"), bIsPierLamp, bIsLakeHouse2});
+			// Pier lamp and LakeHouse2 repairs belong to later commissions only:
+			// they stay out of the M2 repair totals the home and shed gates read.
+			if (!bIsPierLamp && !bIsLakeHouse2)
 			{
 				CachedStats.RepairsTotal++;
 				if (Actor->IsRepaired())
@@ -556,7 +629,7 @@ bool ULakesideRenovationSubsystem::AreShedErrandsDone() const
 	bool bHasShed = false;
 	for (const FErrand& Errand : Errands)
 	{
-		if (Errand.bShed && !Errand.bPierLamp)
+		if (Errand.bShed && !Errand.bPierLamp && !Errand.bLakeHouse2)
 		{
 			bHasShed = true;
 			if (!Errand.bDone)
@@ -573,7 +646,7 @@ bool ULakesideRenovationSubsystem::AreHomeErrandsDone() const
 	bool bHasHome = false;
 	for (const FErrand& Errand : Errands)
 	{
-		if (!Errand.bShed && !Errand.bPierLamp)
+		if (!Errand.bShed && !Errand.bPierLamp && !Errand.bLakeHouse2)
 		{
 			bHasHome = true;
 			if (!Errand.bDone)
@@ -590,7 +663,7 @@ int32 ULakesideRenovationSubsystem::GetShedRemainingCount() const
 	int32 Count = 0;
 	for (const FErrand& Errand : Errands)
 	{
-		if (Errand.bShed && !Errand.bPierLamp && !Errand.bDone)
+		if (Errand.bShed && !Errand.bPierLamp && !Errand.bLakeHouse2 && !Errand.bDone)
 		{
 			Count++;
 		}
@@ -603,7 +676,7 @@ int32 ULakesideRenovationSubsystem::GetHomeRemainingCount() const
 	int32 Count = 0;
 	for (const FErrand& Errand : Errands)
 	{
-		if (!Errand.bShed && !Errand.bPierLamp && !Errand.bDone)
+		if (!Errand.bShed && !Errand.bPierLamp && !Errand.bLakeHouse2 && !Errand.bDone)
 		{
 			Count++;
 		}
@@ -661,6 +734,78 @@ int32 ULakesideRenovationSubsystem::GetPierLampTotalCount() const
 		}
 	}
 	return Count;
+}
+
+bool ULakesideRenovationSubsystem::AreLakeHouse2TargetsDone() const
+{
+	bool bHasRepair = false;
+	bool bHasDirt = false;
+	for (const TWeakObjectPtr<ALakesideRepairSpotActor>& Ptr : RepairActors)
+	{
+		if (ALakesideRepairSpotActor* Actor = Ptr.Get())
+		{
+			if (Actor->ActorHasTag(TEXT("M3_Repair_LakeHouse2")))
+			{
+				bHasRepair = true;
+				if (!Actor->IsRepaired())
+				{
+					return false;
+				}
+			}
+		}
+	}
+	for (const TWeakObjectPtr<ALakesideDirtActor>& Ptr : DirtActors)
+	{
+		if (ALakesideDirtActor* Actor = Ptr.Get())
+		{
+			if (Actor->ActorHasTag(TEXT("M3_Dirt_LakeHouse2")))
+			{
+				bHasDirt = true;
+				if (!Actor->IsCleaned())
+				{
+					return false;
+				}
+			}
+		}
+	}
+	return bHasRepair && bHasDirt;
+}
+
+int32 ULakesideRenovationSubsystem::GetLakeHouse2RepairRemainingCount() const
+{
+	int32 Count = 0;
+	for (const TWeakObjectPtr<ALakesideRepairSpotActor>& Ptr : RepairActors)
+	{
+		if (ALakesideRepairSpotActor* Actor = Ptr.Get())
+		{
+			if (Actor->ActorHasTag(TEXT("M3_Repair_LakeHouse2")) && !Actor->IsRepaired())
+			{
+				Count++;
+			}
+		}
+	}
+	return Count;
+}
+
+int32 ULakesideRenovationSubsystem::GetLakeHouse2DirtRemainingCount() const
+{
+	int32 Count = 0;
+	for (const TWeakObjectPtr<ALakesideDirtActor>& Ptr : DirtActors)
+	{
+		if (ALakesideDirtActor* Actor = Ptr.Get())
+		{
+			if (Actor->ActorHasTag(TEXT("M3_Dirt_LakeHouse2")) && !Actor->IsCleaned())
+			{
+				Count++;
+			}
+		}
+	}
+	return Count;
+}
+
+int32 ULakesideRenovationSubsystem::GetLakeHouse2RemainingCount() const
+{
+	return GetLakeHouse2RepairRemainingCount() + GetLakeHouse2DirtRemainingCount();
 }
 
 void ULakesideRenovationSubsystem::PersistCompletedTargets()
@@ -905,7 +1050,11 @@ void ULakesideRenovationSubsystem::CompleteAllForPreview()
 	{
 		if (ALakesideDirtActor* Actor = Ptr.Get())
 		{
-			Actor->SetCleanedInstant(true);
+			// Wave 3 dirt keeps its own gate, like the pier lamps below.
+			if (!Actor->ActorHasTag(TEXT("M3_Dirt_LakeHouse2")))
+			{
+				Actor->SetCleanedInstant(true);
+			}
 		}
 	}
 	for (const TWeakObjectPtr<ALakesideRepairSpotActor>& Ptr : RepairActors)
@@ -914,7 +1063,8 @@ void ULakesideRenovationSubsystem::CompleteAllForPreview()
 		{
 			// The M3 pier lamps keep their own gate: preview completion of the
 			// first job must never silently finish the second commission.
-			if (!Actor->ActorHasTag(TEXT("M3_Repair_PierLamp")))
+			// The Wave 3 LakeHouse2 repair keeps the third gate the same way.
+			if (!Actor->ActorHasTag(TEXT("M3_Repair_PierLamp")) && !Actor->ActorHasTag(TEXT("M3_Repair_LakeHouse2")))
 			{
 				Actor->SetRepairedInstant(true);
 			}

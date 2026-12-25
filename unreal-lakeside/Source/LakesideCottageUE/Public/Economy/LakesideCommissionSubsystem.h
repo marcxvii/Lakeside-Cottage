@@ -15,8 +15,10 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLakesideCommissionByIdChanged, F
 /**
  * Lao Gu's commissions: the first shed job (accept at the study computer,
  * tidy the shed, hand it back there; the ¥300 bonus needs the home chores
- * finished first) and the second pier lighting job, which only opens once
- * the shed job is delivered. Paying happens exactly once and is persisted.
+ * finished first), the second pier lighting job, which only opens once
+ * the shed job is delivered, and the third LakeHouse2 warm lights job,
+ * which only opens once the pier job is delivered. Paying happens exactly
+ * once and is persisted.
  */
 UCLASS()
 class LAKESIDECOTTAGEUE_API ULakesideCommissionSubsystem : public UWorldSubsystem
@@ -27,8 +29,13 @@ public:
 	static constexpr int32 BaseReward = 1200;
 	static constexpr int32 BonusReward = 300;
 	static constexpr int32 PierLightingReward = 650;
+	// Third job: 160 start + 1200 first + 300 bonus + 650 pier + 980 here
+	// = 3290 total income. The full 15 piece catalog costs far more than
+	// that, so the player still has to choose instead of buying everything.
+	static constexpr int32 LakeHouse2Reward = 980;
 	static constexpr const TCHAR* ShedCleanupId = TEXT("shed_cleanup");
 	static constexpr const TCHAR* PierLightingId = TEXT("pier_lighting");
+	static constexpr const TCHAR* LakeHouse2Id = TEXT("lakehouse2_warm_lights");
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
@@ -58,7 +65,8 @@ public:
 	bool DeliverCommission();
 
 	/** Multi-commission entry points (Wave 1). shed_cleanup delegates to the
-	 *  parameterless pair above; pier_lighting gates on the shed delivery. */
+	 *  parameterless pair above; pier_lighting gates on the shed delivery,
+	 *  lakehouse2_warm_lights gates on the pier delivery. */
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Commission")
 	ELakesideCommissionState GetCommissionStateById(FName CommissionId) const;
 
@@ -72,7 +80,8 @@ public:
 	bool AcceptCommissionById(FName CommissionId);
 
 	/** Pier delivery pays ¥650 once, flips bPierLit and burns the pier lamps
-	 *  steady in the same single atomic save. */
+	 *  steady in the same single atomic save. LakeHouse2 delivery pays ¥980
+	 *  once, flips bLakeHouse2Lit and warms the house lights the same way. */
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Commission")
 	bool DeliverCommissionById(FName CommissionId);
 

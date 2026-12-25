@@ -136,4 +136,8 @@ public:
 	/** Second commission(pier_lighting) delivered: the three pier lamps burn steady. */
 	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
 	bool bPierLit = false;
+
+	/** Third commission(lakehouse2_warm_lights) delivered: LakeHouse2 burns warm. */
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	bool bLakeHouse2Lit = false;
 };

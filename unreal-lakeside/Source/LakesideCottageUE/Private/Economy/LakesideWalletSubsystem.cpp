@@ -36,6 +36,16 @@ bool ULakesideWalletSubsystem::CanAfford(int32 Amount) const
 
 bool ULakesideWalletSubsystem::Spend(int32 Amount)
 {
+	return TrySpend(Amount);
+}
+
+void ULakesideWalletSubsystem::Earn(int32 Amount)
+{
+	TryEarn(Amount);
+}
+
+bool ULakesideWalletSubsystem::TrySpend(int32 Amount)
+{
 	if (Amount <= 0)
 	{
 		return true;
@@ -45,26 +55,39 @@ bool ULakesideWalletSubsystem::Spend(int32 Amount)
 	{
 		return false;
 	}
-	const int32 NewBalance = Sub->GetBalance() - Amount;
-	Sub->SetBalance(NewBalance, true);
+	const int32 OldBalance = Sub->GetBalance();
+	const int32 NewBalance = OldBalance - Amount;
+	Sub->SetBalance(NewBalance, false);
+	if (!Sub->SaveToDisk())
+	{
+		Sub->SetBalance(OldBalance, false);
+		return false;
+	}
 	OnBalanceChanged.Broadcast(NewBalance);
 	return true;
 }
 
-void ULakesideWalletSubsystem::Earn(int32 Amount)
+bool ULakesideWalletSubsystem::TryEarn(int32 Amount)
 {
 	if (Amount <= 0)
 	{
 		// Still broadcast so listeners can refresh with the current balance.
 		OnBalanceChanged.Broadcast(GetBalance());
-		return;
+		return true;
 	}
 	ULakesideSaveGameSubsystem* Sub = ResolveSaveSubsystem();
 	if (!Sub)
 	{
-		return;
+		return false;
 	}
-	const int32 NewBalance = Sub->GetBalance() + Amount;
-	Sub->SetBalance(NewBalance, true);
+	const int32 OldBalance = Sub->GetBalance();
+	const int32 NewBalance = OldBalance + Amount;
+	Sub->SetBalance(NewBalance, false);
+	if (!Sub->SaveToDisk())
+	{
+		Sub->SetBalance(OldBalance, false);
+		return false;
+	}
 	OnBalanceChanged.Broadcast(NewBalance);
+	return true;
 }

@@ -111,6 +111,7 @@ def wave2_exact_rebuild_labels():
             labels.add(f"{base}Post_{pi}")
     return labels
 
+
 editor = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
 if os.environ.get("LAKESIDE_INSPECT_COMMANDLET") == "1":
     if not unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).load_level(TARGET):
@@ -1623,9 +1624,7 @@ def in_rest_view_zone(x, y):
     if x >= REST_TERRACE_POS[0]:
         return False
     return (
-        dist_to_segment(
-            x, y, REST_TERRACE_POS[0], REST_TERRACE_POS[1], -2600.0, 6200.0
-        )
+        dist_to_segment(x, y, REST_TERRACE_POS[0], REST_TERRACE_POS[1], -2600.0, 6200.0)
         < 430.0
     )
 
@@ -1936,7 +1935,9 @@ def clear_wave2_obstructions():
                 bad = True
             if is_grass and in_house_cam_zone(px, py):
                 bad = True
-            if (is_grass or lbl.startswith("EastRidgeVeg_Grass")) and near_stone(px, py):
+            if (is_grass or lbl.startswith("EastRidgeVeg_Grass")) and near_stone(
+                px, py
+            ):
                 bad = True
             if bad:
                 doomed.append(idx)

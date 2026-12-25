@@ -886,6 +886,13 @@ ELakesideCommissionState ALakesideHUD::GetPierCommissionState() const
 		: ELakesideCommissionState::NotAccepted;
 }
 
+ELakesideCommissionState ALakesideHUD::GetLakeHouse2CommissionState() const
+{
+	return BoundCommissionSubsystem.IsValid()
+		? BoundCommissionSubsystem.Get()->GetCommissionStateById(TEXT("lakehouse2_warm_lights"))
+		: ELakesideCommissionState::NotAccepted;
+}
+
 bool ALakesideHUD::IsCommissionAcceptedOrDelivered() const
 {
 	return GetCommissionState() != ELakesideCommissionState::NotAccepted;
@@ -949,6 +956,17 @@ void ALakesideHUD::SeedConversationFromCommission()
 		AppendChat(true, TEXT("栈桥灯修好了，你看看亮不亮。"));
 		AppendChat(false, TEXT("亮堂多了。工钱给你转过去了，晚上钓鱼也方便。"));
 	}
+	const ELakesideCommissionState LakeState = GetLakeHouse2CommissionState();
+	if (LakeState == ELakesideCommissionState::Accepted)
+	{
+		AppendChat(true, TEXT("东北湖屋那盏灯的事我来看看。"));
+		AppendChat(false, TEXT("行，屋里壁炉旁有处木板松了，地面也留着污渍。都收拾好，屋里的灯就能全亮起来。"));
+	}
+	else if (LakeState == ELakesideCommissionState::Delivered)
+	{
+		AppendChat(true, TEXT("湖屋收拾好了，你看看亮不亮。"));
+		AppendChat(false, TEXT("亮堂多了。工钱给你转过去了，晚上在湖边也能看见暖光。"));
+	}
 }
 
 void ALakesideHUD::HandleBalanceChanged(int32 NewBalance)
@@ -976,7 +994,7 @@ void ALakesideHUD::HandleCommissionStateChanged(ELakesideCommissionState NewStat
 
 void ALakesideHUD::HandleCommissionByIdChanged(FName CommissionId, ELakesideCommissionState NewState)
 {
-	if (CommissionId == TEXT("pier_lighting") && NewState == ELakesideCommissionState::Accepted)
+	if ((CommissionId == TEXT("pier_lighting") || CommissionId == TEXT("lakehouse2_warm_lights")) && NewState == ELakesideCommissionState::Accepted)
 	{
 		bReplied = true;
 	}
@@ -1166,7 +1184,25 @@ void ALakesideHUD::Respond()
 		}
 		const ELakesideCommissionState State = Commission->GetState();
 		const ELakesideCommissionState PierState = GetPierCommissionState();
-		if (PierState == ELakesideCommissionState::Accepted)
+		const ELakesideCommissionState LakeState = GetLakeHouse2CommissionState();
+		if (LakeState == ELakesideCommissionState::Accepted)
+		{
+			if (Commission->DeliverCommissionById(TEXT("lakehouse2_warm_lights")))
+			{
+				AppendChat(true, TEXT("湖屋收拾好了，你看看亮不亮。"));
+				AppendChat(false, TEXT("亮堂多了。工钱给你转过去了，晚上在湖边也能看见暖光。"));
+			}
+		}
+		else if (LakeState == ELakesideCommissionState::NotAccepted && PierState == ELakesideCommissionState::Delivered)
+		{
+			if (Commission->AcceptCommissionById(TEXT("lakehouse2_warm_lights")))
+			{
+				bReplied = true;
+				AppendChat(true, TEXT("东北湖屋那盏灯的事我来看看。"));
+				AppendChat(false, TEXT("行，屋里壁炉旁有处木板松了，地面也留着污渍。都收拾好，屋里的灯就能全亮起来。"));
+			}
+		}
+		else if (PierState == ELakesideCommissionState::Accepted)
 		{
 			if (Commission->DeliverCommissionById(TEXT("pier_lighting")))
 			{
@@ -1395,6 +1431,15 @@ FString ALakesideHUD::GetCommissionNextAction(bool bComputer) const
 	if (!Reno) return FString();
 	const auto State = GetCommissionState();
 	const auto PierState = GetPierCommissionState();
+	const auto LakeState = GetLakeHouse2CommissionState();
+	if (LakeState == ELakesideCommissionState::Accepted)
+	{
+		if (Reno->AreLakeHouse2TargetsDone())
+			return bComputer ? TEXT("湖屋已收拾好，去邮件页交房领工钱") : TEXT("湖屋已收拾好，回书房电脑交房领工钱");
+		return FString::Printf(TEXT("去东北湖屋收拾暖灯，还剩 %d 处"), Reno->GetLakeHouse2RemainingCount());
+	}
+	if (LakeState == ELakesideCommissionState::NotAccepted && PierState == ELakesideCommissionState::Delivered)
+		return bComputer ? TEXT("去邮件页接老顾的东北湖屋委托") : TEXT("去书房电脑接老顾的新委托");
 	if (PierState == ELakesideCommissionState::Accepted)
 	{
 		if (Reno->ArePierLampsRepaired())
@@ -1444,12 +1489,16 @@ void ALakesideHUD::RebuildQuestTracker()
 	const bool bHoldingCottageItem = PlayerForCarry && (PlayerForCarry->GetHeldTrash() || PlayerForCarry->GetCarriedItem());
 	const bool bShedFocus = bAtShed || (bAccepted && !bHoldingCottageItem);
 	const bool bPierFocus = GetPierCommissionState() == ELakesideCommissionState::Accepted;
+	const bool bLakeFocus = GetLakeHouse2CommissionState() == ELakesideCommissionState::Accepted;
 
 	TArray<ULakesideRenovationSubsystem::FErrand> Pending;
 	TArray<ULakesideRenovationSubsystem::FErrand> Done;
 	for (const auto& Task : Reno->GetErrands())
 	{
-		if (bPierFocus ? !Task.bPierLamp : (Task.bPierLamp || Task.bShed != bShedFocus))
+		// The third job errands only show while that job is active, and the
+		// pier lamps only show for the second job, so earlier lists stay clean.
+		const bool bShown = bLakeFocus ? Task.bLakeHouse2 : bPierFocus ? Task.bPierLamp : (!Task.bPierLamp && !Task.bLakeHouse2 && Task.bShed == bShedFocus);
+		if (!bShown)
 		{
 			continue;
 		}
@@ -1485,7 +1534,14 @@ void ALakesideHUD::RebuildQuestTracker()
 
 	FString QuestTitle = TEXT("前往湖边小屋");
 	FString StatusSummary;
-	if (bPierFocus)
+	if (bLakeFocus)
+	{
+		QuestTitle = TEXT("收拾东北湖屋暖灯");
+		StatusSummary = Pending.Num() > 0
+			? FString::Printf(TEXT("已完成 %d 处，还剩 %d 处"), Done.Num(), Pending.Num())
+			: TEXT("回书房电脑交房");
+	}
+	else if (bPierFocus)
 	{
 		QuestTitle = TEXT("修好栈桥三处灯座");
 		StatusSummary = Pending.Num() > 0
@@ -1517,19 +1573,10 @@ void ALakesideHUD::RebuildQuestTracker()
 	}
 
 	TSharedRef<SVerticalBox> CardBody = SNew(SVerticalBox)
-		// Header row: quest dot + title + balance pill + collapse hint
+		// Header row: title + balance pill + collapse hint
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 7.0f, 0.0f)
-			[
-				SNew(SBox).WidthOverride(8.0f).HeightOverride(8.0f)
-				[
-					SNew(SBorder)
-					.BorderImage(BrushDotSolid.Get())
-					.BorderBackgroundColor(Pending.Num() == 0 && (bSentPorchNote || bShedFocus) ? LakesideUI::AccentMint : LakesideUI::AccentAmber)
-				]
-			]
 			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
@@ -1818,7 +1865,7 @@ TSharedRef<SWidget> ALakesideHUD::BuildPhoneView()
 			bool bFirstPending = true;
 			for (const auto& Task : Reno->GetErrands())
 			{
-				if (Task.bPierLamp || Task.bShed != bShowShed || Task.bDone)
+				if (Task.bPierLamp || Task.bLakeHouse2 || Task.bShed != bShowShed || Task.bDone)
 				{
 					continue;
 				}
@@ -1836,7 +1883,7 @@ TSharedRef<SWidget> ALakesideHUD::BuildPhoneView()
 			}
 			for (const auto& Task : Reno->GetErrands())
 			{
-				if (Task.bPierLamp || Task.bShed != bShowShed || !Task.bDone)
+				if (Task.bPierLamp || Task.bLakeHouse2 || Task.bShed != bShowShed || !Task.bDone)
 				{
 					continue;
 				}
@@ -2099,15 +2146,48 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 		const bool bPierSettled = PierState == ELakesideCommissionState::Delivered;
 		const bool bPierMail = bPierSettled || PierState == ELakesideCommissionState::Accepted ||
 			(PierState == ELakesideCommissionState::NotAccepted && bSettled);
-		const int32 MailBase = bPierMail
+		const ELakesideCommissionState LakeState = GetLakeHouse2CommissionState();
+		const bool bLakeSettled = LakeState == ELakesideCommissionState::Delivered;
+		const bool bLakeMail = bLakeSettled || LakeState == ELakesideCommissionState::Accepted ||
+			(LakeState == ELakesideCommissionState::NotAccepted && bPierSettled);
+		const ELakesideCommissionState MailState = bLakeMail ? LakeState : (bPierMail ? PierState : CommissionState);
+		const bool bMailSettled = bLakeMail ? bLakeSettled : (bPierMail ? bPierSettled : bSettled);
+		const int32 MailBase = bLakeMail
+			? (bLakeSettled && Commission ? Commission->GetLastBasePayoutById(TEXT("lakehouse2_warm_lights")) : ULakesideCommissionSubsystem::LakeHouse2Reward)
+			: bPierMail
 			? (bPierSettled && Commission ? Commission->GetLastBasePayoutById(TEXT("pier_lighting")) : ULakesideCommissionSubsystem::PierLightingReward)
 			: (bSettled && Commission ? Commission->GetLastBasePayout() : ULakesideCommissionSubsystem::BaseReward);
-		const int32 MailBonus = bPierMail ? 0
+		const int32 MailBonus = (bLakeMail || bPierMail) ? 0
 			: (bSettled && Commission ? Commission->GetLastBonusPayout() : ULakesideCommissionSubsystem::BonusReward);
 		FString Subject = TEXT("棚屋想请你帮个忙");
 		FString MailBody = TEXT("还记得咱俩钓鱼时躲雨的那间棚屋吗？门口有块板松了，地上全是泥。你有空帮我收拾一下吗？");
 		FString ActionLabel;
-		if (PierState == ELakesideCommissionState::Accepted)
+		if (LakeState == ELakesideCommissionState::Accepted)
+		{
+			Subject = TEXT("东北湖屋暖灯");
+			if (Reno && Reno->AreLakeHouse2TargetsDone())
+			{
+				MailBody = TEXT("壁炉旁的木板修好了，地面的污渍也擦干净了。现在交房，工钱马上转给你。");
+			}
+			else
+			{
+				const int32 LakeRemaining = Reno ? Reno->GetLakeHouse2RemainingCount() : 2;
+				MailBody = FString::Printf(TEXT("东北湖屋那边的灯还亮不起来。壁炉旁的木板坏了，地面也留着污渍，还剩 %d 处没收拾好。都收拾利索，屋里的灯就能全亮起来。"), LakeRemaining);
+			}
+			ActionLabel = TEXT("交房结算");
+		}
+		else if (bLakeSettled)
+		{
+			Subject = TEXT("湖屋暖灯亮了，谢谢你");
+			MailBody = TEXT("屋里的灯都亮起来了。晚上从湖对面看过去，东北那栋屋子暖融融的。工钱已经转过去了，改天一起去钓鱼。");
+		}
+		else if (bLakeMail)
+		{
+			Subject = TEXT("东北湖屋那几盏灯");
+			MailBody = TEXT("栈桥那边的灯亮起来了。还有件事想请你搭把手，东北湖屋的壁炉旁有块木板松了，屋里地面也脏着，灯一直没法全亮起来。收拾好，工钱 ¥980，活不重，就是得去东北台地走一趟。");
+			ActionLabel = TEXT("答应老顾，接下委托");
+		}
+		else if (PierState == ELakesideCommissionState::Accepted)
 		{
 			Subject = TEXT("栈桥照明修复");
 			if (Reno && Reno->ArePierLampsRepaired())
@@ -2200,10 +2280,10 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[
 					BuildPillBadge(
-						(bPierMail ? PierState : CommissionState) == ELakesideCommissionState::NotAccepted ? TEXT("待接单") :
-						((bPierMail ? PierState : CommissionState) == ELakesideCommissionState::Accepted ? TEXT("进行中") : TEXT("已交房")),
-						(bPierMail ? PierState : CommissionState) == ELakesideCommissionState::Delivered ? LakesideUI::AccentMint : LakesideUI::AccentAmber,
-						(bPierMail ? PierState : CommissionState) == ELakesideCommissionState::Delivered ? LakesideUI::AccentMint : LakesideUI::AccentAmber, 11)
+						MailState == ELakesideCommissionState::NotAccepted ? TEXT("待接单") :
+						(MailState == ELakesideCommissionState::Accepted ? TEXT("进行中") : TEXT("已交房")),
+						MailState == ELakesideCommissionState::Delivered ? LakesideUI::AccentMint : LakesideUI::AccentAmber,
+						MailState == ELakesideCommissionState::Delivered ? LakesideUI::AccentMint : LakesideUI::AccentAmber, 11)
 				]
 			]
 		];
@@ -2239,7 +2319,7 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 								SNew(STextBlock)
 								.Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
 								.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
-								.Text(FText::FromString((bSettled && !bPierMail) || bPierSettled ? TEXT("实发工钱") : TEXT("基础工钱")))
+								.Text(FText::FromString(bMailSettled ? TEXT("实发工钱") : TEXT("基础工钱")))
 							]
 							+ SVerticalBox::Slot().AutoHeight()
 							[
@@ -2254,7 +2334,7 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 					[
 						SNew(SBorder)
 						.BorderImage(BrushPillAmber.Get())
-						.Visibility(bPierMail ? EVisibility::Collapsed : EVisibility::Visible)
+						.Visibility((bPierMail || bLakeMail) ? EVisibility::Collapsed : EVisibility::Visible)
 						.Padding(FMargin(14.0f, 10.0f))
 						[
 							SNew(SVerticalBox)
@@ -2278,7 +2358,7 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 			]
 		];
 
-		if (bSettled && (!bPierMail || bPierSettled))
+		if (bMailSettled)
 		{
 			Main->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
 			[
@@ -2287,7 +2367,9 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 				.ColorAndOpacity(FSlateColor(LakesideUI::AccentMint))
 				.Text(FText::FromString(FString::Printf(TEXT("本次到账 ¥%d"), MailBase + MailBonus)))
 			];
-			const FString SettlementDetail = bPierSettled
+			const FString SettlementDetail = bLakeSettled
+				? FString(TEXT("东北湖屋的灯已经全亮了，晚上从小屋这边能看见对岸的暖光"))
+				: bPierSettled
 				? FString(TEXT("栈桥三盏灯已经常亮了，晚上从小屋这边能看到湖对面的暖光"))
 				: ((MailBonus > 0
 					? FString(TEXT("小屋也收拾好了，讲究奖金已发放"))
@@ -2323,7 +2405,7 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 			{
 				for (const auto& Task : Reno->GetErrands())
 				{
-					if (Task.bPierLamp || Task.bShed != bShed || Task.bDone) continue;
+					if (Task.bPierLamp || Task.bLakeHouse2 || Task.bShed != bShed || Task.bDone) continue;
 					PendingCount++;
 					Items->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 6.0f)
 					[
@@ -2332,7 +2414,7 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 				}
 				for (const auto& Task : Reno->GetErrands())
 				{
-					if (Task.bPierLamp || Task.bShed != bShed || !Task.bDone) continue;
+					if (Task.bPierLamp || Task.bLakeHouse2 || Task.bShed != bShed || !Task.bDone) continue;
 					DoneCount++;
 					Items->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 5.0f)
 					[
@@ -2402,6 +2484,20 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 				.ColorAndOpacity(FSlateColor(LakesideUI::AccentMint))
 				.Text(FText::FromString(FString::Printf(
 					TEXT("栈桥灯座已修好 %d 处，还剩 %d 处"), PierDone, PierRemaining)))
+			];
+		}
+
+		if (Reno && (GetLakeHouse2CommissionState() == ELakesideCommissionState::Accepted ||
+			(GetLakeHouse2CommissionState() == ELakesideCommissionState::NotAccepted &&
+				GetPierCommissionState() == ELakesideCommissionState::Delivered)))
+		{
+			Main->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
+				.ColorAndOpacity(FSlateColor(LakesideUI::AccentMint))
+				.Text(FText::FromString(FString::Printf(
+					TEXT("东北湖屋还剩 %d 处没收拾好"), Reno->GetLakeHouse2RemainingCount())))
 			];
 		}
 
