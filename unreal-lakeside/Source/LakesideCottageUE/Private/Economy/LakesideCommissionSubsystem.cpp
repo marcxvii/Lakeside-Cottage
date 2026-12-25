@@ -205,7 +205,8 @@ bool ULakesideCommissionSubsystem::AcceptCommissionById(FName CommissionId)
 	}
 	const bool bIsPier = CommissionId == TEXT("pier_lighting");
 	const bool bIsLakeHouse2 = CommissionId == TEXT("lakehouse2_warm_lights");
-	if (!bIsPier && !bIsLakeHouse2)
+	const bool bIsWestStudio = CommissionId == TEXT("west_studio_warm_lights");
+	if (!bIsPier && !bIsLakeHouse2 && !bIsWestStudio)
 	{
 		return false;
 	}
@@ -215,8 +216,9 @@ bool ULakesideCommissionSubsystem::AcceptCommissionById(FName CommissionId)
 		return false;
 	}
 	// The pier job only opens after the shed job; the LakeHouse2 job only
-	// opens after the pier job has been handed in.
-	const FName GateId = bIsLakeHouse2 ? TEXT("pier_lighting") : TEXT("shed_cleanup");
+	// opens after the pier job has been handed in; the WestStudio job only
+	// opens after the LakeHouse2 job has been handed in.
+	const FName GateId = bIsWestStudio ? TEXT("lakehouse2_warm_lights") : bIsLakeHouse2 ? TEXT("pier_lighting") : TEXT("shed_cleanup");
 	if (Sub->GetCommissionStateById(GateId) != ELakesideCommissionState::Delivered)
 	{
 		return false;
@@ -253,7 +255,8 @@ bool ULakesideCommissionSubsystem::DeliverCommissionById(FName CommissionId)
 	}
 	const bool bIsPier = CommissionId == TEXT("pier_lighting");
 	const bool bIsLakeHouse2 = CommissionId == TEXT("lakehouse2_warm_lights");
-	if (!bIsPier && !bIsLakeHouse2)
+	const bool bIsWestStudio = CommissionId == TEXT("west_studio_warm_lights");
+	if (!bIsPier && !bIsLakeHouse2 && !bIsWestStudio)
 	{
 		return false;
 	}
@@ -277,14 +280,22 @@ bool ULakesideCommissionSubsystem::DeliverCommissionById(FName CommissionId)
 	{
 		return false;
 	}
+	if (bIsWestStudio && !Reno->AreWestStudioTargetsDone())
+	{
+		return false;
+	}
 
 	// Pay, mark the lights lit and flip the state in memory first, then
 	// persist with a single atomic save so a crash can never double-pay.
-	const int32 Reward = bIsLakeHouse2 ? LakeHouse2Reward : PierLightingReward;
+	const int32 Reward = bIsWestStudio ? WestStudioReward : bIsLakeHouse2 ? LakeHouse2Reward : PierLightingReward;
 	const FLakesideSaveSnapshot Snapshot = Sub->CaptureSaveSnapshot();
 	const int32 NewBalance = Snapshot.Balance + Reward;
 	Sub->SetBalance(NewBalance, false);
-	if (bIsLakeHouse2)
+	if (bIsWestStudio)
+	{
+		Sub->SetWestStudioLit(true, false);
+	}
+	else if (bIsLakeHouse2)
 	{
 		Sub->SetLakeHouse2Lit(true, false);
 	}
@@ -301,7 +312,11 @@ bool ULakesideCommissionSubsystem::DeliverCommissionById(FName CommissionId)
 		return false;
 	}
 	Wallet->OnBalanceChanged.Broadcast(NewBalance);
-	if (bIsLakeHouse2)
+	if (bIsWestStudio)
+	{
+		Sub->ApplyWestStudioLightingState();
+	}
+	else if (bIsLakeHouse2)
 	{
 		Sub->ApplyLakeHouse2LightingState();
 	}

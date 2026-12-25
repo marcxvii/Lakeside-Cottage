@@ -140,4 +140,8 @@ public:
 	/** Third commission(lakehouse2_warm_lights) delivered: LakeHouse2 burns warm. */
 	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
 	bool bLakeHouse2Lit = false;
+
+	/** Fourth commission(west_studio_warm_lights) delivered: WestStudio burns warm. */
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	bool bWestStudioLit = false;
 };

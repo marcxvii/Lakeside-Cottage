@@ -24,6 +24,7 @@ struct FLakesideSaveSnapshot
 	TArray<FLakesideCommissionRecord> CommissionRecords;
 	bool bPierLit = false;
 	bool bLakeHouse2Lit = false;
+	bool bWestStudioLit = false;
 };
 
 /**
@@ -141,6 +142,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
 	void SetLakeHouse2Lit(bool bLit, bool bSave = true);
 
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	bool IsWestStudioLit() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	void SetWestStudioLit(bool bLit, bool bSave = true);
+
 	/** Copies the live payload so a caller can undo a whole transaction. */
 	FLakesideSaveSnapshot CaptureSaveSnapshot() const;
 
@@ -212,6 +219,13 @@ public:
 	 *  Returns true when at least one LakeHouse2 light actor was found. */
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
 	bool ApplyLakeHouse2LightingState();
+
+	/** Fourth commission delivered: WestStudio lights burn at full warm level,
+	 *  otherwise only the faint watch glow from the contract table (the guard
+	 *  light stays on either way).
+	 *  Returns true when at least one WestStudio light actor was found. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	bool ApplyWestStudioLightingState();
 
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
 	FString GetSlotName() const { return SlotName; }

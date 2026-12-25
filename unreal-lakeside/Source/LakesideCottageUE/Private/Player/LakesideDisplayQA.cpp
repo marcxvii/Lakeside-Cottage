@@ -129,6 +129,8 @@ namespace LakesideDisplayQA
 		bool bWave2Shot = false;
 		bool bWave3Shot = false;
 		bool bWave3VerifyReload = false;
+		bool bWave4Shot = false;
+		bool bWave4VerifyReload = false;
 		bool bSaveSlotQA = false;
 		bool bSaveSlotTravelPending = false;
 		bool bSaveSlotReloaded = false;
@@ -140,6 +142,12 @@ namespace LakesideDisplayQA
 		int32 Wave3BalanceBefore = 0;
 		int32 Wave3TryIndex = 0;
 		bool Wave3KeepShotReady = false;
+		int32 Wave4Clicks = 0;
+		bool Wave4LightWasOn = false;
+		int32 Wave4BalanceBefore = 0;
+		int32 Wave4TryIndex = 0;
+		bool Wave4KeepShotReady = false;
+		float Wave4DeckTop = -1.0f;
 		float Wave2DeckTop = -1.0f;
 		float Wave2TerraceTop = -1.0f;
 		bool bRepairShot = false;
@@ -3302,6 +3310,826 @@ namespace LakesideDisplayQA
 				break;
 			}
 			UE_LOG(LogLakeside, Display, TEXT("Wave3QA stage=%d ok balance=%d lake=%d lit=%d"), ProbeStage, Save->GetBalance(), (int32)Commission->GetCommissionStateById(LakeId), Save->IsLakeHouse2Lit() ? 1 : 0);
+			ProbeFrame = 0;
+			++ProbeStage;
+			return true;
+		}
+
+		void MoveWave4Shots()
+		{
+			const FString SrcDir = FPaths::ProjectSavedDir() / TEXT("Screenshots/WindowsEditor");
+			const FString DstDir = FPaths::ProjectSavedDir() / TEXT("Wave4Shots");
+			IFileManager& FM = IFileManager::Get();
+			FM.MakeDirectory(*DstDir, true);
+			const TCHAR* Names[] = {
+				TEXT("w4_01_studio_before_far"), TEXT("w4_02_ui_commission"),
+				TEXT("w4_03_studio_after_far"), TEXT("w4_04_studio_interior"),
+				TEXT("w4_05_furniture_new"), TEXT("w4_06_overlook_view"),
+				TEXT("w4_07_west_trail"), TEXT("w4_08_reload_verify"),
+				TEXT("w4_09_saves_page")};
+			for (const TCHAR* Name : Names)
+			{
+				const FString Src = SrcDir / (FString(Name) + TEXT(".png"));
+				const FString Dst = DstDir / (FString(Name) + TEXT(".png"));
+				if (FM.FileExists(*Src))
+				{
+					FM.Move(*Dst, *Src, true, false);
+				}
+			}
+		}
+
+		bool TickWave4Shot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			if (!PC || !Pawn || !PC->GetWorld()) return false;
+			UWorld* World = PC->GetWorld();
+			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			auto* Commission = World->GetSubsystem<ULakesideCommissionSubsystem>();
+			auto* Wallet = World->GetSubsystem<ULakesideWalletSubsystem>();
+			auto* TimeSub = World->GetSubsystem<ULakesideTimeOfDaySubsystem>();
+			auto* Place = Pawn->GetPlacementComponent();
+			auto Fail = [this](const TCHAR* Reason)
+			{
+				UE_LOG(LogLakeside, Error, TEXT("Wave4QA failed stage=%d reason=%s"), ProbeStage, Reason);
+				FPlatformMisc::RequestExit(false, TEXT("Wave4QA.Failed")); return false;
+			};
+			if (!HUD || !Save || !Reno || !Commission || !Wallet || !TimeSub || !Place) return Fail(TEXT("missing subsystem"));
+			auto Key = [PC](FKey K, EInputEvent Event)
+			{
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0), K, Event, FPlatformTime::Cycles64()));
+			};
+			auto TapKey = [&Key](FKey K) { Key(K, IE_Pressed); Key(K, IE_Released); };
+			auto Enter = [&TapKey]() { TapKey(EKeys::Enter); };
+			auto ByLabel = [World](const TCHAR* Label) -> AActor*
+			{
+				for (TActorIterator<AActor> It(World); It; ++It)
+					if (It->GetActorNameOrLabel() == Label) return *It;
+				return nullptr;
+			};
+			auto CountPrefix = [World](const TCHAR* Prefix) -> int32
+			{
+				int32 Count = 0;
+				const FString P(Prefix);
+				for (TActorIterator<AActor> It(World); It; ++It)
+					if (It->GetActorNameOrLabel().StartsWith(P)) ++Count;
+				return Count;
+			};
+			auto VegInstances = [World]() -> int32
+			{
+				int32 Total = 0;
+				for (TActorIterator<AActor> It(World); It; ++It)
+				{
+					if (!It->GetActorNameOrLabel().StartsWith(TEXT("Wave4Veg_"))) continue;
+					for (UInstancedStaticMeshComponent* Comp : TInlineComponentArray<UInstancedStaticMeshComponent*>(*It))
+						Total += Comp->GetInstanceCount();
+				}
+				return Total;
+			};
+			auto LightIntensity = [ByLabel](const TCHAR* Label) -> float
+			{
+				AActor* Lamp = ByLabel(Label);
+				if (!Lamp) return -1.0f;
+				if (URectLightComponent* Rect = Lamp->FindComponentByClass<URectLightComponent>()) return Rect->Intensity;
+				if (UPointLightComponent* Point = Lamp->FindComponentByClass<UPointLightComponent>()) return Point->Intensity;
+				return -1.0f;
+			};
+			auto LookAt = [PC, Pawn](const FVector& Target)
+			{
+				const FVector Eye = Pawn->GetFirstPersonCamera() ? Pawn->GetFirstPersonCamera()->GetComponentLocation() : Pawn->GetActorLocation();
+				PC->SetControlRotation((Target - Eye).Rotation());
+			};
+			auto GroundZAt = [World, Pawn](float X, float Y) -> float
+			{
+				FCollisionQueryParams Q(SCENE_QUERY_STAT(Wave4Ground), false, Pawn);
+				FHitResult Hit;
+				if (World->LineTraceSingleByChannel(Hit, FVector(X, Y, 4000.0f), FVector(X, Y, -4000.0f), ECC_WorldStatic, Q))
+					return Hit.ImpactPoint.Z;
+				return 0.0f;
+			};
+			// Interior stance toward the studio centre: the room-side view of
+			// the hearth, dirt and desk switch (the floor is found by a trace
+			// from just above the anchor so the roof is not the ground).
+			auto StandTowardStudio = [&Pawn, &LookAt, &World](AActor* Anchor, float Distance, float ZAbove = 95.0f)
+			{
+				FVector Dir = FVector(-7000.0, -2350.0, Anchor->GetActorLocation().Z) - Anchor->GetActorLocation();
+				Dir.Z = 0.0f;
+				Dir = Dir.GetSafeNormal();
+				if (Dir.IsNearlyZero()) Dir = FVector(1.0f, 0.0f, 0.0f);
+				const FVector Spot = Anchor->GetActorLocation() + Dir * Distance;
+				FCollisionQueryParams Q(SCENE_QUERY_STAT(Wave4GroundIn), false, Pawn);
+				FHitResult Hit;
+				float GroundZ = Anchor->GetActorLocation().Z - ZAbove;
+				if (World->LineTraceSingleByChannel(Hit, FVector(Spot.X, Spot.Y, Anchor->GetActorLocation().Z + 60.0f), FVector(Spot.X, Spot.Y, -4000.0f), ECC_WorldStatic, Q))
+					GroundZ = Hit.ImpactPoint.Z;
+				Pawn->SetActorLocation(FVector(Spot.X, Spot.Y, GroundZ + ZAbove), false, nullptr, ETeleportType::TeleportPhysics);
+				LookAt(Anchor->GetActorLocation());
+			};
+			// LakeHouse2 interior stance (Wave 3 proven offsets).
+			auto StandNorthWestOf = [&Pawn, &LookAt, &World](AActor* Anchor, float Distance, float ZAbove = 95.0f)
+			{
+				const FVector Spot = Anchor->GetActorLocation() + FVector(-Distance, Distance, 0.0f).GetSafeNormal() * Distance;
+				FCollisionQueryParams Q(SCENE_QUERY_STAT(Wave4GroundInNW), false, Pawn);
+				FHitResult Hit;
+				float GroundZ = Anchor->GetActorLocation().Z - ZAbove;
+				if (World->LineTraceSingleByChannel(Hit, FVector(Spot.X, Spot.Y, Anchor->GetActorLocation().Z + 60.0f), FVector(Spot.X, Spot.Y, -4000.0f), ECC_WorldStatic, Q))
+					GroundZ = Hit.ImpactPoint.Z;
+				Pawn->SetActorLocation(FVector(Spot.X, Spot.Y, GroundZ + ZAbove), false, nullptr, ETeleportType::TeleportPhysics);
+				LookAt(Anchor->GetActorLocation());
+			};
+			auto StudioRot = [](float LX, float LY) -> FVector2D
+			{
+				const float A = FMath::DegreesToRadians(56.6f);
+				const float C = FMath::Cos(A), S = FMath::Sin(A);
+				return FVector2D(-7000.0f + LX * C - LY * S, -2350.0f + LX * S + LY * C);
+			};
+			auto FarViewStudio = [&]() -> bool
+			{
+				AActor* Glass = ByLabel(TEXT("WestStudio_MainGlass_1"));
+				if (!Glass) return false;
+				FVector GOrigin, GExtent;
+				Glass->GetActorBounds(false, GOrigin, GExtent);
+				const FVector Target = FVector(GOrigin.X, GOrigin.Y, GOrigin.Z + 40.0f);
+				// Terrace viewpoints (local +X front) looking back at the
+				// glass wall, guard lantern and deck lights. Accept the
+				// first candidate whose sight line is not blocked.
+				const FVector2D LocalCands[] = {
+					FVector2D(560.0f, 0.0f), FVector2D(620.0f, -380.0f),
+					FVector2D(620.0f, 380.0f), FVector2D(660.0f, -150.0f),
+					FVector2D(660.0f, 150.0f)};
+				FVector Chosen = FVector::ZeroVector;
+				bool bChosen = false;
+				for (const FVector2D& LC : LocalCands)
+				{
+					const FVector2D W = StudioRot(LC.X, LC.Y);
+					const float GZ = GroundZAt(W.X, W.Y);
+					const FVector Eye(W.X, W.Y, GZ + 175.0f);
+					const float Dist = FVector::Dist(Eye, Target);
+					FCollisionQueryParams Q(SCENE_QUERY_STAT(Wave4FarView), false, Pawn);
+					FHitResult Hit;
+					const bool bHit = World->LineTraceSingleByChannel(Hit, Eye, Target, ECC_Visibility, Q);
+					const FString HitLabel = bHit && Hit.GetActor() ? Hit.GetActor()->GetActorNameOrLabel() : TEXT("None");
+					const bool bClear = !bHit || Hit.Distance > Dist - 100.0f || HitLabel.StartsWith(TEXT("WestStudio_"));
+					UE_LOG(LogLakeside, Display, TEXT("Wave4QA farview local=%s ground=%.0f hit=%d actor=%s dist=%.0f clear=%d"),
+						*LC.ToString(), GZ, bHit ? 1 : 0, *HitLabel, bHit ? Hit.Distance : -1.0f, bClear ? 1 : 0);
+					if (bClear && (!bHit || Hit.Distance > 200.0f))
+					{
+						Chosen = FVector(W.X, W.Y, GZ);
+						bChosen = true;
+						break;
+					}
+					if (!bChosen)
+					{
+						Chosen = FVector(W.X, W.Y, GZ);
+						bChosen = true;
+					}
+				}
+				Pawn->SetActorLocation(FVector(Chosen.X, Chosen.Y, Chosen.Z + 95.0f), false, nullptr, ETeleportType::TeleportPhysics);
+				LookAt(Target);
+				return true;
+			};
+			auto ComputerSetup = [&]()
+			{
+				Pawn->SetActorLocation(FVector(240, 20, 124), false, nullptr, ETeleportType::TeleportPhysics);
+				PC->SetControlRotation(FRotator(0, 0, 0));
+				HUD->CloseDevice();
+				HUD->ToggleDevice(true);
+				HUD->SetOsPage(0);
+			};
+			auto FindLakeRepair = [ByLabel]() -> ALakesideRepairSpotActor*
+			{
+				return Cast<ALakesideRepairSpotActor>(ByLabel(TEXT("M3_Repair_LakeHouse2_Hearth")));
+			};
+			auto FindLakeDirt = [ByLabel]() -> ALakesideDirtActor*
+			{
+				return Cast<ALakesideDirtActor>(ByLabel(TEXT("M3_Dirt_LakeHouse2_Floor")));
+			};
+			auto FindWestRepair = [ByLabel]() -> ALakesideRepairSpotActor*
+			{
+				return Cast<ALakesideRepairSpotActor>(ByLabel(TEXT("M3_Repair_WestStudio_Hearth")));
+			};
+			auto FindWestDirt = [ByLabel]() -> ALakesideDirtActor*
+			{
+				return Cast<ALakesideDirtActor>(ByLabel(TEXT("M3_Dirt_WestStudio_Floor")));
+			};
+			auto FindWestSwitch = [ByLabel]() -> ALakesideLightActor*
+			{
+				return Cast<ALakesideLightActor>(ByLabel(TEXT("M3_Light_WestStudio_Desk")));
+			};
+			auto CatalogItem = [Reno](const TCHAR* Id) -> const FLakesideFurnitureItem*
+			{
+				for (const FLakesideFurnitureItem& Item : Reno->GetFurnitureCatalog())
+					if (Item.Id == Id) return &Item;
+				return nullptr;
+			};
+			auto SelectCatalog = [Place, Reno](const TCHAR* Id) -> bool
+			{
+				for (int32 i = 0; i < Reno->GetFurnitureCatalog().Num(); ++i)
+				{
+					if (Place->GetCurrentItem().Id == Id) return true;
+					Place->CycleItem(1);
+				}
+				return Place->GetCurrentItem().Id == Id;
+			};
+			auto FloorSpot = [&](int32 TryIndex) -> bool
+			{
+				if (!ByLabel(TEXT("Lodge_Floor"))) return false;
+				const float DX = (TryIndex % 3 - 1) * 220.0f;
+				const float DY = ((TryIndex / 3) - 2) * 260.0f;
+				const FVector Target(-570.0f + DX, 350.0f + DY, 36.0f);
+				Pawn->SetActorLocation(FVector(Target.X, Target.Y - 250.0f, 124.0f), false, nullptr, ETeleportType::TeleportPhysics);
+				LookAt(Target);
+				return true;
+			};
+			auto CountRecords = [Save](const TCHAR* Id) -> int32
+			{
+				int32 Count = 0;
+				for (const FLakesideSavedFurniture& Record : Save->GetFurnitureRecords())
+					if (Record.Id == Id) ++Count;
+				return Count;
+			};
+			auto FindPlaced = [World](const TCHAR* Id) -> ALakesidePlacedFurnitureActor*
+			{
+				ALakesidePlacedFurnitureActor* Found = nullptr;
+				for (TActorIterator<ALakesidePlacedFurnitureActor> It(World); It; ++It)
+					if (It->GetFurnitureId() == Id) Found = *It;
+				return Found;
+			};
+			auto Shot = [](const TCHAR* Name) { FScreenshotRequest::RequestScreenshot(FString(Name), true, false); };
+			const FName WestId = TEXT("west_studio_warm_lights");
+			const FName LakeId = TEXT("lakehouse2_warm_lights");
+			const FName PierId = TEXT("pier_lighting");
+
+			// Second launch on the same isolated slot: prove disk state reapplied.
+			if (bWave4VerifyReload)
+			{
+				if (ProbeFrame++ == 0)
+				{
+					RenoStageAt = Age;
+					HUD->CloseDevice();
+					TimeSub->ApplyPreset(ELakesideTimePreset::Dusk);
+					if (!FarViewStudio()) return Fail(TEXT("reload far view"));
+				}
+				if (Age - RenoStageAt < 1.2f || FScreenshotRequest::IsScreenshotRequested()) return true;
+				if (ProbeStage == 0)
+				{
+					Save->ApplyWestStudioLightingState();
+					const float RectI = LightIntensity(TEXT("WestStudio_LightRect"));
+					const float PendI = LightIntensity(TEXT("WestStudio_LightPendant"));
+					const float FireI = LightIntensity(TEXT("WestStudio_LightFire"));
+					const float DeckI = LightIntensity(TEXT("WestStudio_DeckLight_0"));
+					const float GuardI = LightIntensity(TEXT("WestStudio_GuardLight"));
+					if (Commission->GetCommissionStateById(PierId) != ELakesideCommissionState::Delivered ||
+						Commission->GetCommissionStateById(LakeId) != ELakesideCommissionState::Delivered ||
+						Commission->GetCommissionStateById(WestId) != ELakesideCommissionState::Delivered ||
+						Commission->GetLastBasePayoutById(WestId) != 1150 ||
+						Save->GetBalance() != 2920 ||
+						!Save->IsWestStudioLit() || !Save->IsLakeHouse2Lit() || !Save->IsPierLit() ||
+						FMath::Abs(RectI - 9.0f) > 0.01f || FMath::Abs(PendI - 18.0f) > 0.01f ||
+						FMath::Abs(FireI - 14.0f) > 0.01f || FMath::Abs(DeckI - 10.0f) > 0.01f ||
+						FMath::Abs(GuardI - 4.0f) > 0.01f)
+						return Fail(TEXT("reload commission or lights"));
+					const TCHAR* KeptIds[] = {TEXT("Sofa_Old"), TEXT("GardenGrill")};
+					for (const TCHAR* Id : KeptIds)
+					{
+						ALakesidePlacedFurnitureActor* Placed = FindPlaced(Id);
+						if (!Placed || CountRecords(Id) < 1)
+							return Fail(TEXT("reload furniture missing"));
+						FVector SavedLoc = FVector::ZeroVector;
+						for (const FLakesideSavedFurniture& Record : Save->GetFurnitureRecords())
+							if (Record.Id == Id) SavedLoc = Record.Location;
+						if (FVector::Dist(Placed->GetActorLocation(), SavedLoc) > 2.0f)
+							return Fail(TEXT("reload furniture moved"));
+					}
+					UE_LOG(LogLakeside, Display, TEXT("Wave4QA stage=0 ok reload balance=%d lit=%d"), Save->GetBalance(), Save->IsWestStudioLit() ? 1 : 0);
+					Shot(TEXT("w4_08_reload_verify"));
+					ProbeFrame = 0;
+					++ProbeStage;
+					return true;
+				}
+				MoveWave4Shots();
+				UE_LOG(LogLakeside, Display, TEXT("Wave4QA completed reload verified"));
+				FPlatformMisc::RequestExit(false, TEXT("Wave4QA.Done"));
+				return false;
+			}
+
+			if (ProbeFrame++ == 0)
+			{
+				RenoStageAt = Age;
+				switch (ProbeStage)
+				{
+				case 0:
+				{
+					HUD->CloseDevice();
+					Save->ResetSaveData();
+					Reno->ResetAllForPreview();
+					Save->ApplyWestStudioLightingState();
+					if (!FindWestRepair() || !FindWestDirt() || !FindWestSwitch())
+						return Fail(TEXT("wave4 anchors missing"));
+					TimeSub->ApplyPreset(ELakesideTimePreset::Dusk);
+					if (!FarViewStudio()) return Fail(TEXT("before far view"));
+					break;
+				}
+				case 1:
+					ComputerSetup();
+					Enter();
+					break;
+				case 2:
+					Reno->CompleteAllForPreview();
+					for (TActorIterator<ALakesideTrashActor> It(World); It; ++It) It->SetClearedInstant();
+					for (TActorIterator<ALakesideInstallSlotActor> It(World); It; ++It) It->MarkInstalled(nullptr, true);
+					for (TActorIterator<ALakesideRepairSpotActor> It(World); It; ++It)
+						if (!It->ActorHasTag(TEXT("M3_Repair_PierLamp")) && !It->ActorHasTag(TEXT("M3_Repair_LakeHouse2")) && !It->ActorHasTag(TEXT("M3_Repair_WestStudio"))) { Reno->NotifyRepairCompleted(*It); break; }
+					Enter();
+					break;
+				case 3:
+					Enter();
+					break;
+				case 4:
+				{
+					TArray<ALakesideRepairSpotActor*> Spots;
+					for (TActorIterator<ALakesideRepairSpotActor> It(World); It; ++It)
+						if (It->ActorHasTag(TEXT("M3_Repair_PierLamp"))) Spots.Add(*It);
+					if (Spots.Num() == 0) return Fail(TEXT("pier spots missing"));
+					for (ALakesideRepairSpotActor* Spot : Spots) Spot->SetRepairedInstant(true);
+					Reno->NotifyRepairCompleted(Spots[0]);
+					break;
+				}
+				case 5:
+					ComputerSetup();
+					Enter();
+					break;
+				case 6:
+					Enter();
+					break;
+				case 7:
+				{
+					HUD->CloseDevice();
+					ALakesideRepairSpotActor* Spot = FindLakeRepair();
+					if (!Spot) return Fail(TEXT("lake repair spot missing"));
+					StandNorthWestOf(Spot, 170.0f);
+					LookAt(Spot->GetActorLocation() + FVector(0.0f, 0.0f, 5.0f));
+					TapKey(EKeys::Three);
+					Wave4Clicks = 0;
+					break;
+				}
+				case 8:
+				{
+					ALakesideDirtActor* Dirt = FindLakeDirt();
+					if (!Dirt) return Fail(TEXT("lake dirt spot missing"));
+					StandNorthWestOf(Dirt, 150.0f);
+					LookAt(Dirt->GetActorLocation() + FVector(0.0f, 0.0f, 10.0f));
+					TapKey(EKeys::Two);
+					Key(EKeys::LeftMouseButton, IE_Pressed);
+					break;
+				}
+				case 9:
+					ComputerSetup();
+					Enter();
+					break;
+				case 10:
+					Enter();
+					break;
+				case 11:
+				{
+					HUD->CloseDevice();
+					ALakesideRepairSpotActor* Spot = FindWestRepair();
+					if (!Spot) return Fail(TEXT("west repair spot missing"));
+					StandTowardStudio(Spot, 170.0f);
+					LookAt(Spot->GetActorLocation() + FVector(0.0f, 0.0f, 5.0f));
+					TapKey(EKeys::Three);
+					Wave4Clicks = 0;
+					break;
+				}
+				case 12:
+				{
+					ALakesideDirtActor* Dirt = FindWestDirt();
+					if (!Dirt) return Fail(TEXT("west dirt spot missing"));
+					StandTowardStudio(Dirt, 150.0f);
+					LookAt(Dirt->GetActorLocation() + FVector(0.0f, 0.0f, 10.0f));
+					TapKey(EKeys::Two);
+					Key(EKeys::LeftMouseButton, IE_Pressed);
+					break;
+				}
+				case 13:
+				{
+					ALakesideLightActor* Switch = FindWestSwitch();
+					if (!Switch) return Fail(TEXT("west light switch missing"));
+					Wave4LightWasOn = Switch->IsLightOn();
+					StandTowardStudio(Switch, 170.0f);
+					LookAt(Switch->GetActorLocation());
+					Wave4Clicks = 0;
+					break;
+				}
+				case 14:
+					ComputerSetup();
+					Enter();
+					break;
+				case 15:
+					HUD->CloseDevice();
+					TimeSub->ApplyPreset(ELakesideTimePreset::Dusk);
+					if (!FarViewStudio()) return Fail(TEXT("after far view"));
+					break;
+				case 16:
+				{
+					TimeSub->ApplyPreset(ELakesideTimePreset::Dusk);
+					// Interior panorama from the back-right corner across
+					// pendant and desk toward the front glass wall. The
+					// floor trace starts inside the room (below the roof
+					// slab), never from the sky.
+					const FVector2D W = StudioRot(-260.0f, -350.0f);
+					AActor* GlassAnchor = ByLabel(TEXT("WestStudio_MainGlass_1"));
+					float GZ = GlassAnchor ? GlassAnchor->GetActorLocation().Z - 165.0f : 0.0f;
+					FCollisionQueryParams QIn(SCENE_QUERY_STAT(Wave4GroundRoom), false, Pawn);
+					FHitResult HitIn;
+					const float TraceTop = GlassAnchor ? GlassAnchor->GetActorLocation().Z + 60.0f : 800.0f;
+					if (World->LineTraceSingleByChannel(HitIn, FVector(W.X, W.Y, TraceTop), FVector(W.X, W.Y, -4000.0f), ECC_WorldStatic, QIn))
+						GZ = HitIn.ImpactPoint.Z;
+					Pawn->SetActorLocation(FVector(W.X, W.Y, GZ + 95.0f), false, nullptr, ETeleportType::TeleportPhysics);
+					AActor* Glass = ByLabel(TEXT("WestStudio_MainGlass_1"));
+					if (Glass) LookAt(Glass->GetActorLocation());
+					Wave4Clicks = 0;
+					break;
+				}
+				case 17:
+					ComputerSetup();
+					HUD->SetOsPage(5);
+					break;
+				case 18:
+				{
+					HUD->CloseDevice();
+					TimeSub->ApplyPreset(ELakesideTimePreset::Dusk);
+					AActor* Deck = ByLabel(TEXT("WestOverlook_Platform"));
+					if (!Deck) return Fail(TEXT("overlook deck missing"));
+					FVector Origin, Extent;
+					Deck->GetActorBounds(false, Origin, Extent);
+					Wave4DeckTop = Origin.Z + Extent.Z;
+					const float A = FMath::DegreesToRadians(56.6f);
+					const float C = FMath::Cos(A), S = FMath::Sin(A);
+					const FVector Spot(Origin.X + (-120.0f * C - 120.0f * S), Origin.Y + (-120.0f * S + 120.0f * C), Wave4DeckTop + 92.0f);
+					Pawn->SetActorLocation(Spot, false, nullptr, ETeleportType::TeleportPhysics);
+					LookAt(FVector(-4200.0, 1900.0, 300.0));
+					break;
+				}
+				case 19:
+				{
+					TArray<AActor*> Stones;
+					for (TActorIterator<AActor> It(World); It; ++It)
+						if (It->GetActorNameOrLabel().StartsWith(TEXT("WestTrail_Stone_"))) Stones.Add(*It);
+					if (Stones.Num() == 0) return Fail(TEXT("west trail stones missing"));
+					AActor* Stone = Stones[Stones.Num() / 2];
+					const FVector SL = Stone->GetActorLocation();
+					const float CamX = SL.X - 280.0f;
+					const float CamY = SL.Y - 280.0f;
+					Pawn->SetActorLocation(FVector(CamX, CamY, GroundZAt(CamX, CamY) + 150.0f), false, nullptr, ETeleportType::TeleportPhysics);
+					LookAt(SL);
+					break;
+				}
+				case 20:
+				case 21:
+				case 22:
+				case 23:
+				case 24:
+				{
+					const TCHAR* Ids[] = {TEXT("Sofa_Old"), TEXT("VintageFridge"), TEXT("GardenGrill"), TEXT("WoodenCrate"), TEXT("GardenStone_Small")};
+					const int32 FurnitureIndex = ProbeStage - 20;
+					const FLakesideFurnitureItem* Item = CatalogItem(Ids[FurnitureIndex]);
+					if (!Item) return Fail(TEXT("new catalog item missing"));
+					UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Item->MeshPath);
+					if (!Mesh || Mesh->GetName().Contains(TEXT("Cube"))) return Fail(TEXT("new furniture mesh missing"));
+					Wave4BalanceBefore = Save->GetBalance();
+					if (!SelectCatalog(Ids[FurnitureIndex])) return Fail(TEXT("select new furniture"));
+					Place->SetPlacementActive(true);
+					Wave4TryIndex = 0;
+					if (!FloorSpot(0)) return Fail(TEXT("floor spot missing"));
+					break;
+				}
+				case 25:
+					Wave4Clicks = 0;
+					Wave4TryIndex = 0;
+					Wave4KeepShotReady = false;
+					Place->SetPlacementActive(true);
+					if (!FloorSpot(0)) return Fail(TEXT("keep floor spot"));
+					break;
+				case 26:
+				{
+					Save->SetForceSaveFailureForTest(true);
+					const int32 BalanceBefore = Save->GetBalance();
+					const int32 PlacedBefore = Place->GetPlacedCount();
+					const bool bSpend = Wallet->TrySpend(100);
+					const bool bEarn = Wallet->TryEarn(100);
+					bool bPlaced = true;
+					if (SelectCatalog(TEXT("Sofa_Old")))
+					{
+						Place->SetPlacementActive(true);
+						if (FloorSpot(0)) bPlaced = Place->TryPlaceCurrentItem();
+						Place->SetPlacementActive(false);
+					}
+					const bool bRollbackOk = !bSpend && !bEarn && !bPlaced &&
+						Save->GetBalance() == BalanceBefore && Place->GetPlacedCount() == PlacedBefore &&
+						Commission->GetCommissionStateById(WestId) == ELakesideCommissionState::Delivered && Save->IsWestStudioLit();
+					Save->SetForceSaveFailureForTest(false);
+					const bool bSaveAgain = Save->SaveToDisk();
+					UE_LOG(LogLakeside, Display, TEXT("Wave4QA rollback spend=%d earn=%d placed=%d balance=%d placedCount=%d saveAgain=%d"),
+						bSpend ? 1 : 0, bEarn ? 1 : 0, bPlaced ? 1 : 0, Save->GetBalance(), Place->GetPlacedCount(), bSaveAgain ? 1 : 0);
+					if (!bRollbackOk || !bSaveAgain) return Fail(TEXT("rollback check"));
+					break;
+				}
+				case 27:
+					break;
+				default: return Fail(TEXT("invalid stage"));
+				}
+			}
+			// Real hammer work: timed clicks on the focused spot, no instant complete.
+			if (ProbeStage == 7 || ProbeStage == 11)
+			{
+				ALakesideRepairSpotActor* Spot = ProbeStage == 7 ? FindLakeRepair() : FindWestRepair();
+				const float Elapsed = Age - RenoStageAt;
+				if (Spot && Wave4Clicks < Spot->GetMaxHits() && Elapsed >= 0.4f + Wave4Clicks * 0.55f)
+				{
+					LookAt(Spot->GetActorLocation() + FVector(0.0f, 0.0f, 5.0f));
+					FHitResult AimHit;
+					FCollisionQueryParams AimParams(SCENE_QUERY_STAT(Wave4Aim), false, Pawn);
+					const FVector CamLoc = Pawn->GetFirstPersonCamera()->GetComponentLocation();
+					const bool bAimHit = World->LineTraceSingleByChannel(AimHit, CamLoc, CamLoc + Pawn->GetFirstPersonCamera()->GetForwardVector() * 290.0f, ECC_Visibility, AimParams);
+					UE_LOG(LogLakeside, Display, TEXT("Wave4QA stage=%d aim hit=%d actor=%s dist=%.1f clicks=%d"), ProbeStage,
+						bAimHit ? 1 : 0,
+						bAimHit && AimHit.GetActor() ? *AimHit.GetActor()->GetActorNameOrLabel() : TEXT("None"),
+						bAimHit ? AimHit.Distance : -1.0f, Wave4Clicks);
+					TapKey(EKeys::LeftMouseButton);
+					++Wave4Clicks;
+				}
+				if (Elapsed < 3.2f) return true;
+				if (!Spot || !Spot->IsRepaired()) return Fail(ProbeStage == 7 ? TEXT("lake repair real input") : TEXT("west repair real input"));
+				UE_LOG(LogLakeside, Display, TEXT("Wave4QA stage=%d ok clicks=%d"), ProbeStage, Wave4Clicks);
+				ProbeFrame = 0;
+				++ProbeStage;
+				return true;
+			}
+			// Real mop work: hold the scrub button until the stain progress ends.
+			if (ProbeStage == 8 || ProbeStage == 12)
+			{
+				if (Age - RenoStageAt < 5.0f) return true;
+				Key(EKeys::LeftMouseButton, IE_Released);
+				bool bDone = false;
+				if (ProbeStage == 8)
+				{
+					ALakesideDirtActor* Dirt = FindLakeDirt();
+					bDone = Dirt && Dirt->IsCleaned() && Reno->AreLakeHouse2TargetsDone();
+				}
+				else
+				{
+					ALakesideDirtActor* Dirt = FindWestDirt();
+					bDone = Dirt && Dirt->IsCleaned() && Reno->AreWestStudioTargetsDone();
+				}
+				if (!bDone) return Fail(ProbeStage == 8 ? TEXT("lake dirt real input") : TEXT("west dirt real input"));
+				UE_LOG(LogLakeside, Display, TEXT("Wave4QA stage=%d ok"), ProbeStage);
+				ProbeFrame = 0;
+				RenoStageAt = Age;
+				++ProbeStage;
+				return true;
+			}
+			// Real switch press: wait for the camera to settle before tapping E.
+			if (ProbeStage == 13 && Wave4Clicks == 0 && Age - RenoStageAt >= 0.4f)
+			{
+				ALakesideLightActor* Switch = FindWestSwitch();
+				if (Switch)
+				{
+					LookAt(Switch->GetActorLocation());
+					FHitResult AimHit;
+					FCollisionQueryParams AimParams(SCENE_QUERY_STAT(Wave4Aim13), false, Pawn);
+					const FVector CamLoc = Pawn->GetFirstPersonCamera()->GetComponentLocation();
+					const bool bAimHit = World->LineTraceSingleByChannel(AimHit, CamLoc, CamLoc + Pawn->GetFirstPersonCamera()->GetForwardVector() * 300.0f, ECC_Visibility, AimParams);
+					UE_LOG(LogLakeside, Display, TEXT("Wave4QA stage13 aim hit=%d actor=%s dist=%.1f wasOn=%d"),
+						bAimHit ? 1 : 0,
+						bAimHit && AimHit.GetActor() ? *AimHit.GetActor()->GetActorNameOrLabel() : TEXT("None"),
+						bAimHit ? AimHit.Distance : -1.0f, Wave4LightWasOn ? 1 : 0);
+					TapKey(EKeys::E);
+					Wave4Clicks = 1;
+				}
+			}
+			// Interior panorama: re-aim once the camera settles.
+			if (ProbeStage == 16 && Wave4Clicks == 0 && Age - RenoStageAt >= 0.5f)
+			{
+				AActor* Glass = ByLabel(TEXT("WestStudio_MainGlass_1"));
+				if (Glass)
+				{
+					FVector GO, GE;
+					Glass->GetActorBounds(false, GO, GE);
+					LookAt(FVector(GO.X, GO.Y, GO.Z + 20.0f));
+					Wave4Clicks = 1;
+				}
+			}
+			// Furniture cycle: place and refund the new piece, walking the
+			// candidate grid until a spot passes the real validity trace.
+			if (ProbeStage >= 20 && ProbeStage <= 24)
+			{
+				if (Age - RenoStageAt < 0.35f) return true;
+				const TCHAR* Ids[] = {TEXT("Sofa_Old"), TEXT("VintageFridge"), TEXT("GardenGrill"), TEXT("WoodenCrate"), TEXT("GardenStone_Small")};
+				const int32 FurnitureIndex = ProbeStage - 20;
+				const FLakesideFurnitureItem* Item = CatalogItem(Ids[FurnitureIndex]);
+				if (!Item) return Fail(TEXT("stage furniture catalog"));
+				if (Place->TryPlaceCurrentItem())
+				{
+					if (Save->GetBalance() != Wave4BalanceBefore - Item->Price || CountRecords(Ids[FurnitureIndex]) < 1)
+						return Fail(TEXT("stage furniture charge"));
+					ALakesidePlacedFurnitureActor* Placed = FindPlaced(Ids[FurnitureIndex]);
+					if (!Placed || !Place->RemoveFurniture(Placed)) return Fail(TEXT("stage furniture remove"));
+					Place->SetPlacementActive(false);
+					if (Save->GetBalance() != Wave4BalanceBefore || CountRecords(Ids[FurnitureIndex]) > 0)
+						return Fail(TEXT("stage furniture refund"));
+					UE_LOG(LogLakeside, Display, TEXT("Wave4QA stage=%d ok furniture=%s"), ProbeStage, Ids[FurnitureIndex]);
+					ProbeFrame = 0;
+					Wave4TryIndex = 0;
+					++ProbeStage;
+					return true;
+				}
+				if (++Wave4TryIndex > 14) return Fail(TEXT("stage furniture place"));
+				if (!FloorSpot(Wave4TryIndex)) return Fail(TEXT("stage furniture floor"));
+				RenoStageAt = Age;
+				return true;
+			}
+			// Keep two new pieces placed for the reload check, same grid walk.
+			if (ProbeStage == 25 && !Wave4KeepShotReady)
+			{
+				const TCHAR* KeepIds[] = {TEXT("Sofa_Old"), TEXT("GardenGrill")};
+				if (Age - RenoStageAt < 0.35f) return true;
+				if (Wave4Clicks < 2)
+				{
+					if (!SelectCatalog(KeepIds[Wave4Clicks])) return Fail(TEXT("select keep furniture"));
+					if (Place->TryPlaceCurrentItem())
+					{
+						++Wave4Clicks;
+						Wave4TryIndex = 0;
+						if (!FloorSpot(0)) return Fail(TEXT("keep floor spot"));
+					}
+					else
+					{
+						if (++Wave4TryIndex > 14) return Fail(TEXT("keep place failed"));
+						if (!FloorSpot(Wave4TryIndex)) return Fail(TEXT("keep floor spot"));
+					}
+					RenoStageAt = Age;
+					return true;
+				}
+				Place->SetPlacementActive(false);
+				AActor* Sofa = FindPlaced(TEXT("Sofa_Old"));
+				if (Sofa)
+				{
+					const FVector Spot = Sofa->GetActorLocation();
+					Pawn->SetActorLocation(FVector(Spot.X - 420.0f, Spot.Y - 320.0f, Spot.Z + 220.0f), false, nullptr, ETeleportType::TeleportPhysics);
+					LookAt(Spot + FVector(0.0f, 0.0f, 40.0f));
+				}
+				Wave4KeepShotReady = true;
+				RenoStageAt = Age;
+				return true;
+			}
+			if (ProbeStage == 27)
+			{
+				if (Age - RenoStageAt < 1.2f || FScreenshotRequest::IsScreenshotRequested()) return true;
+				MoveWave4Shots();
+				UE_LOG(LogLakeside, Display, TEXT("Wave4QA completed studio1150 catalog20 trail"));
+				FPlatformMisc::RequestExit(false, TEXT("Wave4QA.Done"));
+				return false;
+			}
+			if (Age - RenoStageAt < 1.0f) return true;
+			switch (ProbeStage)
+			{
+			case 0:
+			{
+				const int32 StudioCount = CountPrefix(TEXT("WestStudio_"));
+				const int32 VegCount = VegInstances();
+				UE_LOG(LogLakeside, Display, TEXT("Wave4QA counts studio=%d veg=%d catalog=%d"),
+					StudioCount, VegCount, Reno->GetFurnitureCatalog().Num());
+				if (StudioCount < 60 || VegCount != 416 || Reno->GetFurnitureCatalog().Num() != 20 ||
+					Reno->AreWestStudioTargetsDone())
+					return Fail(TEXT("stage0 counts"));
+				if (FMath::Abs(LightIntensity(TEXT("WestStudio_LightRect")) - 0.8f) > 0.01f ||
+					LightIntensity(TEXT("WestStudio_LightPendant")) != 0.0f ||
+					FMath::Abs(LightIntensity(TEXT("WestStudio_LightFire")) - 1.5f) > 0.01f ||
+					LightIntensity(TEXT("WestStudio_DeckLight_0")) != 0.0f ||
+					FMath::Abs(LightIntensity(TEXT("WestStudio_GuardLight")) - 2.0f) > 0.01f)
+					return Fail(TEXT("stage0 watch glow"));
+				Shot(TEXT("w4_01_studio_before_far"));
+				break;
+			}
+			case 1:
+				if (!Commission->IsAccepted() || Save->GetBalance() != 160) return Fail(TEXT("stage1 shed accept"));
+				break;
+			case 2:
+				if (!Commission->IsDelivered() || Save->GetBalance() != 1660 ||
+					Commission->GetCommissionStateById(PierId) != ELakesideCommissionState::NotAccepted ||
+					Commission->GetCommissionStateById(LakeId) != ELakesideCommissionState::NotAccepted ||
+					Commission->GetCommissionStateById(WestId) != ELakesideCommissionState::NotAccepted ||
+					Reno->AreWestStudioTargetsDone() || !Reno->AreShedErrandsDone() || !Reno->AreHomeErrandsDone())
+					return Fail(TEXT("stage2 first delivery isolation"));
+				break;
+			case 3:
+				if (Commission->GetCommissionStateById(PierId) != ELakesideCommissionState::Accepted) return Fail(TEXT("stage3 pier accept"));
+				break;
+			case 4:
+				if (!Reno->ArePierLampsRepaired()) return Fail(TEXT("stage4 pier repairs"));
+				break;
+			case 5:
+				if (Commission->GetCommissionStateById(PierId) != ELakesideCommissionState::Delivered ||
+					Commission->GetLastBasePayoutById(PierId) != 650 || Save->GetBalance() != 2310 || !Save->IsPierLit())
+					return Fail(TEXT("stage5 pier delivery"));
+				break;
+			case 6:
+				if (Commission->GetCommissionStateById(LakeId) != ELakesideCommissionState::Accepted) return Fail(TEXT("stage6 lake accept"));
+				break;
+			case 9:
+				if (Commission->GetCommissionStateById(LakeId) != ELakesideCommissionState::Delivered ||
+					Commission->GetLastBasePayoutById(LakeId) != 980 || Save->GetBalance() != 3290 || !Save->IsLakeHouse2Lit() ||
+					Commission->GetCommissionStateById(WestId) != ELakesideCommissionState::NotAccepted ||
+					Reno->AreWestStudioTargetsDone())
+					return Fail(TEXT("stage9 lake delivery isolation"));
+				break;
+			case 10:
+				if (Commission->GetCommissionStateById(WestId) != ELakesideCommissionState::Accepted) return Fail(TEXT("stage10 west accept"));
+				Shot(TEXT("w4_02_ui_commission"));
+				break;
+			case 13:
+			{
+				ALakesideLightActor* Switch = FindWestSwitch();
+				if (!Switch || Switch->IsLightOn() == Wave4LightWasOn) return Fail(TEXT("stage13 light switch real input"));
+				break;
+			}
+			case 14:
+				if (Commission->GetCommissionStateById(WestId) != ELakesideCommissionState::Delivered ||
+					Commission->GetLastBasePayoutById(WestId) != 1150 || Save->GetBalance() != 4440 || !Save->IsWestStudioLit())
+					return Fail(TEXT("stage14 west delivery"));
+				break;
+			case 15:
+				if (FMath::Abs(LightIntensity(TEXT("WestStudio_LightRect")) - 9.0f) > 0.01f ||
+					FMath::Abs(LightIntensity(TEXT("WestStudio_LightPendant")) - 18.0f) > 0.01f ||
+					FMath::Abs(LightIntensity(TEXT("WestStudio_LightFire")) - 14.0f) > 0.01f ||
+					FMath::Abs(LightIntensity(TEXT("WestStudio_DeckLight_0")) - 10.0f) > 0.01f ||
+					FMath::Abs(LightIntensity(TEXT("WestStudio_DeckLight_1")) - 10.0f) > 0.01f ||
+					FMath::Abs(LightIntensity(TEXT("WestStudio_GuardLight")) - 4.0f) > 0.01f)
+					return Fail(TEXT("stage15 warm lights"));
+				Shot(TEXT("w4_03_studio_after_far"));
+				break;
+			case 16:
+				if (LightIntensity(TEXT("WestStudio_LightRect")) <= 0.0f) return Fail(TEXT("stage16 interior lights"));
+				Shot(TEXT("w4_04_studio_interior"));
+				break;
+			case 17:
+				if (!HUD->IsDesktopOpen()) return Fail(TEXT("stage17 saves page open"));
+				Shot(TEXT("w4_09_saves_page"));
+				break;
+			case 18:
+			{
+				const UCharacterMovementComponent* Move = Pawn->GetCharacterMovement();
+				if (Wave4DeckTop < 0.0f || !Move ||
+					FMath::Abs(Pawn->GetActorLocation().Z - Wave4DeckTop) > 130.0 ||
+					!Move->IsMovingOnGround())
+					return Fail(TEXT("overlook grounded"));
+				Shot(TEXT("w4_06_overlook_view"));
+				break;
+			}
+			case 19:
+			{
+				int32 Sampled = 0;
+				int32 Failures = 0;
+				for (TActorIterator<AActor> It(World); It; ++It)
+				{
+					const FString Label = It->GetActorNameOrLabel();
+					if (!Label.StartsWith(TEXT("WestTrail_Stone_")) && !Label.StartsWith(TEXT("WestTrail_Board_"))) continue;
+					++Sampled;
+					FVector Origin, Extent;
+					It->GetActorBounds(false, Origin, Extent);
+					FCollisionQueryParams Q(SCENE_QUERY_STAT(Wave4Trail), false, Pawn);
+					Q.AddIgnoredActor(*It);
+					const FVector Top = Origin + FVector(0.0f, 0.0f, Extent.Z + 20.0f);
+					const FVector Bottom = Origin - FVector(0.0f, 0.0f, Extent.Z + 60.0f);
+					FHitResult Hit;
+					const bool bHit = World->LineTraceSingleByChannel(Hit, Top, Bottom, ECC_WorldStatic, Q);
+					if (!bHit || Hit.ImpactPoint.Z > Origin.Z + Extent.Z + 25.0f)
+					{
+						if (Failures < 15)
+							UE_LOG(LogLakeside, Warning, TEXT("Wave4QA trail fail label=%s origin=%s extent=%s hit=%d actor=%s point=%s"), *Label, *Origin.ToString(), *Extent.ToString(), bHit ? 1 : 0, bHit && Hit.GetActor() ? *Hit.GetActor()->GetActorNameOrLabel() : TEXT("None"), bHit ? *Hit.ImpactPoint.ToString() : TEXT("None"));
+						++Failures;
+					}
+				}
+				UE_LOG(LogLakeside, Display, TEXT("Wave4QA trail sampled=%d failures=%d"), Sampled, Failures);
+				if (Sampled == 0 || Failures > 0) return Fail(TEXT("west trail grounded"));
+				Shot(TEXT("w4_07_west_trail"));
+				break;
+			}
+			case 25:
+				if (Reno->GetFurnitureCatalog().Num() != 20 || Save->GetBalance() != 2920 ||
+					CountRecords(TEXT("Sofa_Old")) < 1 || CountRecords(TEXT("GardenGrill")) < 1)
+					return Fail(TEXT("stage25 kept furniture"));
+				Shot(TEXT("w4_05_furniture_new"));
+				break;
+			case 26:
+			case 27:
+				break;
+			default:
+				break;
+			}
+			UE_LOG(LogLakeside, Display, TEXT("Wave4QA stage=%d ok balance=%d west=%d lit=%d"), ProbeStage, Save->GetBalance(), (int32)Commission->GetCommissionStateById(WestId), Save->IsWestStudioLit() ? 1 : 0);
 			ProbeFrame = 0;
 			++ProbeStage;
 			return true;
@@ -7667,7 +8495,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRepairStandShot || bToolPillShot || bRenoShot || bPaintPersistShot || bPaintFeelShot || bSettlementShot || bWave1Shot || bWave2Shot || bWave3Shot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot || bHomeExtrasShot || bSaveSlotQA) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRepairStandShot || bToolPillShot || bRenoShot || bPaintPersistShot || bPaintFeelShot || bSettlementShot || bWave1Shot || bWave2Shot || bWave3Shot || bWave4Shot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot || bHomeExtrasShot || bSaveSlotQA) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -7689,6 +8517,7 @@ namespace LakesideDisplayQA
 			if (bWave1Shot) return TickWave1Shot(PC, Pawn);
 			if (bWave2Shot) return TickWave2Shot(PC, Pawn);
 			if (bWave3Shot) return TickWave3Shot(PC, Pawn);
+			if (bWave4Shot) return TickWave4Shot(PC, Pawn);
 			if (bSaveSlotQA) return TickSaveSlotShot(PC, Pawn);
 			if (bRepairStandShot) return TickRepairStandShot(PC, Pawn);
 			if (bToolPillShot) return TickToolPillShot(PC, Pawn);
@@ -7851,6 +8680,9 @@ namespace LakesideDisplayQA
 			Run.bWave3Shot = FParse::Param(FCommandLine::Get(), TEXT("Wave3Shot"));
 			Run.bWave3VerifyReload = FParse::Param(FCommandLine::Get(), TEXT("Wave3VerifyReload"));
 			if (Run.bWave3VerifyReload) Run.bWave3Shot = true;
+			Run.bWave4Shot = FParse::Param(FCommandLine::Get(), TEXT("Wave4Shot"));
+			Run.bWave4VerifyReload = FParse::Param(FCommandLine::Get(), TEXT("Wave4VerifyReload"));
+			if (Run.bWave4VerifyReload) Run.bWave4Shot = true;
 			Run.bSaveSlotQA = bSaveSlotParam;
 			Run.bRepairShot = FParse::Param(FCommandLine::Get(), TEXT("RepairShot"));
 			Run.bRepairStandShot = FParse::Param(FCommandLine::Get(), TEXT("RepairStandShot"));

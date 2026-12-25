@@ -45,6 +45,9 @@ public:
 		/** Wave 3 LakeHouse2 targets: tracked apart from the shed job, the
 		 *  home chores and the pier lamps so no earlier gate waits on them. */
 		bool bLakeHouse2;
+		/** Wave 4 WestStudio targets: tracked apart from every earlier job
+		 *  so no earlier gate waits on them. */
+		bool bWestStudio;
 	};
 	const TArray<FErrand>& GetErrands() const { return Errands; }
 
@@ -142,6 +145,20 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
 	int32 GetLakeHouse2DirtRemainingCount() const;
+
+	/** Wave 4 WestStudio tidy-up: at least one M3_Repair_WestStudio repair and
+	 *  at least one M3_Dirt_WestStudio clean, all of them finished. */
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	bool AreWestStudioTargetsDone() const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	int32 GetWestStudioRemainingCount() const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	int32 GetWestStudioRepairRemainingCount() const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	int32 GetWestStudioDirtRemainingCount() const;
 
 	/** Writes the labels of all completed renovation targets and per-wall paint states into the save payload. */
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")

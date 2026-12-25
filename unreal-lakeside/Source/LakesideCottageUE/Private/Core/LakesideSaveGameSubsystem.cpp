@@ -125,7 +125,7 @@ void ULakesideSaveGameSubsystem::Initialize(FSubsystemCollectionBase& Collection
 void ULakesideSaveGameSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
-	if (!ApplyBeaconState() || !ApplyPierLightingState() || !ApplyLakeHouse2LightingState())
+	if (!ApplyBeaconState() || !ApplyPierLightingState() || !ApplyLakeHouse2LightingState() || !ApplyWestStudioLightingState())
 	{
 		BeaconRetryCount = 0;
 		InWorld.GetTimerManager().SetTimer(BeaconRetryTimer, this, &ULakesideSaveGameSubsystem::RetryApplyBeacon, 0.6f, true);
@@ -135,7 +135,7 @@ void ULakesideSaveGameSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 void ULakesideSaveGameSubsystem::RetryApplyBeacon()
 {
 	UWorld* World = GetWorld();
-	if (!World || (ApplyBeaconState() && ApplyPierLightingState() && ApplyLakeHouse2LightingState()) || ++BeaconRetryCount >= 8)
+	if (!World || (ApplyBeaconState() && ApplyPierLightingState() && ApplyLakeHouse2LightingState() && ApplyWestStudioLightingState()) || ++BeaconRetryCount >= 8)
 	{
 		if (World)
 		{
@@ -152,6 +152,10 @@ void ULakesideSaveGameSubsystem::RetryApplyBeacon()
 		if (!ApplyLakeHouse2LightingState())
 		{
 			UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: LakeHouse2 light actors (LakeHouse2_LightRect) not found after retries"));
+		}
+		if (!ApplyWestStudioLightingState())
+		{
+			UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: WestStudio light actors (WestStudio_LightRect) not found after retries"));
 		}
 	}
 }
@@ -367,6 +371,7 @@ bool ULakesideSaveGameSubsystem::LoadFromDisk()
 	}
 	SaveData->bPierLit = Typed->bPierLit;
 	SaveData->bLakeHouse2Lit = Typed->bLakeHouse2Lit;
+	SaveData->bWestStudioLit = Typed->bWestStudioLit;
 	bLoadedSave = true;
 	return true;
 }
@@ -404,6 +409,7 @@ void ULakesideSaveGameSubsystem::ResetSaveData()
 	SaveData->CommissionRecords.Reset();
 	SaveData->bPierLit = false;
 	SaveData->bLakeHouse2Lit = false;
+	SaveData->bWestStudioLit = false;
 	bLoadedSave = false;
 	SaveToDisk();
 	UE_LOG(LogLakeside, Log, TEXT("SaveGameSubsystem: save reset (slot=%s)"), *SlotName);
@@ -879,6 +885,21 @@ void ULakesideSaveGameSubsystem::SetLakeHouse2Lit(bool bLit, bool bSave)
 	}
 }
 
+bool ULakesideSaveGameSubsystem::IsWestStudioLit() const
+{
+	return SaveData && SaveData->bWestStudioLit;
+}
+
+void ULakesideSaveGameSubsystem::SetWestStudioLit(bool bLit, bool bSave)
+{
+	EnsureData();
+	SaveData->bWestStudioLit = bLit;
+	if (bSave)
+	{
+		SaveToDisk();
+	}
+}
+
 FLakesideSaveSnapshot ULakesideSaveGameSubsystem::CaptureSaveSnapshot() const
 {
 	FLakesideSaveSnapshot Snapshot;
@@ -899,6 +920,7 @@ FLakesideSaveSnapshot ULakesideSaveGameSubsystem::CaptureSaveSnapshot() const
 		Snapshot.CommissionRecords = SaveData->CommissionRecords;
 		Snapshot.bPierLit = SaveData->bPierLit;
 		Snapshot.bLakeHouse2Lit = SaveData->bLakeHouse2Lit;
+		Snapshot.bWestStudioLit = SaveData->bWestStudioLit;
 	}
 	return Snapshot;
 }
@@ -921,6 +943,7 @@ void ULakesideSaveGameSubsystem::RestoreSaveSnapshot(const FLakesideSaveSnapshot
 	SaveData->CommissionRecords = Snapshot.CommissionRecords;
 	SaveData->bPierLit = Snapshot.bPierLit;
 	SaveData->bLakeHouse2Lit = Snapshot.bLakeHouse2Lit;
+	SaveData->bWestStudioLit = Snapshot.bWestStudioLit;
 }
 
 const TArray<FLakesideSavedFurniture>& ULakesideSaveGameSubsystem::GetFurnitureRecords() const
@@ -1220,6 +1243,103 @@ bool ULakesideSaveGameSubsystem::ApplyLakeHouse2LightingState()
 			ApplyLight(Actor, bLit ? 10.0f : 0.0f, FColor(255, 176, 96));
 		}
 		else if (Label == TEXT("LakeHouse2_PendantShade") || Label == TEXT("LakeHouse2_DeckGlow_0") || Label == TEXT("LakeHouse2_DeckGlow_1"))
+		{
+			ApplyShade(Actor);
+		}
+	}
+
+	return FoundLights > 0;
+}
+
+bool ULakesideSaveGameSubsystem::ApplyWestStudioLightingState()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	const bool bLit = IsWestStudioLit();
+	int32 FoundLights = 0;
+
+	const auto ApplyLight = [&FoundLights](AActor* Actor, float Intensity, const FColor& Color)
+	{
+		if (URectLightComponent* Rect = Actor->FindComponentByClass<URectLightComponent>())
+		{
+			Rect->SetLightColor(Color);
+			Rect->SetIntensity(Intensity);
+			Rect->SetVisibility(true, true);
+			Rect->MarkRenderStateDirty();
+			++FoundLights;
+			return;
+		}
+		if (UPointLightComponent* Point = Actor->FindComponentByClass<UPointLightComponent>())
+		{
+			Point->SetLightColor(Color);
+			Point->SetIntensity(Intensity);
+			Point->SetVisibility(true, true);
+			Point->MarkRenderStateDirty();
+			++FoundLights;
+		}
+	};
+
+	const auto ApplyShade = [this, bLit](AActor* Actor)
+	{
+		Actor->SetActorHiddenInGame(false);
+		if (UStaticMeshComponent* ShadeMesh = Actor->FindComponentByClass<UStaticMeshComponent>())
+		{
+			UMaterialInterface* ShadeMat = LoadObject<UMaterialInterface>(
+				nullptr,
+				bLit ? TEXT("/Game/Materials/M_Lodge_LampGlow.M_Lodge_LampGlow")
+					 : TEXT("/Game/Materials/M_PierLampOff.M_PierLampOff"));
+			if (ShadeMat)
+			{
+				ShadeMesh->SetMaterial(0, ShadeMat);
+			}
+			else if (UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Reno_Solid.M_Reno_Solid")))
+			{
+				if (UMaterialInstanceDynamic* ShadeMID = UMaterialInstanceDynamic::Create(BaseMat, Actor))
+				{
+					ShadeMID->SetVectorParameterValue(TEXT("Color"),
+						bLit ? FLinearColor(1.0f, 0.82f, 0.52f, 1.0f) : FLinearColor(0.13f, 0.115f, 0.09f, 1.0f));
+					ShadeMID->SetScalarParameterValue(TEXT("Roughness"), bLit ? 0.45f : 0.32f);
+					ShadeMesh->SetMaterial(0, ShadeMID);
+				}
+			}
+		}
+	};
+
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+		const FString Label = Actor->GetActorNameOrLabel();
+		if (Label == TEXT("WestStudio_GuardLight"))
+		{
+			// The guard light watches the studio either way: faint before
+			// delivery, a little steadier once the lamps are lit.
+			ApplyLight(Actor, bLit ? 4.0f : 2.0f, FColor(255, 176, 96));
+		}
+		else if (Label == TEXT("WestStudio_LightRect"))
+		{
+			ApplyLight(Actor, bLit ? 9.0f : 0.8f, FColor(255, 176, 96));
+		}
+		else if (Label == TEXT("WestStudio_LightPendant"))
+		{
+			ApplyLight(Actor, bLit ? 18.0f : 0.0f, FColor(255, 204, 148));
+		}
+		else if (Label == TEXT("WestStudio_LightFire"))
+		{
+			ApplyLight(Actor, bLit ? 14.0f : 1.5f, FColor(255, 142, 68));
+		}
+		else if (Label == TEXT("WestStudio_DeckLight_0") || Label == TEXT("WestStudio_DeckLight_1"))
+		{
+			ApplyLight(Actor, bLit ? 10.0f : 0.0f, FColor(255, 176, 96));
+		}
+		else if (Label == TEXT("WestStudio_PendantShade") || Label == TEXT("WestStudio_DeckGlow_0") || Label == TEXT("WestStudio_DeckGlow_1") || Label == TEXT("WestStudio_GuardGlow"))
 		{
 			ApplyShade(Actor);
 		}

@@ -6087,6 +6087,48 @@ def spawn_verification_cameras():
     log(f"Spawned {len(cams)} verification cameras")
 
 
+def build_wave4_content(m: dict):
+    """Wave 4: WestStudio painter studio + M3 actors, west-shore spur trail,
+    WestOverlook platform and Wave4Veg ISM. Mirrors
+    Tools/expand_wave4_content.py exactly (coords, prefixes, anchors) by
+    delegating to that module's builders with this script's editor
+    subsystem and material dict, keeping one parametric source of truth."""
+    import importlib.util as _ilu
+
+    spec = _ilu.spec_from_file_location(
+        "expand_wave4_content",
+        str(Path(__file__).with_name("expand_wave4_content.py")),
+    )
+    mod = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.eas = eas
+    mod.island_height = _w1_island_height()
+    mod.MATS = {
+        "deck": m["deck"],
+        "wood_ext": m["wood_ext"],
+        "dark_slat": m["dark_slat"],
+        "stone": m["stone"],
+        "trail": m["trail"],
+        "lamp_glow": m["lamp_glow"],
+        "fire_glow": m["fire_glow"],
+        "glass": m["glass"],
+        "frosted": m.get("frosted_warm")
+        or unreal.load_asset("/Game/Materials/M_Shed_FrostedWarm.M_Shed_FrostedWarm"),
+        "rug": m["rug"],
+    }
+    if mod.MATS["frosted"] is None:
+        raise RuntimeError("Required material missing: M_Shed_FrostedWarm")
+    mod.CUBE = unreal.load_asset("/Engine/BasicShapes/Cube.Cube")
+    mod.CYLINDER = unreal.load_asset("/Engine/BasicShapes/Cylinder.Cylinder")
+    mod.clear_base_forest_clearings()
+    mod.build_west_studio()
+    mod.build_west_trail()
+    mod.build_west_overlook()
+    mod.build_wave4_veg()
+    mod.wave4_counts()
+    log("Wave4 content mirrored from expand_wave4_content.py")
+
+
 def main():
     mats = build_materials()
     terrain_mesh = import_terrain_mesh()
@@ -6096,6 +6138,7 @@ def main():
     build_wave1_content(mats)
     build_wave2_content(mats)
     build_wave3_content(mats)
+    build_wave4_content(mats)
     spawn_verification_cameras()
     les.save_current_level()
     log("=== DONE: Saved upgraded Lakeside_Main.umap! ===")
