@@ -12,6 +12,26 @@ enum class ELakesideCommissionState : uint8
 	Delivered UMETA(DisplayName = "Delivered")
 };
 
+/** One commission ledger entry. Appended at the end of the save payload so
+ *  pre-existing saves (which lack the field) keep their default state. */
+USTRUCT(BlueprintType)
+struct FLakesideCommissionRecord
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	FName Id = NAME_None;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	ELakesideCommissionState State = ELakesideCommissionState::NotAccepted;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	int32 LastBasePayout = 0;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	int32 LastBonusPayout = 0;
+};
+
 USTRUCT(BlueprintType)
 struct FLakesideSavedFurniture
 {
@@ -107,4 +127,13 @@ public:
 	/** Player display contrast multiplier (1.0 = neutral, 1.04 = calibrated default). */
 	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
 	float ContrastScale = 1.04f;
+
+	/** Per-commission ledger (Wave 1). The flat fields above stay the
+	 *  authoritative mirror for the first commission (shed_cleanup). */
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	TArray<FLakesideCommissionRecord> CommissionRecords;
+
+	/** Second commission(pier_lighting) delivered: the three pier lamps burn steady. */
+	UPROPERTY(BlueprintReadWrite, Category = "Lakeside|Save")
+	bool bPierLit = false;
 };

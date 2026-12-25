@@ -1,6 +1,8 @@
 #include "Core/LakesideSaveGameSubsystem.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "EngineUtils.h"
 #include "Engine/PointLight.h"
 #include "Engine/StaticMeshActor.h"
@@ -48,7 +50,7 @@ void ULakesideSaveGameSubsystem::Initialize(FSubsystemCollectionBase& Collection
 void ULakesideSaveGameSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
-	if (!ApplyBeaconState())
+	if (!ApplyBeaconState() || !ApplyPierLightingState())
 	{
 		BeaconRetryCount = 0;
 		InWorld.GetTimerManager().SetTimer(BeaconRetryTimer, this, &ULakesideSaveGameSubsystem::RetryApplyBeacon, 0.6f, true);
@@ -58,7 +60,7 @@ void ULakesideSaveGameSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 void ULakesideSaveGameSubsystem::RetryApplyBeacon()
 {
 	UWorld* World = GetWorld();
-	if (!World || ApplyBeaconState() || ++BeaconRetryCount >= 8)
+	if (!World || (ApplyBeaconState() && ApplyPierLightingState()) || ++BeaconRetryCount >= 8)
 	{
 		if (World)
 		{
@@ -67,6 +69,10 @@ void ULakesideSaveGameSubsystem::RetryApplyBeacon()
 		if (!ApplyBeaconState())
 		{
 			UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: Horizon Beacon actors (ShedLight_Main / Shed_WindowGlow) not found after retries"));
+		}
+		if (!ApplyPierLightingState())
+		{
+			UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: pier lamp actors (PierLamp_Light_N) not found after retries"));
 		}
 	}
 }
@@ -184,14 +190,25 @@ bool ULakesideSaveGameSubsystem::LoadFromDisk()
 	SaveData->ToolLevel = FMath::Clamp(Typed->ToolLevel, 1, 2);
 	SaveData->CommissionState = Typed->CommissionState;
 	SaveData->bBeaconLit = Typed->bBeaconLit;
-	SaveData->LastBasePayout = Typed->LastBasePayout;
-	SaveData->LastBonusPayout = Typed->LastBonusPayout;
+	SaveData->LastBasePayout = FMath::Max(0, Typed->LastBasePayout);
+	SaveData->LastBonusPayout = FMath::Max(0, Typed->LastBonusPayout);
 	SaveData->Furniture = Typed->Furniture;
+	for (FLakesideSavedFurniture& Record : SaveData->Furniture)
+	{
+		Record.PaidPrice = FMath::Max(0, Record.PaidPrice);
+	}
 	SaveData->CompletedTargets = Typed->CompletedTargets;
 	SaveData->PaintedWalls = Typed->PaintedWalls;
 	SaveData->SelectedPaintIndex = FMath::Max(0, Typed->SelectedPaintIndex);
 	SaveData->BrightnessOffsetEV = FMath::Clamp(Typed->BrightnessOffsetEV, -1.5f, 1.0f);
 	SaveData->ContrastScale = FMath::Clamp(Typed->ContrastScale, 0.90f, 1.20f);
+	SaveData->CommissionRecords = Typed->CommissionRecords;
+	for (FLakesideCommissionRecord& Record : SaveData->CommissionRecords)
+	{
+		Record.LastBasePayout = FMath::Max(0, Record.LastBasePayout);
+		Record.LastBonusPayout = FMath::Max(0, Record.LastBonusPayout);
+	}
+	SaveData->bPierLit = Typed->bPierLit;
 	return true;
 }
 
@@ -219,6 +236,8 @@ void ULakesideSaveGameSubsystem::ResetSaveData()
 	SaveData->CompletedTargets.Reset();
 	SaveData->PaintedWalls.Reset();
 	SaveData->SelectedPaintIndex = 0;
+	SaveData->CommissionRecords.Reset();
+	SaveData->bPierLit = false;
 	SaveToDisk();
 	UE_LOG(LogLakeside, Log, TEXT("SaveGameSubsystem: save reset (slot=%s)"), *SlotName);
 }
@@ -270,6 +289,27 @@ void ULakesideSaveGameSubsystem::SetCommissionState(ELakesideCommissionState New
 	{
 		SaveData->LastBonusPayout = BonusPayout;
 	}
+	// Keep the shed_cleanup ledger row in step with the flat mirror.
+	{
+		FLakesideCommissionRecord* Record = SaveData->CommissionRecords.FindByPredicate(
+			[](const FLakesideCommissionRecord& Row) { return Row.Id == TEXT("shed_cleanup"); });
+		if (!Record)
+		{
+			FLakesideCommissionRecord NewRow;
+			NewRow.Id = TEXT("shed_cleanup");
+			SaveData->CommissionRecords.Add(NewRow);
+			Record = &SaveData->CommissionRecords.Last();
+		}
+		Record->State = NewState;
+		if (BasePayout > 0)
+		{
+			Record->LastBasePayout = BasePayout;
+		}
+		if (BonusPayout > 0 || NewState == ELakesideCommissionState::Delivered)
+		{
+			Record->LastBonusPayout = BonusPayout;
+		}
+	}
 	if (bSave)
 	{
 		SaveToDisk();
@@ -299,6 +339,102 @@ int32 ULakesideSaveGameSubsystem::GetLastBasePayout() const
 int32 ULakesideSaveGameSubsystem::GetLastBonusPayout() const
 {
 	return SaveData ? SaveData->LastBonusPayout : 0;
+}
+
+ELakesideCommissionState ULakesideSaveGameSubsystem::GetCommissionStateById(FName CommissionId) const
+{
+	if (!SaveData || CommissionId.IsNone())
+	{
+		return ELakesideCommissionState::NotAccepted;
+	}
+	if (CommissionId == TEXT("shed_cleanup"))
+	{
+		return SaveData->CommissionState;
+	}
+	const FLakesideCommissionRecord* Record = SaveData->CommissionRecords.FindByPredicate(
+		[CommissionId](const FLakesideCommissionRecord& Row) { return Row.Id == CommissionId; });
+	return Record ? Record->State : ELakesideCommissionState::NotAccepted;
+}
+
+void ULakesideSaveGameSubsystem::SetCommissionRecordById(FName CommissionId, ELakesideCommissionState NewState, int32 BasePayout, int32 BonusPayout, bool bSave)
+{
+	EnsureData();
+	if (CommissionId.IsNone())
+	{
+		return;
+	}
+	if (CommissionId == TEXT("shed_cleanup"))
+	{
+		SetCommissionState(NewState, BasePayout, BonusPayout, bSave);
+		return;
+	}
+	FLakesideCommissionRecord* Record = SaveData->CommissionRecords.FindByPredicate(
+		[CommissionId](const FLakesideCommissionRecord& Row) { return Row.Id == CommissionId; });
+	if (!Record)
+	{
+		FLakesideCommissionRecord NewRow;
+		NewRow.Id = CommissionId;
+		SaveData->CommissionRecords.Add(NewRow);
+		Record = &SaveData->CommissionRecords.Last();
+	}
+	Record->State = NewState;
+	if (BasePayout > 0)
+	{
+		Record->LastBasePayout = BasePayout;
+	}
+	if (BonusPayout > 0 || NewState == ELakesideCommissionState::Delivered)
+	{
+		Record->LastBonusPayout = BonusPayout;
+	}
+	if (bSave)
+	{
+		SaveToDisk();
+	}
+}
+
+int32 ULakesideSaveGameSubsystem::GetCommissionLastBasePayoutById(FName CommissionId) const
+{
+	if (CommissionId == TEXT("shed_cleanup"))
+	{
+		return GetLastBasePayout();
+	}
+	if (!SaveData || CommissionId.IsNone())
+	{
+		return 0;
+	}
+	const FLakesideCommissionRecord* Record = SaveData->CommissionRecords.FindByPredicate(
+		[CommissionId](const FLakesideCommissionRecord& Row) { return Row.Id == CommissionId; });
+	return Record ? Record->LastBasePayout : 0;
+}
+
+int32 ULakesideSaveGameSubsystem::GetCommissionLastBonusPayoutById(FName CommissionId) const
+{
+	if (CommissionId == TEXT("shed_cleanup"))
+	{
+		return GetLastBonusPayout();
+	}
+	if (!SaveData || CommissionId.IsNone())
+	{
+		return 0;
+	}
+	const FLakesideCommissionRecord* Record = SaveData->CommissionRecords.FindByPredicate(
+		[CommissionId](const FLakesideCommissionRecord& Row) { return Row.Id == CommissionId; });
+	return Record ? Record->LastBonusPayout : 0;
+}
+
+bool ULakesideSaveGameSubsystem::IsPierLit() const
+{
+	return SaveData && SaveData->bPierLit;
+}
+
+void ULakesideSaveGameSubsystem::SetPierLit(bool bLit, bool bSave)
+{
+	EnsureData();
+	SaveData->bPierLit = bLit;
+	if (bSave)
+	{
+		SaveToDisk();
+	}
 }
 
 const TArray<FLakesideSavedFurniture>& ULakesideSaveGameSubsystem::GetFurnitureRecords() const
@@ -441,4 +577,67 @@ bool ULakesideSaveGameSubsystem::ApplyBeaconState()
 	}
 
 	return bFoundLight && bFoundGlow;
+}
+
+bool ULakesideSaveGameSubsystem::ApplyPierLightingState()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	const bool bLit = IsPierLit();
+	int32 FoundLights = 0;
+
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+		const FString Label = Actor->GetActorNameOrLabel();
+		if (Label.StartsWith(TEXT("PierLamp_Light_")))
+		{
+			if (UPointLightComponent* Lamp = Actor->FindComponentByClass<UPointLightComponent>())
+			{
+				Lamp->SetVisibility(bLit, true);
+				Lamp->SetIntensity(bLit ? 26.0f : 0.0f);
+				Lamp->MarkRenderStateDirty();
+				++FoundLights;
+			}
+		}
+		else if (Label.StartsWith(TEXT("PierLamp_Glow_")))
+		{
+			// The cap always rests on a solid shade: dark smoked glass while the
+			// pier job is open, warm emissive once the lamps burn steady.
+			Actor->SetActorHiddenInGame(false);
+			if (UStaticMeshComponent* GlowMesh = Actor->FindComponentByClass<UStaticMeshComponent>())
+			{
+				UMaterialInterface* ShadeMat = LoadObject<UMaterialInterface>(
+					nullptr,
+					bLit ? TEXT("/Game/Materials/M_Lodge_LampGlow.M_Lodge_LampGlow")
+						 : TEXT("/Game/Materials/M_PierLampOff.M_PierLampOff"));
+				if (ShadeMat)
+				{
+					GlowMesh->SetMaterial(0, ShadeMat);
+				}
+				else if (UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Reno_Solid.M_Reno_Solid")))
+				{
+					// Headless-built maps may lack the dedicated assets: fall back
+					// to a dynamic instance (smoked glass dark, or warm lit shade).
+					if (UMaterialInstanceDynamic* ShadeMID = UMaterialInstanceDynamic::Create(BaseMat, Actor))
+					{
+						ShadeMID->SetVectorParameterValue(TEXT("Color"),
+							bLit ? FLinearColor(1.0f, 0.82f, 0.52f, 1.0f) : FLinearColor(0.13f, 0.115f, 0.09f, 1.0f));
+						ShadeMID->SetScalarParameterValue(TEXT("Roughness"), bLit ? 0.45f : 0.32f);
+						GlowMesh->SetMaterial(0, ShadeMID);
+					}
+				}
+			}
+		}
+	}
+
+	return FoundLights > 0;
 }

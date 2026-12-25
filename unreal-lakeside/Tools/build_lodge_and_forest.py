@@ -59,6 +59,51 @@ H_EAST = 320.0   # Top at Z=356
 RIDGE_X = -40.0
 RIDGE_Z = 516.0  # 4.8m dramatic vaulted ceiling!
 
+# Wave 1 Turbo content (2026-12-25). Mirrors Tools/expand_wave1_content.py,
+# which is the idempotent in-place editor for an already-built map; keep the
+# parameters in sync so a full rebuild reproduces the same content.
+W1_TRAIL_POINTS = [
+    (700.0, 560.0), (1250.0, 760.0), (1950.0, 1060.0), (2750.0, 1360.0),
+    (3550.0, 1510.0), (4350.0, 1420.0), (4700.0, 1100.0), (4850.0, 760.0),
+    (4900.0, 690.0),
+]
+W1_PLATFORM_CENTER = (5900.0, 1300.0)
+W1_PLATFORM_SIZE_X = 700.0
+W1_PLATFORM_SIZE_Y = 1000.0
+W1_MINT_POS = (4600.0, 3800.0)
+W1_VIEW_WEDGE_RANGE = 8200.0
+
+
+def _w1_dist_to_polyline(x, y, pts):
+    best = 1e18
+    for i in range(len(pts) - 1):
+        ax, ay = pts[i]
+        bx, by = pts[i + 1]
+        vx, vy = bx - ax, by - ay
+        len2 = vx * vx + vy * vy
+        t = 0.0 if len2 < 1e-6 else max(0.0, min(1.0, ((x - ax) * vx + (y - ay) * vy) / len2))
+        best = min(best, math.hypot(x - (ax + vx * t), y - (ay + vy * t)))
+    return best
+
+
+def _wave1_clear_zone(x, y):
+    """Keep pines out of the Wave 1 trail corridor, overlook and mint clearing."""
+    if _w1_dist_to_polyline(x, y, W1_TRAIL_POINTS) < 175.0:
+        return True
+    cx, cy = W1_PLATFORM_CENTER
+    if abs(x - cx) < W1_PLATFORM_SIZE_X / 2.0 + 260.0 and abs(y - cy) < W1_PLATFORM_SIZE_Y / 2.0 + 260.0:
+        return True
+    if math.hypot(x - W1_MINT_POS[0], y - W1_MINT_POS[1]) < 950.0:
+        return True
+    dx, dy = x - cx, y - cy
+    dist = math.hypot(dx, dy)
+    if 0.0 < dist < W1_VIEW_WEDGE_RANGE:
+        wx, wy = -4000.0 - cx, 2900.0 - cy
+        cosang = (dx * wx + dy * wy) / (dist * math.hypot(wx, wy))
+        if cosang > math.cos(math.radians(26.0)):
+            return True
+    return False
+
 
 def log(msg: str):
     unreal.log(f"[LodgeRebuild] {msg}")
@@ -729,6 +774,7 @@ def build_materials():
         "glass": make_solid_mat("M_Lodge_Glass", (0.78, 0.90, 0.96), rough=0.02, metallic=0.0, opacity=0.07, two_sided=True),
         "fire_glow": make_solid_mat("M_Lodge_FireGlow", (0.95, 0.28, 0.04), rough=0.9, emissive=(6.5, 1.9, 0.25)),
         "lamp_glow": make_solid_mat("M_Lodge_LampGlow", (1.0, 0.88, 0.65), rough=0.4, emissive=(4.2, 2.8, 1.3)),
+        "pier_lamp_off": make_solid_mat("M_PierLampOff", (0.13, 0.115, 0.09), rough=0.32),
         "screen_glow": make_solid_mat("M_Lodge_ScreenGlow", (0.06, 0.14, 0.26), rough=0.14, emissive=(0.18, 0.42, 0.72)),
         "leaf_indoor": make_solid_mat("M_Lodge_LeafIndoor", (0.16, 0.34, 0.14), rough=0.58),
         "terracotta": make_solid_mat("M_Lodge_Terracotta", (0.66, 0.38, 0.24), rough=0.78),
@@ -1381,6 +1427,8 @@ def build_world_and_forest(m: dict, terrain_mesh):
             continue
         if -1550.0 < x < -650.0 and -1250.0 < y < 260.0:
             continue
+        if _wave1_clear_zone(x, y):
+            continue
         idx = rng.randrange(len(pine_assets))
         _, _, min_z, h = pine_assets[idx]
         target_h = 1650.0 * sc  # Tall towering old-growth coastal pines (14–26m!)
@@ -1569,6 +1617,185 @@ def build_world_and_forest(m: dict, terrain_mesh):
         fg.set_editor_property("fog_inscattering_luminance", unreal.LinearColor(0.55, 0.66, 0.72, 1.0))
 
 
+def _w1_island_height():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "generate_island_terrain", str(Path(PROJ_DIR) / "Tools" / "generate_island_terrain.py")
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.island_height
+
+
+def build_wave1_content(m: dict):
+    """Wave 1 Turbo content (see Tools/expand_wave1_content.py, the in-place
+    idempotent editor). Same labels and parameters so a rebuild keeps the
+    pier lamps, East Ridge trail and overlook, and the mint house landmark."""
+    island_height = _w1_island_height()
+    shed_x, shed_y = -2600.0, 6200.0
+
+    # 1. Three pier lamps on the shed pier with M3 repair spots at their bases.
+    for i, (seg_k, side) in enumerate([(1, -95.0), (3, 95.0), (5, -95.0)]):
+        top_z = WATER_Z + 115.2
+        x = shed_x + side
+        y = shed_y - 320.0 - seg_k * 200.0
+        box(f"PierLamp_Base_{i}", x, y, top_z, top_z + 8.0, 40.0, 40.0, m["wood_ext"])
+        box(f"PierLamp_Post_{i}", x, y, top_z + 8.0, top_z + 196.0, 14.0, 14.0, m["dark_slat"])
+        box(f"PierLamp_Collar_{i}", x, y, top_z + 188.0, top_z + 202.0, 21.0, 21.0, m["wood_ext"])
+        box(f"PierLamp_Glow_{i}", x, y, top_z + 204.0, top_z + 230.0, 20.0, 20.0, m["pier_lamp_off"], collision=False)
+        box(f"PierLamp_Cap_{i}", x, y, top_z + 230.0, top_z + 242.0, 34.0, 34.0, m["dark_slat"])
+        point_light(f"PierLamp_Light_{i}", x, y, top_z + 217.0, 0.0, 1500.0, (255, 182, 102), cast_shadows=False)
+        cls = unreal.load_class(None, "/Script/LakesideCottageUE.LakesideRepairSpotActor")
+        if cls is None:
+            log("WARN: LakesideRepairSpotActor unavailable for pier lamps")
+            continue
+        toward_center = -48.0 if side > 0 else 48.0
+        repair_x = x + toward_center
+        repair_z = max(top_z, island_height(repair_x, y)) + 3.0
+        repair = eas.spawn_actor_from_class(
+            cls, unreal.Vector(repair_x, y, repair_z),
+            unreal.Rotator(roll=0.0, pitch=0.0, yaw=0.0),
+        )
+        repair.set_actor_label(f"M3_Repair_PierLamp_{i}")
+        repair.set_editor_property(
+            "tags", [unreal.Name(f"M3_Repair_PierLamp_{i}"), unreal.Name("M3_Repair_PierLamp")]
+        )
+        repair.set_editor_property("SpotLabel", "栈桥灯座")
+
+    # 2. East Ridge footpath: stepping stones, knee lamps, seeded dressing.
+    dressing_paths = [
+        "/Game/CC0Import/models/moss_rocks/StaticMeshes/rock_moss_set_01_rock01.rock_moss_set_01_rock01",
+        "/Game/CC0Import/models/boulder_rock_1/StaticMeshes/boulder_rock_1.boulder_rock_1",
+        "/Game/CC0Import/models/tree_stump/StaticMeshes/tree_stump.tree_stump",
+        "/Game/CC0Import/models/shrub_meadow/StaticMeshes/shrub_03_a.shrub_03_a",
+    ]
+    dressing = []
+    for pth in dressing_paths:
+        mesh = unreal.load_asset(pth)
+        dressing.append((pth, mesh.get_bounding_box().min.z if mesh else 0.0, mesh))
+    rng_w1 = random.Random(20261225)
+    samples = []
+    total_along = 0.0
+    for si in range(len(W1_TRAIL_POINTS) - 1):
+        ax, ay = W1_TRAIL_POINTS[si]
+        bx, by = W1_TRAIL_POINTS[si + 1]
+        seg_len = math.hypot(bx - ax, by - ay)
+        yaw = math.degrees(math.atan2(by - ay, bx - ax))
+        n = max(1, int(seg_len / 170.0))
+        for k in range(n):
+            t = (k + 0.5) / n
+            samples.append((ax + (bx - ax) * t, ay + (by - ay) * t, yaw, total_along + seg_len * t))
+        total_along += seg_len
+    next_lamp_at = 420.0
+    lamp_side = 1.0
+    for si, (x, y, yaw, along) in enumerate(samples):
+        h = island_height(x, y)
+        lat = 25.0 if si % 2 == 0 else -25.0
+        na_x, na_y = -math.sin(math.radians(yaw)), math.cos(math.radians(yaw))
+        box(
+            f"EastRidge_PathStone_{si}", x + na_x * lat, y + na_y * lat, h - 6.0, h + 5.0,
+            95.0, 70.0, m["stone"], yaw=yaw + rng_w1.uniform(-4.0, 4.0),
+        )
+        if along >= next_lamp_at:
+            lx, ly = x + na_x * 150.0 * lamp_side, y + na_y * 150.0 * lamp_side
+            lh = island_height(lx, ly)
+            cyl(f"EastRidge_LampPost_{si}", lx, ly, lh - 6.0, lh + 80.0, 11.0, m["dark_slat"])
+            box(f"EastRidge_LampGlow_{si}", lx, ly, lh + 80.0, lh + 100.0, 18.0, 18.0, m["lamp_glow"], collision=False)
+            point_light(f"EastRidge_LampLight_{si}", lx, ly, lh + 104.0, 7.0, 650.0, (255, 182, 102), cast_shadows=False)
+            lamp_side *= -1.0
+            next_lamp_at += 850.0
+        side = 1.0 if (si % 2 == 0) else -1.0
+        off = rng_w1.uniform(215.0, 330.0) * side
+        dx, dy = x + na_x * off, y + na_y * off
+        path, min_z, mesh = dressing[rng_w1.randrange(len(dressing))]
+        if mesh is None:
+            continue
+        is_shrub = "shrub" in path
+        scale = rng_w1.uniform(2.2, 3.0) if is_shrub else rng_w1.uniform(0.35, 0.8)
+        dh = island_height(dx, dy)
+        spawn_mesh(
+            mesh, f"EastRidge_Dressing_{si}",
+            unreal.Vector(dx, dy, dh - min_z * scale - 4.0),
+            rot=unreal.Rotator(roll=0.0, pitch=0.0, yaw=rng_w1.uniform(0.0, 360.0)),
+            scale=unreal.Vector(scale, scale, scale), no_collision=is_shrub,
+        )
+
+    # 3. Raised overlook platform with stair flight, rails, bench and lamp.
+    cx, cy = W1_PLATFORM_CENTER
+    half_x, half_y = W1_PLATFORM_SIZE_X / 2.0, W1_PLATFORM_SIZE_Y / 2.0
+    deck_top = island_height(cx, cy) + 300.0
+    box(
+        "EastRidge_Platform_Deck", cx, cy, deck_top - 24.0, deck_top,
+        W1_PLATFORM_SIZE_X, W1_PLATFORM_SIZE_Y, m["deck"],
+    )
+    for li, lx in enumerate((cx - 250.0, cx, cx + 250.0)):
+        for lj, ly in enumerate((cy - 350.0, cy + 350.0)):
+            box(
+                f"EastRidge_PlatformLeg_{li}_{lj}", lx, ly, island_height(lx, ly) - 60.0,
+                deck_top - 24.0, 22.0, 22.0, m["wood_ext"],
+            )
+    box(
+        "EastRidge_PlatformBeamS", cx, cy - half_y + 12.0, deck_top - 44.0, deck_top - 24.0,
+        W1_PLATFORM_SIZE_X, 18.0, m["dark_slat"],
+    )
+    base_top = deck_top - 17 * 18.0
+    for i in range(17):
+        top = base_top + (i + 1) * 18.0
+        box(
+            f"EastRidge_Step_{i}", 4900.0 + 38.0 * (i + 0.5), 690.0, top - 130.0, top,
+            38.0, 220.0, m["deck"],
+        )
+    sign_h = island_height(4880.0, 700.0)
+    box("EastRidge_SignPost", 4880.0, 700.0, sign_h - 8.0, sign_h + 150.0, 12.0, 12.0, m["dark_slat"])
+    box("EastRidge_SignBoardA", 4880.0, 700.0, sign_h + 118.0, sign_h + 138.0, 110.0, 26.0, m["wood_ext"], yaw=35.0)
+    box("EastRidge_SignBoardB", 4880.0, 700.0, sign_h + 92.0, sign_h + 112.0, 100.0, 24.0, m["wood_ext"], yaw=-140.0)
+
+    def w1_railing(label, x0, y0, x1, y1):
+        length = math.hypot(x1 - x0, y1 - y0)
+        yaw = math.degrees(math.atan2(y1 - y0, x1 - x0))
+        mx, my = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+        box(f"{label}Top", mx, my, deck_top + 98.0, deck_top + 104.0, length, 8.0, m["dark_slat"], yaw=yaw)
+        box(f"{label}Mid", mx, my, deck_top + 52.0, deck_top + 56.0, length, 5.0, m["dark_slat"], yaw=yaw, collision=False)
+        n = max(2, int(length / 170.0) + 1)
+        for pi in range(n):
+            t = pi / (n - 1)
+            box(f"{label}Post_{pi}", x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, deck_top, deck_top + 98.0, 9.0, 9.0, m["dark_slat"])
+
+    w1_railing("EastRidge_RailN", cx - half_x + 8.0, cy + half_y - 8.0, cx + half_x - 8.0, cy + half_y - 8.0)
+    w1_railing("EastRidge_RailE", cx + half_x - 8.0, cy - half_y + 8.0, cx + half_x - 8.0, cy + half_y - 8.0)
+    w1_railing("EastRidge_RailS", cx - 120.0, cy - half_y + 8.0, cx + half_x - 8.0, cy - half_y + 8.0)
+    bench_x = cx - half_x + 135.0
+    box("EastRidge_BenchSeat", bench_x, cy, deck_top + 42.0, deck_top + 50.0, 55.0, 480.0, m["deck"])
+    for bi, by in enumerate((cy - 190.0, cy + 190.0)):
+        box(f"EastRidge_BenchLeg_{bi}", bench_x, by, deck_top, deck_top + 42.0, 48.0, 16.0, m["wood_ext"])
+    box("EastRidge_BenchBack", bench_x + 34.0, cy, deck_top + 78.0, deck_top + 128.0, 10.0, 480.0, m["wood_ext"])
+    box("EastRidge_BenchBackRail", bench_x + 34.0, cy, deck_top + 132.0, deck_top + 140.0, 10.0, 480.0, m["dark_slat"])
+    cyl("EastRidge_Stool_0", cx - 130.0, cy - 330.0, deck_top, deck_top + 46.0, 56.0, m["wood_ext"])
+    cyl("EastRidge_Stool_1", cx - 130.0, cy + 330.0, deck_top, deck_top + 46.0, 56.0, m["wood_ext"])
+    lamp_x, lamp_y = cx + half_x - 70.0, cy - half_y + 70.0
+    cyl("EastRidge_PlatformLampPost", lamp_x, lamp_y, deck_top, deck_top + 120.0, 12.0, m["dark_slat"])
+    box("EastRidge_PlatformLampGlow", lamp_x, lamp_y, deck_top + 120.0, deck_top + 146.0, 20.0, 20.0, m["lamp_glow"], collision=False)
+    point_light("EastRidge_PlatformLampLight", lamp_x, lamp_y, deck_top + 150.0, 10.0, 800.0, (255, 182, 102), cast_shadows=False)
+
+    # 4. Far landmark: realistic timber rest pavilion marking the phase-2
+    #    house site (the mint house asset was withdrawn for style mismatch).
+    hx, hy = W1_MINT_POS
+    ground = island_height(hx, hy)
+    box("MintPavilion_Base", hx, hy, ground - 18.0, ground + 10.0, 640.0, 520.0, m["stone"])
+    for pi, (px, py) in enumerate([
+        (hx - 260.0, hy - 220.0), (hx + 260.0, hy - 220.0),
+        (hx - 260.0, hy + 220.0), (hx + 260.0, hy + 220.0),
+    ]):
+        box(f"MintPavilion_Post_{pi}", px, py, ground - 10.0, ground + 280.0, 16.0, 16.0, m["dark_slat"])
+    box("MintPavilion_RoofS", hx, hy - 130.0, ground + 312.0, ground + 328.0, 640.0, 330.0, m["wood_ext"], roll=-24.0)
+    box("MintPavilion_RoofN", hx, hy + 130.0, ground + 312.0, ground + 328.0, 640.0, 330.0, m["wood_ext"], roll=24.0)
+    box("MintPavilion_Bench", hx, hy, ground + 10.0, ground + 55.0, 380.0, 55.0, m["deck"])
+    box("MintPavilion_BenchBack", hx, hy + 60.0, ground + 85.0, ground + 135.0, 380.0, 10.0, m["wood_ext"])
+    box("MintPavilion_SignPost", hx - 330.0, hy - 260.0, ground - 8.0, ground + 165.0, 12.0, 12.0, m["dark_slat"])
+    box("MintPavilion_SignBoard", hx - 330.0, hy - 260.0, ground + 128.0, ground + 158.0, 120.0, 28.0, m["wood_ext"], yaw=205.0)
+    log("Built Wave 1 pier lamps, East Ridge trail and overlook, far pavilion landmark")
+
+
 def spawn_verification_cameras():
     sp_x, sp_y, sp_z = META["spawn_pos"]
     px, py, pz = META["plane_pos"]
@@ -1604,6 +1831,7 @@ def main():
     clear_level_actors()
     build_lodge(mats)
     build_world_and_forest(mats, terrain_mesh)
+    build_wave1_content(mats)
     spawn_verification_cameras()
     les.save_current_level()
     log("=== DONE: Saved upgraded Lakeside_Main.umap! ===")

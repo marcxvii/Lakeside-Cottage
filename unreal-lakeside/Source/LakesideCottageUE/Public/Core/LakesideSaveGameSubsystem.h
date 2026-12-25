@@ -62,6 +62,26 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
 	int32 GetLastBonusPayout() const;
 
+	/** Per-commission ledger access (Wave 1 multi-commission). shed_cleanup
+	 *  keeps answering from the flat mirror fields so old saves stay exact. */
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	ELakesideCommissionState GetCommissionStateById(FName CommissionId) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	void SetCommissionRecordById(FName CommissionId, ELakesideCommissionState NewState, int32 BasePayout = 0, int32 BonusPayout = 0, bool bSave = true);
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	int32 GetCommissionLastBasePayoutById(FName CommissionId) const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	int32 GetCommissionLastBonusPayoutById(FName CommissionId) const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
+	bool IsPierLit() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	void SetPierLit(bool bLit, bool bSave = true);
+
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
 	const TArray<FLakesideSavedFurniture>& GetFurnitureRecords() const;
 
@@ -103,6 +123,12 @@ public:
 	/** Turns the far-shore shed lamp and window glow on or off. Returns true when both actors were found. */
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
 	bool ApplyBeaconState();
+
+	/** Burns the three pier lamps (PierLamp_Light_N world point lights plus the
+	 *  PierLamp_Glow_N emissive caps) steady when the pier job is delivered.
+	 *  Returns true when at least one lamp light was found. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	bool ApplyPierLightingState();
 
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
 	FString GetSlotName() const { return SlotName; }

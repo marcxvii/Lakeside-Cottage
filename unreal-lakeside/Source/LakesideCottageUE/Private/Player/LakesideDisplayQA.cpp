@@ -110,6 +110,7 @@ namespace LakesideDisplayQA
 		bool bTrashShot = false;
 		bool bRenoShot = false;
 		bool bSettlementShot = false;
+		bool bWave1Shot = false;
 		bool bRepairShot = false;
 		bool bRepairStandShot = false;
 		bool bToolPillShot = false;
@@ -814,7 +815,8 @@ namespace LakesideDisplayQA
 			const FString Expected = ProbeStage == 0 ? TEXT("去书房电脑看老顾的委托邮件") :
 				ProbeStage == 1 ? TEXT("去湖边栈桥收拾棚屋，还剩 2 件") :
 				ProbeStage < 6 ? (bDesktop ? TEXT("棚屋已修好，去邮件页交房领工钱") : TEXT("棚屋已修好，回书房电脑交房领工钱")) :
-				ProbeStage < 9 ? TEXT("工钱已到账，小屋还有 11 件家务可做") : TEXT("工钱已到账，去书房电脑挑选家具");
+				// Wave 1: after the shed delivery the pier job is the next action.
+				(bDesktop ? TEXT("去邮件页接老顾的栈桥照明委托") : TEXT("去书房电脑接老顾的新委托"));
 			if (HUD->GetCommissionNextAction(bDesktop) != Expected) return Fail();
 			UE_LOG(LogLakeside, Display, TEXT("GuideQA stage=%d home=%d shed=%d hint=%s"), ProbeStage,
 				Reno->GetHomeRemainingCount(), Reno->GetShedRemainingCount(), *Expected);
@@ -886,7 +888,10 @@ namespace LakesideDisplayQA
 				if (ProbeStage == 0 || ProbeStage == 10) Input(EKeys::Five);
 				if (ProbeStage == 2) Input(EKeys::R);
 				if (ProbeStage == 3) Key(EKeys::LeftShift, IE_Pressed);
-				if (ProbeStage == 8 || ProbeStage == 12 || ProbeStage == 14 || ProbeStage == 16 || ProbeStage == 23) Input(EKeys::Tab);
+				if (ProbeStage == 8 || ProbeStage == 12 || ProbeStage == 14 || ProbeStage == 16) Input(EKeys::Tab);
+				// Wave 1 catalog grew to ten items: six Tabs wrap the selection
+				// from the lounge chair (index 4) back to the round stool.
+				if (ProbeStage == 23) for (int32 TabIndex = 0; TabIndex < 6; ++TabIndex) Input(EKeys::Tab);
 				if (ProbeStage == 6 || ProbeStage == 7 || ProbeStage == 13 || ProbeStage == 15 || ProbeStage == 17 || ProbeStage == 31 || ProbeStage == 32) Input(EKeys::Z);
 				if (ProbeStage == 11) Input(EKeys::X);
 			}
@@ -2034,6 +2039,287 @@ namespace LakesideDisplayQA
 			{
 				UE_LOG(LogLakeside, Display, TEXT("SettlementQA completed both payouts repeat reload"));
 				FPlatformMisc::RequestExit(false, TEXT("SettlementQA.Done")); return false;
+			}
+			return true;
+		}
+
+		bool TickWave1Shot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			UWorld* World = PC->GetWorld();
+			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			auto* Commission = World->GetSubsystem<ULakesideCommissionSubsystem>();
+			auto* TimeSub = World->GetSubsystem<ULakesideTimeOfDaySubsystem>();
+			auto Fail = [this](const TCHAR* Reason)
+			{
+				UE_LOG(LogLakeside, Error, TEXT("Wave1QA failed stage=%d reason=%s"), ProbeStage, Reason);
+				FPlatformMisc::RequestExit(false, TEXT("Wave1QA.Failed")); return false;
+			};
+			if (!HUD || !Save || !Reno || !Commission || !TimeSub) return Fail(TEXT("missing subsystem"));
+			auto Enter = [PC]()
+			{
+				for (EInputEvent Event : {IE_Pressed, IE_Released})
+					PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+						FInputDeviceId::CreateFromInternalId(0), EKeys::Enter, Event, FPlatformTime::Cycles64()));
+			};
+			auto ByLabel = [World](const TCHAR* Label) -> AActor*
+			{
+				for (TActorIterator<AActor> It(World); It; ++It)
+					if (It->GetActorNameOrLabel() == Label) return *It;
+				return nullptr;
+			};
+			auto PierSpots = [World]()
+			{
+				TArray<ALakesideRepairSpotActor*> Spots;
+				for (TActorIterator<ALakesideRepairSpotActor> It(World); It; ++It)
+					if (It->ActorHasTag(TEXT("M3_Repair_PierLamp"))) Spots.Add(*It);
+				Spots.Sort([](const ALakesideRepairSpotActor& A, const ALakesideRepairSpotActor& B)
+				{
+					return A.GetActorNameOrLabel() < B.GetActorNameOrLabel();
+				});
+				return Spots;
+			};
+			auto PierIntensity = [ByLabel](int32 Index) -> float
+			{
+				AActor* Lamp = ByLabel(*FString::Printf(TEXT("PierLamp_Light_%d"), Index));
+				UPointLightComponent* Comp = Lamp ? Lamp->FindComponentByClass<UPointLightComponent>() : nullptr;
+				return Comp ? Comp->Intensity : -1.0f;
+			};
+			auto LookAt = [PC, Pawn](const FVector& Target)
+			{
+				PC->SetControlRotation((Target - Pawn->GetActorLocation()).Rotation());
+			};
+			auto GroundZAt = [World, Pawn](float X, float Y) -> float
+			{
+				FCollisionQueryParams Q(SCENE_QUERY_STAT(Wave1Ground), false, Pawn);
+				FHitResult Hit;
+				if (World->LineTraceSingleByChannel(Hit, FVector(X, Y, 4000.0f), FVector(X, Y, -4000.0f), ECC_WorldStatic, Q))
+					return Hit.ImpactPoint.Z;
+				return 0.0f;
+			};
+			auto PierViewpoint = [&]() -> bool
+			{
+				TArray<ALakesideRepairSpotActor*> Spots = PierSpots();
+				if (Spots.Num() != 3) return false;
+				// Stand on the pier south-east of the first lamp and look north-west
+				// at its head: post, repair plank and lake behind.
+				const FVector Spot = Spots[0]->GetActorLocation();
+				const float PostX = Spot.X - 48.0f;
+				const float PawnX = -2380.0f;
+				const float PawnY = Spot.Y - 330.0f;
+				Pawn->SetActorLocation(FVector(PawnX, PawnY, GroundZAt(PawnX, PawnY) + 175.0f), false, nullptr, ETeleportType::TeleportPhysics);
+				LookAt(FVector(PostX, Spot.Y, Spot.Z + 145.0f));
+				return true;
+			};
+			const FName PierId = TEXT("pier_lighting");
+			if (ProbeFrame++ == 0)
+			{
+				RenoStageAt = Age;
+				switch (ProbeStage)
+				{
+				case 0:
+					HUD->CloseDevice();
+					Save->ResetSaveData();
+					Reno->ResetAllForPreview();
+					Pawn->SetActorLocation(FVector(240, 20, 124), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetControlRotation(FRotator(0, 0, 0));
+					HUD->ToggleDevice(true);
+					HUD->SetOsPage(0);
+					Enter(); // Accept the shed job from the real mail input path.
+					break;
+				case 1:
+					Reno->CompleteAllForPreview();
+					for (TActorIterator<ALakesideTrashActor> It(World); It; ++It) It->SetClearedInstant();
+					for (TActorIterator<ALakesideInstallSlotActor> It(World); It; ++It) It->MarkInstalled(nullptr, true);
+					for (TActorIterator<ALakesideRepairSpotActor> It(World); It; ++It)
+						if (!It->ActorHasTag(TEXT("M3_Repair_PierLamp"))) { Reno->NotifyRepairCompleted(*It); break; }
+					if (!Reno->AreShedErrandsDone() || !Reno->AreHomeErrandsDone()) return Fail(TEXT("first job gates after preview complete"));
+					if (Reno->ArePierLampsRepaired() || Reno->GetPierLampRemainingCount() != 3) return Fail(TEXT("preview complete must not finish pier lamps"));
+					Enter(); // Deliver the shed job.
+					break;
+				case 2:
+					Enter(); // Accept the pier job from the mail page.
+					break;
+				case 3:
+					HUD->SetOsPage(2);
+					break;
+				case 4:
+					HUD->CloseDevice();
+					TimeSub->ApplyPreset(ELakesideTimePreset::Day);
+					if (!PierViewpoint()) return Fail(TEXT("pier viewpoint setup"));
+					break;
+				case 5:
+				{
+					TArray<ALakesideRepairSpotActor*> Spots = PierSpots();
+					if (Spots.Num() != 3) return Fail(TEXT("pier spots missing"));
+					for (ALakesideRepairSpotActor* Spot : Spots) Spot->SetRepairedInstant(true);
+					Reno->NotifyRepairCompleted(Spots[0]);
+					break;
+				}
+				case 6:
+					if (!PierViewpoint()) return Fail(TEXT("pier viewpoint setup"));
+					break;
+				case 7:
+					Pawn->SetActorLocation(FVector(240, 20, 124), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetControlRotation(FRotator(0, 0, 0));
+					HUD->ToggleDevice(true);
+					HUD->SetOsPage(0);
+					Enter(); // Deliver the pier job from the mail page.
+					break;
+				case 8:
+				{
+					HUD->CloseDevice();
+					TimeSub->ApplyPreset(ELakesideTimePreset::Dusk);
+					TArray<ALakesideRepairSpotActor*> Spots = PierSpots();
+					if (Spots.Num() != 3) return Fail(TEXT("pier dusk viewpoint setup"));
+					const FVector Spot = Spots[1]->GetActorLocation();
+					const float PostX = Spot.X + 48.0f;
+					const float PawnX = -2600.0f;
+					const float PawnY = Spot.Y - 230.0f;
+					Pawn->SetActorLocation(FVector(PawnX, PawnY, GroundZAt(PawnX, PawnY) + 170.0f), false, nullptr, ETeleportType::TeleportPhysics);
+					LookAt(FVector(PostX, Spot.Y, Spot.Z + 145.0f));
+					break;
+				}
+				case 9:
+				{
+					TimeSub->ApplyPreset(ELakesideTimePreset::Day);
+					AActor* Deck = ByLabel(TEXT("EastRidge_Platform_Deck"));
+					if (!Deck) return Fail(TEXT("overlook deck missing"));
+					FVector Origin, Extent;
+					Deck->GetActorBounds(false, Origin, Extent);
+					Pawn->SetActorLocation(FVector(Origin.X - Extent.X + 90.0, Origin.Y + Extent.Y - 90.0, Origin.Z + Extent.Z + 92.0), false, nullptr, ETeleportType::TeleportPhysics);
+					LookAt(FVector(-2400.0, 2600.0, 150.0));
+					break;
+				}
+				case 10:
+				{
+					AActor* House = ByLabel(TEXT("MintPavilion_Bench"));
+					if (!House) return Fail(TEXT("far pavilion missing"));
+					FVector Origin, Extent;
+					House->GetActorBounds(false, Origin, Extent);
+					Pawn->SetActorLocation(FVector(Origin.X - 1100.0, Origin.Y - 1100.0, Origin.Z + 250.0), false, nullptr, ETeleportType::TeleportPhysics);
+					LookAt(FVector(Origin.X, Origin.Y, Origin.Z + 150.0));
+					break;
+				}
+				case 11:
+					TimeSub->ApplyPreset(ELakesideTimePreset::Day);
+					Save->SetPierLit(false, false);
+					Save->SetCommissionRecordById(PierId, ELakesideCommissionState::NotAccepted, 0, 0, false);
+					Save->SetBalance(1, false);
+					if (!Save->LoadFromDisk()) return Fail(TEXT("reload scratch save"));
+					Save->ApplyPierLightingState();
+					if (!PierViewpoint()) return Fail(TEXT("pier viewpoint setup"));
+					break;
+				case 12:
+					break; // Let the final screenshot land before exiting.
+				default: return Fail(TEXT("invalid stage"));
+				}
+			}
+			if (ProbeStage == 3 && ProbeFrame == 8)
+			{
+				ScrollProbe = StaticCastSharedPtr<SScrollBox>(FindSlateType(HUD->GetRootWidget(), TEXT("SScrollBox")));
+				if (ScrollProbe.IsValid())
+				{
+					const auto Geo = ScrollProbe->GetCachedGeometry();
+					PendingClickPos = Geo.LocalToAbsolute(Geo.GetLocalSize() * 0.5f);
+					SlateWheel(PendingClickPos, -100.0f);
+				}
+			}
+			if (Age - RenoStageAt < 1.0f) return true;
+			switch (ProbeStage)
+			{
+			case 0:
+				if (!Commission->IsAccepted() || Save->GetBalance() != 160 ||
+					Commission->GetCommissionStateById(PierId) != ELakesideCommissionState::NotAccepted)
+					return Fail(TEXT("stage0 accept"));
+				break;
+			case 1:
+				if (!Commission->IsDelivered() || Commission->GetLastBasePayout() != 1200 ||
+					Commission->GetLastBonusPayout() != 300 || Save->GetBalance() != 1660 ||
+					Save->GetToolLevel() != 2 || !Save->IsBeaconLit() || Save->IsPierLit() ||
+					Reno->ArePierLampsRepaired() || !Reno->AreHomeErrandsDone() || !Reno->AreShedErrandsDone())
+					return Fail(TEXT("stage1 first delivery"));
+				break;
+			case 2:
+				if (Commission->GetCommissionStateById(PierId) != ELakesideCommissionState::Accepted)
+					return Fail(TEXT("stage2 pier accept"));
+				FScreenshotRequest::RequestScreenshot(true);
+				break;
+			case 3:
+			{
+				const TArray<FLakesideFurnitureItem>& Catalog = Reno->GetFurnitureCatalog();
+				int32 SofaPrice = 0;
+				for (const FLakesideFurnitureItem& Item : Catalog)
+					if (Item.Id == TEXT("Sofa_ThreeSeat")) SofaPrice = Item.Price;
+				UE_LOG(LogLakeside, Display, TEXT("Wave1QA catalog count=%d sofaPrice=%d"), Catalog.Num(), SofaPrice);
+				if (Catalog.Num() != 10 || SofaPrice != 1380) return Fail(TEXT("stage3 catalog"));
+				if (!ScrollProbe.IsValid() || ScrollProbe->GetScrollOffset() <= 2.0f) return Fail(TEXT("stage3 shop scroll"));
+				FScreenshotRequest::RequestScreenshot(true);
+				break;
+			}
+			case 4:
+				for (int32 i = 0; i < 3; ++i)
+					if (PierIntensity(i) != 0.0f) return Fail(TEXT("stage4 pier lights must start dark"));
+				FScreenshotRequest::RequestScreenshot(true);
+				break;
+			case 5:
+				if (!Reno->ArePierLampsRepaired() || Reno->GetPierLampRemainingCount() != 0 ||
+					Reno->GetPierLampTotalCount() != 3)
+					return Fail(TEXT("stage5 pier repairs"));
+				break;
+			case 6:
+				for (int32 i = 0; i < 3; ++i)
+					if (PierIntensity(i) != 0.0f) return Fail(TEXT("stage6 lights wait for delivery"));
+				FScreenshotRequest::RequestScreenshot(true);
+				break;
+			case 7:
+				if (Commission->GetCommissionStateById(PierId) != ELakesideCommissionState::Delivered ||
+					Commission->GetLastBasePayoutById(PierId) != 650 || Commission->GetLastBasePayout() != 1200 ||
+					Save->GetBalance() != 2310 || !Save->IsPierLit())
+					return Fail(TEXT("stage7 pier delivery"));
+				for (int32 i = 0; i < 3; ++i)
+					if (PierIntensity(i) <= 0.0f) return Fail(TEXT("stage7 pier lights on"));
+				FScreenshotRequest::RequestScreenshot(true);
+				break;
+			case 8:
+				for (int32 i = 0; i < 3; ++i)
+					if (PierIntensity(i) <= 0.0f) return Fail(TEXT("stage8 pier lights on at dusk"));
+				FScreenshotRequest::RequestScreenshot(true);
+				break;
+			case 9:
+			{
+				AActor* Deck = ByLabel(TEXT("EastRidge_Platform_Deck"));
+				FVector Origin, Extent;
+				Deck->GetActorBounds(false, Origin, Extent);
+				const float DeckTop = Origin.Z + Extent.Z;
+				if (FMath::Abs(Pawn->GetActorLocation().Z - DeckTop) > 130.0 ||
+					!Pawn->GetCharacterMovement()->IsMovingOnGround())
+					return Fail(TEXT("stage9 overlook grounded"));
+				FScreenshotRequest::RequestScreenshot(true);
+				break;
+			}
+			case 10:
+				FScreenshotRequest::RequestScreenshot(true);
+				break;
+			case 11:
+				if (Commission->GetCommissionStateById(PierId) != ELakesideCommissionState::Delivered ||
+					!Save->IsPierLit() || Save->GetBalance() != 2310 || !Reno->ArePierLampsRepaired())
+					return Fail(TEXT("stage11 reload restore"));
+				for (int32 i = 0; i < 3; ++i)
+					if (PierIntensity(i) <= 0.0f) return Fail(TEXT("stage11 pier lights relit"));
+				FScreenshotRequest::RequestScreenshot(true);
+				break;
+			case 12:
+				break;
+			}
+			UE_LOG(LogLakeside, Display, TEXT("Wave1QA stage=%d ok pier=%d balance=%d next=%s"), ProbeStage,
+				(int32)Commission->GetCommissionStateById(PierId), Save->GetBalance(), *HUD->GetCommissionNextAction(true));
+			ProbeFrame = 0;
+			if (++ProbeStage == 13)
+			{
+				UE_LOG(LogLakeside, Display, TEXT("Wave1QA completed pier650 catalog10 overlook pavilion"));
+				FPlatformMisc::RequestExit(false, TEXT("Wave1QA.Done")); return false;
 			}
 			return true;
 		}
@@ -6132,7 +6418,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRepairStandShot || bToolPillShot || bRenoShot || bPaintPersistShot || bPaintFeelShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot || bHomeExtrasShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRepairStandShot || bToolPillShot || bRenoShot || bPaintPersistShot || bPaintFeelShot || bSettlementShot || bWave1Shot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot || bHomeExtrasShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -6151,6 +6437,7 @@ namespace LakesideDisplayQA
 			if (bPaintFeelShot) return TickPaintFeelShot(PC, Pawn);
 			if (bPaintPersistShot) return TickPaintPersistShot(PC, Pawn);
 			if (bSettlementShot) return TickSettlementShot(PC, Pawn);
+			if (bWave1Shot) return TickWave1Shot(PC, Pawn);
 			if (bRepairStandShot) return TickRepairStandShot(PC, Pawn);
 			if (bToolPillShot) return TickToolPillShot(PC, Pawn);
 			if (bRepairShot) return TickRepairShot(PC, Pawn);
@@ -6297,6 +6584,7 @@ namespace LakesideDisplayQA
 			Run.bPaintResume = FParse::Param(FCommandLine::Get(), TEXT("PaintResume"));
 			FParse::Value(FCommandLine::Get(), TEXT("PaintExpectedHome="), Run.PaintExpectedHome);
 			Run.bSettlementShot = FParse::Param(FCommandLine::Get(), TEXT("SettlementShot"));
+			Run.bWave1Shot = FParse::Param(FCommandLine::Get(), TEXT("Wave1Shot"));
 			Run.bRepairShot = FParse::Param(FCommandLine::Get(), TEXT("RepairShot"));
 			Run.bRepairStandShot = FParse::Param(FCommandLine::Get(), TEXT("RepairStandShot"));
 			Run.bToolPillShot = FParse::Param(FCommandLine::Get(), TEXT("ToolPillShot"));

@@ -139,6 +139,7 @@ private:
 	void RefreshHudChromeVisibility();
 	bool IsCommissionAcceptedOrDelivered() const;
 	ELakesideCommissionState GetCommissionState() const;
+	ELakesideCommissionState GetPierCommissionState() const;
 	int32 GetWalletBalance() const;
 	int32 GetToolLevel() const;
 	int32 GetOwnedFurnitureCount() const;
@@ -178,6 +179,9 @@ private:
 
 	UFUNCTION()
 	void HandleCommissionStateChanged(ELakesideCommissionState NewState);
+
+	UFUNCTION()
+	void HandleCommissionByIdChanged(FName CommissionId, ELakesideCommissionState NewState);
 
 	// Owned rounded Slate brushes (kept alive for the lifetime of the HUD)
 	TSharedPtr<FSlateBrush> BrushGlassDark;

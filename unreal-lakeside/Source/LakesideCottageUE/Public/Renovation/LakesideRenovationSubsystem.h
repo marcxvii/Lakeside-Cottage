@@ -39,6 +39,9 @@ public:
 		FString Hint;
 		bool bDone;
 		bool bShed;
+		/** Wave 1 pier lamp repairs: tracked apart from both the shed job and
+		 *  the home chores so neither gate waits on the pier lamps. */
+		bool bPierLamp;
 	};
 	const TArray<FErrand>& GetErrands() const { return Errands; }
 
@@ -112,6 +115,16 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
 	int32 GetHomeRemainingCount() const;
+
+	/** Wave 1 pier lamps (M3_Repair_PierLamp repair spots on the shed pier). */
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	bool ArePierLampsRepaired() const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	int32 GetPierLampRemainingCount() const;
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	int32 GetPierLampTotalCount() const;
 
 	/** Writes the labels of all completed renovation targets and per-wall paint states into the save payload. */
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")

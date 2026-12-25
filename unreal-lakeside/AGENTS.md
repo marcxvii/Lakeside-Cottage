@@ -9,7 +9,9 @@
   3. [docs/UE5_BLUEPRINT.md](./docs/UE5_BLUEPRINT.md)（v3.0 徒步 + 装修唯一权威蓝图）
   4. [docs/ROADMAP.md](./docs/ROADMAP.md)
 - **面向零技术背景制作人**：制作人只需规划愿景、表达感受与最终试玩拍板。Agent **不要抛出一堆技术选项**，直接按最佳方案落地、编译、截图、查日志、修问题；仅在需要制作人亲手点一下（如 Fab EULA 许可、前台 PIE 试玩体感）时用通俗大白话说明。
-- **收尾纪律**：每轮完成后更新 [HANDOFF.md](./HANDOFF.md) 与 [docs/ROADMAP.md](./docs/ROADMAP.md)，通过门禁审查后自动 `git add -- <本次文件>`、`git commit`、`git push` 并核对远程已同步。
+- **收尾纪律**：每轮完成后更新 [HANDOFF.md](./HANDOFF.md) 与 [docs/ROADMAP.md](./docs/ROADMAP.md)，通过门禁审查后自动 `git add -- <本次文件>`、`git commit`、`git push` 并核对远程已同步；单轮任务单另有先审后推等明确指令时以该轮指令为准。
+- **Turbo 双线扩建（2026-12-25 制作人授权）**：不再以 M6 试玩作为扩建前置，不再原地微打磨，每次「继续」按「装修加徒步」双线并行大步推进新内容；主观手感与美感留待制作人自然试玩反馈，不代签。文案门禁、隔离测试、真实存档保护与资产授权红线不变。
+- **建筑审美规范**：设计新房屋与室内硬装/软装前必先检索真实设计师参考图并遵循 [docs/ARCHITECTURAL_AESTHETIC_GUIDE.md](./docs/ARCHITECTURAL_AESTHETIC_GUIDE.md)。
 
 ## 验证范围
 
