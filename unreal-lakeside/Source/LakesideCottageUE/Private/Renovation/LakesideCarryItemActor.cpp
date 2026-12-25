@@ -107,12 +107,20 @@ void ALakesideCarryItemActor::Tick(float DeltaTime)
 		const float T = FMath::Clamp(InstallSlideTimer / 0.26f, 0.0f, 1.0f);
 		const float Ease = 1.0f - FMath::Pow(1.0f - T, 3.0f);
 		// Rotate faster than translation so the rack aligns before its corners
-		// sweep the slot neighbours, plus a capped low arc (sin ends at 0) so a
-		// mid-slide corner clears hearth edges without feeling floaty.
+		// sweep the slot neighbours. Descent is gated on alignment progress,
+		// not raw time: it holds the carried height until translation and
+		// rotation are both at least 65 percent aligned, so the footprint
+		// clears the hearth slab east face (X=-65, top Z=50, only 10 cm from
+		// the final west edge) before the base drops below the slab top. The
+		// arc is capped at 5 cm so the rack does not sweep the slab edge in view.
 		const float RotEase = 1.0f - FMath::Pow(1.0f - T, 4.5f);
-		const float ArcLift = FMath::Clamp(FVector::Distance(InstallFromTransform.GetLocation(), InstallToTransform.GetLocation()) * 0.12f, 0.0f, 12.0f);
-		const FVector Loc = FMath::Lerp(InstallFromTransform.GetLocation(), InstallToTransform.GetLocation(), Ease)
-			+ FVector(0.0f, 0.0f, FMath::Sin(T * PI) * ArcLift);
+		const float Align = FMath::Min(Ease, RotEase);
+		const float DescendT = FMath::Clamp((Align - 0.65f) / 0.35f, 0.0f, 1.0f);
+		const float ZEase = DescendT * DescendT * (3.0f - 2.0f * DescendT);
+		const float ArcLift = FMath::Clamp(FVector::Distance(InstallFromTransform.GetLocation(), InstallToTransform.GetLocation()) * 0.05f, 0.0f, 5.0f);
+		FVector Loc = FMath::Lerp(InstallFromTransform.GetLocation(), InstallToTransform.GetLocation(), Ease);
+		Loc.Z = FMath::Lerp(InstallFromTransform.GetLocation().Z, InstallToTransform.GetLocation().Z, ZEase)
+			+ FMath::Sin(T * PI) * ArcLift;
 		const FQuat Rot = FQuat::Slerp(InstallFromTransform.GetRotation(), InstallToTransform.GetRotation(), RotEase);
 		SetActorLocationAndRotation(Loc, Rot.Rotator());
 		if (T < 1.0f)

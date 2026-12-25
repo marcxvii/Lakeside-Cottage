@@ -955,13 +955,17 @@ namespace LakesideDisplayQA
 		float CarryActionAt = 0.0f;
 		FVector CarryFrom = FVector::ZeroVector;
 		FVector CarryTo = FVector::ZeroVector;
+		bool bCarryHearthShot = false;
+		bool bCarryHearthDegraded = false;
+		int32 CarryHearthSamples = 0;
+		double CarryHearthMinGap = 1e9;
 
 		bool TickCarryShot(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
-			if (ProbeStage == 22)
+			if (ProbeStage == 23)
 			{
 				if (FScreenshotRequest::IsScreenshotRequested()) return true;
-				UE_LOG(LogLakeside, Display, TEXT("CarryQA completed pickup blocked drop tool install reset reload bounce slide silent interrupt"));
+				UE_LOG(LogLakeside, Display, TEXT("CarryQA completed pickup blocked drop tool install reset reload bounce slide silent interrupt hearthnear"));
 				FPlatformMisc::RequestExit(false, TEXT("CarryQA.Done")); return false;
 			}
 			auto* World = PC->GetWorld();
@@ -977,6 +981,15 @@ namespace LakesideDisplayQA
 			{
 				UE_LOG(LogLakeside, Error, TEXT("CarryQA failed stage=%d"), ProbeStage);
 				FPlatformMisc::RequestExit(false, TEXT("CarryQA.Failed")); return false;
+			};
+			// Issue a screenshot only when none is pending, so merged requests
+			// are never counted as distinct captures; log every issued shot.
+			auto RequestShot = [](const TCHAR* Tag)
+			{
+				if (FScreenshotRequest::IsScreenshotRequested()) return false;
+				FScreenshotRequest::RequestScreenshot(true);
+				UE_LOG(LogLakeside, Display, TEXT("CarryQA shot %s"), Tag);
+				return true;
 			};
 			auto CarryResetClean = [](ALakesideCarryItemActor* It, ALakesideInstallSlotActor* Sl)
 			{
@@ -1080,6 +1093,22 @@ namespace LakesideDisplayQA
 					bCarrySilentInterruptDone = false;
 					Pawn->SetActorLocation(FVector(-22,-390,124), false, nullptr, ETeleportType::TeleportPhysics);
 				}
+				if (ProbeStage == 22)
+				{
+					// Northwest close approach: from south of the sofa the carried
+					// rack centre lands west of the slab east face (X=-65) while
+					// still above its top (Z=50), so the slide must clear the
+					// slab footprint before descending below the top.
+					bCarryInstallSent = false;
+					bCarryHearthShot = false;
+					bCarryHearthDegraded = false;
+					CarryHearthSamples = 0;
+					CarryHearthMinGap = 1e9;
+					Slot->ResetSlotState();
+					Pawn->SetActorLocation(FVector(-110, -450, 124), false, nullptr, ETeleportType::TeleportPhysics);
+					Pawn->SetCurrentTool(ELakesideTool::Hand);
+					Item->PickUp(Pawn);
+				}
 				if (ProbeStage == 21)
 				{
 					Slot->ResetSlotState();
@@ -1091,7 +1120,7 @@ namespace LakesideDisplayQA
 				}
 				if (ProbeStage == 0 || ProbeStage == 1 || ProbeStage == 5 || ProbeStage == 13 || ProbeStage == 15 || ProbeStage == 17 || ProbeStage == 19)
 					PC->SetControlRotation((Item->GetActorLocation() + FVector(0,0,25) - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
-				if ((ProbeStage >= 6 && ProbeStage <= 8) || ProbeStage == 16 || ProbeStage == 18 || ProbeStage == 20)
+				if ((ProbeStage >= 6 && ProbeStage <= 8) || ProbeStage == 16 || ProbeStage == 18 || ProbeStage == 20 || ProbeStage == 22)
 					PC->SetControlRotation((Slot->GetActorLocation() - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
 			}
 			if (ProbeFrame == 3)
@@ -1125,12 +1154,27 @@ namespace LakesideDisplayQA
 				}
 				else if (Age - CarryActionAt >= 0.32f) return Fail();
 			}
-			if ((ProbeStage == 16 || ProbeStage == 18 || ProbeStage == 20) && !bCarryInstallSent && Age - RenoStageAt >= 0.45f)
+			if ((ProbeStage == 16 || ProbeStage == 18 || ProbeStage == 20 || ProbeStage == 22) && !bCarryInstallSent && Age - RenoStageAt >= 0.45f)
 			{
 				CarryFrom = Item->GetActorLocation();
 				CarryTo = Slot->GetActorLocation();
 				CarryActionAt = Age;
 				bCarryInstallSent = true;
+				if (ProbeStage == 22)
+				{
+					// The fixture must start with the footprint west of the slab
+					// east face while still above the slab top, otherwise the
+					// descent clearance checks below prove nothing.
+					const float YawRad = FMath::DegreesToRadians(Item->GetActorRotation().Yaw);
+					const float CosY = FMath::Cos(YawRad);
+					const float SinY = FMath::Sin(YawRad);
+					double StartMinX = 1e9;
+					for (double SX : {-33.0, 33.0})
+						for (double SY : {-18.0, 18.0})
+							StartMinX = FMath::Min(StartMinX, CarryFrom.X + SX * CosY - SY * SinY);
+					UE_LOG(LogLakeside, Display, TEXT("CarryQA hearthnear startoverlap minx=%.1f bottom=%.1f"), StartMinX, CarryFrom.Z);
+					if (StartMinX >= -65.0 || CarryFrom.Z <= 50.0) return Fail();
+				}
 				Input(EKeys::E);
 				UE_LOG(LogLakeside, Display, TEXT("CarryQA install sent stage=%d from=%s to=%s"), ProbeStage, *CarryFrom.ToString(), *CarryTo.ToString());
 			}
@@ -1212,11 +1256,53 @@ namespace LakesideDisplayQA
 				}
 				else if (Age - CarryActionAt >= 0.40f) return Fail();
 			}
-			if (Age - RenoStageAt < (ProbeStage == 16 || ProbeStage == 18 || ProbeStage == 20 ? 1.3f : 0.8f)) return true;
+			if (ProbeStage == 22 && bCarryInstallSent && Item->IsInstallSliding())
+			{
+				// Hearth slab envelope from the build script: X[-305,-65] Y[-586,-504] top Z=50.
+				// Rack visual footprint is 66x36 cm (half extents 33x18) with its base at actor Z.
+				const float Elapsed = Age - CarryActionAt;
+				const FVector Loc = Item->GetActorLocation();
+				const float YawRad = FMath::DegreesToRadians(Item->GetActorRotation().Yaw);
+				const float CosY = FMath::Cos(YawRad);
+				const float SinY = FMath::Sin(YawRad);
+				double MinX = 1e9, MaxX = -1e9, MinY = 1e9, MaxY = -1e9;
+				for (double SX : {-33.0, 33.0})
+					for (double SY : {-18.0, 18.0})
+					{
+						const double CX = Loc.X + SX * CosY - SY * SinY;
+						const double CY = Loc.Y + SX * SinY + SY * CosY;
+						MinX = FMath::Min(MinX, CX); MaxX = FMath::Max(MaxX, CX);
+						MinY = FMath::Min(MinY, CY); MaxY = FMath::Max(MaxY, CY);
+					}
+				const double Gap = MinX + 65.0;
+				if (Loc.Z < 35.9 || Loc.Z > FMath::Max(CarryFrom.Z, CarryTo.Z) + 6.0) return Fail();
+				// Below the slab top the footprint AABB must not intersect the
+				// slab envelope; while Y overlaps the slab, X gap must stay > 0.
+				if (Loc.Z < 50.0 && MinX < -65.0 && MaxX > -305.0 && MinY < -504.0 && MaxY > -586.0) return Fail();
+				if (Loc.Z < 50.0 && MinY < -504.0 && MaxY > -586.0)
+				{
+					CarryHearthMinGap = FMath::Min(CarryHearthMinGap, Gap);
+					if (Gap <= 0.0) return Fail();
+				}
+				++CarryHearthSamples;
+				UE_LOG(LogLakeside, Display, TEXT("CarryQA hearthnear sampled t=%.3f loc=%s yaw=%.1f minx=%.1f gap=%.1f miny=%.1f maxy=%.1f bottom=%.1f"), Elapsed, *Loc.ToString(), Item->GetActorRotation().Yaw, MinX, Gap, MinY, MaxY, Loc.Z);
+				if (!bCarryHearthShot && Elapsed >= 0.08f) bCarryHearthShot = RequestShot(TEXT("hearthmid"));
+				if (Elapsed > 0.6f) return Fail();
+			}
+			if (ProbeStage == 22 && bCarryInstallSent && !Item->IsInstallSliding() && !bCarryHearthDegraded
+				&& !(CarryHearthSamples >= 2 && bCarryHearthShot) && Age - CarryActionAt >= 0.45f)
+			{
+				// Same hitch tolerance as stage 16: accept only with end-state proofs.
+				if (!Item->IsInstalled() || !Slot->IsOccupied() || !Item->GetActorLocation().Equals(Slot->GetActorLocation(), 0.1)) return Fail();
+				UE_LOG(LogLakeside, Display, TEXT("CarryQA hearthnear hitch-tolerant sampled location=%s"), *Item->GetActorLocation().ToString());
+				bCarryHearthDegraded = true;
+			}
+			if (Age - RenoStageAt < (ProbeStage == 16 || ProbeStage == 18 || ProbeStage == 20 || ProbeStage == 22 ? 1.3f : 0.8f)) return true;
 			UE_LOG(LogLakeside, Display, TEXT("CarryQA stage=%d carried=%d installed=%d tool=%d location=%s pivot=%s sliding=%d"),
 				ProbeStage, Item->IsCarried(), Item->IsInstalled(), int32(Pawn->GetCurrentTool()), *Item->GetActorLocation().ToString(),
 				*Item->GetVisualPivotRelativeScale().ToString(), Item->IsInstallSliding() ? 1 : 0);
 			if (ProbeStage == 0 || ProbeStage == 2 || ProbeStage == 6 || ProbeStage == 8 || ProbeStage == 21) FScreenshotRequest::RequestScreenshot(true);
+			if (ProbeStage == 22) RequestShot(TEXT("hearthland"));
 			if ((ProbeStage == 1 || ProbeStage == 2 || ProbeStage == 3 || ProbeStage == 5 || (ProbeStage >= 9 && ProbeStage <= 11)
 				|| ProbeStage == 13 || ProbeStage == 15 || ProbeStage == 17 || ProbeStage == 19) &&
 				(!Item->IsCarried() || Pawn->GetCarriedItem() != Item || Pawn->GetCurrentTool() != ELakesideTool::Hand)) return Fail();
@@ -1237,6 +1323,12 @@ namespace LakesideDisplayQA
 				|| Item->GetItemMeshCollisionEnabled() != ECollisionEnabled::QueryAndPhysics
 				|| !Item->GetVisualPivotRelativeScale().Equals(FVector::OneVector, 0.001)
 				|| !Item->GetActorLocation().Equals(Slot->GetActorLocation(),0.1))) return Fail();
+			if (ProbeStage == 22)
+			{
+				const bool bHearthFull = bCarryHearthShot && CarryHearthSamples >= 2 && CarryHearthMinGap > 0.0 && CarryHearthMinGap < 1e8;
+				if ((!bHearthFull && !bCarryHearthDegraded) || !Item->IsInstalled() || Item->IsCarried() || Item->IsInstallSliding() || !Slot->IsOccupied() || !Slot->HasLandedNotified()
+					|| Item->IsActorTickEnabled() || !Item->GetActorLocation().Equals(Slot->GetActorLocation(), 0.1)) return Fail();
+			}
 			if (ProbeStage == 21 && (!Item->IsInstalled() || Item->IsCarried() || Item->IsInstallSliding() || !Slot->IsOccupied() || Slot->HasLandedNotified()
 				|| Item->IsActorTickEnabled() || Item->GetItemMeshCollisionEnabled() != ECollisionEnabled::QueryAndPhysics
 				|| !Item->GetVisualPivotRelativeScale().Equals(FVector::OneVector, 0.001)
