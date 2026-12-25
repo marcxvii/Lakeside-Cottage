@@ -111,6 +111,25 @@ namespace LakesideDisplayQA
 		bool bRenoShot = false;
 		bool bSettlementShot = false;
 		bool bRepairShot = false;
+		bool bRepairStandShot = false;
+		float StandShotStart = 0.f;
+		float StandShotLastClick = -1.f;
+		int32 StandShotClicks = 0;
+		int32 StandShotLastHits = 0;
+		float StandShotInitialZ = 0.f;
+		float StandShotPrevZ = 0.f;
+		float StandShotMaxStep = 0.f;
+		float StandShotMinZ = 1e9f;
+		float StandShotMaxZ = -1e9f;
+		float StandShotZBeforeLand = 0.f;
+		float StandShotZAfterLand = 0.f;
+		float StandShotLastSample = -1.f;
+		bool bStandSettledOnPlank = false;
+		bool bStandMidSinkShot = false;
+		bool bStandSettleShot = false;
+		bool bStandFinalShot = false;
+		bool bStandLandShot = false;
+		bool bStandWasSettling = false;
 		bool bCleanShot = false;
 		bool bCarryShot = false;
 		bool bFurnitureShot = false;
@@ -1428,6 +1447,164 @@ namespace LakesideDisplayQA
 				ProbeStage, Spot->GetHitsDone(),Elapsed,Board->GetRelativeRotation().Pitch,RepairHitAt > 0 ? Age - RepairHitAt : 0.f,*Pawn->GetInteractComponent()->GetFocusedPrompt().ToString());
 			if (ProbeStage == 0 || ProbeStage == 5) FScreenshotRequest::RequestScreenshot(true);
 			ProbeFrame=0; ++ProbeStage; return true;
+		}
+
+		bool TickRepairStandShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			auto* World = PC->GetWorld();
+			auto* Save = World->GetSubsystem<ULakesideSaveGameSubsystem>();
+			auto* Reno = World->GetSubsystem<ULakesideRenovationSubsystem>();
+			ALakesideRepairSpotActor* Spot = nullptr;
+			for (TActorIterator<ALakesideRepairSpotActor> It(World); It; ++It)
+				if (It->ActorHasTag(TEXT("M2_Repair_Shed"))) Spot = *It;
+			auto Fail = [this](const TCHAR* Why) {
+				UE_LOG(LogLakeside, Error, TEXT("RepairStandQA failed stage=%d why=%s"), ProbeStage, Why);
+				FPlatformMisc::RequestExit(false, TEXT("RepairStandQA.Failed")); return false;
+			};
+			if (!Save || !Reno || !Spot) return Fail(TEXT("missing subsystem or spot"));
+			auto* Board = Cast<UStaticMeshComponent>(Spot->GetDefaultSubobjectByName(TEXT("BrokenPlankA")));
+			if (!Board) return Fail(TEXT("missing plank"));
+			auto Key = [PC](FKey K, EInputEvent Event) {
+				PC->InputKey(FInputKeyEventArgs(PC->GetWorld()->GetGameViewport()->Viewport,
+					FInputDeviceId::CreateFromInternalId(0), K, Event, FPlatformTime::Cycles64()));
+			};
+			auto Click = [&]() { Key(EKeys::LeftMouseButton, IE_Pressed); Key(EKeys::LeftMouseButton, IE_Released); };
+			auto SupportPart = [&]() -> FString {
+				FHitResult Hit;
+				FCollisionQueryParams Params(SCENE_QUERY_STAT(LakesideStandSupport), false, Pawn);
+				if (!World->LineTraceSingleByChannel(Hit, Pawn->GetActorLocation(), Pawn->GetActorLocation() - FVector(0,0,120), ECC_Visibility, Params))
+					return TEXT("None");
+				return Hit.GetComponent() ? Hit.GetComponent()->GetName() : (Hit.GetActor() ? Hit.GetActor()->GetName() : TEXT("None"));
+			};
+
+			if (ProbeFrame++ == 0)
+			{
+				Save->ResetSaveData(); Reno->ResetAllForPreview(); Spot->ResetRepairState();
+				Pawn->SetCurrentTool(ELakesideTool::Hand);
+				// Drop onto the loose board from 110cm above the spot origin so
+				// the capsule lands on the real collision surface under gravity.
+				Pawn->SetActorLocation(Spot->GetActorLocation() + FVector(0,0,110), false, nullptr, ETeleportType::TeleportPhysics);
+				StandShotStart = Age;
+				StandShotLastClick = -1.f; StandShotClicks = 0; StandShotLastHits = 0;
+				StandShotInitialZ = 0.f; StandShotPrevZ = Pawn->GetActorLocation().Z;
+				StandShotMaxStep = 0.f; StandShotMinZ = 1e9f; StandShotMaxZ = -1e9f;
+				StandShotZBeforeLand = 0.f; StandShotZAfterLand = 0.f; StandShotLastSample = -1.f;
+				bStandSettledOnPlank = false; bStandMidSinkShot = false;
+				bStandSettleShot = false; bStandFinalShot = false; bStandLandShot = false; bStandWasSettling = false;
+			}
+			if (FScreenshotRequest::IsScreenshotRequested()) return true;
+			const float Elapsed = Age - StandShotStart;
+			// Look down at the raised end of the board right beneath our feet.
+			const FVector AimPoint = Spot->GetActorLocation() + FVector(18.f, 0.f, 5.f);
+			PC->SetControlRotation((AimPoint - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+			if (ProbeStage == 0 && Elapsed >= 0.25f)
+			{
+				ProbeStage = 1;
+				Key(EKeys::E, IE_Pressed); Key(EKeys::E, IE_Released);
+			}
+			const float Z = Pawn->GetActorLocation().Z;
+			if (Elapsed >= 0.40f && !bStandSettledOnPlank)
+			{
+				bStandSettledOnPlank = true;
+				StandShotInitialZ = Z;
+				StandShotPrevZ = Z;
+				const FString Support = SupportPart();
+				UE_LOG(LogLakeside, Display, TEXT("RepairStandQA begin z=%.2f support=%s tool=%d pitch=%.2f"),
+					Z, *Support, int32(Pawn->GetCurrentTool()), PC->GetControlRotation().Pitch);
+				if (Pawn->GetCurrentTool() != ELakesideTool::Hammer || Support != TEXT("BrokenPlankA")) return Fail(TEXT("not standing on plank with hammer"));
+				if (Z < 126.f || Z > 135.f) return Fail(TEXT("unexpected initial plank Z"));
+				if (!bStandMidSinkShot)
+				{
+					bStandMidSinkShot = true;
+					StandShotPrevZ = Z;
+					FScreenshotRequest::RequestScreenshot(true);
+					return true;
+				}
+			}
+			if (bStandSettledOnPlank && Elapsed >= 0.40f)
+			{
+				const float Step = FMath::Abs(Z - StandShotPrevZ);
+				if (Step > StandShotMaxStep) StandShotMaxStep = Step;
+				StandShotMinZ = FMath::Min(StandShotMinZ, Z);
+				StandShotMaxZ = FMath::Max(StandShotMaxZ, Z);
+				StandShotPrevZ = Z;
+				if (StandShotLastSample < 0.f || Elapsed - StandShotLastSample >= 0.05f)
+				{
+					StandShotLastSample = Elapsed;
+					UE_LOG(LogLakeside, Display, TEXT("RepairStandQA sample elapsed=%.3f z=%.2f step=%.3f hits=%d pitch=%.3f"),
+						Elapsed, Z, Step, Spot->GetHitsDone(), Board->GetRelativeRotation().Pitch);
+				}
+				if (StandShotClicks < Spot->GetMaxHits() && Elapsed >= 0.55f + StandShotClicks * 0.45f &&
+					(StandShotLastClick < 0.f || Elapsed - StandShotLastClick >= 0.42f))
+				{
+					FHitResult AimHit;
+					FCollisionQueryParams AimParams(SCENE_QUERY_STAT(LakesideStandAim), false, Pawn);
+					const FVector CamLoc = Pawn->GetFirstPersonCamera()->GetComponentLocation();
+					const bool bAimHit = World->LineTraceSingleByChannel(AimHit, CamLoc, CamLoc + Pawn->GetFirstPersonCamera()->GetForwardVector() * 290.f, ECC_Visibility, AimParams);
+					const FString Target = bAimHit && AimHit.GetComponent() ? AimHit.GetComponent()->GetName() : TEXT("None");
+					UE_LOG(LogLakeside, Display, TEXT("RepairStandQA click=%d elapsed=%.3f z=%.2f target=%s hits=%d"),
+						StandShotClicks + 1, Elapsed, Z, *Target, Spot->GetHitsDone());
+					Click(); ++StandShotClicks; StandShotLastClick = Elapsed;
+				}
+				if (Spot->GetHitsDone() > StandShotLastHits)
+				{
+					StandShotLastHits = Spot->GetHitsDone();
+					UE_LOG(LogLakeside, Display, TEXT("RepairStandQA hit=%d clicks=%d elapsed=%.3f z=%.2f support=%s pitch=%.3f sinking=%d settling=%d"),
+						StandShotLastHits, StandShotClicks, Elapsed, Z, *SupportPart(), Board->GetRelativeRotation().Pitch,
+						int32(Spot->IsSinking()), int32(Spot->IsSettlingFinal()));
+				}
+				if (Spot->IsSinking() && !Spot->IsSettlingFinal() && !bStandSettleShot &&
+					Board->GetRelativeRotation().Pitch < 5.4f && Board->GetRelativeRotation().Pitch > 4.0f)
+				{
+					bStandSettleShot = true;
+					StandShotPrevZ = Z;
+					FScreenshotRequest::RequestScreenshot(true);
+					return true;
+				}
+				if (Spot->IsSettlingFinal())
+				{
+					bStandWasSettling = true;
+					StandShotZBeforeLand = Z;
+					if (!Board->IsVisible() || Board->GetCollisionEnabled() == ECollisionEnabled::NoCollision) return Fail(TEXT("plank hidden before settle"));
+					if (!bStandFinalShot && Board->GetRelativeRotation().Pitch < 1.0f && Board->GetRelativeRotation().Pitch > 0.02f)
+					{
+						bStandFinalShot = true;
+						StandShotPrevZ = Z;
+						FScreenshotRequest::RequestScreenshot(true);
+						return true;
+					}
+				}
+				else if (bStandWasSettling)
+				{
+					bStandWasSettling = false;
+					if (Board->IsVisible() || Board->GetCollisionEnabled() != ECollisionEnabled::NoCollision || !Spot->HasCompletionNotified())
+						return Fail(TEXT("landing state invalid"));
+					if (StandShotZBeforeLand <= 0.f) StandShotZBeforeLand = Z;
+				}
+				if (Spot->IsRepaired() && !Spot->IsSettlingFinal() && StandShotZBeforeLand > 0.f &&
+					Elapsed - StandShotLastClick > 0.35f)
+				{
+					StandShotZAfterLand = Z;
+					if (!bStandLandShot)
+					{
+						bStandLandShot = true;
+						StandShotPrevZ = Z;
+						FScreenshotRequest::RequestScreenshot(true);
+						return true;
+					}
+					const FString Support = SupportPart();
+					UE_LOG(LogLakeside, Display, TEXT("RepairStandQA complete initialZ=%.2f minZ=%.2f maxZ=%.2f maxStep=%.3f zBeforeLand=%.2f zAfterLand=%.2f hits=%d clicks=%d support=%s repaired=%d notified=%d"),
+						StandShotInitialZ, StandShotMinZ, StandShotMaxZ, StandShotMaxStep, StandShotZBeforeLand, StandShotZAfterLand,
+						Spot->GetHitsDone(), StandShotClicks, *Support, int32(Spot->IsRepaired()), int32(Spot->HasCompletionNotified()));
+					if (StandShotClicks != Spot->GetMaxHits() || Spot->GetHitsDone() != Spot->GetMaxHits()) return Fail(TEXT("missed strike"));
+					if (Support == TEXT("BrokenPlankA") || Support == TEXT("None") || Z < 120.f || Z > 128.f) return Fail(TEXT("unsupported after landing"));
+					if (StandShotMaxStep > 8.f || FMath::Abs(StandShotZAfterLand - StandShotZBeforeLand) > 10.f) return Fail(TEXT("excessive Z jump"));
+					UE_LOG(LogLakeside, Display, TEXT("RepairStandQA completed standing plank strikes"));
+					FPlatformMisc::RequestExit(false, TEXT("RepairStandQA.Done")); return false;
+				}
+			}
+			if (Elapsed > 6.f) return Fail(TEXT("timeout"));
+			return true;
 		}
 
 		bool TickCleanShot(APlayerController* PC, ALakesideCharacter* Pawn)
@@ -5492,7 +5669,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRenoShot || bPaintPersistShot || bPaintFeelShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot || bHomeExtrasShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRepairStandShot || bRenoShot || bPaintPersistShot || bPaintFeelShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot || bHomeExtrasShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -5511,6 +5688,7 @@ namespace LakesideDisplayQA
 			if (bPaintFeelShot) return TickPaintFeelShot(PC, Pawn);
 			if (bPaintPersistShot) return TickPaintPersistShot(PC, Pawn);
 			if (bSettlementShot) return TickSettlementShot(PC, Pawn);
+			if (bRepairStandShot) return TickRepairStandShot(PC, Pawn);
 			if (bRepairShot) return TickRepairShot(PC, Pawn);
 			if (bCleanShot) return TickCleanShot(PC, Pawn);
 			if (bCarryShot) return TickCarryShot(PC, Pawn);
@@ -5656,6 +5834,7 @@ namespace LakesideDisplayQA
 			FParse::Value(FCommandLine::Get(), TEXT("PaintExpectedHome="), Run.PaintExpectedHome);
 			Run.bSettlementShot = FParse::Param(FCommandLine::Get(), TEXT("SettlementShot"));
 			Run.bRepairShot = FParse::Param(FCommandLine::Get(), TEXT("RepairShot"));
+			Run.bRepairStandShot = FParse::Param(FCommandLine::Get(), TEXT("RepairStandShot"));
 			Run.bCleanShot = FParse::Param(FCommandLine::Get(), TEXT("CleanShot"));
 			Run.bCarryShot = FParse::Param(FCommandLine::Get(), TEXT("CarryShot"));
 			Run.bGuideShot = FParse::Param(FCommandLine::Get(), TEXT("GuideShot"));
