@@ -1035,7 +1035,10 @@ void ALakesideHUD::SetQuestTrackerExpanded(bool bExpanded)
 
 void ALakesideHUD::SetOsPage(int32 PageIndex)
 {
-	OsPage = FMath::Clamp(PageIndex, 0, 4);
+	// Leaving the saves page cancels any half-finished confirmation there.
+	bPendingNewSaveSlot = false;
+	PendingDeleteSaveSlot.Empty();
+	OsPage = FMath::Clamp(PageIndex, 0, 5);
 	if (bDeviceOpen && bDesktop)
 	{
 		RebuildDeviceView();
@@ -1046,6 +1049,86 @@ void ALakesideHUD::SetPhoneTab(int32 TabIndex)
 {
 	PhoneTab = FMath::Clamp(TabIndex, 0, 2);
 	if (bDeviceOpen && !bDesktop)
+	{
+		RebuildDeviceView();
+	}
+}
+
+void ALakesideHUD::RequestNewSaveSlot()
+{
+	bPendingNewSaveSlot = true;
+	PendingDeleteSaveSlot.Empty();
+	if (bDeviceOpen && bDesktop)
+	{
+		RebuildDeviceView();
+	}
+}
+
+void ALakesideHUD::ConfirmNewSaveSlot()
+{
+	bPendingNewSaveSlot = false;
+	PendingDeleteSaveSlot.Empty();
+	if (ULakesideSaveGameSubsystem* SaveSub = BoundSaveSubsystem.Get())
+	{
+		// On success the level reloads into the fresh slot; on failure the
+		// save page simply rebuilds so the player can try again.
+		if (!SaveSub->CreateNewSaveSlot(TEXT("")))
+		{
+			RebuildDeviceView();
+		}
+	}
+	else
+	{
+		RebuildDeviceView();
+	}
+}
+
+void ALakesideHUD::SwitchSaveSlot(const FString& SlotName)
+{
+	bPendingNewSaveSlot = false;
+	PendingDeleteSaveSlot.Empty();
+	if (ULakesideSaveGameSubsystem* SaveSub = BoundSaveSubsystem.Get())
+	{
+		if (!SaveSub->SwitchToSaveSlot(SlotName))
+		{
+			RebuildDeviceView();
+		}
+	}
+	else
+	{
+		RebuildDeviceView();
+	}
+}
+
+void ALakesideHUD::RequestDeleteSaveSlot(const FString& SlotName)
+{
+	bPendingNewSaveSlot = false;
+	PendingDeleteSaveSlot = SlotName;
+	if (bDeviceOpen && bDesktop)
+	{
+		RebuildDeviceView();
+	}
+}
+
+void ALakesideHUD::ConfirmDeleteSaveSlot(const FString& SlotName)
+{
+	if (PendingDeleteSaveSlot != SlotName)
+	{
+		return;
+	}
+	PendingDeleteSaveSlot.Empty();
+	if (ULakesideSaveGameSubsystem* SaveSub = BoundSaveSubsystem.Get())
+	{
+		SaveSub->DeleteSaveSlot(SlotName);
+	}
+	RebuildDeviceView();
+}
+
+void ALakesideHUD::CancelSaveSlotAction()
+{
+	bPendingNewSaveSlot = false;
+	PendingDeleteSaveSlot.Empty();
+	if (bDeviceOpen && bDesktop)
 	{
 		RebuildDeviceView();
 	}
@@ -1122,6 +1205,9 @@ void ALakesideHUD::CloseDevice()
 	{
 		return;
 	}
+	// Closing the computer cancels any half-finished save confirmation.
+	bPendingNewSaveSlot = false;
+	PendingDeleteSaveSlot.Empty();
 	bDeviceOpen = false;
 	bDesktop = false;
 	if (UWorld* World = GetWorld())
@@ -1161,7 +1247,7 @@ void ALakesideHUD::SwitchList()
 	}
 	if (bDesktop)
 	{
-		OsPage = (OsPage + 1) % 5;
+		OsPage = (OsPage + 1) % 6;
 		RebuildDeviceView();
 		return;
 	}
@@ -2091,13 +2177,13 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 	ULakesideTimeOfDaySubsystem* TimeSub = BoundTimeSubsystem.Get();
 	const ELakesideCommissionState CommissionState = GetCommissionState();
 	const int32 Balance = GetWalletBalance();
-	const FString PageNames[5] = { TEXT("邮件"), TEXT("委托"), TEXT("家居商城"), TEXT("财务"), TEXT("显示") };
+	const FString PageNames[6] = { TEXT("邮件"), TEXT("委托"), TEXT("家居商城"), TEXT("财务"), TEXT("显示"), TEXT("存档") };
 
 	// Left sidebar navigation
 	TWeakObjectPtr<ALakesideHUD> WeakHud(this);
 	TWeakObjectPtr<ULakesideTimeOfDaySubsystem> WeakTime(TimeSub);
 	TSharedRef<SVerticalBox> SideNav = SNew(SVerticalBox);
-	for (int32 i = 0; i < 5; ++i)
+	for (int32 i = 0; i < 6; ++i)
 	{
 		const bool bActive = (OsPage == i);
 		SideNav->AddSlot()
@@ -2648,7 +2734,7 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 			]
 		];
 	}
-	else
+	else if (OsPage == 4)
 	{
 		// Display Settings page (brightness, contrast, time-of-day)
 		const float BrightnessEV = TimeSub ? TimeSub->GetBrightnessOffsetEV() : 0.0f;
@@ -2780,9 +2866,202 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 			]
 		];
 	}
+	else if (OsPage == 5)
+	{
+		// Saves page: start a new slot, switch slots, delete old slots.
+		ULakesideSaveGameSubsystem* SaveSub = BoundSaveSubsystem.Get();
+
+		Main->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+		[
+			SNew(SBorder)
+			.BorderImage(BrushDesktopCard.Get())
+			.Padding(16.0f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
+						.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
+						.Text(FText::FromString(bPendingNewSaveSlot ? TEXT("确认开新档") : TEXT("新的存档")))
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+					[
+						SNew(SBox).Visibility(bPendingNewSaveSlot ? EVisibility::Collapsed : EVisibility::Visible)
+						[
+							BuildActionButton(TEXT("开新档"), LakesideUI::AccentMint, LakesideUI::TextPrimary, [WeakHud]() { if (WeakHud.IsValid()) WeakHud->RequestNewSaveSlot(); }, 13, FMargin(18.0f, 9.0f))
+						]
+					]
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 6.0f, 0.0f, 0.0f)
+				[
+					SNew(STextBlock)
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+					.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+					.Text(FText::FromString(TEXT("开新档会先保存当前进度，再进入全新开局")))
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 10.0f, 0.0f, 0.0f)
+				[
+					SNew(SBox).Visibility(bPendingNewSaveSlot ? EVisibility::Visible : EVisibility::Collapsed)
+					[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 10.0f, 0.0f)
+					[
+						BuildActionButton(TEXT("确认开新档"), LakesideUI::AccentMint, LakesideUI::TextPrimary, [WeakHud]() { if (WeakHud.IsValid()) WeakHud->ConfirmNewSaveSlot(); }, 13, FMargin(18.0f, 9.0f))
+					]
+					+ SHorizontalBox::Slot().AutoWidth()
+					[
+						BuildActionButton(TEXT("取消"), LakesideUI::BgCard, LakesideUI::TextPrimary, [WeakHud]() { if (WeakHud.IsValid()) WeakHud->CancelSaveSlotAction(); }, 13, FMargin(18.0f, 9.0f))
+					]
+					]
+				]
+			]
+		];
+
+		if (SaveSub)
+		{
+			const TArray<FLakesideSaveSlotSummary> Slots = SaveSub->ListSaveSlots();
+			if (Slots.Num() == 0)
+			{
+				Main->AddSlot().AutoHeight()
+				[
+					SNew(STextBlock)
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
+					.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+					.Text(FText::FromString(TEXT("还没有存档记录")))
+				];
+			}
+			for (const FLakesideSaveSlotSummary& Summary : Slots)
+			{
+				const FString SlotName = Summary.SlotName;
+				const bool bPendingDelete = (PendingDeleteSaveSlot == SlotName);
+				TSharedRef<SVerticalBox> CardBody = SNew(SVerticalBox);
+				CardBody->AddSlot().AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 16))
+						.ColorAndOpacity(FSlateColor(LakesideUI::TextPrimary))
+						.Text(FText::FromString(Summary.DisplayName))
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+					[
+						SNew(SBox).Visibility(Summary.bIsCurrent ? EVisibility::Visible : EVisibility::Collapsed)
+						[
+							BuildPillBadge(TEXT("当前使用中"), LakesideUI::AccentMint, LakesideUI::AccentMint, 11)
+						]
+					]
+				];
+				CardBody->AddSlot().AutoHeight().Padding(0.0f, 6.0f, 0.0f, 0.0f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 18.0f, 0.0f)
+					[
+						SNew(SBox).Visibility(Summary.bIsCorrupt ? EVisibility::Collapsed : EVisibility::Visible)
+						[
+						SNew(STextBlock)
+						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
+						.ColorAndOpacity(FSlateColor(LakesideUI::AccentMint))
+						.Text(FText::FromString(FString::Printf(TEXT("¥%d"), Summary.Balance)))
+						]
+					]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 18.0f, 0.0f)
+					[
+						SNew(SBox).Visibility(Summary.bIsCorrupt ? EVisibility::Collapsed : EVisibility::Visible)
+						[
+						SNew(STextBlock)
+						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
+						.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
+						.Text(FText::FromString(FString::Printf(TEXT("已完成 %d 单"), Summary.DeliveredCommissionCount)))
+						]
+					]
+					+ SHorizontalBox::Slot().AutoWidth()
+					[
+						SNew(SBox).Visibility(Summary.bIsCorrupt ? EVisibility::Visible : EVisibility::Collapsed)
+						[
+						SNew(STextBlock)
+						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
+						.ColorAndOpacity(FSlateColor(LakesideUI::AccentRed))
+						.Text(FText::FromString(TEXT("这个存档读不出来了")))
+						]
+					]
+				];
+				CardBody->AddSlot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 0.0f)
+				[
+					SNew(SBox).Visibility(Summary.bIsCorrupt ? EVisibility::Collapsed : EVisibility::Visible)
+					[
+					SNew(STextBlock)
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+					.ColorAndOpacity(FSlateColor(LakesideUI::TextMuted))
+					.Text(FText::FromString(Summary.LastSavedText))
+					]
+				];
+				CardBody->AddSlot().AutoHeight().Padding(0.0f, 8.0f, 0.0f, 0.0f)
+				[
+					SNew(SBox).Visibility(Summary.bIsCurrent ? EVisibility::Visible : EVisibility::Collapsed)
+					[
+					SNew(STextBlock)
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+					.ColorAndOpacity(FSlateColor(LakesideUI::TextMuted))
+					.Text(FText::FromString(TEXT("当前正在使用这个存档")))
+					]
+				];
+				CardBody->AddSlot().AutoHeight().Padding(0.0f, 10.0f, 0.0f, 0.0f)
+				[
+					SNew(SBox).Visibility(Summary.bIsCurrent ? EVisibility::Collapsed : EVisibility::Visible)
+					[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 10.0f, 0.0f)
+					[
+						SNew(SBox).Visibility((!Summary.bIsCorrupt && !bPendingDelete) ? EVisibility::Visible : EVisibility::Collapsed)
+						[
+						BuildActionButton(TEXT("读取"), LakesideUI::AccentMint, LakesideUI::TextPrimary, [WeakHud, SlotName]() { if (WeakHud.IsValid()) WeakHud->SwitchSaveSlot(SlotName); }, 13, FMargin(18.0f, 9.0f))
+						]
+					]
+					+ SHorizontalBox::Slot().AutoWidth()
+					[
+						SNew(SBox).Visibility(bPendingDelete ? EVisibility::Collapsed : EVisibility::Visible)
+						[
+						BuildActionButton(TEXT("删除"), LakesideUI::BgCard, LakesideUI::TextPrimary, [WeakHud, SlotName]() { if (WeakHud.IsValid()) WeakHud->RequestDeleteSaveSlot(SlotName); }, 13, FMargin(18.0f, 9.0f))
+						]
+					]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 10.0f, 0.0f)
+					[
+						SNew(SBox).Visibility(bPendingDelete ? EVisibility::Visible : EVisibility::Collapsed)
+						[
+						BuildActionButton(TEXT("确认删除"), LakesideUI::AccentRed, LakesideUI::TextPrimary, [WeakHud, SlotName]() { if (WeakHud.IsValid()) WeakHud->ConfirmDeleteSaveSlot(SlotName); }, 13, FMargin(18.0f, 9.0f))
+						]
+					]
+					+ SHorizontalBox::Slot().AutoWidth()
+					[
+						SNew(SBox).Visibility(bPendingDelete ? EVisibility::Visible : EVisibility::Collapsed)
+						[
+						BuildActionButton(TEXT("取消"), LakesideUI::BgCard, LakesideUI::TextPrimary, [WeakHud]() { if (WeakHud.IsValid()) WeakHud->CancelSaveSlotAction(); }, 13, FMargin(18.0f, 9.0f))
+						]
+					]
+					]
+				];
+
+				Main->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 10.0f)
+				[
+					SNew(SBorder)
+					.BorderImage(BrushDesktopCard.Get())
+					.Padding(16.0f)
+					[
+						CardBody
+					]
+				];
+			}
+		}
+	}
 
 	TSharedRef<SWidget> MainContent = Main;
-	if (OsPage == 0)
+	if (OsPage == 0 || OsPage == 5)
 	{
 		MainContent = SNew(SScrollBox)
 			+ SScrollBox::Slot()[Main];
@@ -2839,7 +3118,7 @@ TSharedRef<SWidget> ALakesideHUD::BuildDesktopView()
 							SNew(STextBlock)
 							.Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
 							.ColorAndOpacity(FSlateColor(LakesideUI::TextSecondary))
-							.Text(FText::FromString(PageNames[FMath::Clamp(OsPage, 0, 4)]))
+							.Text(FText::FromString(PageNames[FMath::Clamp(OsPage, 0, 5)]))
 						]
 						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 10.0f, 0.0f)
 						[

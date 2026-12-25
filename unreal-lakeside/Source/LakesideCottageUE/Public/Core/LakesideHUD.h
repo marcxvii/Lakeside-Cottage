@@ -27,7 +27,7 @@ struct FSlateBrush;
  * - Minimal center reticle + short action prompt
  * - WoW-style collapsible quest tracker (toggle with L) showing pending and completed items
  * - Framed smartphone UI (M) with chat bubbles, task checklist, and furniture preview tabs
- * - Framed Lakeside OS desktop UI (F in study) with clickable sidebar: mail, commissions, shop, finance, display
+ * - Framed Lakeside OS desktop UI (F in study) with clickable sidebar: mail, commissions, shop, finance, display, saves
  */
 UCLASS()
 class LAKESIDECOTTAGEUE_API ALakesideHUD : public AHUD
@@ -79,7 +79,26 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Lakeside|HUD")
 	bool IsDesktopOpen() const { return bDeviceOpen && bDesktop; }
 
-	/** Lakeside OS page: 0 mail, 1 commission, 2 furniture shop, 3 finance, 4 display settings. */
+	/** Lakeside OS saves page actions. Delete always takes two clicks. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
+	void RequestNewSaveSlot();
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
+	void ConfirmNewSaveSlot();
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
+	void SwitchSaveSlot(const FString& SlotName);
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
+	void RequestDeleteSaveSlot(const FString& SlotName);
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
+	void ConfirmDeleteSaveSlot(const FString& SlotName);
+
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
+	void CancelSaveSlotAction();
+
+	/** Lakeside OS page: 0 mail, 1 commission, 2 furniture shop, 3 finance, 4 display settings, 5 saves. */
 	UFUNCTION(BlueprintPure, Category = "Lakeside|HUD")
 	int32 GetOsPageIndex() const { return OsPage; }
 
@@ -236,6 +255,8 @@ private:
 	bool bQuestTrackerExpanded = true;
 	int32 OsPage = 0;
 	int32 PhoneTab = 0;
+	bool bPendingNewSaveSlot = false;
+	FString PendingDeleteSaveSlot;
 	TArray<FChatLine> ChatLines;
 	bool bReplied = false;
 	bool bSeededCommissionConversation = false;

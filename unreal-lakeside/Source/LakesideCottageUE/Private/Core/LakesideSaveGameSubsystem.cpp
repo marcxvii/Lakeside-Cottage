@@ -36,6 +36,80 @@ namespace
 		Clean.TrimStartAndEndInline();
 		return Clean.IsEmpty() ? FString(TEXT("LakesideSave01")) : Clean;
 	}
+
+	// Slot identity is case-insensitive: the Windows file system is too, so
+	// "-LakesideSave=lakesidesave01" must still match LakesideSave01.sav when
+	// deciding which slot is current (and which deletions to refuse).
+	bool SlotNamesEqual(const FString& A, const FString& B)
+	{
+		return A.Equals(B, ESearchCase::IgnoreCase);
+	}
+
+	// Set by SwitchToSaveSlot and CreateNewSaveSlot right before OpenLevel.
+	// A world subsystem is rebuilt for the reloaded level, so the choice has
+	// to survive in process static storage for Initialize to pick it up.
+	// It also outranks the -LakesideSave command line after that point: in QA
+	// runs the command line still says DisplayTrial during the reload.
+	FString GSwitchedSlotOverride;
+
+	FString GetSaveGamesDir()
+	{
+		return FPaths::ProjectSavedDir() / TEXT("SaveGames");
+	}
+
+	FString MakeSlotDisplayName(const FString& InSlotName)
+	{
+		const FString Prefix = TEXT("LakesideSave");
+		if (InSlotName.StartsWith(Prefix))
+		{
+			const FString Tail = InSlotName.Mid(Prefix.Len());
+			bool bAllDigits = !Tail.IsEmpty();
+			for (const TCHAR Ch : Tail)
+			{
+				if (!FChar::IsDigit(Ch))
+				{
+					bAllDigits = false;
+					break;
+				}
+			}
+			if (bAllDigits)
+			{
+				return FString::Printf(TEXT("存档 %d"), FCString::Atoi(*Tail));
+			}
+		}
+		return InSlotName;
+	}
+
+	int32 CountDeliveredCommissions(const ULakesideSaveGame* Typed)
+	{
+		TSet<FName> DeliveredIds;
+		if (Typed->CommissionState == ELakesideCommissionState::Delivered)
+		{
+			DeliveredIds.Add(TEXT("shed_cleanup"));
+		}
+		for (const FLakesideCommissionRecord& Record : Typed->CommissionRecords)
+		{
+			if (Record.State == ELakesideCommissionState::Delivered && !Record.Id.IsNone())
+			{
+				DeliveredIds.Add(Record.Id);
+			}
+		}
+		return DeliveredIds.Num();
+	}
+
+	FString FormatLastSavedText(const FString& Path)
+	{
+		FDateTime Stamp = IFileManager::Get().GetTimeStamp(*Path);
+		if (Stamp.GetTicks() <= 0)
+		{
+			return TEXT("保存时间未知");
+		}
+		// FileManager timestamps are UTC; shift by the local UTC offset.
+		const FDateTime LocalStamp = Stamp + (FDateTime::Now() - FDateTime::UtcNow());
+		return FString::Printf(TEXT("%04d年%02d月%02d日 %02d时%02d分"),
+			LocalStamp.GetYear(), LocalStamp.GetMonth(), LocalStamp.GetDay(),
+			LocalStamp.GetHour(), LocalStamp.GetMinute());
+	}
 }
 
 void ULakesideSaveGameSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -92,27 +166,88 @@ void ULakesideSaveGameSubsystem::EnsureData()
 
 FString ULakesideSaveGameSubsystem::ResolveSlotName() const
 {
+	// A slot chosen in this process (switch or new game) wins, so the level
+	// reload after OpenLevel lands back on the chosen slot even when the
+	// command line still names the QA starting slot.
+	if (!GSwitchedSlotOverride.IsEmpty())
+	{
+		return GSwitchedSlotOverride;
+	}
+	// The command line stays the startup slot of record: every check_*.py
+	// run passes -LakesideSave=DisplayTrial and is never steered by a stale
+	// pointer left behind by an earlier interactive session.
 	FString Value;
 	if (FParse::Value(FCommandLine::Get(), TEXT("LakesideSave="), Value))
 	{
 		return SanitizeSlotName(Value);
+	}
+	// No command line: reopen the slot the player last switched to, if its
+	// file is still there. The test slot is never used as a startup slot.
+	FString PointerValue;
+	if (FFileHelper::LoadFileToString(PointerValue, *GetPointerSavePath()))
+	{
+		PointerValue.TrimStartAndEndInline();
+		const FString PointerSlot = SanitizeSlotName(PointerValue);
+		if (!SlotNamesEqual(PointerSlot, TEXT("DisplayTrial"))
+			&& IFileManager::Get().FileExists(*GetFinalSavePathFor(PointerSlot)))
+		{
+			return PointerSlot;
+		}
 	}
 	return TEXT("LakesideSave01");
 }
 
 FString ULakesideSaveGameSubsystem::GetFinalSavePath() const
 {
-	return FPaths::ProjectSavedDir() / TEXT("SaveGames") / (SlotName + TEXT(".sav"));
+	return GetFinalSavePathFor(SlotName);
 }
 
 FString ULakesideSaveGameSubsystem::GetTempSavePath() const
 {
-	return FPaths::ProjectSavedDir() / TEXT("SaveGames") / (SlotName + TEXT(".tmp"));
+	return GetSaveGamesDir() / (SlotName + TEXT(".tmp"));
+}
+
+FString ULakesideSaveGameSubsystem::GetFinalSavePathFor(const FString& InSlotName) const
+{
+	return GetSaveGamesDir() / (InSlotName + TEXT(".sav"));
+}
+
+FString ULakesideSaveGameSubsystem::GetPointerSavePath() const
+{
+	return GetSaveGamesDir() / TEXT("LakesideLastSlot.txt");
+}
+
+void ULakesideSaveGameSubsystem::RememberActiveSlot(const FString& InSlotName) const
+{
+	GSwitchedSlotOverride = InSlotName;
+	// Best effort only: the in-process override above already guides the
+	// level reload. The file just makes the choice survive a restart, and
+	// it is written temp-then-move like the saves themselves.
+	const FString Dir = GetSaveGamesDir();
+	IFileManager& FM = IFileManager::Get();
+	FM.MakeDirectory(*Dir, true);
+	const FString TmpPath = Dir / TEXT("LakesideLastSlot.tmp");
+	if (FFileHelper::SaveStringToFile(InSlotName, *TmpPath))
+	{
+		FM.Move(*GetPointerSavePath(), *TmpPath, true, true);
+	}
+}
+
+bool ULakesideSaveGameSubsystem::OpenMainLevel()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: cannot reload level without a world"));
+		return false;
+	}
+	UGameplayStatics::OpenLevel(World, TEXT("/Game/Maps/Lakeside_Main"));
+	return true;
 }
 
 void ULakesideSaveGameSubsystem::SetForceSaveFailureForTest(bool bForce)
 {
-	const bool bAllowed = FParse::Param(FCommandLine::Get(), TEXT("AgentMode")) && SlotName == TEXT("DisplayTrial");
+	const bool bAllowed = FParse::Param(FCommandLine::Get(), TEXT("AgentMode")) && SlotNamesEqual(SlotName, TEXT("DisplayTrial"));
 	if (bForce && !bAllowed)
 	{
 		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: QA save-failure hook ignored outside AgentMode DisplayTrial slot (slot=%s)"), *SlotName);
@@ -232,6 +367,7 @@ bool ULakesideSaveGameSubsystem::LoadFromDisk()
 	}
 	SaveData->bPierLit = Typed->bPierLit;
 	SaveData->bLakeHouse2Lit = Typed->bLakeHouse2Lit;
+	bLoadedSave = true;
 	return true;
 }
 
@@ -259,11 +395,278 @@ void ULakesideSaveGameSubsystem::ResetSaveData()
 	SaveData->CompletedTargets.Reset();
 	SaveData->PaintedWalls.Reset();
 	SaveData->SelectedPaintIndex = 0;
+	// A reset slot is a genuinely fresh opening: neutral brightness and
+	// contrast, and no loaded journey. The time-of-day preset itself is not
+	// stored in the slot; a fresh subsystem starts on the day preset and
+	// re-reads these display values when the level reloads.
+	SaveData->BrightnessOffsetEV = 0.0f;
+	SaveData->ContrastScale = 1.0f;
 	SaveData->CommissionRecords.Reset();
 	SaveData->bPierLit = false;
 	SaveData->bLakeHouse2Lit = false;
+	bLoadedSave = false;
 	SaveToDisk();
 	UE_LOG(LogLakeside, Log, TEXT("SaveGameSubsystem: save reset (slot=%s)"), *SlotName);
+}
+
+TArray<FLakesideSaveSlotSummary> ULakesideSaveGameSubsystem::ListSaveSlots() const
+{
+	TArray<FLakesideSaveSlotSummary> Summaries;
+	TArray<FString> Files;
+	const FString Dir = GetSaveGamesDir();
+	IFileManager::Get().FindFiles(Files, *Dir, TEXT("*.sav"));
+	Files.Sort();
+
+	for (const FString& Entry : Files)
+	{
+		// FindFiles may return bare names or full paths depending on the
+		// platform file manager; reduce either form to the slot name.
+		FString BaseName = FPaths::GetBaseFilename(Entry);
+		BaseName.TrimStartAndEndInline();
+		if (BaseName.IsEmpty())
+		{
+			continue;
+		}
+		const FString EntrySlot = SanitizeSlotName(BaseName);
+		// The QA slot stays out of the player list unless it is in use, so
+		// nobody can read or delete an automation slot from the OS page.
+		if (SlotNamesEqual(EntrySlot, TEXT("DisplayTrial")) && !SlotNamesEqual(EntrySlot, SlotName))
+		{
+			continue;
+		}
+
+		FLakesideSaveSlotSummary Summary;
+		Summary.SlotName = EntrySlot;
+		Summary.DisplayName = MakeSlotDisplayName(EntrySlot);
+		Summary.bIsCurrent = SlotNamesEqual(EntrySlot, SlotName);
+
+		const FString Path = GetFinalSavePathFor(EntrySlot);
+		Summary.LastSavedText = FormatLastSavedText(Path);
+
+		// Read-only header check, mirroring LoadFromDisk. Listing must never
+		// quarantine or otherwise touch the file it is describing.
+		TArray<uint8> Bytes;
+		if (!FFileHelper::LoadFileToArray(Bytes, *Path) || Bytes.Num() == 0)
+		{
+			Summary.bIsCorrupt = true;
+			Summaries.Add(Summary);
+			continue;
+		}
+		Summary.FileSizeBytes = Bytes.Num();
+
+		const bool bHeaderValid = Bytes.Num() >= SaveHeaderBytes
+			&& FMemory::Memcmp(Bytes.GetData(), SaveMagic, 4) == 0
+			&& *reinterpret_cast<const uint32*>(Bytes.GetData() + 4) == SaveFormatVersion
+			&& *reinterpret_cast<const uint32*>(Bytes.GetData() + 8) == static_cast<uint32>(Bytes.Num() - SaveHeaderBytes)
+			&& *reinterpret_cast<const uint32*>(Bytes.GetData() + 12) == FCrc::MemCrc32(Bytes.GetData() + SaveHeaderBytes, Bytes.Num() - SaveHeaderBytes);
+		if (!bHeaderValid)
+		{
+			Summary.bIsCorrupt = true;
+			Summaries.Add(Summary);
+			continue;
+		}
+
+		TArray<uint8> Payload;
+		Payload.SetNumUninitialized(Bytes.Num() - SaveHeaderBytes);
+		FMemory::Memcpy(Payload.GetData(), Bytes.GetData() + SaveHeaderBytes, Payload.Num());
+		USaveGame* Loaded = UGameplayStatics::LoadGameFromMemory(Payload);
+		ULakesideSaveGame* Typed = Cast<ULakesideSaveGame>(Loaded);
+		if (!Typed)
+		{
+			Summary.bIsCorrupt = true;
+			Summaries.Add(Summary);
+			continue;
+		}
+		Summary.Balance = FMath::Max(0, Typed->Balance);
+		Summary.DeliveredCommissionCount = CountDeliveredCommissions(Typed);
+		Summaries.Add(Summary);
+	}
+
+	Summaries.Sort([](const FLakesideSaveSlotSummary& A, const FLakesideSaveSlotSummary& B)
+	{
+		if (A.bIsCurrent != B.bIsCurrent)
+		{
+			return A.bIsCurrent;
+		}
+		return A.SlotName < B.SlotName;
+	});
+	return Summaries;
+}
+
+bool ULakesideSaveGameSubsystem::SwitchToSaveSlot(const FString& TargetSlotName)
+{
+	FString Trimmed = TargetSlotName;
+	Trimmed.TrimStartAndEndInline();
+	if (Trimmed.IsEmpty())
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: switch refused, empty slot name"));
+		return false;
+	}
+	const FString TargetSlot = SanitizeSlotName(TargetSlotName);
+	if (SlotNamesEqual(TargetSlot, SlotName))
+	{
+		return true;
+	}
+	if (!SaveToDisk())
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: switch to %s aborted, saving current slot %s failed"), *TargetSlot, *SlotName);
+		return false;
+	}
+	if (!IFileManager::Get().FileExists(*GetFinalSavePathFor(TargetSlot)))
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: switch refused, slot file missing: %s"), *TargetSlot);
+		return false;
+	}
+
+	const FString OriginalSlot = SlotName;
+	SlotName = TargetSlot;
+	if (!LoadFromDisk())
+	{
+		SlotName = OriginalSlot;
+		RememberActiveSlot(OriginalSlot);
+		LoadFromDisk();
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: switch to %s failed, restored slot %s"), *TargetSlot, *OriginalSlot);
+		return false;
+	}
+	RememberActiveSlot(TargetSlot);
+	if (!OpenMainLevel())
+	{
+		SlotName = OriginalSlot;
+		RememberActiveSlot(OriginalSlot);
+		LoadFromDisk();
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: switch to %s aborted, level reload unavailable, restored slot %s"), *TargetSlot, *OriginalSlot);
+		return false;
+	}
+	UE_LOG(LogLakeside, Log, TEXT("SaveGameSubsystem: switched to slot %s, reloading level"), *TargetSlot);
+	return true;
+}
+
+bool ULakesideSaveGameSubsystem::CreateNewSaveSlot(const FString& DesiredSlotName)
+{
+	IFileManager& FM = IFileManager::Get();
+	FString NewSlot;
+
+	FString Trimmed = DesiredSlotName;
+	Trimmed.TrimStartAndEndInline();
+	if (Trimmed.IsEmpty())
+	{
+		for (int32 Index = 1; Index <= 999; ++Index)
+		{
+			const FString Candidate = FString::Printf(TEXT("LakesideSave%02d"), Index);
+			if (!SlotNamesEqual(Candidate, SlotName) && !FM.FileExists(*GetFinalSavePathFor(Candidate)))
+			{
+				NewSlot = Candidate;
+				break;
+			}
+		}
+	}
+	else
+	{
+		const FString BaseSlot = SanitizeSlotName(DesiredSlotName);
+		// The test slot must never become a player slot through this API:
+		// the list hides it and deletion is refused, so it would be locked
+		// out of the saves page forever.
+		if (SlotNamesEqual(BaseSlot, TEXT("DisplayTrial")))
+		{
+			UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: new slot refused, name is the test slot"));
+			return false;
+		}
+		NewSlot = BaseSlot;
+		int32 Suffix = 2;
+		while (SlotNamesEqual(NewSlot, SlotName) || FM.FileExists(*GetFinalSavePathFor(NewSlot)))
+		{
+			NewSlot = FString::Printf(TEXT("%s%02d"), *BaseSlot, Suffix++);
+			if (Suffix > 999)
+			{
+				UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: no free slot name near %s"), *BaseSlot);
+				return false;
+			}
+		}
+	}
+	if (NewSlot.IsEmpty())
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: no free slot name found"));
+		return false;
+	}
+
+	// Snapshot first so a failed create can put the current journey back
+	// exactly as it was, instead of leaving the clean defaults behind.
+	const FLakesideSaveSnapshot Snapshot = CaptureSaveSnapshot();
+	const bool bWasLoadedSave = bLoadedSave;
+	if (!SaveToDisk())
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: new slot %s aborted, saving current slot %s failed"), *NewSlot, *SlotName);
+		return false;
+	}
+
+	const FString OriginalSlot = SlotName;
+	SlotName = NewSlot;
+	ResetSaveData();
+	if (!FM.FileExists(*GetFinalSavePath()))
+	{
+		SlotName = OriginalSlot;
+		RememberActiveSlot(OriginalSlot);
+		RestoreSaveSnapshot(Snapshot);
+		bLoadedSave = bWasLoadedSave;
+		SaveToDisk();
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: creating slot %s failed, restored slot %s"), *NewSlot, *OriginalSlot);
+		return false;
+	}
+	RememberActiveSlot(NewSlot);
+	if (!OpenMainLevel())
+	{
+		SlotName = OriginalSlot;
+		RememberActiveSlot(OriginalSlot);
+		RestoreSaveSnapshot(Snapshot);
+		bLoadedSave = bWasLoadedSave;
+		SaveToDisk();
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: creating slot %s aborted, level reload unavailable, restored slot %s"), *NewSlot, *OriginalSlot);
+		return false;
+	}
+	UE_LOG(LogLakeside, Log, TEXT("SaveGameSubsystem: created slot %s from %s, reloading level"), *NewSlot, *OriginalSlot);
+	return true;
+}
+
+bool ULakesideSaveGameSubsystem::DeleteSaveSlot(const FString& TargetSlotName)
+{
+	FString Trimmed = TargetSlotName;
+	Trimmed.TrimStartAndEndInline();
+	if (Trimmed.IsEmpty())
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: delete refused, empty slot name"));
+		return false;
+	}
+	const FString TargetSlot = SanitizeSlotName(TargetSlotName);
+	if (SlotNamesEqual(TargetSlot, TEXT("DisplayTrial")))
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: delete refused for the test slot"));
+		return false;
+	}
+	if (SlotNamesEqual(TargetSlot, SlotName) || (!GSwitchedSlotOverride.IsEmpty() && SlotNamesEqual(TargetSlot, GSwitchedSlotOverride)))
+	{
+		UE_LOG(LogLakeside, Warning, TEXT("SaveGameSubsystem: delete refused for the slot in use: %s"), *TargetSlot);
+		return false;
+	}
+
+	IFileManager& FM = IFileManager::Get();
+	const FString SavPath = GetFinalSavePathFor(TargetSlot);
+	const bool bExisted = FM.FileExists(*SavPath);
+	FM.Delete(*SavPath);
+	FM.Delete(*(GetSaveGamesDir() / (TargetSlot + TEXT(".tmp"))));
+	FM.Delete(*(GetSaveGamesDir() / (TargetSlot + TEXT(".corrupt"))));
+
+	FString PointerValue;
+	if (FFileHelper::LoadFileToString(PointerValue, *GetPointerSavePath()))
+	{
+		PointerValue.TrimStartAndEndInline();
+		if (SlotNamesEqual(SanitizeSlotName(PointerValue), TargetSlot))
+		{
+			FM.Delete(*GetPointerSavePath());
+		}
+	}
+	const bool bGone = !FM.FileExists(*SavPath);
+	UE_LOG(LogLakeside, Log, TEXT("SaveGameSubsystem: delete slot %s existed=%d gone=%d"), *TargetSlot, bExisted ? 1 : 0, bGone ? 1 : 0);
+	return bExisted && bGone;
 }
 
 int32 ULakesideSaveGameSubsystem::GetBalance() const

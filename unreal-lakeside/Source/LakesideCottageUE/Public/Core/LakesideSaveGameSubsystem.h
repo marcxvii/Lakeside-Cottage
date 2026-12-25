@@ -32,6 +32,38 @@ struct FLakesideSaveSnapshot
  * so a crash mid-write can never corrupt the last good save.
  * A different slot can be selected with -LakesideSave=<name> (used by QA runs).
  */
+/** Read-only summary of one slot file on disk, for the Lakeside OS save page.
+ *  Building a summary never mutates the live SaveData payload. */
+USTRUCT(BlueprintType)
+struct LAKESIDECOTTAGEUE_API FLakesideSaveSlotSummary
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Lakeside|Save")
+	FString SlotName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Lakeside|Save")
+	FString DisplayName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Lakeside|Save")
+	int32 Balance = 160;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Lakeside|Save")
+	int32 DeliveredCommissionCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Lakeside|Save")
+	FString LastSavedText;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Lakeside|Save")
+	bool bIsCurrent = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Lakeside|Save")
+	bool bIsCorrupt = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Lakeside|Save")
+	int64 FileSizeBytes = 0;
+};
+
 UCLASS()
 class LAKESIDECOTTAGEUE_API ULakesideSaveGameSubsystem : public UWorldSubsystem
 {
@@ -184,12 +216,39 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Save")
 	FString GetSlotName() const { return SlotName; }
 
+	/** Summaries of every player slot on disk. The DisplayTrial QA slot is
+	 *  hidden unless it is the slot currently in use, so it can never be
+	 *  deleted from the player UI by accident. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	TArray<FLakesideSaveSlotSummary> ListSaveSlots() const;
+
+	/** Saves the current slot, loads the target slot and reloads the whole
+	 *  level, so furniture, stains, lights and spawn state can never leak
+	 *  across slots. Aborts (and restores the old slot) on any failure. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	bool SwitchToSaveSlot(const FString& TargetSlotName);
+
+	/** Saves the current slot, then enters a brand new clean slot (auto-named
+	 *  LakesideSave02, LakesideSave03 and so on when no name is given) and
+	 *  reloads the level into the fresh opening. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	bool CreateNewSaveSlot(const FString& DesiredSlotName = TEXT(""));
+
+	/** Deletes a non-current, non-test slot file. The current slot and the
+	 *  DisplayTrial QA slot are always refused. */
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Save")
+	bool DeleteSaveSlot(const FString& TargetSlotName);
+
 private:
 	void EnsureData();
 	void QuarantineCorruptSave(const FString& FinalPath);
 	FString GetFinalSavePath() const;
 	FString GetTempSavePath() const;
+	FString GetFinalSavePathFor(const FString& InSlotName) const;
+	FString GetPointerSavePath() const;
 	FString ResolveSlotName() const;
+	void RememberActiveSlot(const FString& InSlotName) const;
+	bool OpenMainLevel();
 	void RetryApplyBeacon();
 
 	UPROPERTY()

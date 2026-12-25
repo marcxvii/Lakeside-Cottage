@@ -117,6 +117,12 @@ namespace LakesideDisplayQA
 		bool bWave2Shot = false;
 		bool bWave3Shot = false;
 		bool bWave3VerifyReload = false;
+		bool bSaveSlotQA = false;
+		bool bSaveSlotTravelPending = false;
+		bool bSaveSlotReloaded = false;
+		bool bSaveSlotShotPending = false;
+		int32 SaveSlotSub = 0;
+		float SaveSlotStageAt = 0;
 		int32 Wave3Clicks = 0;
 		bool Wave3LightWasOn = false;
 		int32 Wave3BalanceBefore = 0;
@@ -7353,11 +7359,277 @@ namespace LakesideDisplayQA
 			}
 		}
 
+		void MoveSaveSlotShots()
+		{
+			const FString SrcDir = FPaths::ProjectSavedDir() / TEXT("Screenshots/WindowsEditor");
+			const FString DstDir = FPaths::ProjectSavedDir() / TEXT("SaveSlotShots");
+			IFileManager& FM = IFileManager::Get();
+			FM.MakeDirectory(*DstDir, true);
+			const TCHAR* Names[] = {
+				TEXT("ss_01_slots_page"), TEXT("ss_02_new_slot"), TEXT("ss_03_back_to_trial")};
+			for (const TCHAR* Name : Names)
+			{
+				const FString Src = SrcDir / (FString(Name) + TEXT(".png"));
+				const FString Dst = DstDir / (FString(Name) + TEXT(".png"));
+				if (FM.FileExists(*Src))
+				{
+					FM.Move(*Dst, *Src, true, false);
+				}
+			}
+		}
+
+		// Multi-slot save chain inside one isolated process. CreateNew and
+		// SwitchToSaveSlot reload the whole level; the core ticker survives
+		// that travel (Tick reacquires the new pawn from GWorld), so the
+		// stages below verify each slot after its reload, in order:
+		// seed DisplayTrial, shoot the saves page, create SlotTestA, verify
+		// the clean slot, switch back, verify the seeded values returned,
+		// then delete SlotTestA for good.
+		bool TickSaveSlotShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			UWorld* World = PC->GetWorld();
+			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			auto* Save = World ? World->GetSubsystem<ULakesideSaveGameSubsystem>() : nullptr;
+			auto Fail = [this](const TCHAR* Reason)
+			{
+				UE_LOG(LogLakeside, Error, TEXT("SaveSlotQA failed stage=%d sub=%d reason=%s"), ProbeStage, SaveSlotSub, Reason);
+				FPlatformMisc::RequestExit(false, TEXT("SaveSlotQA.Failed"));
+				return false;
+			};
+			if (!HUD || !Save) return Fail(TEXT("missing hud or save subsystem"));
+			auto SlotFileExists = [](const FString& Slot)
+			{
+				return IFileManager::Get().FileExists(*(FPaths::ProjectSavedDir() / TEXT("SaveGames") / (Slot + TEXT(".sav"))));
+			};
+			auto FindSummary = [Save](const FString& Slot, FLakesideSaveSlotSummary& Out) -> bool
+			{
+				for (const FLakesideSaveSlotSummary& Summary : Save->ListSaveSlots())
+				{
+					if (Summary.SlotName == Slot)
+					{
+						Out = Summary;
+						return true;
+					}
+				}
+				return false;
+			};
+			auto OpenSavesPage = [&]() -> bool
+			{
+				if (Pawn->IsOpeningIntroLocked() || HUD->IsOpeningIntroVisible()) return false;
+				Pawn->SetActorLocation(FVector(240, 20, 124), false, nullptr, ETeleportType::TeleportPhysics);
+				PC->SetControlRotation(FRotator(0, 0, 0));
+				if (!HUD->IsDesktopOpen())
+				{
+					HUD->CloseDevice();
+					HUD->ToggleDevice(true);
+				}
+				if (!HUD->IsDesktopOpen()) return false;
+				HUD->SetOsPage(5);
+				return HUD->GetOsPageIndex() == 5;
+			};
+			auto TakeShot = [this](const TCHAR* Name) -> bool
+			{
+				if (!bSaveSlotShotPending)
+				{
+					FScreenshotRequest::RequestScreenshot(FString(Name), true, false);
+					bSaveSlotShotPending = true;
+					return false;
+				}
+				if (FScreenshotRequest::IsScreenshotRequested()) return false;
+				bSaveSlotShotPending = false;
+				return true;
+			};
+
+			if (ProbeStage == 0)
+			{
+				if (SaveSlotSub == 0)
+				{
+					if (Save->GetSlotName() != TEXT("DisplayTrial")) return Fail(TEXT("startup slot is not DisplayTrial"));
+					Save->DeleteSaveSlot(TEXT("SlotTestA"));
+					Save->ResetSaveData();
+					Save->SetBalance(2310, false);
+					Save->SetCommissionState(ELakesideCommissionState::Delivered, 1200, 0, false);
+					Save->SetBrightnessOffsetEV(0.5f, false);
+					Save->SetContrastScale(1.15f, false);
+					if (!Save->SaveToDisk()) return Fail(TEXT("seeding DisplayTrial failed"));
+					SaveSlotStageAt = Age;
+					SaveSlotSub = 1;
+				}
+				if (SaveSlotSub == 1)
+				{
+					if (!OpenSavesPage())
+					{
+						if (Age - SaveSlotStageAt > 30.f) return Fail(TEXT("saves page did not open"));
+						return true;
+					}
+					SaveSlotSub = 2;
+				}
+				if (SaveSlotSub == 2)
+				{
+					if (!TakeShot(TEXT("ss_01_slots_page"))) return true;
+					SaveSlotSub = 3;
+				}
+				if (SaveSlotSub == 3)
+				{
+					FLakesideSaveSlotSummary Trial;
+					if (!FindSummary(TEXT("DisplayTrial"), Trial)) return Fail(TEXT("DisplayTrial missing from slot list"));
+					UE_LOG(LogLakeside, Display, TEXT("SaveSlotQA list trial current=%d balance=%d delivered=%d corrupt=%d size=%lld saved=%s"),
+						Trial.bIsCurrent ? 1 : 0, Trial.Balance, Trial.DeliveredCommissionCount,
+						Trial.bIsCorrupt ? 1 : 0, Trial.FileSizeBytes, *Trial.LastSavedText);
+					if (!Trial.bIsCurrent || Trial.Balance != 2310 || Trial.DeliveredCommissionCount < 1 || Trial.bIsCorrupt ||
+						Trial.LastSavedText.IsEmpty() || !Trial.LastSavedText.Contains(TEXT("年")) ||
+						Trial.LastSavedText.Contains(TEXT("/")) || Trial.FileSizeBytes <= 0)
+						return Fail(TEXT("DisplayTrial summary mismatch"));
+					if (Save->DeleteSaveSlot(TEXT("DisplayTrial"))) return Fail(TEXT("deleting the test slot was allowed"));
+					if (Save->DeleteSaveSlot(Save->GetSlotName())) return Fail(TEXT("deleting the current slot was allowed"));
+					if (!Save->CreateNewSaveSlot(TEXT("SlotTestA"))) return Fail(TEXT("CreateNewSaveSlot returned false"));
+					if (Save->GetSlotName() != TEXT("SlotTestA")) return Fail(TEXT("slot did not switch in memory"));
+					bSaveSlotTravelPending = true;
+					bSaveSlotReloaded = false;
+					SaveSlotStageAt = Age;
+					ProbeStage = 1;
+					SaveSlotSub = 0;
+					return true;
+				}
+				return true;
+			}
+			if (ProbeStage == 1)
+			{
+				if (!bSaveSlotReloaded)
+				{
+					if (Age - SaveSlotStageAt > 60.f) return Fail(TEXT("new slot level reload timed out"));
+					return true;
+				}
+				if (SaveSlotSub == 0)
+				{
+					UE_LOG(LogLakeside, Display, TEXT("SaveSlotQA after-create slot=%s balance=%d deliveredState=%d brightness=%.2f contrast=%.2f loaded=%d"),
+						*Save->GetSlotName(), Save->GetBalance(), int32(Save->GetCommissionState()),
+						Save->GetBrightnessOffsetEV(), Save->GetContrastScale(), Save->HasLoadedSave() ? 1 : 0);
+					if (Save->GetSlotName() != TEXT("SlotTestA") || Save->GetBalance() != 160 ||
+						Save->GetToolLevel() != 1 || Save->GetCommissionState() != ELakesideCommissionState::NotAccepted ||
+						!FMath::IsNearlyEqual(Save->GetBrightnessOffsetEV(), 0.0f, 0.001f) ||
+						!FMath::IsNearlyEqual(Save->GetContrastScale(), 1.0f, 0.001f))
+						return Fail(TEXT("new slot is not a clean opening"));
+					FLakesideSaveSlotSummary Fresh;
+					if (!FindSummary(TEXT("SlotTestA"), Fresh) || !Fresh.bIsCurrent || Fresh.Balance != 160 ||
+						Fresh.DeliveredCommissionCount != 0 || Fresh.bIsCorrupt)
+						return Fail(TEXT("new slot summary mismatch"));
+					SaveSlotStageAt = Age;
+					SaveSlotSub = 1;
+				}
+				if (SaveSlotSub == 1)
+				{
+					if (!OpenSavesPage())
+					{
+						if (Age - SaveSlotStageAt > 30.f) return Fail(TEXT("saves page did not reopen after create"));
+						return true;
+					}
+					SaveSlotSub = 2;
+				}
+				if (SaveSlotSub == 2)
+				{
+					if (!TakeShot(TEXT("ss_02_new_slot"))) return true;
+					SaveSlotSub = 3;
+				}
+				if (SaveSlotSub == 3)
+				{
+					if (Save->DeleteSaveSlot(TEXT("SlotTestA"))) return Fail(TEXT("deleting the fresh current slot was allowed"));
+					if (!Save->SwitchToSaveSlot(TEXT("DisplayTrial"))) return Fail(TEXT("SwitchToSaveSlot returned false"));
+					bSaveSlotTravelPending = true;
+					bSaveSlotReloaded = false;
+					SaveSlotStageAt = Age;
+					ProbeStage = 2;
+					SaveSlotSub = 0;
+					return true;
+				}
+				return true;
+			}
+			if (ProbeStage == 2)
+			{
+				if (!bSaveSlotReloaded)
+				{
+					if (Age - SaveSlotStageAt > 60.f) return Fail(TEXT("switch back level reload timed out"));
+					return true;
+				}
+				if (SaveSlotSub == 0)
+				{
+					UE_LOG(LogLakeside, Display, TEXT("SaveSlotQA after-switch slot=%s balance=%d deliveredState=%d brightness=%.2f contrast=%.2f"),
+						*Save->GetSlotName(), Save->GetBalance(), int32(Save->GetCommissionState()),
+						Save->GetBrightnessOffsetEV(), Save->GetContrastScale());
+					if (Save->GetSlotName() != TEXT("DisplayTrial") || Save->GetBalance() != 2310 ||
+						Save->GetCommissionState() != ELakesideCommissionState::Delivered ||
+						!FMath::IsNearlyEqual(Save->GetBrightnessOffsetEV(), 0.5f, 0.001f) ||
+						!FMath::IsNearlyEqual(Save->GetContrastScale(), 1.15f, 0.001f))
+						return Fail(TEXT("seeded slot did not round-trip"));
+					FLakesideSaveSlotSummary Trial;
+					if (!FindSummary(TEXT("DisplayTrial"), Trial) || !Trial.bIsCurrent || Trial.Balance != 2310 ||
+						Trial.DeliveredCommissionCount < 1 || Trial.bIsCorrupt)
+						return Fail(TEXT("seeded slot summary mismatch after switch"));
+					SaveSlotStageAt = Age;
+					SaveSlotSub = 1;
+				}
+				if (SaveSlotSub == 1)
+				{
+					if (!OpenSavesPage())
+					{
+						if (Age - SaveSlotStageAt > 30.f) return Fail(TEXT("saves page did not reopen after switch"));
+						return true;
+					}
+					SaveSlotSub = 2;
+				}
+				if (SaveSlotSub == 2)
+				{
+					if (!TakeShot(TEXT("ss_03_back_to_trial"))) return true;
+					SaveSlotSub = 3;
+				}
+				if (SaveSlotSub == 3)
+				{
+					if (Save->DeleteSaveSlot(TEXT("DisplayTrial"))) return Fail(TEXT("deleting the test slot was allowed at the end"));
+					if (!Save->DeleteSaveSlot(TEXT("SlotTestA"))) return Fail(TEXT("deleting SlotTestA failed"));
+					if (SlotFileExists(TEXT("SlotTestA"))) return Fail(TEXT("SlotTestA file still on disk"));
+					FLakesideSaveSlotSummary Leftover;
+					if (FindSummary(TEXT("SlotTestA"), Leftover)) return Fail(TEXT("SlotTestA still listed after delete"));
+					if (Save->DeleteSaveSlot(TEXT("SlotTestA"))) return Fail(TEXT("deleting a missing slot reported success"));
+					MoveSaveSlotShots();
+					UE_LOG(LogLakeside, Display, TEXT("SaveSlotQA completed create reload switch reload delete"));
+					FPlatformMisc::RequestExit(false, TEXT("SaveSlotQA.Done"));
+					return false;
+				}
+				return true;
+			}
+			return Fail(TEXT("invalid stage"));
+		}
+
 		bool Tick(float Delta)
 		{
 			APlayerController* PC = Player.Get();
 			ALakesideCharacter* Pawn = PC ? Cast<ALakesideCharacter>(PC->GetPawn()) : nullptr;
-			if (!Pawn) return false;
+			if (Pawn && !IsValid(Pawn)) Pawn = nullptr;
+			if (!Pawn && bSaveSlotQA && GWorld)
+			{
+				// CreateNew and Switch reload the whole level. The core
+				// ticker outlives that travel, so reacquire the pawn from
+				// the new world and let TickSaveSlotShot verify the slot
+				// it landed on. Returning true keeps polling during load.
+				if (APlayerController* NewPC = GWorld->GetFirstPlayerController())
+				{
+					Player = NewPC;
+					PC = NewPC;
+					Pawn = Cast<ALakesideCharacter>(PC->GetPawn());
+					if (Pawn && !IsValid(Pawn)) Pawn = nullptr;
+					if (Pawn && bSaveSlotTravelPending)
+					{
+						bSaveSlotTravelPending = false;
+						bSaveSlotReloaded = true;
+						const ULakesideSaveGameSubsystem* LandedSave = Pawn->GetWorld()
+							? Pawn->GetWorld()->GetSubsystem<ULakesideSaveGameSubsystem>() : nullptr;
+						UE_LOG(LogLakeside, Display, TEXT("SaveSlotQA level reload settled slot=%s pawn=%s"),
+							LandedSave ? *LandedSave->GetSlotName() : TEXT("none"),
+							*Pawn->GetActorLocation().ToString());
+					}
+				}
+			}
+			if (!Pawn) return bSaveSlotQA;
 			Age += Delta;
 			auto Key = [PC](FKey K, EInputEvent Event)
 			{
@@ -7376,14 +7648,14 @@ namespace LakesideDisplayQA
 				UE_LOG(LogLakeside, Error, TEXT("DeviceQA replayed opening after load"));
 				FPlatformMisc::RequestExit(false, TEXT("DeviceQA.Failed")); return false;
 			}
-			if (Pawn->IsOpeningIntroLocked() && Age > 6)
+			if (Pawn->IsOpeningIntroLocked() && Age > 6 && !bSaveSlotQA)
 			{
 				UE_LOG(LogLakeside, Error, TEXT("DisplayQA could not dismiss the introduction"));
 				return false;
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRepairStandShot || bToolPillShot || bRenoShot || bPaintPersistShot || bPaintFeelShot || bSettlementShot || bWave1Shot || bWave2Shot || bWave3Shot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot || bHomeExtrasShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRepairStandShot || bToolPillShot || bRenoShot || bPaintPersistShot || bPaintFeelShot || bSettlementShot || bWave1Shot || bWave2Shot || bWave3Shot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot || bHomeExtrasShot || bSaveSlotQA) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -7405,6 +7677,7 @@ namespace LakesideDisplayQA
 			if (bWave1Shot) return TickWave1Shot(PC, Pawn);
 			if (bWave2Shot) return TickWave2Shot(PC, Pawn);
 			if (bWave3Shot) return TickWave3Shot(PC, Pawn);
+			if (bSaveSlotQA) return TickSaveSlotShot(PC, Pawn);
 			if (bRepairStandShot) return TickRepairStandShot(PC, Pawn);
 			if (bToolPillShot) return TickToolPillShot(PC, Pawn);
 			if (bRepairShot) return TickRepairShot(PC, Pawn);
@@ -7530,6 +7803,16 @@ namespace LakesideDisplayQA
 			FString Slot;
 			if (!World || !FParse::Param(FCommandLine::Get(), TEXT("AgentMode")) ||
 				!FParse::Value(FCommandLine::Get(), TEXT("LakesideSave="), Slot) || Slot != TEXT("DisplayTrial")) return;
+			// SaveSlotQA reloads the level twice in one process, and the
+			// reload re-runs this route. The first ticker already survives
+			// the travel, so a second registration must not happen.
+			static bool bSaveSlotRouteRegistered = false;
+			const bool bSaveSlotParam = FParse::Param(FCommandLine::Get(), TEXT("SaveSlotQA"));
+			if (bSaveSlotParam)
+			{
+				if (bSaveSlotRouteRegistered) return;
+				bSaveSlotRouteRegistered = true;
+			}
 			FRun Run;
 			Run.Player = World->GetFirstPlayerController();
 			Run.bArrivalQA = FParse::Param(FCommandLine::Get(), TEXT("ArrivalQA"));
@@ -7556,6 +7839,7 @@ namespace LakesideDisplayQA
 			Run.bWave3Shot = FParse::Param(FCommandLine::Get(), TEXT("Wave3Shot"));
 			Run.bWave3VerifyReload = FParse::Param(FCommandLine::Get(), TEXT("Wave3VerifyReload"));
 			if (Run.bWave3VerifyReload) Run.bWave3Shot = true;
+			Run.bSaveSlotQA = bSaveSlotParam;
 			Run.bRepairShot = FParse::Param(FCommandLine::Get(), TEXT("RepairShot"));
 			Run.bRepairStandShot = FParse::Param(FCommandLine::Get(), TEXT("RepairStandShot"));
 			Run.bToolPillShot = FParse::Param(FCommandLine::Get(), TEXT("ToolPillShot"));
