@@ -29,11 +29,15 @@ result = json.loads(next((saved / "Logs").glob("*.result.json")).read_text(encod
 assert result["reason"] == "ok" and result["log"]["errors"] == 0, (result["reason"], result["log"])
 log = (saved / "Logs/LakesideCottageUE.log").read_text(encoding="utf-8-sig")
 assert "slot=DisplayTrial" in log
-assert "CarryQA completed pickup blocked drop tool install reset reload" in log
+assert "CarryQA completed pickup blocked drop tool install reset reload bounce slide silent interrupt" in log
+assert "CarryQA bounce sampled" in log and "CarryQA slide sampled" in log and "CarryQA landed sampled" in log
+assert "CarryQA slide reset sampled" in log and "CarryQA silent interrupt sampled" in log
+assert "occupied=1 savelabel=1 stats=1" in log
 stages = re.findall(r"CarryQA stage=(\d+) carried=(\d+) installed=(\d+)", log)
-assert len(stages) == 13, stages
+assert len(stages) == 22, stages
+assert [int(s[0]) for s in stages] == list(range(22)), stages
 shots = sorted((saved / "Screenshots/WindowsEditor").glob("*.png"))
-assert len(shots) == 4, shots
+assert len(shots) == 8, shots
 report = {"exit_code": status, "stages": stages, "screenshots": [str(p) for p in shots]}
 (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 print(json.dumps(report, indent=2))

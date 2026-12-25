@@ -19,6 +19,11 @@ ALakesideCarryItemActor::ALakesideCarryItemActor()
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
 
+	VisualPivot = CreateDefaultSubobject<USceneComponent>(TEXT("VisualPivot"));
+	VisualPivot->SetupAttachment(SceneRoot);
+	VisualPivot->SetRelativeLocation(FVector::ZeroVector);
+	VisualPivot->SetRelativeScale3D(FVector::OneVector);
+
 	ItemMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ItemMesh"));
 	ItemMesh->SetupAttachment(SceneRoot);
 	ItemMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 23.0f));
@@ -69,7 +74,7 @@ void ALakesideCarryItemActor::BeginPlay()
 		auto Part = [&](FVector Center, FVector Size, bool bLog = false)
 		{
 			auto* Piece = NewObject<UStaticMeshComponent>(this);
-			Piece->SetupAttachment(SceneRoot);
+			Piece->SetupAttachment(VisualPivot ? VisualPivot.Get() : SceneRoot.Get());
 			Piece->SetStaticMesh(bLog ? LogMesh : static_cast<UStaticMesh*>(ItemMesh->GetStaticMesh()));
 			Piece->SetMaterial(0,bLog ? Wood : Steel);
 			Piece->SetRelativeLocation(Center);
@@ -96,15 +101,78 @@ void ALakesideCarryItemActor::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+	if (bInstallSliding)
+	{
+		InstallSlideTimer += DeltaTime;
+		const float T = FMath::Clamp(InstallSlideTimer / 0.26f, 0.0f, 1.0f);
+		const float Ease = 1.0f - FMath::Pow(1.0f - T, 3.0f);
+		// Rotate faster than translation so the rack aligns before its corners
+		// sweep the slot neighbours, plus a capped low arc (sin ends at 0) so a
+		// mid-slide corner clears hearth edges without feeling floaty.
+		const float RotEase = 1.0f - FMath::Pow(1.0f - T, 4.5f);
+		const float ArcLift = FMath::Clamp(FVector::Distance(InstallFromTransform.GetLocation(), InstallToTransform.GetLocation()) * 0.12f, 0.0f, 12.0f);
+		const FVector Loc = FMath::Lerp(InstallFromTransform.GetLocation(), InstallToTransform.GetLocation(), Ease)
+			+ FVector(0.0f, 0.0f, FMath::Sin(T * PI) * ArcLift);
+		const FQuat Rot = FQuat::Slerp(InstallFromTransform.GetRotation(), InstallToTransform.GetRotation(), RotEase);
+		SetActorLocationAndRotation(Loc, Rot.Rotator());
+		if (T < 1.0f)
+		{
+			return;
+		}
+		bInstallSliding = false;
+		SetActorLocationAndRotation(InstallToTransform.GetLocation(), InstallToTransform.GetRotation().Rotator());
+		if (ItemMesh)
+		{
+			ItemMesh->SetCollisionProfileName(TEXT("BlockAll"));
+			ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		}
+		if (ALakesideInstallSlotActor* Slot = PendingInstallSlot.Get())
+		{
+			Slot->NotifyInstallLanded();
+		}
+		PendingInstallSlot.Reset();
+		if (UWorld* World = GetWorld())
+		{
+			if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
+			{
+				Audio->PlayCarryInstall(GetActorLocation());
+			}
+		}
+		if (VisualPivot)
+		{
+			VisualPivot->SetRelativeScale3D(FVector::OneVector);
+		}
+		bBouncing = true;
+		BounceTimer = 0.0f;
+		return;
+	}
+
 	if (bBouncing)
 	{
 		BounceTimer += DeltaTime;
 		const float T = FMath::Clamp(BounceTimer / 0.24f, 0.0f, 1.0f);
 		const float Squash = FMath::Sin(T * PI) * 0.09f;
-		ItemMesh->SetRelativeScale3D(FVector(ItemScale.X + Squash * 0.5f, ItemScale.Y + Squash * 0.5f, ItemScale.Z - Squash));
+		// M2 firewood pieces live on VisualPivot; a non-M2 fallback actor has no
+		// pivot children and its visible mesh is ItemMesh, so bounce that instead.
+		const bool bPivotHasVisuals = VisualPivot && VisualPivot->GetAttachChildren().Num() > 0;
+		if (bPivotHasVisuals)
+		{
+			VisualPivot->SetRelativeScale3D(FVector(1.0f + Squash * 0.5f, 1.0f + Squash * 0.5f, 1.0f - Squash));
+		}
+		else if (ItemMesh)
+		{
+			ItemMesh->SetRelativeScale3D(FVector(ItemScale.X + Squash * 0.5f, ItemScale.Y + Squash * 0.5f, ItemScale.Z - Squash));
+		}
 		if (T >= 1.0f)
 		{
-			ItemMesh->SetRelativeScale3D(ItemScale);
+			if (VisualPivot)
+			{
+				VisualPivot->SetRelativeScale3D(FVector::OneVector);
+			}
+			if (!bPivotHasVisuals && ItemMesh)
+			{
+				ItemMesh->SetRelativeScale3D(ItemScale);
+			}
 			bBouncing = false;
 			SetActorTickEnabled(false);
 		}
@@ -192,6 +260,12 @@ void ALakesideCarryItemActor::PickUp(ALakesideCharacter* Interactor)
 	bIsCarried = true;
 	bBouncing = false;
 	BounceTimer = 0.0f;
+	bInstallSliding = false;
+	PendingInstallSlot.Reset();
+	if (VisualPivot)
+	{
+		VisualPivot->SetRelativeScale3D(FVector::OneVector);
+	}
 	CarryingCharacter = Interactor;
 	Interactor->SetCarriedItem(this);
 
@@ -280,6 +354,10 @@ void ALakesideCarryItemActor::PutDown(const FVector& WorldLocation, const FRotat
 			Audio->PlayCarryDrop(SafeLoc);
 		}
 	}
+	if (VisualPivot)
+	{
+		VisualPivot->SetRelativeScale3D(FVector::OneVector);
+	}
 	bBouncing = true;
 	BounceTimer = 0.0f;
 	SetActorTickEnabled(true);
@@ -291,6 +369,16 @@ void ALakesideCarryItemActor::SnapInstallToSlot(ALakesideInstallSlotActor* Slot,
 	{
 		return;
 	}
+	// Duplicate non-silent installs are ignored; a silent (re)load cancels any
+	// in-flight slide below and lands instantly instead.
+	if (bInstallSliding && !bSilent)
+	{
+		return;
+	}
+	if (bIsInstalled && !bInstallSliding)
+	{
+		return;
+	}
 	if (ALakesideCharacter* Char = CarryingCharacter.Get())
 	{
 		if (Char->GetCarriedItem() == this)
@@ -298,27 +386,51 @@ void ALakesideCarryItemActor::SnapInstallToSlot(ALakesideInstallSlotActor* Slot,
 			Char->SetCarriedItem(nullptr);
 		}
 	}
+	CarryingCharacter.Reset();
 	bIsCarried = false;
+	// Commit completion immediately, even mid-slide: occupancy, errand refresh
+	// and the save label land now so save/exit during the slide cannot lose it.
+	// Sound, burst and toast are deferred to landing (NotifyInstallLanded).
 	bIsInstalled = true;
-	SetActorLocationAndRotation(Slot->GetActorLocation(), Slot->GetActorRotation());
+	bBouncing = false;
+	BounceTimer = 0.0f;
+	if (VisualPivot)
+	{
+		VisualPivot->SetRelativeScale3D(FVector::OneVector);
+	}
+	if (bSilent)
+	{
+		bInstallSliding = false;
+		InstallSlideTimer = 0.0f;
+		PendingInstallSlot.Reset();
+		SetActorLocationAndRotation(Slot->GetActorLocation(), Slot->GetActorRotation());
+		if (ItemMesh)
+		{
+			ItemMesh->SetCollisionProfileName(TEXT("BlockAll"));
+			ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		}
+		Slot->MarkInstalled(this, true);
+		SetActorTickEnabled(false);
+		return;
+	}
+	InstallFromTransform = GetActorTransform();
+	InstallToTransform = FTransform(Slot->GetActorRotation(), Slot->GetActorLocation(), FVector::OneVector);
+	InstallSlideTimer = 0.0f;
+	PendingInstallSlot = Slot;
+	bInstallSliding = true;
 	if (ItemMesh)
 	{
-		ItemMesh->SetCollisionProfileName(TEXT("BlockAll"));
-		ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		ItemMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	}
-	Slot->MarkInstalled(this, bSilent);
-	if (!bSilent)
+	Slot->MarkInstalled(this, true);
+	if (UWorld* World = GetWorld())
 	{
-		if (UWorld* World = GetWorld())
+		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
 		{
-			if (ULakesideAudioSubsystem* Audio = World->GetSubsystem<ULakesideAudioSubsystem>())
-			{
-				Audio->PlayCarryInstall(GetActorLocation());
-			}
+			Sub->RefreshAndBroadcastStats();
+			Sub->PersistCompletedTargets();
 		}
 	}
-	bBouncing = true;
-	BounceTimer = 0.0f;
 	SetActorTickEnabled(true);
 }
 
@@ -334,6 +446,13 @@ void ALakesideCarryItemActor::ResetCarryState()
 	bIsCarried = false;
 	bIsInstalled = false;
 	bBouncing = false;
+	bInstallSliding = false;
+	InstallSlideTimer = 0.0f;
+	PendingInstallSlot.Reset();
+	if (VisualPivot)
+	{
+		VisualPivot->SetRelativeScale3D(FVector::OneVector);
+	}
 	CarryingCharacter.Reset();
 	SetActorTransform(InitialTransform);
 	if (ItemMesh)

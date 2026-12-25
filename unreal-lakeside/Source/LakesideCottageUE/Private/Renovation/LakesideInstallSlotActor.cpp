@@ -114,13 +114,23 @@ void ALakesideInstallSlotActor::MarkInstalled(ALakesideCarryItemActor* Item, boo
 	}
 	if (!bSilent)
 	{
-		if (UWorld* World = GetWorld())
+		NotifyInstallLanded();
+	}
+}
+
+void ALakesideInstallSlotActor::NotifyInstallLanded()
+{
+	if (!bOccupied || bLandedNotified)
+	{
+		return;
+	}
+	bLandedNotified = true;
+	if (UWorld* World = GetWorld())
+	{
+		if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
 		{
-			if (ULakesideRenovationSubsystem* Sub = World->GetSubsystem<ULakesideRenovationSubsystem>())
-			{
-				Sub->SpawnBurstParticles(GetActorLocation() + FVector(0.0f, 0.0f, 8.0f), FVector::UpVector, FLinearColor(0.84f, 0.72f, 0.50f, 1.0f), 6, 120.0f, 2.2f);
-				Sub->NotifyCarryInstalled(this);
-			}
+			Sub->SpawnBurstParticles(GetActorLocation() + FVector(0.0f, 0.0f, 8.0f), FVector::UpVector, FLinearColor(0.84f, 0.72f, 0.50f, 1.0f), 6, 120.0f, 2.2f);
+			Sub->NotifyCarryInstalled(this);
 		}
 	}
 }
@@ -128,6 +138,7 @@ void ALakesideInstallSlotActor::MarkInstalled(ALakesideCarryItemActor* Item, boo
 void ALakesideInstallSlotActor::ResetSlotState()
 {
 	bOccupied = false;
+	bLandedNotified = false;
 	if (ALakesideCarryItemActor* Item = InstalledItem.Get())
 	{
 		InstalledItem.Reset();

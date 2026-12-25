@@ -925,13 +925,23 @@ namespace LakesideDisplayQA
 			return true;
 		}
 		TWeakObjectPtr<AStaticMeshActor> CarryObstacle;
+		bool bCarryBounceSampled = false;
+		bool bCarrySlideSampled = false;
+		bool bCarryLandedSampled = false;
+		bool bCarryInstallSent = false;
+		bool bCarrySlideResetDone = false;
+		bool bCarrySilentInterruptDone = false;
+		bool bCarryDropSent = false;
+		float CarryActionAt = 0.0f;
+		FVector CarryFrom = FVector::ZeroVector;
+		FVector CarryTo = FVector::ZeroVector;
 
 		bool TickCarryShot(APlayerController* PC, ALakesideCharacter* Pawn)
 		{
-			if (ProbeStage == 13)
+			if (ProbeStage == 22)
 			{
 				if (FScreenshotRequest::IsScreenshotRequested()) return true;
-				UE_LOG(LogLakeside, Display, TEXT("CarryQA completed pickup blocked drop tool install reset reload"));
+				UE_LOG(LogLakeside, Display, TEXT("CarryQA completed pickup blocked drop tool install reset reload bounce slide silent interrupt"));
 				FPlatformMisc::RequestExit(false, TEXT("CarryQA.Done")); return false;
 			}
 			auto* World = PC->GetWorld();
@@ -947,6 +957,15 @@ namespace LakesideDisplayQA
 			{
 				UE_LOG(LogLakeside, Error, TEXT("CarryQA failed stage=%d"), ProbeStage);
 				FPlatformMisc::RequestExit(false, TEXT("CarryQA.Failed")); return false;
+			};
+			auto CarryResetClean = [](ALakesideCarryItemActor* It, ALakesideInstallSlotActor* Sl)
+			{
+				return !It->IsInstalled() && !It->IsCarried() && !It->IsInstallSliding() && !It->IsActorTickEnabled()
+					&& !Sl->IsOccupied() && !Sl->HasLandedNotified()
+					&& It->GetActorLocation().Equals(FVector(20,285,36), 0.1)
+					&& It->GetVisualPivotRelativeScale().Equals(FVector::OneVector, 0.001)
+					&& It->GetItemMeshCollisionEnabled() == ECollisionEnabled::QueryAndPhysics
+					&& Sl->IsGuidePadVisible() && Sl->GetGuidePadCollisionEnabled() == ECollisionEnabled::QueryOnly;
 			};
 			if (!Save || !Reno || !Item || !Slot) return Fail();
 			auto Input = [PC](FKey Key)
@@ -1020,9 +1039,39 @@ namespace LakesideDisplayQA
 					// Detach from the actual player before testing loss of a temporary carrier.
 					Item->ResetCarryState(); Item->PickUp(TemporaryCarrier); TemporaryCarrier->Destroy();
 				}
-				if (ProbeStage == 0 || ProbeStage == 1 || ProbeStage == 5)
+				if (ProbeStage == 13 || ProbeStage == 15 || ProbeStage == 17 || ProbeStage == 19)
+				{
+					if (ProbeStage == 17 || ProbeStage == 19) Slot->ResetSlotState();
+					Pawn->SetActorLocation(FVector(20,147,124), false, nullptr, ETeleportType::TeleportPhysics);
+					Pawn->SetCurrentTool(ELakesideTool::Hand);
+				}
+				if (ProbeStage == 14)
+				{
+					bCarryBounceSampled = false;
+					bCarryDropSent = false;
+					PC->SetControlRotation(FRotator(10,90,0));
+				}
+				if (ProbeStage == 16 || ProbeStage == 18 || ProbeStage == 20)
+				{
+					bCarryInstallSent = false;
+					bCarrySlideSampled = false;
+					bCarryLandedSampled = false;
+					bCarrySlideResetDone = false;
+					bCarrySilentInterruptDone = false;
+					Pawn->SetActorLocation(FVector(-22,-390,124), false, nullptr, ETeleportType::TeleportPhysics);
+				}
+				if (ProbeStage == 21)
+				{
+					Slot->ResetSlotState();
+					Item->SnapInstallToSlot(Slot, true);
+					if (!Item->IsInstalled() || Item->IsInstallSliding() || Item->IsActorTickEnabled() || Slot->HasLandedNotified()
+						|| !Item->GetActorLocation().Equals(Slot->GetActorLocation(), 0.1)
+						|| Item->GetItemMeshCollisionEnabled() != ECollisionEnabled::QueryAndPhysics
+						|| !Item->GetVisualPivotRelativeScale().Equals(FVector::OneVector, 0.001)) return Fail();
+				}
+				if (ProbeStage == 0 || ProbeStage == 1 || ProbeStage == 5 || ProbeStage == 13 || ProbeStage == 15 || ProbeStage == 17 || ProbeStage == 19)
 					PC->SetControlRotation((Item->GetActorLocation() + FVector(0,0,25) - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
-				if (ProbeStage >= 6 && ProbeStage <= 8)
+				if ((ProbeStage >= 6 && ProbeStage <= 8) || ProbeStage == 16 || ProbeStage == 18 || ProbeStage == 20)
 					PC->SetControlRotation((Slot->GetActorLocation() - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
 			}
 			if (ProbeFrame == 3)
@@ -1035,19 +1084,145 @@ namespace LakesideDisplayQA
 					if (!World->LineTraceSingleByChannel(Hit,FVector(20,252,150),FVector(20,252,35),ECC_Visibility,Params)
 						|| Hit.GetActor() != CarryObstacle.Get()) return Fail();
 				}
-				if (ProbeStage == 1 || ProbeStage == 2 || ProbeStage == 4 || ProbeStage == 5 || ProbeStage == 6 || ProbeStage == 10 || ProbeStage == 11) Input(EKeys::E);
+				if (ProbeStage == 1 || ProbeStage == 2 || ProbeStage == 4 || ProbeStage == 5 || ProbeStage == 6 || ProbeStage == 10 || ProbeStage == 11
+					|| ProbeStage == 13 || ProbeStage == 14 || ProbeStage == 15 || ProbeStage == 17 || ProbeStage == 19) Input(EKeys::E);
+				if (ProbeStage == 14) { CarryActionAt = Age; bCarryDropSent = true; }
 				if (ProbeStage == 3) Input(EKeys::Two);
 			}
-			if (Age - RenoStageAt < 0.8f) return true;
-			UE_LOG(LogLakeside, Display, TEXT("CarryQA stage=%d carried=%d installed=%d tool=%d location=%s"),
-				ProbeStage, Item->IsCarried(), Item->IsInstalled(), int32(Pawn->GetCurrentTool()), *Item->GetActorLocation().ToString());
-			if (ProbeStage == 0 || ProbeStage == 2 || ProbeStage == 6 || ProbeStage == 8) FScreenshotRequest::RequestScreenshot(true);
-			if ((ProbeStage == 1 || ProbeStage == 2 || ProbeStage == 3 || ProbeStage == 5 || (ProbeStage >= 9 && ProbeStage <= 11)) &&
+			// Early sampling inside the short bounce/slide windows (before the 0.8s gate).
+			// Poll instead of failing on the first frame: a hitch/tick-order frame
+			// near a window edge keeps polling, with a logged fallback only after
+			// the whole window has passed (still requiring the end-state proofs).
+			if (ProbeStage == 14 && bCarryDropSent && !bCarryBounceSampled && Age - CarryActionAt >= 0.07f)
+			{
+				const FVector Pivot = Item->GetVisualPivotRelativeScale();
+				if (!Pivot.Equals(FVector::OneVector, 0.01))
+				{
+					UE_LOG(LogLakeside, Display, TEXT("CarryQA bounce sampled pivot=%s location=%s"), *Pivot.ToString(), *Item->GetActorLocation().ToString());
+					bCarryBounceSampled = true;
+					PC->SetControlRotation((Item->GetActorLocation() + FVector(0,0,20) - Pawn->GetFirstPersonCamera()->GetComponentLocation()).Rotation());
+					FScreenshotRequest::RequestScreenshot(true);
+				}
+				else if (Age - CarryActionAt >= 0.32f) return Fail();
+			}
+			if ((ProbeStage == 16 || ProbeStage == 18 || ProbeStage == 20) && !bCarryInstallSent && Age - RenoStageAt >= 0.45f)
+			{
+				CarryFrom = Item->GetActorLocation();
+				CarryTo = Slot->GetActorLocation();
+				CarryActionAt = Age;
+				bCarryInstallSent = true;
+				Input(EKeys::E);
+				UE_LOG(LogLakeside, Display, TEXT("CarryQA install sent stage=%d from=%s to=%s"), ProbeStage, *CarryFrom.ToString(), *CarryTo.ToString());
+			}
+			if (ProbeStage == 16 && bCarryInstallSent && !bCarrySlideSampled && Age - CarryActionAt >= 0.08f)
+			{
+				const float Elapsed = Age - CarryActionAt;
+				if (Item->IsInstallSliding())
+				{
+					const FVector Loc = Item->GetActorLocation();
+					const double Dist = (CarryTo - CarryFrom).Size();
+					const double Alpha = Dist > 1.0 ? FVector::DotProduct(Loc - CarryFrom, CarryTo - CarryFrom) / (Dist * Dist) : -1.0;
+					if (Dist >= 20.0 && Alpha >= 0.08 && Alpha <= 0.98)
+					{
+						const FName SlotSaveLabel(*Slot->GetActorNameOrLabel());
+						const bool bSaveLabel = Save->GetCompletedTargets().Contains(SlotSaveLabel);
+						const int32 CarryCount = Reno->GetStats().CarryInstalled;
+						UE_LOG(LogLakeside, Display, TEXT("CarryQA slide sampled alpha=%.3f dist=%.1f pivot=%s location=%s occupied=%d savelabel=%d stats=%d"), Alpha, Dist, *Item->GetVisualPivotRelativeScale().ToString(), *Loc.ToString(), Slot->IsOccupied() ? 1 : 0, bSaveLabel ? 1 : 0, CarryCount);
+						if (!Slot->IsOccupied() || !bSaveLabel || CarryCount < 1) return Fail();
+						bCarrySlideSampled = true;
+						FScreenshotRequest::RequestScreenshot(true);
+					}
+					else if (Elapsed >= 0.35f) return Fail();
+				}
+				else if (Elapsed >= 0.50f)
+				{
+					// Hitch skipped the whole slide between QA ticks: accept only
+					// with the committed end-state proofs, and say so in the log.
+					const FName SlotSaveLabel(*Slot->GetActorNameOrLabel());
+					if (!Item->IsInstalled() || !Slot->IsOccupied() || !Save->GetCompletedTargets().Contains(SlotSaveLabel)
+						|| Reno->GetStats().CarryInstalled < 1
+						|| !Item->GetActorLocation().Equals(Slot->GetActorLocation(), 0.1)) return Fail();
+					UE_LOG(LogLakeside, Display, TEXT("CarryQA slide hitch-tolerant sampled location=%s"), *Item->GetActorLocation().ToString());
+					bCarrySlideSampled = true;
+				}
+			}
+			if (ProbeStage == 16 && bCarryInstallSent && bCarrySlideSampled && !bCarryLandedSampled && Age - CarryActionAt >= 0.35f)
+			{
+				if (!Item->IsInstallSliding())
+				{
+					const FVector Pivot = Item->GetVisualPivotRelativeScale();
+					if (!Pivot.Equals(FVector::OneVector, 0.01))
+					{
+						UE_LOG(LogLakeside, Display, TEXT("CarryQA landed sampled pivot=%s location=%s"), *Pivot.ToString(), *Item->GetActorLocation().ToString());
+						bCarryLandedSampled = true;
+						FScreenshotRequest::RequestScreenshot(true);
+					}
+					else if (Age - CarryActionAt >= 0.62f)
+					{
+						if (!Item->IsInstalled() || !Item->GetActorLocation().Equals(Slot->GetActorLocation(), 0.1)) return Fail();
+						UE_LOG(LogLakeside, Display, TEXT("CarryQA landed hitch-tolerant sampled location=%s"), *Item->GetActorLocation().ToString());
+						bCarryLandedSampled = true;
+					}
+				}
+			}
+			if (ProbeStage == 18 && bCarryInstallSent && !bCarrySlideResetDone && Age - CarryActionAt >= 0.08f)
+			{
+				const bool bHitchLanded = !Item->IsInstallSliding() && Age - CarryActionAt >= 0.40f && Item->IsInstalled();
+				if (Item->IsInstallSliding() || bHitchLanded)
+				{
+					UE_LOG(LogLakeside, Display, TEXT("CarryQA slide reset sampled hitch=%d location=%s"), bHitchLanded ? 1 : 0, *Item->GetActorLocation().ToString());
+					Slot->ResetSlotState();
+					if (!CarryResetClean(Item, Slot) || Pawn->GetCarriedItem()) return Fail();
+					bCarrySlideResetDone = true;
+				}
+				else if (Age - CarryActionAt >= 0.40f) return Fail();
+			}
+			if (ProbeStage == 20 && bCarryInstallSent && !bCarrySilentInterruptDone && Age - CarryActionAt >= 0.08f)
+			{
+				if (Item->IsInstallSliding())
+				{
+					UE_LOG(LogLakeside, Display, TEXT("CarryQA silent interrupt sampled location=%s"), *Item->GetActorLocation().ToString());
+					Item->SnapInstallToSlot(Slot, true);
+					if (!Item->IsInstalled() || Item->IsCarried() || Item->IsInstallSliding() || Item->IsActorTickEnabled()
+						|| !Slot->IsOccupied() || Slot->HasLandedNotified() || Slot->IsGuidePadVisible()
+						|| !Item->GetActorLocation().Equals(Slot->GetActorLocation(), 0.1)
+						|| Item->GetItemMeshCollisionEnabled() != ECollisionEnabled::QueryAndPhysics
+						|| !Item->GetVisualPivotRelativeScale().Equals(FVector::OneVector, 0.001)) return Fail();
+					bCarrySilentInterruptDone = true;
+				}
+				else if (Age - CarryActionAt >= 0.40f) return Fail();
+			}
+			if (Age - RenoStageAt < (ProbeStage == 16 || ProbeStage == 18 || ProbeStage == 20 ? 1.3f : 0.8f)) return true;
+			UE_LOG(LogLakeside, Display, TEXT("CarryQA stage=%d carried=%d installed=%d tool=%d location=%s pivot=%s sliding=%d"),
+				ProbeStage, Item->IsCarried(), Item->IsInstalled(), int32(Pawn->GetCurrentTool()), *Item->GetActorLocation().ToString(),
+				*Item->GetVisualPivotRelativeScale().ToString(), Item->IsInstallSliding() ? 1 : 0);
+			if (ProbeStage == 0 || ProbeStage == 2 || ProbeStage == 6 || ProbeStage == 8 || ProbeStage == 21) FScreenshotRequest::RequestScreenshot(true);
+			if ((ProbeStage == 1 || ProbeStage == 2 || ProbeStage == 3 || ProbeStage == 5 || (ProbeStage >= 9 && ProbeStage <= 11)
+				|| ProbeStage == 13 || ProbeStage == 15 || ProbeStage == 17 || ProbeStage == 19) &&
 				(!Item->IsCarried() || Pawn->GetCarriedItem() != Item || Pawn->GetCurrentTool() != ELakesideTool::Hand)) return Fail();
-			if (ProbeStage == 4 && (Item->IsCarried() || !FMath::IsNearlyEqual(Item->GetActorLocation().Z,36.,1.))) return Fail();
-			if ((ProbeStage == 6 || ProbeStage == 8) && (!Item->IsInstalled() || Item->IsCarried() ||
+			if ((ProbeStage == 4 || ProbeStage == 14) && (Item->IsCarried() || !FMath::IsNearlyEqual(Item->GetActorLocation().Z,36.,1.))) return Fail();
+			if (ProbeStage == 14 && (!bCarryBounceSampled || Item->IsActorTickEnabled()
+				|| !Item->GetVisualPivotRelativeScale().Equals(FVector::OneVector, 0.001))) return Fail();
+			if ((ProbeStage == 6 || ProbeStage == 8) && (!Item->IsInstalled() || Item->IsCarried() || Item->IsInstallSliding() ||
+				!Item->GetVisualPivotRelativeScale().Equals(FVector::OneVector, 0.001) ||
 				!Item->GetActorLocation().Equals(Slot->GetActorLocation(),0.1))) return Fail();
-			if (ProbeStage == 7 && (Item->IsInstalled() || Item->IsActorTickEnabled())) return Fail();
+			if (ProbeStage == 16 && (!Item->IsInstalled() || Item->IsCarried() || Item->IsInstallSliding() || !bCarrySlideSampled || !bCarryLandedSampled
+				|| Item->IsActorTickEnabled() || !Slot->IsOccupied() || !Slot->HasLandedNotified()
+				|| Item->GetItemMeshCollisionEnabled() != ECollisionEnabled::QueryAndPhysics
+				|| !Item->GetVisualPivotRelativeScale().Equals(FVector::OneVector, 0.001)
+				|| !Item->GetActorLocation().Equals(Slot->GetActorLocation(),0.1))) return Fail();
+			if (ProbeStage == 18 && (!bCarrySlideResetDone || Pawn->GetCarriedItem() || !CarryResetClean(Item, Slot))) return Fail();
+			if (ProbeStage == 20 && (!bCarrySilentInterruptDone || !Item->IsInstalled() || Item->IsCarried() || Item->IsInstallSliding()
+				|| Item->IsActorTickEnabled() || !Slot->IsOccupied() || Slot->HasLandedNotified() || Slot->IsGuidePadVisible()
+				|| Item->GetItemMeshCollisionEnabled() != ECollisionEnabled::QueryAndPhysics
+				|| !Item->GetVisualPivotRelativeScale().Equals(FVector::OneVector, 0.001)
+				|| !Item->GetActorLocation().Equals(Slot->GetActorLocation(),0.1))) return Fail();
+			if (ProbeStage == 21 && (!Item->IsInstalled() || Item->IsCarried() || Item->IsInstallSliding() || !Slot->IsOccupied() || Slot->HasLandedNotified()
+				|| Item->IsActorTickEnabled() || Item->GetItemMeshCollisionEnabled() != ECollisionEnabled::QueryAndPhysics
+				|| !Item->GetVisualPivotRelativeScale().Equals(FVector::OneVector, 0.001)
+				|| !Item->GetActorLocation().Equals(Slot->GetActorLocation(),0.1))) return Fail();
+			if (ProbeStage == 7 && (Item->IsInstalled() || Item->IsActorTickEnabled() || Item->IsInstallSliding()
+				|| !Item->GetVisualPivotRelativeScale().Equals(FVector::OneVector, 0.001))) return Fail();
 			if (ProbeStage == 12 && (Item->IsCarried() || Item->IsActorTickEnabled() || Pawn->GetCarriedItem() ||
 				!Item->GetActorLocation().Equals(FVector(20,285,36),0.1))) return Fail();
 			ProbeFrame = 0;

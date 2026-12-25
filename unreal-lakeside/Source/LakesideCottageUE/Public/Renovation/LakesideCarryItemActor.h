@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineTypes.h"
 #include "GameFramework/Actor.h"
 #include "Interaction/LakesideInteractable.h"
 #include "LakesideCarryItemActor.generated.h"
@@ -46,6 +47,20 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
 	bool IsInstalled() const { return bIsInstalled; }
 
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	bool IsInstallSliding() const { return bInstallSliding; }
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	FVector GetVisualPivotRelativeScale() const
+	{
+		return VisualPivot ? VisualPivot->GetRelativeScale3D() : FVector::OneVector;
+	}
+
+	ECollisionEnabled::Type GetItemMeshCollisionEnabled() const
+	{
+		return ItemMesh ? ItemMesh->GetCollisionEnabled() : ECollisionEnabled::NoCollision;
+	}
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lakeside|Renovation")
 	FName CarryTag = TEXT("FirewoodRack");
 
@@ -65,6 +80,11 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USceneComponent> SceneRoot;
 
+	// Visible-piece pivot under SceneRoot. Bounce/squash acts here only;
+	// hidden ItemMesh keeps its collision and footprint measurement unchanged.
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<USceneComponent> VisualPivot;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> ItemMesh;
 
@@ -75,4 +95,9 @@ private:
 	bool bIsInstalled = false;
 	float BounceTimer = 0.0f;
 	bool bBouncing = false;
+	bool bInstallSliding = false;
+	float InstallSlideTimer = 0.0f;
+	FTransform InstallFromTransform;
+	FTransform InstallToTransform;
+	TWeakObjectPtr<ALakesideInstallSlotActor> PendingInstallSlot;
 };

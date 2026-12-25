@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineTypes.h"
 #include "GameFramework/Actor.h"
 #include "Interaction/LakesideInteractable.h"
 #include "LakesideInstallSlotActor.generated.h"
@@ -28,11 +29,25 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
 	void MarkInstalled(ALakesideCarryItemActor* Item, bool bSilent = false);
 
+	// Landing celebration only (burst + toast/persist notify). Called once when a
+	// non-silent install slide arrives; MarkInstalled(false) also calls it.
+	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
+	void NotifyInstallLanded();
+
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|Renovation")
 	void ResetSlotState();
 
 	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
 	bool IsOccupied() const { return bOccupied; }
+
+	UFUNCTION(BlueprintPure, Category = "Lakeside|Renovation")
+	bool HasLandedNotified() const { return bLandedNotified; }
+
+	bool IsGuidePadVisible() const { return GuidePadMesh && GuidePadMesh->IsVisible(); }
+	ECollisionEnabled::Type GetGuidePadCollisionEnabled() const
+	{
+		return GuidePadMesh ? GuidePadMesh->GetCollisionEnabled() : ECollisionEnabled::NoCollision;
+	}
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lakeside|Renovation")
 	FName ExpectedCarryTag = TEXT("FirewoodRack");
@@ -53,5 +68,6 @@ protected:
 
 private:
 	bool bOccupied = false;
+	bool bLandedNotified = false;
 	TWeakObjectPtr<ALakesideCarryItemActor> InstalledItem;
 };
