@@ -730,6 +730,11 @@ bool ALakesideHUD::IsToolPromptVisible() const
 	return ToolPill.IsValid() && ToolPill->GetVisibility().IsVisible();
 }
 
+FText ALakesideHUD::GetToolPromptText() const
+{
+	return ToolLabel.IsValid() ? ToolLabel->GetText() : FText::GetEmpty();
+}
+
 bool ALakesideHUD::IsReticleVisible() const
 {
 	return ReticleWidget.IsValid() && ReticleWidget->GetVisibility().IsVisible();
@@ -792,6 +797,7 @@ void ALakesideHUD::RefreshHudChromeVisibility()
 void ALakesideHUD::HandlePromptChanged(bool bHasPrompt, FText PromptText)
 {
 	bHasContextPrompt = bHasPrompt;
+	RefreshToolPrompt();
 	if (!PromptPill.IsValid() || !PromptLabel.IsValid())
 	{
 		return;
@@ -830,6 +836,7 @@ void ALakesideHUD::HandleDisplaySettingsChanged(float BrightnessOffsetEV, float 
 
 void ALakesideHUD::HandleToolChanged(ELakesideTool NewTool, FText DetailText)
 {
+	LastToolPromptTool = NewTool;
 	if (!ToolPill.IsValid() || !ToolLabel.IsValid())
 	{
 		return;
@@ -843,7 +850,24 @@ void ALakesideHUD::HandleToolChanged(ELakesideTool NewTool, FText DetailText)
 
 void ALakesideHUD::HandleRenovationStatsChanged(const FLakesideRenovationStats& Stats)
 {
+	RefreshToolPrompt();
 	RefreshGuide();
+}
+
+void ALakesideHUD::RefreshToolPrompt()
+{
+	if (ALakesideCharacter* Char = BoundCharacter.Get())
+	{
+		const ELakesideTool Tool = Char->GetCurrentTool();
+		const FText DetailText = Char->GetToolDetailText();
+		const bool bShow = (Tool != ELakesideTool::Hand) && !DetailText.IsEmpty();
+		if (Tool == LastToolPromptTool && bShow == bShowToolPrompt &&
+			(!bShow || GetToolPromptText().ToString() == DetailText.ToString()))
+		{
+			return;
+		}
+		HandleToolChanged(Tool, DetailText);
+	}
 }
 
 ELakesideCommissionState ALakesideHUD::GetCommissionState() const

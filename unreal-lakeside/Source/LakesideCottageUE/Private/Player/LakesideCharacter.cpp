@@ -24,6 +24,7 @@
 #include "InputCoreTypes.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
+#include "Interaction/LakesideInteractable.h"
 #include "Interaction/LakesideSeatActor.h"
 #include "Kismet/GameplayStatics.h"
 #include "LakesideCottageUE.h"
@@ -900,20 +901,45 @@ float ALakesideCharacter::GetHammerCooldownSeconds() const
 
 FText ALakesideCharacter::GetToolDetailText() const
 {
+	AActor* Focused = InteractComponent ? InteractComponent->GetFocusedActor() : nullptr;
+	const bool bFocusCanInteract = IsValid(Focused) && Focused->Implements<ULakesideInteractable>() &&
+		ILakesideInteractable::Execute_CanInteract(Focused, const_cast<ALakesideCharacter*>(this));
+	UWorld* World = GetWorld();
+	ULakesideRenovationSubsystem* Reno = World ? World->GetSubsystem<ULakesideRenovationSubsystem>() : nullptr;
+	const FLakesideRenovationStats Stats = Reno ? Reno->GetStats() : FLakesideRenovationStats();
 	const bool bTier2 = GetSaveToolLevel() >= 2;
 	switch (CurrentTool)
 	{
 	case ELakesideTool::Mop:
+		if (Reno && Stats.DirtTotal > 0 && Stats.DirtCleaned >= Stats.DirtTotal)
+		{
+			return FText::FromString(TEXT("污渍都已擦净\n按 1 收起拖把"));
+		}
+		if (bFocusCanInteract && Cast<ALakesideDirtActor>(Focused))
+		{
+			return FText::FromString(bTier2 ? TEXT("按 1 收起拖把\n二级拖把，擦得更快") : TEXT("按 1 收起拖把"));
+		}
 		return FText::FromString(bTier2 ? TEXT("按住左键擦掉污渍\n二级拖把，擦得更快") : TEXT("按住左键擦掉污渍"));
 	case ELakesideTool::Hammer:
+		if (Reno && Stats.RepairsTotal > 0 && Stats.RepairsDone >= Stats.RepairsTotal)
+		{
+			return FText::FromString(TEXT("木板都已钉牢\n按 1 收起锤子"));
+		}
+		if (bFocusCanInteract && Cast<ALakesideRepairSpotActor>(Focused))
+		{
+			return FText::FromString(bTier2 ? TEXT("按 1 收起锤子\n二级锤子，敲得更快") : TEXT("按 1 收起锤子"));
+		}
 		return FText::FromString(bTier2 ? TEXT("点击左键钉牢木板\n二级锤子，敲得更快") : TEXT("点击左键钉牢木板"));
 	case ELakesideTool::Roller:
+		if (bFocusCanInteract && Cast<ALakesidePaintWallActor>(Focused))
+		{
+			return FText::Format(FText::FromString(TEXT("按 C 换色\n当前漆色 {0}")), GetCurrentPaintName());
+		}
 		return FText::Format(FText::FromString(TEXT("按住左键刷墙，按 C 换色\n当前漆色 {0}")), GetCurrentPaintName());
 	case ELakesideTool::Furniture:
 		if (PlacementComponent)
 		{
 			const FLakesideFurnitureItem Item = PlacementComponent->GetCurrentItem();
-			UWorld* World = GetWorld();
 			ULakesideWalletSubsystem* Wallet = World ? World->GetSubsystem<ULakesideWalletSubsystem>() : nullptr;
 			const int32 Balance = Wallet ? Wallet->GetBalance() : 0;
 			return FText::Format(FText::FromString(TEXT("{0}要 ¥{1}，余额 ¥{2}\n{3}\n按 Q 或 R 旋转，按住 Shift 小幅旋转\n按 Tab 换家具，按 5 退出\n按 Z 撤销，对准家具按 X 收起退款")), Item.DisplayName, FText::AsNumber(Item.Price), FText::AsNumber(Balance), PlacementComponent->GetPlacementHint());

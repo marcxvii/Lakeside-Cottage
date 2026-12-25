@@ -112,6 +112,7 @@ namespace LakesideDisplayQA
 		bool bSettlementShot = false;
 		bool bRepairShot = false;
 		bool bRepairStandShot = false;
+		bool bToolPillShot = false;
 		float StandShotStart = 0.f;
 		float StandShotLastClick = -1.f;
 		int32 StandShotClicks = 0;
@@ -1447,6 +1448,151 @@ namespace LakesideDisplayQA
 				ProbeStage, Spot->GetHitsDone(),Elapsed,Board->GetRelativeRotation().Pitch,RepairHitAt > 0 ? Age - RepairHitAt : 0.f,*Pawn->GetInteractComponent()->GetFocusedPrompt().ToString());
 			if (ProbeStage == 0 || ProbeStage == 5) FScreenshotRequest::RequestScreenshot(true);
 			ProbeFrame=0; ++ProbeStage; return true;
+		}
+
+		bool TickToolPillShot(APlayerController* PC, ALakesideCharacter* Pawn)
+		{
+			UWorld* World = PC->GetWorld();
+			auto* HUD = Cast<ALakesideHUD>(PC->GetHUD());
+			auto* Save = World ? World->GetSubsystem<ULakesideSaveGameSubsystem>() : nullptr;
+			auto* Reno = World ? World->GetSubsystem<ULakesideRenovationSubsystem>() : nullptr;
+			ALakesideRepairSpotActor* Spot = nullptr;
+			ALakesideDirtActor* Dirt = nullptr;
+			ALakesidePaintWallActor* Wall = nullptr;
+			for (TActorIterator<ALakesideRepairSpotActor> It(World); It; ++It)
+				if (It->ActorHasTag(TEXT("M2_Repair_Shed"))) Spot = *It;
+			for (TActorIterator<ALakesideDirtActor> It(World); It; ++It)
+				if (It->ActorHasTag(TEXT("M2_Dirt_Porch"))) Dirt = *It;
+			for (TActorIterator<ALakesidePaintWallActor> It(World); It; ++It)
+				if (It->ActorHasTag(TEXT("M2_PaintWall_Living"))) Wall = *It;
+			auto Fail = [&](const TCHAR* Why)
+			{
+				UE_LOG(LogLakeside, Error, TEXT("ToolPillQA failed stage=%d why=%s"), ProbeStage, Why);
+				FPlatformMisc::RequestExit(false, TEXT("ToolPillQA.Failed"));
+				return false;
+			};
+			if (!HUD || !Save || !Reno || !Spot || !Dirt || !Wall) return Fail(TEXT("missing actors"));
+			if (ProbeStage == 10)
+			{
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				UE_LOG(LogLakeside, Display, TEXT("ToolPillQA completed focus clear reset reload"));
+				FPlatformMisc::RequestExit(false, TEXT("ToolPillQA.Done"));
+				return false;
+			}
+			if (bRequestedShot)
+			{
+				if (FScreenshotRequest::IsScreenshotRequested()) return true;
+				bRequestedShot = false;
+				++ProbeStage;
+				ProbeFrame = 0;
+				RenoStageAt = Age;
+				return true;
+			}
+			if (ProbeFrame++ == 0)
+			{
+				RenoStageAt = Age;
+				if (ProbeStage == 0)
+				{
+					Save->ResetSaveData();
+					Reno->ResetAllForPreview();
+					Save->SetToolLevel(1, false);
+					Pawn->SetActorLocation(FVector(-2565, 5880, 124), false, nullptr, ETeleportType::TeleportPhysics);
+					Pawn->SetCurrentTool(ELakesideTool::Hammer);
+					PC->SetControlRotation(FRotator(12.0f, -90.0f, 0.0f));
+				}
+				else if (ProbeStage == 1)
+				{
+					const FVector Eye = Pawn->GetFirstPersonCamera()->GetComponentLocation();
+					PC->SetControlRotation((Spot->GetActorLocation() + FVector(0, 0, 5) - Eye).Rotation());
+				}
+				else if (ProbeStage == 2)
+				{
+					Reno->CompleteAllForPreview();
+				}
+				else if (ProbeStage == 3)
+				{
+					Reno->ResetAllForPreview();
+					Pawn->SetActorLocation(FVector(-675, -120, 124), false, nullptr, ETeleportType::TeleportPhysics);
+					Pawn->SetCurrentTool(ELakesideTool::Mop);
+					PC->SetControlRotation(FRotator(10.0f, 180.0f, 0.0f));
+				}
+				else if (ProbeStage == 4)
+				{
+					const FVector Eye = Pawn->GetFirstPersonCamera()->GetComponentLocation();
+					PC->SetControlRotation((Dirt->GetActorLocation() - Eye).Rotation());
+				}
+				else if (ProbeStage == 5)
+				{
+					Reno->CompleteAllForPreview();
+				}
+				else if (ProbeStage == 6)
+				{
+					Reno->ResetAllForPreview();
+					const FVector StripLocal(0, -Wall->WallDimensions.Y * 0.5f + 0.5f * Wall->WallDimensions.Y / Wall->GetTotalStripCount(), 0.0f);
+					const FVector StripWorld = Wall->GetActorTransform().TransformPosition(StripLocal);
+					const FVector FaceNormal = Wall->GetActorTransform().TransformVector(FVector(1.0, 0.0, 0.0)).GetSafeNormal();
+					Pawn->SetActorLocation(StripWorld + FaceNormal * 215.0f - FVector(0.0, 0.0, 88.0f - 112.0f), false, nullptr, ETeleportType::TeleportPhysics);
+					Pawn->SetCurrentTool(ELakesideTool::Roller);
+					PC->SetControlRotation(FRotator(6.0f, FaceNormal.Rotation().Yaw, 0.0f));
+				}
+				else if (ProbeStage == 7)
+				{
+					const FVector Eye = Pawn->GetFirstPersonCamera()->GetComponentLocation();
+					const FVector Target = Wall->GetActorTransform().TransformPosition(
+						FVector(0, -Wall->WallDimensions.Y * 0.5f + 0.5f * Wall->WallDimensions.Y / Wall->GetTotalStripCount(), Wall->WallDimensions.Z * 0.5f));
+					PC->SetControlRotation((Target - Eye).Rotation());
+				}
+				else if (ProbeStage == 8)
+				{
+					Reno->CompleteAllForPreview();
+					Pawn->SetCurrentTool(ELakesideTool::Hammer);
+					Pawn->SetActorLocation(FVector(-2565, 5880, 124), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetControlRotation(FRotator(12.0f, -90.0f, 0.0f));
+				}
+				else if (ProbeStage == 9)
+				{
+					Save->ResetSaveData();
+					Reno->ResetAllForPreview();
+					if (!Save->LoadFromDisk()) return Fail(TEXT("load from disk"));
+					Reno->RegisterRepairSpot(Spot);
+					Reno->RegisterDirt(Dirt);
+				}
+			}
+			if (Age - RenoStageAt < 0.45f || ProbeFrame < 8) return true;
+			if (!HUD->IsToolPromptVisible()) return Fail(TEXT("tool pill hidden"));
+			struct FStageExpect
+			{
+				const TCHAR* Name;
+				const TCHAR* Expected;
+			};
+			static const FStageExpect Expectations[] = {
+				{ TEXT("tool_pill_0_hammer_unfocused"), TEXT("点击左键钉牢木板") },
+				{ TEXT("tool_pill_1_hammer_aim"), TEXT("按 1 收起锤子") },
+				{ TEXT("tool_pill_2_hammer_all_done"), TEXT("木板都已钉牢\n按 1 收起锤子") },
+				{ TEXT("tool_pill_3_mop_unfocused"), TEXT("按住左键擦掉污渍") },
+				{ TEXT("tool_pill_4_mop_aim"), TEXT("按 1 收起拖把") },
+				{ TEXT("tool_pill_5_mop_all_done"), TEXT("污渍都已擦净\n按 1 收起拖把") },
+				{ TEXT("tool_pill_6_roller_unfocused"), TEXT("按住左键刷墙，按 C 换色\n当前漆色 暖米白") },
+				{ TEXT("tool_pill_7_roller_aim"), TEXT("按 C 换色\n当前漆色 暖米白") },
+				{ TEXT("tool_pill_8_hammer_complete_now"), TEXT("木板都已钉牢\n按 1 收起锤子") },
+				{ TEXT("tool_pill_9_hammer_after_load"), TEXT("点击左键钉牢木板") },
+			};
+			if (ProbeStage < 0 || ProbeStage >= UE_ARRAY_COUNT(Expectations)) return Fail(TEXT("bad stage"));
+			const FText Expected = FText::FromString(Expectations[ProbeStage].Expected);
+			const FText Actual = HUD->GetToolPromptText();
+			if (!Actual.EqualTo(Expected) || !Pawn->GetToolDetailText().EqualTo(Expected))
+			{
+				UE_LOG(LogLakeside, Error, TEXT("ToolPillQA stage=%d expected=[%s] actual=[%s] detail=[%s]"),
+					ProbeStage, *Expected.ToString().Replace(TEXT("\n"), TEXT(" ")),
+					*Actual.ToString().Replace(TEXT("\n"), TEXT(" ")),
+					*Pawn->GetToolDetailText().ToString().Replace(TEXT("\n"), TEXT(" ")));
+				return Fail(TEXT("tool text mismatch"));
+			}
+			UE_LOG(LogLakeside, Display, TEXT("ToolPillQA stage=%d text=%s"),
+				ProbeStage, *Actual.ToString().Replace(TEXT("\n"), TEXT(" ")));
+			FScreenshotRequest::RequestScreenshot(FString(Expectations[ProbeStage].Name), true, false);
+			bRequestedShot = true;
+			return true;
 		}
 
 		bool TickRepairStandShot(APlayerController* PC, ALakesideCharacter* Pawn)
@@ -5669,7 +5815,7 @@ namespace LakesideDisplayQA
 			}
 			if (Pawn->IsOpeningIntroLocked())
 			{
-				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRepairStandShot || bRenoShot || bPaintPersistShot || bPaintFeelShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot || bHomeExtrasShot) ? EKeys::LeftMouseButton : EKeys::E;
+				Held = (bDeviceShot || bDeviceMouseShot || bDeviceScrollShot || bGuideShot || bTrashFlowShot || bRepairShot || bRepairStandShot || bToolPillShot || bRenoShot || bPaintPersistShot || bPaintFeelShot || bSettlementShot || bCleanShot || bCarryShot || bFurnitureShot || bOrderFlowShot || bHomeFlowShot || bHomeExtrasShot) ? EKeys::LeftMouseButton : EKeys::E;
 				Key(Held, IE_Pressed);
 				return true;
 			}
@@ -5689,6 +5835,7 @@ namespace LakesideDisplayQA
 			if (bPaintPersistShot) return TickPaintPersistShot(PC, Pawn);
 			if (bSettlementShot) return TickSettlementShot(PC, Pawn);
 			if (bRepairStandShot) return TickRepairStandShot(PC, Pawn);
+			if (bToolPillShot) return TickToolPillShot(PC, Pawn);
 			if (bRepairShot) return TickRepairShot(PC, Pawn);
 			if (bCleanShot) return TickCleanShot(PC, Pawn);
 			if (bCarryShot) return TickCarryShot(PC, Pawn);
@@ -5835,6 +5982,7 @@ namespace LakesideDisplayQA
 			Run.bSettlementShot = FParse::Param(FCommandLine::Get(), TEXT("SettlementShot"));
 			Run.bRepairShot = FParse::Param(FCommandLine::Get(), TEXT("RepairShot"));
 			Run.bRepairStandShot = FParse::Param(FCommandLine::Get(), TEXT("RepairStandShot"));
+			Run.bToolPillShot = FParse::Param(FCommandLine::Get(), TEXT("ToolPillShot"));
 			Run.bCleanShot = FParse::Param(FCommandLine::Get(), TEXT("CleanShot"));
 			Run.bCarryShot = FParse::Param(FCommandLine::Get(), TEXT("CarryShot"));
 			Run.bGuideShot = FParse::Param(FCommandLine::Get(), TEXT("GuideShot"));

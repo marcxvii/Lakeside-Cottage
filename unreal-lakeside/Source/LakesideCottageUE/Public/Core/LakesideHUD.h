@@ -98,6 +98,7 @@ public:
 	bool IsToolPromptVisible() const;
 	bool IsReticleVisible() const;
 	bool IsQuestTrackerVisible() const;
+	FText GetToolPromptText() const;
 	TSharedPtr<SWidget> GetRootWidget() const { return RootOverlay; }
 
 	UFUNCTION(BlueprintCallable, Category = "Lakeside|HUD")
@@ -121,6 +122,7 @@ private:
 	void InitBrushes();
 	void TryBindToPawn();
 	void RefreshGuide();
+	void RefreshToolPrompt();
 	void RebuildQuestTracker();
 	void RebuildDeviceView();
 	TSharedRef<SWidget> BuildPhoneView();
@@ -225,6 +227,7 @@ private:
 	bool bDesktop = false;
 	bool bHasContextPrompt = false;
 	bool bShowToolPrompt = false;
+	ELakesideTool LastToolPromptTool = ELakesideTool::Hand;
 	bool bQuestTrackerExpanded = true;
 	int32 OsPage = 0;
 	int32 PhoneTab = 0;
