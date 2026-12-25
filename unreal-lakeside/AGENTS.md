@@ -4,7 +4,7 @@
 
 ## 0. 自动接力与制作人协作契约（所有新 Agent 必读）
 - **唯一入口**：新窗口收到「**继续**」「**接着做**」时，依次阅读：
-  1. [HANDOFF.md](./HANDOFF.md)（直接执行其中「一、下一条任务」）
+  1. [HANDOFF.md](./HANDOFF.md)（直接执行其中「二、下一条任务 Wave 3 双线并行扩建」）
   2. 本文件（`unreal-lakeside/AGENTS.md`）
   3. [docs/UE5_BLUEPRINT.md](./docs/UE5_BLUEPRINT.md)（v3.0 徒步 + 装修唯一权威蓝图）
   4. [docs/ROADMAP.md](./docs/ROADMAP.md)

@@ -10,26 +10,26 @@
 
 ## 一、当前精确基线
 
-当前 HEAD 为 a9f36c7。主地图是 Content/Maps/Lakeside_Main.umap，当前共 994 个 Actor。
+代码与地图基线为 a9f36c7。主地图是 Content/Maps/Lakeside_Main.umap，当前共 994 个 Actor。
 
 | 里程碑 | 精确交付物 | 关键回归入口 |
 |---|---|---|
 | Env | UE 5.9、D3D12、SM6、Nanite、软件 Lumen、TSR，官方 MCP 端口 8090 就绪 | Tools/check_env.py |
-| M0 | C++ 工程骨架，第一人称徒步，门和灯和座椅交互 | Build.bat |
+| M0 | C++ 工程骨架，第一人称徒步，门和灯和座椅交互 | D:/ue5.9/UE_5.9/Engine/Build/BatchFiles/Build.bat |
 | M1 | 海岸出生点，飞机降落点，林道，跨溪栈道，Reveal 豁口，自家小屋，对岸棚屋和栈桥 | Tools/check_copy.py |
 | M2 | 翻新六动词。清理、除渍、修补、刷漆、搬运、家具摆放均可真实操作 | 各专项 check 脚本 |
 | M3 | 极简经济和原子存档。老顾首单可接单、交房、结算，工具升二级，对岸棚屋交付后亮灯 | 结算和读档回归 |
 | M4 | 随身手机和窗前电脑正式化。邮件、委托进度、家居商城、财务和显示设置齐备 | 设备相关回归 |
-| M5 | CC0 自然声学和微动态氛围。室内外低通隔离、脚步声、炊烟、浮尘、萤火和炉火均已接入 | Tools/ue_log_digest.py |
+| M5 | CC0 自然声学和微动态氛围。室内外低通隔离、脚步声、炊烟、浮尘、萤火和炉火均已接入 | D:/ue5.9/UE_5.9/Engine/Extras/AgentTools/ue_log_digest.py |
 | Wave 1，f9182cd | 第二单栈桥照明修复，报酬 650 元并点亮栈桥三灯。多委托存档兼容旧档。家具库扩到 10 件。东岭步道和观景台建成 | Tools/check_wave1.py |
 | Wave 2，a9f36c7 | 第二栋石木玻璃湖屋 LakeHouse2 建成。棚屋后墙换实体开窗墙并配暖磨砂玻璃和 Rect Light。东岭加密定向植被 960 个实例。观景台向北延出环湖步道，全长 8710 厘米 | Tools/check_wave2.py |
 
 ### 坐标与资产速查
 
 - 主小屋地板高度 FLOOR_Z 为 36.0 厘米。定义在 Tools/build_lodge_and_forest.py。
-- 水面高度 WATER_Z 为 -180.0 厘米。Wave 2 脚本中同值使用。
-- 内湖中心 LAKE_CENTER 为负 4200，1900。做亲水段和视楔判断时以此为参照。
-- 对岸棚屋 SHED_POS 为负 2600，6200。棚屋带栈桥，是首单翻新点所在地。
+- 水面高度 WATER_Z = -180.0 厘米。Wave 2 脚本中同值使用。
+- 内湖中心 LAKE_CENTER 为 (-4200, 1900)。做亲水段和视楔判断时以此为参照。
+- 对岸棚屋 SHED_POS 为 (-2600, 6200)。棚屋带栈桥，是首单翻新点所在地。
 - 第二栋湖屋 LakeHouse2 中心为 4600，3800。前缀统一用 LakeHouse2_。
 - 东岭观景台中心为 5900，1300。西向可俯瞰湖面和主小屋，是远眺暖光的主要机位。
 - 北端歇脚点 NorthRest 为 1050，7050。Wave 2 环湖步道北延至此，Wave 3 从这里续接。
@@ -70,8 +70,8 @@
 
 ### B. 徒步线 Wave 3
 
-- 环湖步道闭环。从 NorthRest 1050，7050 向西沿北岸延伸，接通对岸棚屋负 2600，6200 和栈桥，再接南岸和海岸出生点林道，形成完整可走的环湖圈。
-- 逐点采样 island_height 并对照 WATER_Z 负 180 控制纵坡。步道纵坡不大于百分之十。过岸段用浅水亲水木栈道或石踏板，一律走干线，不涉水穿模。
+- 环湖步道闭环。从 NorthRest 1050，7050 向西沿北岸延伸，接通对岸棚屋 (-2600, 6200) 和栈桥，再接南岸和海岸出生点林道，形成完整可走的环湖圈。
+- 逐点采样 island_height 并对照 WATER_Z = -180.0 控制纵坡。步道纵坡不大于百分之十。过岸段用浅水亲水木栈道或石踏板，一律走干线，不涉水穿模。
 - 步道安全硬标准。扎地无悬空，接缝无穿模，护栏和膝灯沿用现有语言。转弯和下坡处逐段实走验证，不靠截图猜通行。
 - 北岸和西北岸自然升级。增加岸线芦苇和香蒲带、苔石礁盘、倒木，并分层布松林和远山层次。植被实例继续用定向 ISM 并避让步道本体。
 - 布置一处亲水休息木台。木台必须带支撑柱并采样扎地，严禁悬空。清障视楔，确保从木台望湖通透，并能看见对岸两栋屋的暖光。
@@ -82,8 +82,8 @@
 - 新建 Tools/expand_wave3_content.py。严格幂等，精确标签清理，完成锚点，主程序守卫，缺失材质硬报错。禁止宽泛删除，禁止重复叠加。
 - 同步镜像到 Tools/build_lodge_and_forest.py。同参数同坐标两边一致，改脚本时两处同改，防止重建后丢 Wave 3 内容。
 - 新建 Tools/check_wave3.py。隔离 GPU 回归，临时 UserDir 用完清理，真实存档哈希改前改后比对不变。
-- 验证矩阵全跑。Build.bat 编译零错误。expand_wave3_content.py 连跑两次验幂等。check_wave3.py 通过。check_wave1.py 和 check_wave2.py 关键回归通过。
-- 文案和日志门禁。Tools/check_copy.py 通过。Tools/ue_log_digest.py 摘要为零错误。受影响画面逐张审读全部文字，包括已有 HUD 和提示。
+- 验证矩阵全跑。D:/ue5.9/UE_5.9/Engine/Build/BatchFiles/Build.bat 编译零错误。expand_wave3_content.py 连跑两次验幂等。check_wave3.py 通过。check_wave1.py 和 check_wave2.py 关键回归通过。
+- 文案和日志门禁。Tools/check_copy.py 通过。D:/ue5.9/UE_5.9/Engine/Extras/AgentTools/ue_log_digest.py 摘要为零错误。受影响画面逐张审读全部文字，包括已有 HUD 和提示。
 - 实拍审图必查浮空、穿模、遮挡、过曝和画面文字。含 UI 截图不得缺失，纯场景截图不能冒充交互验收。
 - 三个以上代码文件改动，提交前做一轮只读差异审查。修完 Critical 和 High 后直接收尾，不再等制作人确认。
 - 收尾同步更新本文件和 docs/ROADMAP.md。把 Wave 3 压成基线事实行，并写好 Wave 4 精确指令，让下一轮说继续即可开干。
