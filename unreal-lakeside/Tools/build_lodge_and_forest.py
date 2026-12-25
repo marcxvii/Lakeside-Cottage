@@ -1197,8 +1197,9 @@ def build_lodge(m: dict):
 
     int_lights = [by_label[n] for n in ("CABIN_Light_0", "CABIN_Light_1", "CABIN_Light_2",
                                         "CABIN_Light_Bedroom", "CABIN_Light_Study") if n in by_label]
+    # Both plates flush on the solid door south pillar (door_y0 - 8), 0.15 cm off its faces.
     sw_int = spawn_cpp("LakesideLightActor", "Switch_Interior",
-                       unreal.Vector(fw_x + 14.0, -188.0, 152.0),
+                       unreal.Vector(fw_x + WALL_T * 0.5 + 1.65, door_y0 - 8.0, 152.0),
                        unreal.Rotator(roll=0.0, pitch=0.0, yaw=0.0))
     if sw_int:
         sw_int.get_component_by_class(unreal.StaticMeshComponent).set_material(0, m["switch_plate"])
@@ -1206,7 +1207,7 @@ def build_lodge(m: dict):
         sw_int.set_editor_property("start_on", True)
 
     sw_porch = spawn_cpp("LakesideLightActor", "Switch_Porch",
-                         unreal.Vector(fw_x - 14.0, -188.0, 152.0),
+                         unreal.Vector(fw_x - WALL_T * 0.5 - 1.65, door_y0 - 8.0, 152.0),
                          unreal.Rotator(roll=0.0, pitch=0.0, yaw=180.0))
     if sw_porch:
         sw_porch.get_component_by_class(unreal.StaticMeshComponent).set_material(0, m["switch_plate"])
