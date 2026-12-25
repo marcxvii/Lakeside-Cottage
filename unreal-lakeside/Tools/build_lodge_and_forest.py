@@ -1151,10 +1151,13 @@ def build_lodge(m: dict):
     point_light("CABIN_Light_Bedroom", 285.0, -365.0, 235.0, 44.0, 820.0, (255, 196, 132), cast_shadows=False)
     point_light("CABIN_Light_Study", 295.0, 32.0, 245.0, 46.0, 780.0, (255, 216, 168), cast_shadows=False)
     point_light("PorchLight", -485.0, -120.0, 275.0, 52.0, 1150.0, (255, 194, 122), cast_shadows=False)
-    # Exterior brass welcome sconces beside front door
-    for sy in (-190.0, -50.0):
-        box(f"Lodge_Sconce_{int(sy)}", fw_x - 14.0, sy, 185.0, 212.0, 10.0, 10.0, m["brass"], collision=False)
-        box(f"Lodge_SconceGlow_{int(sy)}", fw_x - 16.0, sy, 189.0, 208.0, 6.0, 6.0, m["lamp_glow"], collision=False)
+    # Exterior brass welcome sconces flush on the solid door jamb pillars
+    # (door_y0 - 8 / door_y1 + 8), 0.15 cm off the exterior face
+    # (fw_x - WALL_T * 0.5); labels keep their historic -190/-50 ids.
+    sconce_x = fw_x - WALL_T * 0.5 - 0.15 - 5.0
+    for sconce_id, sy in (("-190", door_y0 - 8.0), ("-50", door_y1 + 8.0)):
+        box(f"Lodge_Sconce_{sconce_id}", sconce_x, sy, 185.0, 212.0, 10.0, 10.0, m["brass"], collision=False)
+        box(f"Lodge_SconceGlow_{sconce_id}", sconce_x - 2.0, sy, 189.0, 208.0, 6.0, 6.0, m["lamp_glow"], collision=False)
 
     # 19. WIRE M0 C++ INTERACTABLES (Door_Front, Door_Back, Switch_Interior, Switch_Porch, Seat_TerraceBench)
     by_label = {a.get_actor_label(): a for a in eas.get_all_level_actors()}

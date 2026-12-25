@@ -3633,6 +3633,18 @@ namespace LakesideDisplayQA
 					if (FMath::Abs(PorchOffPitch - ExtrasPorchOnPitch) < 20.f) return Fail(TEXT("porch toggle pitch did not change"));
 					if (LightIntensity(TEXT("PorchLight")) > 0.01f) return Fail(TEXT("porch light not zero"));
 					if (!PromptHas(TEXT("开灯"))) return Fail(TEXT("porch prompt not reopen"));
+					// Frame the porch shot between the switch and the sconce above it on the same pillar.
+					bool bFoundSconce = false;
+					for (TActorIterator<AActor> It(World); It; ++It)
+					{
+						if (It->GetActorLabel() == TEXT("Lodge_Sconce_-190"))
+						{
+							AimAt((SwPorch->GetActorLocation() + It->GetActorLocation()) * 0.5f);
+							bFoundSconce = true;
+							break;
+						}
+					}
+					if (!bFoundSconce) UE_LOG(LogLakeside, Warning, TEXT("HomeExtrasQA stage=4 sconce Lodge_Sconce_-190 not found, shot keeps switch framing"));
 					UE_LOG(LogLakeside, Display, TEXT("HomeExtrasQA lightfade stage=4 midFactor=%.3f startPitch=%.1f midPitch=%.1f endPitch=%.1f"),
 						ExtrasMidFactor, ExtrasPorchOnPitch, ExtrasMidPitch, PorchOffPitch);
 					return Advance(true);
